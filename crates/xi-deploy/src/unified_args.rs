@@ -136,6 +136,18 @@ pub struct DeployArgs {
   #[arg(long, short, help_heading = "How it builds")]
   pub out_link: Option<PathBuf>,
 
+  /// Show activation logs.
+  ///
+  /// Every scope swallows the activation script's own stdout/stderr by
+  /// default (home-manager and nix-darwin's activation scripts in
+  /// particular can be chatty); without this, a failure surfaces only
+  /// as "Activation failed" with an exit status and no detail. Carried
+  /// through unchanged to whichever scope's own `SystemRebuildArgs`/
+  /// `OsRebuildActivateArgs`/etc. this resolves to - each already had
+  /// this flag before `xi deploy` unified them.
+  #[arg(long, env = "XI_SHOW_ACTIVATION_LOGS", value_parser = clap::builder::BoolishValueParser::new(), help_heading = "How it builds")]
+  pub show_activation_logs: bool,
+
   #[command(flatten, next_help_heading = "How it builds")]
   pub passthrough: NixBuildPassthroughArgs,
 
@@ -309,6 +321,7 @@ mod tests {
     assert!(!args.ask);
     assert!(matches!(args.diff, DiffType::Auto));
     assert!(!args.no_nom);
+    assert!(!args.show_activation_logs);
     assert_eq!(args.out_link, None);
     assert_eq!(args.on, None);
     assert!(matches!(args.backend, PushBackend::Auto));
@@ -376,6 +389,16 @@ mod tests {
     assert!(matches!(args.diff, DiffType::Always));
     assert!(args.no_nom);
     assert_eq!(args.out_link, Some(PathBuf::from("/tmp/result")));
+  }
+
+  #[test]
+  fn show_activation_logs_parses_as_a_flag() {
+    assert!(!parse(&[]).expect("parses").show_activation_logs);
+    assert!(
+      parse(&["--show-activation-logs"])
+        .expect("parses")
+        .show_activation_logs
+    );
   }
 
   #[test]
