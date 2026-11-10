@@ -167,12 +167,18 @@ pub fn print_plan(plan: &DeployPlan) {
   println!("{}", format_plan(plan));
 }
 
-/// Run `dispatch` unless `args.dry`, in which case `plan` is printed
-/// and `dispatch` never runs at all.
+/// Print `plan`, then run `dispatch` unless `args.dry`.
 ///
-/// This is the one seam `--dry` touches: plan resolution and printing
-/// happen unconditionally so the preview is always accurate; `dispatch`
-/// is the only side-effecting step it must skip.
+/// The plan is printed either way: which scope, mechanism, and
+/// destination (local activation vs. which fleet targets) `xi deploy`
+/// resolved is exactly the thing an operator cannot see otherwise -
+/// the decision tree makes that call silently today, and a surprising
+/// resolution (the wrong scope, an unexpected rollout) is far cheaper
+/// to catch from one printed line before a build starts than from the
+/// build's own output after the fact. `--dry`'s only distinguishing
+/// behavior is skipping `dispatch` - the preview *is* `format_plan`'s
+/// output, now shared with the real run instead of being `--dry`'s own
+/// separate thing.
 ///
 /// # Errors
 ///
@@ -183,8 +189,8 @@ pub fn run_or_preview(
   plan: &DeployPlan,
   dispatch: impl FnOnce() -> Result<()>,
 ) -> Result<()> {
+  print_plan(plan);
   if args.dry {
-    print_plan(plan);
     return Ok(());
   }
   dispatch()

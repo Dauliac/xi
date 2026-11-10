@@ -46,18 +46,33 @@ pub fn run(args: &DeployArgs, elevation: &ElevationStrategy) -> Result<()> {
 
 /// Which scope(s) `xi deploy` governs for this invocation.
 ///
-/// An explicit `--scope` always wins. Otherwise `cwd` disambiguates
-/// between two adopted scopes, per `xi-deploy-unified-verb/spec.md`'s
-/// "`cwd` disambiguates scope, not destination" requirement; failing
-/// that, whichever scope is actually adopted; failing that (neither or
-/// both adopted, with no `cwd` match), `System` - the decision tree's
-/// own refusal naming `--adopt` is a clearer answer for an unadopted
-/// scope than silently guessing which one the operator meant.
+/// An explicit `--scope` always wins. Otherwise System wins whenever
+/// it is adopted, full stop, ahead of `cwd` disambiguation: on a host
+/// where system-manager/NixOS embeds this user's home-manager (the
+/// common case `--scope system`'s own activation already covers both
+/// halves of), a bare `xi deploy` run from inside the dotfiles
+/// checkout used to silently resolve to the *smaller* half - user
+/// scope alone - purely because `cwd` happened to match its recorded
+/// `working_dir`. Wiring the embedding is the operator's job (as
+/// system-manager/NixOS's own module composition already does here);
+/// once it is done, System activating is the one command that also
+/// activates the embedded home-manager as part of it, so it is the
+/// answer "which scope did I mean" should give by default. `cwd`
+/// disambiguation (`xi-deploy-unified-verb/spec.md`'s "`cwd`
+/// disambiguates scope, not destination" requirement) still answers
+/// for a host where System is not adopted at all - a pure
+/// home-manager machine, or mid-`--adopt` for System specifically.
+/// Failing both, whichever scope is actually adopted; failing that
+/// (neither adopted, with no `cwd` match), `System` - the decision
+/// tree's own refusal naming `--adopt` is a clearer answer for an
+/// unadopted scope than silently guessing which one the operator
+/// meant.
 fn resolve_scopes(args: &DeployArgs) -> Result<Vec<Scope>> {
   Ok(match args.scope {
     Some(DeployScope::System) => vec![Scope::System],
     Some(DeployScope::User) => vec![Scope::User],
     Some(DeployScope::All) => vec![Scope::System, Scope::User],
+    None if is_adopted(Scope::System) => vec![Scope::System],
     None => {
       let cwd = std::env::current_dir()?;
       disambiguate_scope(&cwd)?.map_or_else(
