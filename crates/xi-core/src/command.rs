@@ -1166,6 +1166,7 @@ pub struct Build {
   installable: Installable,
   extra_args:  Vec<OsString>,
   nom:         bool,
+  elevate:     Option<ElevationStrategy>,
 }
 
 impl Build {
@@ -1176,7 +1177,31 @@ impl Build {
       installable,
       extra_args: vec![],
       nom: false,
+      elevate: None,
     }
+  }
+
+  /// Run the build itself under elevation.
+  ///
+  /// Needed when the installable resolves through a path only root can
+  /// read - a system scope's managed sources clone
+  /// (`/var/lib/xi/sources`, intentionally `0750 root:xi-status` so an
+  /// unprivileged caller cannot tamper with what it fetches from) is
+  /// the case this exists for: Nix's own `git+file` fetcher refuses to
+  /// open a repository it does not own (libgit2's dubious-ownership
+  /// check), which an unprivileged build hits before it ever gets to
+  /// evaluate anything.
+  ///
+  /// When set, [`Self::run`] does not run `nix build` (optionally
+  /// piped through `nom`) directly - it delegates to [`Command`]'s own
+  /// elevation machinery instead, which has no concept of the `nom`
+  /// pipeline. [`Self::nom`] is therefore ignored once this is set;
+  /// an elevated build's output is nix's own plain, streamed build
+  /// log, not nix-output-monitor's formatting.
+  #[must_use]
+  pub fn elevate(mut self, elevate: Option<ElevationStrategy>) -> Self {
+    self.elevate = elevate;
+    self
   }
 
   #[must_use]
@@ -1222,6 +1247,10 @@ impl Build {
   pub fn run(&self) -> Result<()> {
     if let Some(m) = &self.message {
       info!("{m}");
+    }
+
+    if let Some(strategy) = self.elevate.clone() {
+      return self.run_elevated(strategy);
     }
 
     let installable_args = self.installable.to_args();
@@ -1277,6 +1306,33 @@ impl Build {
     }
 
     Ok(())
+  }
+
+  /// [`Self::run`]'s elevated path: the same `nix build` invocation
+  /// [`NixCommand`] would have produced unelevated, run through
+  /// [`Command`]'s own elevation machinery instead of `Build`'s own
+  /// `nom`-aware pipeline. `into_parts` is what keeps the two paths
+  /// from drifting apart: same binary, same argv, same env, decided in
+  /// exactly one place ([`NixCommand`] itself).
+  fn run_elevated(&self, strategy: ElevationStrategy) -> Result<()> {
+    let installable_args = self.installable.to_args();
+    let (binary, args, env) = NixCommand::new(CommandKind::Build)
+      .print_build_logs(false)
+      .args(&installable_args)
+      .args(&self.extra_args)
+      .into_parts();
+
+    let mut cmd = Command::new(binary)
+      .args(args)
+      .elevate(Some(strategy))
+      .with_required_env();
+    for (key, value) in env {
+      cmd = cmd.set_env(
+        key.to_string_lossy().into_owned(),
+        value.to_string_lossy().into_owned(),
+      );
+    }
+    cmd.run()
   }
 }
 
@@ -1809,6 +1865,20 @@ mod tests {
     assert_eq!(build.installable.to_args(), installable.to_args());
     assert!(build.extra_args.is_empty());
     assert!(!build.nom);
+    assert!(build.elevate.is_none());
+  }
+
+  #[test]
+  fn test_build_elevate_sets_the_strategy() {
+    let installable = Installable::Flake {
+      reference: "github:user/repo".to_string(),
+      attribute: vec!["package".to_string()],
+    };
+
+    let build =
+      Build::new(installable).elevate(Some(ElevationStrategy::Force("sudo")));
+
+    assert_eq!(build.elevate, Some(ElevationStrategy::Force("sudo")));
   }
 
   #[test]

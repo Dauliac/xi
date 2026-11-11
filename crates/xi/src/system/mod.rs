@@ -107,6 +107,17 @@ impl SystemRebuildArgs {
       &[],
     )?;
 
+    // Elevated unconditionally, not just detected-and-retried: the
+    // installable resolved above almost always points at this scope's
+    // managed sources clone (`/var/lib/xi/sources`, intentionally
+    // `0750 root:xi-status`), and Nix's `git+file` fetcher refuses to
+    // open a repository it does not own (libgit2's dubious-ownership
+    // check) regardless of read permission bits - an unprivileged
+    // build hits that before it ever evaluates anything (xi-8e2q).
+    // `nom` output formatting is lost on this path (see `Build::elevate`'s
+    // own doc comment); the prompt itself is also separate from
+    // `set_profile`/`activate`'s own batch below, since the dix diff
+    // and `--ask` confirmation both need this build's result first.
     xi_core::command::Build::new(toplevel)
       .extra_arg("--out-link")
       .extra_arg(&out_path)
@@ -114,6 +125,7 @@ impl SystemRebuildArgs {
       .passthrough(&self.common.passthrough)
       .message("Building system-manager configuration")
       .nom(!self.common.no_nom)
+      .elevate(Some(elevation.clone()))
       .run()
       .wrap_err("Failed to build system-manager configuration")?;
 
