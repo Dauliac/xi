@@ -14,8 +14,9 @@ use std::{collections::BTreeSet, path::Path};
 use color_eyre::{Result, eyre::bail};
 use xi_core::{
   command::ElevationStrategy,
+  flake_output::FlakeOutput,
   installable::InstallableArgs,
-  sources::Scope,
+  sources::{Scope, deployment::SystemDeploymentKind},
 };
 use xi_deploy::{
   decision::{Decision, RefuseReason},
@@ -27,6 +28,7 @@ use xi_deploy::{
     run_or_preview,
   },
   push,
+  push::engine::Nix,
   scope::disambiguate_scope,
   unified_args::{DeployArgs, DeployMechanism, DeployScope},
 };
@@ -38,10 +40,195 @@ use xi_deploy::{
 ///
 /// Propagates a scope-resolution, fact-gathering, or dispatch failure.
 pub fn run(args: &DeployArgs, elevation: &ElevationStrategy) -> Result<()> {
+  if maybe_bootstrap_adopt(args, elevation)? {
+    return Ok(());
+  }
+
   for scope in resolve_scopes(args)? {
     run_for_scope(args, scope, elevation)?;
   }
   Ok(())
+}
+
+/// `path`'s current git branch, read directly via `git symbolic-ref`
+/// rather than relying on xi's own `main` default: the bootstrap
+/// adoption below has no other way to know a checkout actually tracks
+/// `master` (or anything else) instead, and guessing wrong fails the
+/// clone with "the remote has no branch `main`" rather than adopting.
+///
+/// `None` for anything that is not a git checkout at all (a tarball
+/// flake, a detached-HEAD checkout) - xi's own default/`.xi.toml`
+/// resolution still applies in that case, unchanged.
+fn detect_branch(path: &Path) -> Option<String> {
+  let out = std::process::Command::new("git")
+    .arg("-C")
+    .arg(path)
+    .args(["symbolic-ref", "--short", "HEAD"])
+    .output()
+    .ok()?;
+  if !out.status.success() {
+    return None;
+  }
+  let branch = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+  (!branch.is_empty()).then_some(branch)
+}
+
+/// The output key and candidate attribute name(s) that would name
+/// *this* host under `scope`'s own flake output, tried in the same
+/// priority order `xi system`/`xi home` already resolve a bare
+/// hostname/user against
+/// ([`xi_core::installable::resolve_toplevel`]'s `<output>.<hostname>`
+/// for System; `xi_home::home`'s own `user@host` then bare `user`
+/// fallback for Home). Empty when detection itself fails (no known
+/// system mechanism, or `$USER`/hostname unavailable) - there is
+/// nothing to match against, not a reason to guess.
+fn host_output_candidates(scope: Scope) -> Vec<(FlakeOutput, String)> {
+  match scope {
+    Scope::System => {
+      let Ok(hostname) = xi_core::util::get_hostname(None) else {
+        return Vec::new();
+      };
+      let output = match SystemDeploymentKind::detect() {
+        SystemDeploymentKind::NixOs => FlakeOutput::NixosConfigurations,
+        SystemDeploymentKind::Darwin => FlakeOutput::DarwinConfigurations,
+        SystemDeploymentKind::SystemManager => FlakeOutput::SystemConfigs,
+        SystemDeploymentKind::None => return Vec::new(),
+      };
+      vec![(output, hostname)]
+    },
+    Scope::User => {
+      let (Ok(user), Ok(hostname)) =
+        (std::env::var("USER"), xi_core::util::get_hostname(None))
+      else {
+        return Vec::new();
+      };
+      vec![
+        (
+          FlakeOutput::HomeConfigurations,
+          format!("{user}@{hostname}"),
+        ),
+        (FlakeOutput::HomeConfigurations, user),
+      ]
+    },
+  }
+}
+
+/// Whether `flake_ref`'s flake declares an output matching `scope`'s
+/// own host-identifying attribute - the signal that this flake is
+/// actually meant for *this* machine, not just any flake that happens
+/// to have a `flake.nix`. Checked the same way `xi home`'s own
+/// auto-detection does (`x: x ? "name"` against the output category's
+/// attrset), which also sidesteps `@` in `user@host` being awkward to
+/// spell as a literal flake attribute path.
+///
+/// Returns the matched attribute path for the confirmation prompt, or
+/// `None` when detection failed or nothing matched.
+fn matching_host_output(flake_ref: &str, scope: Scope) -> Option<String> {
+  let nix = push::engine::CliNix;
+  host_output_candidates(scope)
+    .into_iter()
+    .find_map(|(output, name)| {
+      let key = output.as_str();
+      let apply = format!(r#"x: x ? "{name}""#);
+      let matched = nix
+        .eval_json(&format!("{flake_ref}#{key}"), Some(&apply))
+        .ok()?
+        == Some(serde_json::Value::Bool(true));
+      matched.then(|| format!("{key}.{name}"))
+    })
+}
+
+/// The bare, no-flag `xi deploy` with nothing adopted anywhere: rather
+/// than immediately refusing and naming `--adopt` (the ordinary
+/// behaviour, still exactly what happens once any flag below makes
+/// this not match, or neither scope's flake output matches this
+/// host), adopt `cwd` - System first, then User, each only when
+/// [`matching_host_output`] actually finds this host under its own
+/// output - exactly as `--adopt <cwd>` would, then dispatch through
+/// the normal path.
+///
+/// No confirmation prompt: the operator already ran this command
+/// deliberately, and [`matching_host_output`] matching this host's
+/// own hostname/user is already the actual safety check - a stray
+/// `xi deploy` in some unrelated flake checkout never matches at all,
+/// so there is nothing left for a prompt to catch. System still goes
+/// through its own sudo/pkexec prompt before anything privileged
+/// runs, which is the real confirmation that matters.
+///
+/// Returns `true` once this has fully handled the run (adopted one
+/// scope and dispatched it), in which case the caller must not also
+/// run its own resolution. Returns `false` when the invocation does
+/// not match this bootstrap shape at all - any explicit `--scope`,
+/// `--adopt`, `--no-adopt`, or positional, a scope already adopted,
+/// or `cwd`'s flake naming neither host - leaving every other
+/// existing codepath untouched.
+///
+/// # Errors
+///
+/// Propagates the adopted scope's own dispatch failure.
+fn maybe_bootstrap_adopt(
+  args: &DeployArgs,
+  elevation: &ElevationStrategy,
+) -> Result<bool> {
+  let bootstrap_shape = args.scope.is_none()
+    && !args.sources.adopt
+    && !args.sources.no_adopt
+    && args.targets.is_empty()
+    && args.target.is_empty();
+
+  if !bootstrap_shape || is_adopted(Scope::System) || is_adopted(Scope::User) {
+    return Ok(false);
+  }
+
+  let cwd = std::env::current_dir()?;
+  let cwd_display = cwd.display().to_string();
+  let branch = detect_branch(&cwd);
+
+  for (scope, sudo_note) in
+    [(Scope::System, " [sudo required]"), (Scope::User, "")]
+  {
+    let Some(matched_attr) = matching_host_output(&cwd_display, scope) else {
+      continue;
+    };
+
+    println!(
+      "> Nothing is adopted yet. {cwd_display}#{matched_attr} names this host \
+       - adopting it as the {scope} source and deploying.{sudo_note}"
+    );
+
+    // System needs root for the build step at least (xi-8e2q); re-exec
+    // the whole process now, spelling the confirmed decision out
+    // explicitly on the re-exec's own argv. `SystemRebuildArgs::rebuild`
+    // would otherwise self-elevate on its own, later, re-running
+    // whatever the human actually typed (a bare `xi deploy`) - which
+    // has no memory of this function's in-memory `adopting` value, so
+    // the re-exec would silently lose the adoption and refuse instead.
+    if scope == Scope::System
+      && !nix::unistd::Uid::effective().is_root()
+      && !matches!(elevation, ElevationStrategy::None)
+    {
+      // `targets` is a `trailing_var_arg`: once clap sees the first
+      // positional, every later token - including `--branch master` -
+      // is swallowed into it literally instead of being parsed as a
+      // flag. Every flag has to precede `cwd_display`, the positional.
+      let mut adopt_args = vec!["deploy".to_owned(), "--adopt".to_owned()];
+      if let Some(branch) = &branch {
+        adopt_args.push("--branch".to_owned());
+        adopt_args.push(branch.clone());
+      }
+      adopt_args.push(cwd_display);
+      xi_core::util::self_elevate_once_with_args(elevation.clone(), adopt_args);
+    }
+
+    let mut adopting = args.clone();
+    adopting.sources.adopt = true;
+    adopting.sources.branch = branch;
+    adopting.targets = vec![cwd_display];
+    run_for_scope(&adopting, scope, elevation)?;
+    return Ok(true);
+  }
+
+  Ok(false)
 }
 
 /// Which scope(s) `xi deploy` governs for this invocation.
@@ -158,10 +345,44 @@ fn run_for_scope(
         )
       },
       Decision::RolloutFleet { targets, .. } => {
+        warn_fleet_drops_override_input(args);
         push::orchestrate::run(&push_args(args, scope, targets.clone()))
       },
     }
   })
+}
+
+/// Take back the override-input report when the rollout turns out to be
+/// a fleet one.
+///
+/// [`push::args::PushArgs`] carries no nix passthrough at all, so the
+/// fleet build path forwards neither `--override-input` nor any other
+/// passthrough flag: those targets build from `flake.lock`. The
+/// per-invocation override report is printed while config is loaded,
+/// long before the local-versus-fleet decision exists, so without this
+/// the report would claim a substitution that this path never makes.
+///
+/// Dropping the passthrough on the fleet path is a pre-existing gap, not
+/// something this warning creates; the warning only stops the report
+/// lying about it.
+fn warn_fleet_drops_override_input(args: &DeployArgs) {
+  let overrides = args.passthrough.effective_override_input();
+
+  if overrides.is_empty() {
+    return;
+  }
+
+  let names = overrides
+    .iter()
+    .map(|(name, _)| name.as_str())
+    .collect::<Vec<_>>()
+    .join(", ");
+
+  tracing::warn!(
+    "not applying override_input ({names}) to a fleet rollout: the fleet \
+     build path forwards no nix passthrough flags, so these targets build \
+     from flake.lock"
+  );
 }
 
 /// Gather [`xi_deploy::decision::Facts`] for `scope` from live state:
@@ -277,9 +498,7 @@ fn resolve_host_is_fleet_member(
     .hosts
     .iter()
     .any(|host| host.name == hostname || host.ssh == hostname)
-    || discovered
-      .iter()
-      .any(|target| target.addr.name == hostname)
+    || discovered.iter().any(|target| target.addr.name == hostname)
 }
 
 /// Dispatch a local activation for `scope`: resolve the installable

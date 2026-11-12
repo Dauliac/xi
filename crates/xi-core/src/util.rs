@@ -397,6 +397,133 @@ pub fn self_elevate(strategy: ElevationStrategy) -> ! {
   panic!("{err}");
 }
 
+/// The env var [`self_elevate_once`] sets on its re-exec'd child so
+/// [`is_self_elevated`] can tell "I am that re-exec" apart from "a
+/// human ran me directly as root", which a scope's own root check
+/// still needs to refuse.
+const SELF_ELEVATED_ENV: &str = "XI_SELF_ELEVATED";
+
+/// The env var [`self_elevate_once`]/[`self_elevate_once_with_args`]
+/// set to the pre-elevation working directory, read by
+/// cwd-discovery callers (`.xi.local.toml`'s project-config lookup,
+/// chiefly) that would otherwise silently find nothing: `pkexec`
+/// resets the working directory to the target user's home before
+/// exec'ing the target - unlike `sudo`, which preserves it - so a
+/// cwd-relative lookup that only reads `env::current_dir()` loses the
+/// operator's actual directory the moment elevation picks `pkexec`.
+pub const ORIGINAL_CWD_ENV: &str = "XI_ORIGINAL_CWD";
+
+/// Record the current working directory into [`ORIGINAL_CWD_ENV`]
+/// before self-elevating, best-effort - an unreadable cwd leaves the
+/// var unset, which callers must already treat the same as "not
+/// elevated" (no var at all).
+///
+/// Safety: called early, before any additional threads exist, same as
+/// every other `set_var` call in this module's self-elevation path.
+unsafe fn record_original_cwd() {
+  if let Ok(cwd) = std::env::current_dir() {
+    unsafe {
+      std::env::set_var(ORIGINAL_CWD_ENV, cwd);
+    }
+  }
+}
+
+/// Like [`self_elevate`], but marks the re-exec'd child as
+/// self-elevated so a caller whose root check also accepts
+/// [`is_self_elevated`] does not immediately bail on it.
+///
+/// Exists for callers (`xi system build`/`switch`) that need the
+/// *entire* command - not just one privileged step - to run as a
+/// single already-root process: re-executing step by step under its
+/// own `Command::elevate` would otherwise prompt for a password once
+/// per elevated step instead of once for the whole operation.
+///
+/// # Panics
+///
+/// Panics if the process re-execution with elevated privileges fails.
+#[allow(clippy::panic, clippy::expect_used)]
+pub fn self_elevate_once(strategy: ElevationStrategy) -> ! {
+  // Must be set *before* `self_elevate_cmd` builds its `env_args`:
+  // `sudo`'s own `env_reset` strips the surrounding environment, so
+  // the marker has to ride through the explicit `env KEY=VALUE ...`
+  // argv `with_required_env` already assembles for every `XI_*`
+  // variable present at that point, not a `.env()` call on the
+  // outer (pre-sudo) `std::process::Command`, which `sudo` would
+  // simply discard before exec'ing the target.
+  //
+  // Safety: called early, before any additional threads exist.
+  unsafe {
+    std::env::set_var(SELF_ELEVATED_ENV, "1");
+    record_original_cwd();
+  }
+
+  let mut cmd = Command::self_elevate_cmd(strategy)
+    .expect("Failed to create self-elevation command");
+  debug!("{:?}", cmd);
+
+  let err = cmd.exec();
+  panic!("{err}");
+}
+
+/// Like [`self_elevate_once`], but re-executes with `args` instead of
+/// the current process's own argv - see
+/// [`Command::self_elevate_cmd_with_args`] for why a caller would want
+/// that: a decision made in-process (e.g. "adopt `cwd` for this
+/// scope") has to be spelled out explicitly on the re-exec's argv, or
+/// it is silently lost - the re-exec sees only whatever the human
+/// actually typed, not this process's own in-memory state.
+///
+/// # Panics
+///
+/// Panics if the process re-execution with elevated privileges fails.
+#[allow(clippy::panic, clippy::expect_used)]
+pub fn self_elevate_once_with_args<I, S>(
+  strategy: ElevationStrategy,
+  args: I,
+) -> !
+where
+  I: IntoIterator<Item = S>,
+  S: AsRef<str>,
+{
+  // Safety: called early, before any additional threads exist.
+  unsafe {
+    std::env::set_var(SELF_ELEVATED_ENV, "1");
+    record_original_cwd();
+  }
+
+  let mut cmd = Command::self_elevate_cmd_with_args(strategy, args)
+    .expect("Failed to create self-elevation command");
+  debug!("{:?}", cmd);
+
+  let err = cmd.exec();
+  panic!("{err}");
+}
+
+/// Whether this process is the root re-exec [`self_elevate_once`]
+/// produced, as opposed to a human directly invoking xi as root.
+#[must_use]
+pub fn is_self_elevated() -> bool {
+  std::env::var_os(SELF_ELEVATED_ENV).is_some()
+}
+
+/// `env::current_dir()`, preferring [`ORIGINAL_CWD_ENV`] when a
+/// self-elevation helper recorded it: every cwd-relative lookup
+/// (`.xi.local.toml` discovery, the config cascade below) needs this
+/// instead of a plain `current_dir()` call, or a `pkexec`-elevated
+/// re-exec silently finds nothing (`pkexec` resets the working
+/// directory to the target user's home before exec'ing its target,
+/// unlike `sudo`, which preserves it).
+///
+/// Falls back to `.` when neither is available, matching every
+/// caller's own prior fallback.
+#[must_use]
+pub fn original_or_current_dir() -> std::path::PathBuf {
+  std::env::var_os(ORIGINAL_CWD_ENV)
+    .map(std::path::PathBuf::from)
+    .or_else(|| std::env::current_dir().ok())
+    .unwrap_or_else(|| std::path::PathBuf::from("."))
+}
+
 /// Gets the available image variants for a non-flake installable.
 ///
 /// This function uses nix-instantiate to evaluate the available image

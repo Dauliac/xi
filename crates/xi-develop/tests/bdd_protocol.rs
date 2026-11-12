@@ -40,10 +40,8 @@ fn write_read_roundtrip_all_variants() {
     DaemonRequest::Status,
     DaemonRequest::Shutdown,
     DaemonRequest::CachePush(CachePushRequest {
-      store_path:   "/nix/store/abc-test".into(),
-      cache_url:    "s3://my-cache".into(),
-      push_command: vec!["cachix".into(), "push".into(), "mycache".into()],
-      sign_key:     Some("/path/to/key".into()),
+      store_path: "/nix/store/abc-test".into(),
+      target:     "my-cache".into(),
     }),
   ];
 

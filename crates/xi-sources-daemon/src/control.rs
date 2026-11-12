@@ -84,9 +84,19 @@ const ACCEPT_POLL: Duration = Duration::from_millis(50);
 const REQUEST_READ_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// The control socket's conventional path inside a scope's state dir.
+///
+/// One directory down from the state dir, deliberately. System scope
+/// creates the state dir group-*writable* (0770 root:xi-status) so
+/// operators can record deployments there, and write permission on a
+/// directory governs unlink and create: a socket sitting directly in
+/// it could be deleted and replaced by any group member, who would
+/// then receive what operators believed they were sending to the
+/// daemon. The subdirectory is group-readable but never
+/// group-writable, so members can still connect and no member can
+/// impersonate.
 #[must_use]
 pub fn socket_path(state_dir: &Path) -> PathBuf {
-  state_dir.join("control.sock")
+  state_dir.join("control").join("control.sock")
 }
 
 // ---------------------------------------------------------------------------
@@ -416,12 +426,45 @@ impl ControlServer {
     exec: Box<dyn Exec>,
     context: AdvanceContext,
   ) -> io::Result<Self> {
+    // Secure the directory BEFORE binding: between `bind` and a later
+    // `chmod` the socket is reachable by whoever the umask allowed.
+    let policy = if let Some(parent) = socket_path.parent() {
+      xi_core::peer::socket_dir_inheriting_group(
+        parent,
+        xi_core::peer::DIR_GROUP_READABLE,
+      )?;
+      xi_core::peer::Policy::OwnerOrGroup {
+        owner: nix::unistd::getuid().as_raw(),
+        group: xi_core::peer::group_of(parent)?,
+      }
+    } else {
+      xi_core::peer::Policy::owner_only()
+    };
     let _ignore_missing = std::fs::remove_file(&socket_path);
-    if let Some(parent) = socket_path.parent() {
-      std::fs::create_dir_all(parent)?;
+
+    // Migration, not housekeeping: an older xi bound the socket
+    // directly in the state dir, which is group-writable. Left there
+    // it answers nobody, but a group member could unlink it and bind
+    // their own at the path a not-yet-upgraded client still looks up.
+    // Removing it is only possible for whoever owns it or the dir, and
+    // the daemon is that; a failure here is not worth refusing to
+    // start over.
+    if let Some(legacy) = socket_path
+      .parent()
+      .and_then(Path::parent)
+      .map(|state_dir| state_dir.join("control.sock"))
+      && legacy.exists()
+      && let Err(error) = std::fs::remove_file(&legacy)
+    {
+      warn!(
+        %error,
+        legacy = %legacy.display(),
+        "could not remove the pre-move control socket"
+      );
     }
 
     let listener = UnixListener::bind(&socket_path)?;
+    xi_core::peer::socket_mode(&socket_path, xi_core::peer::SOCK_GROUP)?;
     listener.set_nonblocking(true)?;
 
     let inner = Arc::new(Mutex::new(Inner {
@@ -442,7 +485,9 @@ impl ControlServer {
       let stop = Arc::clone(&stop);
       thread::Builder::new()
         .name("xi-sources-control".to_owned())
-        .spawn(move || accept_loop(&listener, &inner, &advance, &stop))?
+        .spawn(move || {
+          accept_loop(&listener, &inner, &advance, &stop, policy);
+        })?
     };
 
     info!(socket = %socket_path.display(), "control socket listening");
@@ -527,10 +572,14 @@ fn accept_loop(
   inner: &Arc<Mutex<Inner>>,
   advance: &Arc<AdvanceEnv>,
   stop: &Arc<AtomicBool>,
+  policy: xi_core::peer::Policy,
 ) {
   while !stop.load(Ordering::SeqCst) {
     match listener.accept() {
       Ok((stream, _addr)) => {
+        if !policy.authorize(&stream) {
+          continue;
+        }
         let inner = Arc::clone(inner);
         let advance = Arc::clone(advance);
         thread::spawn(move || {

@@ -1,8 +1,8 @@
 # How to Iterate on Your Config Without a Push Round-Trip
 
 Use this while actively editing your config: point xi at your local checkout as
-the remote itself, so a switch picks up every commit without a push to GitHub or
-GitLab in between.
+the remote itself, so an activation picks up every commit without a push to
+GitHub or GitLab in between.
 
 ## Point the remote at a local path instead of a URL
 
@@ -18,15 +18,24 @@ programs.xi.sources = {
 ```
 
 If a gitops daemon is polling this scope, it fetches from the local path on its
-normal interval, same as it would from GitHub. If you are switching by hand
-instead, commit and switch:
+normal interval, same as it would from GitHub. If you are activating by hand
+instead, commit and deploy:
 
 ```sh
 git -C ~/ghq/github.com/you/dotfiles commit -am "wip"
-xi home switch
+xi deploy --scope user
 ```
 
-No push needed, the switch reads straight from local git history.
+No push needed, the deploy reads straight from local git history.
+
+To skip the commit entirely and build the working tree as it stands:
+
+```sh
+xi deploy --scope user --local . --force-dirty
+```
+
+The generation that produces is marked `dirty-source`, since no commit describes
+it.
 
 Keep `remote` and `workingDir` pointing at different things if you actually want
 the three-way reconciliation (`xi <scope> sources
@@ -42,20 +51,37 @@ purpose.
 Override xi's own flake input for one invocation, without touching `flake.lock`:
 
 ```sh
-xi system switch -- --override-input xi \
+xi deploy --override-input xi \
   "git+file:///home/you/ghq/github.com/you/xi?ref=my-branch"
 ```
 
-Everything after `--` passes straight to the underlying `nix build`. This
-rebuilds xi from your branch and uses it for this switch only; your committed
-`flake.lock` still points wherever it normally does.
+`--override-input` takes the input name and the flake URL, and may be given more
+than once. This rebuilds xi from your branch and uses it for this activation
+only; your committed `flake.lock` still points wherever it normally does.
+
+Note that an override is per-invocation. A fleet rollout drops it, since each
+target resolves its own sources; `xi deploy` warns when you combine the two.
 
 ## Preview without activating
 
+Two different things are worth previewing, and they are different commands.
+
+To see what xi resolved, without building anything:
+
 ```sh
-xi home switch --dry
+xi deploy --scope user -n
 ```
 
-Builds and reports what would change, without switching. At system scope this
-still needs to run unprivileged and still needs `/var/lib/xi` to already exist,
-the dry-run flag skips activation, not the sources lock.
+That prints the plan (scope, mechanism, destination, backend, build strategy)
+and stops. It does not build, so it will not tell you what packages change.
+
+To actually build and see the diff without activating:
+
+```sh
+xi home build
+```
+
+At system scope the equivalent is `xi os build`, `xi darwin build`, or
+`xi system build`. These still need to run unprivileged and still need
+`/var/lib/xi` to already exist: skipping activation does not skip the sources
+lock.

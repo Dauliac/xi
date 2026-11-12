@@ -93,7 +93,7 @@ fn doctor_credentials(target: &CacheTarget) -> usize {
     };
     match Secret::from_file(std::path::Path::new(path)) {
       Ok(_) => {
-        println!("  {} {label} mounted and readable", Icon::Success.render())
+        println!("  {} {label} mounted and readable", Icon::Success.render());
       },
       Err(e) => {
         println!("  {} {label} ({path}): {e}", Icon::Error.render());
@@ -397,13 +397,13 @@ fn posthook_enable() -> Result<()> {
             "{} registered xi as post-build-hook in {}",
             Icon::Success.render(),
             paths.nix_conf.display()
-          )
+          );
         },
         AmendOutcome::AlreadyPresent => {
           println!(
             "{} xi is already registered as post-build-hook",
             Icon::Success.render()
-          )
+          );
         },
       }
       Ok(())

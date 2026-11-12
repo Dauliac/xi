@@ -83,7 +83,7 @@ use crate::{
 /// host. Absent on every other platform this daemon targets.
 pub const BOOTED_KERNEL_PATH: &str = "/run/booted-system/kernel";
 
-/// Which concrete `xi <verb> switch` this scope resolves to.
+/// Which concrete `xi deploy --mechanism <m>` this scope resolves to.
 ///
 /// `Scope::System` is ambiguous on its own - NixOS, nix-darwin and
 /// system-manager all manage "the system", and `xi switch` (bare) is
@@ -127,19 +127,35 @@ impl SwitchVerb {
   pub const fn deploy_args(self) -> &'static [&'static str] {
     match self {
       Self::Nixos => {
-        &["deploy", "--local", "--scope", "system", "--mechanism", "nixos"]
+        &[
+          "deploy",
+          "--local",
+          "--scope",
+          "system",
+          "--mechanism",
+          "nixos",
+        ]
       },
-      Self::Darwin => &[
-        "deploy", "--local", "--scope", "system", "--mechanism", "darwin",
-      ],
-      Self::System => &[
-        "deploy",
-        "--local",
-        "--scope",
-        "system",
-        "--mechanism",
-        "system-manager",
-      ],
+      Self::Darwin => {
+        &[
+          "deploy",
+          "--local",
+          "--scope",
+          "system",
+          "--mechanism",
+          "darwin",
+        ]
+      },
+      Self::System => {
+        &[
+          "deploy",
+          "--local",
+          "--scope",
+          "system",
+          "--mechanism",
+          "system-manager",
+        ]
+      },
       Self::Home => &["deploy", "--local", "--scope", "user"],
     }
   }

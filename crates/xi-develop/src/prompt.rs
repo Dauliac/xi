@@ -225,8 +225,9 @@ fn handle_subshell(args: &PromptArgs, shell: ShellType) -> Result<()> {
         }
 
         let xi_bin = resolve_xi_bin();
-        let spawn_cmd =
-          subshell::generate_spawn_command(shell, nearest, &cwd, &xi_bin, false);
+        let spawn_cmd = subshell::generate_spawn_command(
+          shell, nearest, &cwd, &xi_bin, false,
+        );
         println!("{spawn_cmd}");
         return Ok(());
       }

@@ -325,9 +325,12 @@ impl HomeActivationMode {
 /// standalone output: shared verbatim between `status`'s side note
 /// ([`print_human`]) and [`HomeActivationMode::overlap_warning`].
 fn home_activation_overlap_warning_text(username: &str) -> String {
+  // Names `xi deploy --scope user`, not the `xi home switch` verb this
+  // wording used to point at: that verb has no CLI spelling any more, so
+  // naming it would describe an invocation the operator cannot make.
   format!(
     "home-manager-{username}.service embeds this scope's activation; a \
-     standalone `xi home switch` here runs independently of it"
+     standalone `xi deploy --scope user` here runs independently of it"
   )
 }
 
@@ -667,7 +670,7 @@ fn print_human(args: PrintHumanArgs<'_>) {
     Some(true) =>
       style::colored("pull (gitops daemon is active)", style::color::GREEN),
     Some(false) =>
-      style::dim("manual (gitops daemon not running; push or direct switch)"),
+      style::dim("manual (gitops daemon not running; `xi deploy` to activate)"),
     None => style::dim("manual (no systemd to check a gitops daemon against)"),
   });
 

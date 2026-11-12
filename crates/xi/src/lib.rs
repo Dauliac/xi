@@ -169,6 +169,22 @@ pub fn main() -> Result<()> {
     }
   }
 
+  // `--config`/`XI_CONFIG` (clap's own `env = "XI_CONFIG"` already
+  // populates `args.config` from either), re-exported into the
+  // process environment so every reader that consults `XI_CONFIG`
+  // directly rather than through `args.config` (`xi-flake`'s own
+  // project-config cascade, `config::default_config_path`) sees a
+  // CLI-only `--config` the same way it would see the env var,
+  // including through a self-elevation re-exec, since `XI_CONFIG`
+  // already survives that via the existing `XI_*` passthrough.
+  //
+  // Safety: called early, before any additional threads exist.
+  if let Some(path) = &args.config {
+    unsafe {
+      std::env::set_var("XI_CONFIG", path);
+    }
+  }
+
   // Completions need no logging, nix, or config — short-circuit early
   if let crate::interface::XiCommand::Completions(ref comp_args) = args.command
   {
@@ -228,7 +244,11 @@ pub fn main() -> Result<()> {
       }
     },
     Err(e) => {
-      tracing::debug!("No config loaded: {e}");
+      // Not debug: reaching here means a rung exists and could not be
+      // read or parsed, which silently costs the operator every
+      // setting they wrote, cache targets included. A missing config
+      // is not an error and never lands here.
+      tracing::warn!("No config loaded: {e}");
     },
   }
 

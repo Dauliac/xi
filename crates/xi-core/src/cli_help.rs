@@ -21,11 +21,13 @@ use clap::builder::Styles;
 /// else left unstyled.
 #[must_use]
 pub const fn styles() -> Styles {
-  Styles::plain().header(anstyle::Style::new().bold()).literal(
-    anstyle::Style::new()
-      .bold()
-      .fg_color(Some(anstyle::Color::Ansi(anstyle::AnsiColor::Yellow))),
-  )
+  Styles::plain()
+    .header(anstyle::Style::new().bold())
+    .literal(
+      anstyle::Style::new()
+        .bold()
+        .fg_color(Some(anstyle::Color::Ansi(anstyle::AnsiColor::Yellow))),
+    )
 }
 
 /// Print `text` to stdout through an `anstream` auto-detecting stream.
@@ -171,8 +173,7 @@ mod tests {
       .subcommand(clap::Command::new("alpha").about("First command"))
       .subcommand(clap::Command::new("beta").about("Second command"));
 
-    let groups: &[(&str, &[&str])] =
-      &[("My Group", &["alpha", "beta"])];
+    let groups: &[(&str, &[&str])] = &[("My Group", &["alpha", "beta"])];
 
     let rendered = grouped_help(&mut cmd, groups);
 

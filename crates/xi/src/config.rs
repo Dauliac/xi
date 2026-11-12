@@ -12,7 +12,7 @@ use color_eyre::{
   eyre::{Context, bail},
 };
 use toml_edit::DocumentMut;
-use tracing::debug;
+use tracing::{debug, warn};
 
 /// Maximum `!include`/`!include_try` nesting depth before erroring out.
 ///
@@ -181,14 +181,72 @@ pub struct CacheConfig {
 }
 
 impl ConfigStore {
-  /// Load xi configuration from the default path.
+  /// Load xi configuration from the full cascade, not just one file:
+  /// system `/etc/xi/config.toml`, the user's XDG config, this
+  /// project's `xi.toml`/`.xi.toml` and `.xi.local.toml` (at the
+  /// flake root discovered from cwd), and finally `XI_CONFIG`/
+  /// `--config` - each rung merged over the previous via the same
+  /// `!include`-capable merge [`Self::load_from`] already uses
+  /// internally, ascending precedence, later wins per key. See
+  /// [`cascade_sources`] for the exact order and rationale.
+  ///
+  /// [`Self::save`] still writes to [`default_config_path`] (the
+  /// `XI_CONFIG`-or-XDG rung) regardless of which other rungs
+  /// contributed to this read: a `xi config set` silently landing in
+  /// a Nix-managed `/etc` file or a git-tracked project file would be
+  /// a surprise, not a convenience.
   ///
   /// # Errors
   ///
-  /// Returns an error when the default path cannot be determined, the file
-  /// cannot be read, or the TOML document is malformed.
+  /// Returns an error when the default path cannot be determined, or
+  /// a present rung cannot be parsed. A missing rung is not an error,
+  /// same contract as [`Self::load_from`]. A rung that exists but
+  /// this user cannot read is warned about and skipped, so one
+  /// root-only file cannot silently cost the operator every setting
+  /// in the readable ones.
   pub fn load_default() -> Result<Self> {
-    Self::load_from(default_config_path()?)
+    let write_path = default_config_path()?;
+    let project_dir = xi_core::override_input::discover_flake_dir(
+      &xi_core::util::original_or_current_dir(),
+    );
+
+    let mut merged = DocumentMut::new();
+    for path in cascade_sources(project_dir.as_deref()) {
+      let raw = match fs::read_to_string(&path) {
+        Ok(raw) => raw,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => continue,
+        // A rung this user cannot read must not take the readable
+        // rungs down with it. Returning here used to discard the
+        // WHOLE cascade, and every caller logs that failure at debug
+        // or swallows it outright, so a root-only /etc/xi/config.toml
+        // silently left the operator with no cache targets at all and
+        // a build that pushed nowhere.
+        Err(err) if err.kind() == io::ErrorKind::PermissionDenied => {
+          warn!(
+            "skipping unreadable config {}: {err}. xi runs unprivileged here, \
+             so a root-only config is invisible to it. Either make the file \
+             readable by this user (only safe if it holds no inline secrets) \
+             or keep the secrets in separate files it references, via \
+             push-url-file or [cache.<name>.credentials].",
+            path.display()
+          );
+          continue;
+        },
+        Err(err) => {
+          return Err(err)
+            .with_context(|| format!("failed to read {}", path.display()));
+        },
+      };
+      let mut seen = HashSet::new();
+      seen.insert(canonical_or_self(&path));
+      let doc = parse_with_includes(&path, &raw, 0, &mut seen)?;
+      merge_table_into(merged.as_table_mut(), doc.as_table());
+    }
+
+    Ok(Self {
+      path:     write_path,
+      document: merged,
+    })
   }
 
   /// Load xi configuration from a specific path.
@@ -907,6 +965,74 @@ fn non_empty_var(name: &str) -> Option<std::ffi::OsString> {
   env::var_os(name).filter(|value| !value.is_empty())
 }
 
+/// The user's XDG config path, deliberately ignoring `XI_CONFIG`:
+/// that env var (and `--config`, which sets it) is its own,
+/// higher-precedence cascade rung below, not a way to relocate this
+/// one. Kept separate from [`default_config_path`] (which *does*
+/// fold `XI_CONFIG` in, for callers that want "the one file to read
+/// or write", not the full cascade) so [`cascade_sources`] can rank
+/// the two independently.
+fn xdg_config_path() -> Option<PathBuf> {
+  if let Some(config_home) = non_empty_var("XDG_CONFIG_HOME") {
+    return Some(PathBuf::from(config_home).join("xi").join(CONFIG_FILE));
+  }
+  if let Some(home) = non_empty_var("HOME") {
+    return Some(
+      PathBuf::from(home)
+        .join(".config")
+        .join("xi")
+        .join(CONFIG_FILE),
+    );
+  }
+  None
+}
+
+/// Every candidate source for [`ConfigStore::load_default`]'s
+/// cascade, in ascending precedence (a later entry's keys win on
+/// merge):
+///
+/// 1. System: `/etc/xi/config.toml` - a NixOS/system-manager-written machine
+///    default, lowest rank so anything below can override it.
+/// 2. User: `$XDG_CONFIG_HOME/xi/config.toml` (falling back to
+///    `~/.config/xi/config.toml`) - the operator's own machine-wide preference.
+/// 3. Project: `xi.toml`/`.xi.toml` (first found; they do not merge with each
+///    other) then `.xi.local.toml`, at `project_dir` - a repo's own policy,
+///    then its gitignored local override.
+/// 4. `XI_CONFIG`/`--config` - the explicit, highest-precedence escape hatch,
+///    same env var either way (see `lib.rs`'s re-export of `--config` into it).
+///
+/// Only paths that exist are returned; a missing rung contributes
+/// nothing rather than erroring, matching [`Self::load_from`]'s own
+/// "missing is empty" contract per rung.
+fn cascade_sources(project_dir: Option<&Path>) -> Vec<PathBuf> {
+  let mut sources = vec![PathBuf::from("/etc/xi").join(CONFIG_FILE)];
+
+  if let Some(xdg) = xdg_config_path() {
+    sources.push(xdg);
+  }
+
+  if let Some(dir) = project_dir {
+    for name in ["xi.toml", ".xi.toml"] {
+      let candidate = dir.join(name);
+      if candidate.is_file() {
+        sources.push(candidate);
+        break;
+      }
+    }
+    let local = dir.join(".xi.local.toml");
+    if local.is_file() {
+      sources.push(local);
+    }
+  }
+
+  if let Some(explicit) = non_empty_var(CONFIG_ENV) {
+    sources.push(PathBuf::from(explicit));
+  }
+
+  sources.retain(|p| p.is_file());
+  sources
+}
+
 fn write_private(path: &Path, contents: &[u8]) -> Result<()> {
   if let Some(parent) = path.parent() {
     create_config_dir(parent)?;
@@ -989,6 +1115,111 @@ mod tests {
         }
       }
     }
+  }
+
+  #[test]
+  #[serial]
+  fn cascade_sources_orders_user_then_project_rungs() -> Result<()> {
+    let home_dir = tempdir()?;
+    let xdg_config = home_dir.path().join(".config");
+    fs::create_dir_all(xdg_config.join("xi"))?;
+    let user_config = xdg_config.join("xi").join("config.toml");
+    fs::write(&user_config, "[cache]\n")?;
+
+    let project_dir = tempdir()?;
+    let project_file = project_dir.path().join(".xi.toml");
+    fs::write(&project_file, "[build]\n")?;
+    let local_file = project_dir.path().join(".xi.local.toml");
+    fs::write(&local_file, "[build]\n")?;
+
+    let _xdg_guard = EnvGuard::set("XDG_CONFIG_HOME", &xdg_config);
+    let _home_guard = EnvGuard::set("HOME", home_dir.path());
+    let _config_guard = EnvGuard::remove("XI_CONFIG");
+
+    let sources = super::cascade_sources(Some(project_dir.path()));
+    let non_system: Vec<_> = sources
+      .iter()
+      .filter(|p| !p.starts_with("/etc/xi"))
+      .cloned()
+      .collect();
+
+    assert_eq!(
+      non_system,
+      vec![user_config, project_file, local_file],
+      "user XDG config must rank below project files, .xi.toml below \
+       .xi.local.toml"
+    );
+    Ok(())
+  }
+
+  /// A root-only `/etc/xi/config.toml` is the real-world shape of
+  /// this: the rung exists, this user cannot read it, and before the
+  /// fix that discarded every readable rung too, silently, leaving a
+  /// build with no cache targets and no explanation.
+  #[test]
+  #[serial]
+  fn an_unreadable_rung_is_skipped_rather_than_voiding_the_cascade()
+  -> Result<()> {
+    let home_dir = tempdir()?;
+    let xdg_config = home_dir.path().join(".config");
+    fs::create_dir_all(xdg_config.join("xi"))?;
+    let unreadable = xdg_config.join("xi").join("config.toml");
+    fs::write(
+      &unreadable,
+      "[cache.unreadable]\npush_url = \"file:///a\"\n",
+    )?;
+    fs::set_permissions(&unreadable, fs::Permissions::from_mode(0o000))?;
+
+    let readable_dir = tempdir()?;
+    let readable = readable_dir.path().join("readable.toml");
+    fs::write(&readable, "[cache.readable]\npush_url = \"file:///b\"\n")?;
+
+    let _xdg_guard = EnvGuard::set("XDG_CONFIG_HOME", &xdg_config);
+    let _home_guard = EnvGuard::set("HOME", home_dir.path());
+    let _config_guard = EnvGuard::set("XI_CONFIG", &readable);
+
+    let store = ConfigStore::load_default()?;
+    let config = store.config()?;
+    let names: Vec<&str> = config
+      .cache
+      .targets
+      .iter()
+      .map(|target| target.name.as_str())
+      .collect();
+
+    // Restore the mode so the tempdir can clean itself up.
+    fs::set_permissions(&unreadable, fs::Permissions::from_mode(0o600))?;
+
+    // Not an equality check: the machine running this may have a real
+    // /etc/xi/config.toml contributing its own targets, and that rung
+    // is exactly the one this behaviour exists to tolerate.
+    assert!(
+      names.contains(&"readable"),
+      "the readable rung must survive an unreadable one, got {names:?}"
+    );
+    assert!(
+      !names.contains(&"unreadable"),
+      "the unreadable rung cannot contribute targets, got {names:?}"
+    );
+    Ok(())
+  }
+
+  #[test]
+  #[serial]
+  fn cascade_sources_ranks_xi_config_above_every_other_rung() -> Result<()> {
+    let dir = tempdir()?;
+    let explicit = dir.path().join("explicit.toml");
+    fs::write(&explicit, "[cache]\n")?;
+
+    let _config_guard = EnvGuard::set("XI_CONFIG", &explicit);
+
+    let sources = super::cascade_sources(Some(dir.path()));
+    assert_eq!(
+      sources.last(),
+      Some(&explicit),
+      "XI_CONFIG/--config must outrank system, user, and project rungs"
+    );
+    Ok(())
   }
 
   #[test]

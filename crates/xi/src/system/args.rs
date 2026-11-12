@@ -15,9 +15,13 @@ use xi_core::{
   update::UpdateArgs,
 };
 
-/// system-manager functionality
+/// system-manager builds, sources, status, and uninstall
 ///
-/// Manages non-NixOS Linux systems using system-manager
+/// Manages non-NixOS Linux systems using system-manager. What `xi
+/// deploy` does not cover for this scope: building without activating,
+/// inspecting this scope's sources and deployment status, and reversing
+/// a prior bootstrap. Activation itself lives on `xi deploy --mechanism
+/// system-manager`.
 #[derive(Debug, Args)]
 pub struct SystemArgs {
   #[command(subcommand)]
@@ -48,17 +52,20 @@ impl SystemArgs {
 
 #[derive(Debug, Subcommand)]
 pub enum SystemSubcommand {
-  /// Build and activate a system-manager configuration
+  /// Build and activate a system-manager configuration. Not a CLI
+  /// subcommand: `xi deploy`'s dispatch target for the system-manager
+  /// mechanism.
   ///
-  /// Removed from the CLI (xi-fxgx.5.4, past the deprecation window
-  /// xi-fxgx.5.2 opened): `xi system switch` no longer parses, since no
-  /// variant is named `switch` anymore - renamed rather than deleted
-  /// because `xi deploy`'s internal dispatch
-  /// (`crates/xi/src/deploy.rs::system_args`) still constructs this
-  /// exact variant and calls `.run()` on it directly in Rust, bypassing
-  /// CLI parsing entirely. Deleting the variant outright would break
-  /// that.
-  #[command(hide = true, name = "__deploy_internal_switch")]
+  /// `xi system switch` was replaced by `xi deploy --mechanism
+  /// system-manager` and has no CLI spelling at all -
+  /// `#[command(skip)]` keeps this variant out of clap's subcommand list
+  /// *and* out of its parser, so there is no hidden back door that
+  /// activates a configuration. The variant itself stays because `xi
+  /// deploy`'s internal dispatch
+  /// (`crates/xi/src/deploy.rs::system_args`) constructs it and calls
+  /// `.run()` on it directly in Rust, never through CLI parsing.
+  /// Deleting it outright would break that.
+  #[command(skip)]
   Switch(SystemRebuildArgs),
   /// Build a system-manager configuration
   Build(SystemRebuildArgs),

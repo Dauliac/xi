@@ -129,10 +129,27 @@ in
     # a member of `xi-status` by default; an operator can extend
     # `users.groups.xi-status.members` for anyone else who should be able
     # to run these without sudo.
+    # The control socket gets its own directory one level down, and that
+    # directory is group-read-only (0750) rather than group-write.
+    # Write permission on a directory governs unlink and create, so a
+    # socket sitting directly in the group-writable state dir could be
+    # deleted and replaced by any `xi-status` member, who would then
+    # receive whatever an operator believed it was sending to the
+    # daemon. Group members still need to *reach* the socket (`xi push`
+    # pauses the tick loop through it), hence 0750 and not 0700. The
+    # daemon applies the same mode itself at startup; declaring it here
+    # means the directory is already correct before anything starts, and
+    # stays correct if the daemon never runs.
     systemd.tmpfiles.rules = [
       "d /var/lib/xi 0750 root xi-status -"
       "d /var/lib/xi/sources 0750 root xi-status -"
       "d /var/lib/xi/state 0770 root xi-status -"
+      "d /var/lib/xi/state/control 0750 root xi-status -"
+      # Remove the pre-move socket if an older xi left one behind: it
+      # answers nobody now, but it sits in the group-writable parent
+      # where a member could bind their own in its place and catch a
+      # not-yet-upgraded client's traffic.
+      "r /var/lib/xi/state/control.sock"
     ];
 
     users.groups.xi-status.members = lib.attrNames hmUsers;

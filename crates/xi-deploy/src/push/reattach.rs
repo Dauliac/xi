@@ -726,6 +726,7 @@ mod tests {
   fn a_still_active_unit_is_running() {
     let transport = ScriptedTransport(Outcome::ok(
       "ActiveState=active\nSubState=running\nExecMainStatus=0\nExecMainCode=0\\
+       \
        n",
     ));
     assert_eq!(

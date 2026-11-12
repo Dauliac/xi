@@ -74,6 +74,21 @@ pub struct VmBuildArgs {
   /// Build `vmWithBootLoader` instead of the plain `vm`
   #[arg(long, short = 'B')]
   pub with_bootloader: bool,
+
+  #[command(flatten)]
+  pub cache: xi_core::args::CacheArgs,
+}
+
+impl xi_core::args::HasCacheArgs for VmArgs {
+  /// Only `xi vm build` has anything to push - `list`/`check`/`start`/
+  /// `stop`/`connect`/`status` either build transiently (check) or
+  /// don't build at all.
+  fn cache_args_mut(&mut self) -> Option<&mut xi_core::args::CacheArgs> {
+    match &mut self.subcommand {
+      VmSubcommand::Build(args) => Some(&mut args.cache),
+      _ => None,
+    }
+  }
 }
 
 #[derive(Debug, Args)]

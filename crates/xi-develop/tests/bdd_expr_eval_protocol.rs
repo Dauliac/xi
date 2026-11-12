@@ -90,6 +90,7 @@ impl RealDaemon {
       Vec::new(),
       xi_core::cache_queue::QueueConfig::default(),
       EvalCacheMode::Lock,
+      Vec::new(),
     ));
 
     let (ready_tx, ready_rx) = channel::<()>();

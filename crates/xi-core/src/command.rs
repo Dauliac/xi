@@ -793,6 +793,33 @@ impl Command {
   pub fn self_elevate_cmd(
     strategy: ElevationStrategy,
   ) -> Result<std::process::Command> {
+    let args: Vec<String> = env::args().skip(1).collect();
+    Self::self_elevate_cmd_with_args(strategy, args)
+  }
+
+  /// Like [`Self::self_elevate_cmd`], but re-executes with `args`
+  /// instead of the current process's own argv.
+  ///
+  /// For a caller that has decided, in-process, on a *different*
+  /// invocation to re-run as root than the one the user actually
+  /// typed - e.g. `xi deploy`'s bootstrap-adopt turning a bare `xi
+  /// deploy` into an explicit `xi deploy --adopt <cwd>` once the
+  /// operator confirms it - where [`Self::self_elevate_cmd`]'s own
+  /// `env::args()` would still be the bare invocation, silently
+  /// discarding that decision across the re-exec.
+  ///
+  /// # Errors
+  ///
+  /// Returns an error if the current executable path cannot be determined or
+  /// sudo command cannot be built.
+  pub fn self_elevate_cmd_with_args<I, S>(
+    strategy: ElevationStrategy,
+    args: I,
+  ) -> Result<std::process::Command>
+  where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+  {
     // Get the current executable path
     let current_exe =
       env::current_exe().context("Failed to get current executable path")?;
@@ -810,8 +837,7 @@ impl Command {
 
     // Add the target executable and arguments
     sudo_parts.push(current_exe.to_string_lossy().to_string());
-    let args: Vec<String> = env::args().skip(1).collect();
-    sudo_parts.extend(args);
+    sudo_parts.extend(args.into_iter().map(|a| a.as_ref().to_string()));
 
     let mut std_cmd = std::process::Command::new(&sudo_parts[0]);
     if sudo_parts.len() > 1 {
@@ -1025,7 +1051,10 @@ impl Command {
     let mut cmd = Exec::cmd(&spec.program_path);
 
     if spec.program_kind.supports_askpass()
-      && !matches!(first.elevate.as_ref(), Some(ElevationStrategy::Passwordless))
+      && !matches!(
+        first.elevate.as_ref(),
+        Some(ElevationStrategy::Passwordless)
+      )
       && let Ok(askpass) = env::var("XI_SUDO_ASKPASS")
     {
       cmd = cmd.env("SUDO_ASKPASS", askpass);
@@ -1035,6 +1064,32 @@ impl Command {
       cmd = cmd.arg(arg);
     }
     Ok(cmd.arg("sh").arg("-c").arg(&script))
+  }
+
+  /// [`Build::run_elevated`]'s nom path: the sudo/doas/pkexec-wrapped
+  /// argv's output (merged stdout+stderr, since nix logs progress to
+  /// stderr) feeds `nom --json` instead of streaming to the terminal
+  /// directly, mirroring [`Build::run`]'s own unelevated nom pipeline.
+  ///
+  /// # Errors
+  ///
+  /// Returns an error if the elevation program cannot be resolved, the
+  /// pipeline fails to start, or the underlying nix build (the
+  /// pipeline's first process) exits non-zero.
+  fn run_elevated_nom(&self) -> Result<()> {
+    if let Some(m) = &self.message {
+      info!("{m}");
+    }
+
+    let cmd = self.build_sudo_cmd()?.arg(&self.command).args(&self.args);
+
+    let run = nix_build_log::run_with_nom(cmd)?;
+
+    if !run.status.success() {
+      bail!(ExitError(run.status));
+    }
+
+    Ok(())
   }
 
   /// Run several related local commands that each need the same
@@ -1192,12 +1247,12 @@ impl Build {
   /// check), which an unprivileged build hits before it ever gets to
   /// evaluate anything.
   ///
-  /// When set, [`Self::run`] does not run `nix build` (optionally
-  /// piped through `nom`) directly - it delegates to [`Command`]'s own
-  /// elevation machinery instead, which has no concept of the `nom`
-  /// pipeline. [`Self::nom`] is therefore ignored once this is set;
-  /// an elevated build's output is nix's own plain, streamed build
-  /// log, not nix-output-monitor's formatting.
+  /// When set, [`Self::run`] does not run `nix build` directly - it
+  /// delegates to [`Command`]'s own elevation machinery instead, so
+  /// the sudo/doas/pkexec prompt actually happens. [`Self::nom`]
+  /// still applies: [`Command::run_elevated_nom`] pipes the
+  /// sudo-wrapped argv's output through `nom` the same way
+  /// [`Self::run`]'s own unelevated pipeline does.
   #[must_use]
   pub fn elevate(mut self, elevate: Option<ElevationStrategy>) -> Self {
     self.elevate = elevate;
@@ -1262,34 +1317,14 @@ impl Build {
       .to_exec();
 
     if self.nom {
-      let pipeline = {
-        base_command
-          .args(["--log-format", "internal-json", "--verbose"])
-          .stderr(Redirection::Merge)
-          .stdout(Redirection::Pipe)
-          | Exec::cmd("nom").args(["--json"])
-      }
-      .stdout(Redirection::None);
-      debug!(?pipeline);
+      // `nix-build-log` owns the pipeline, including the rule this
+      // call site used to implement by hand: the status that matters
+      // is nix's, never the renderer's, because nom succeeds even
+      // when the build it is drawing failed.
+      let run = nix_build_log::run_with_nom(base_command)?;
 
-      // Use `popen()` to get access to individual processes so we can check
-      // Nix's exit status, not nom's. The pipeline's `join()` only returns
-      // the exit status of the last command (nom), which always succeeds
-      // even when Nix fails.
-      let job = pipeline.start()?;
-
-      // Wait for all processes to finish
-      for proc in &job.processes {
-        proc.wait()?;
-      }
-
-      // Check the exit status of the FIRST process (nix build)
-      // This is the one that matters. If Nix fails, we should fail as well
-      if let Some(nix_proc) = job.processes.first() {
-        let exit_status = nix_proc.wait()?;
-        if !exit_status.success() {
-          bail!(ExitError(exit_status));
-        }
+      if !run.status.success() {
+        bail!(ExitError(run.status));
       }
     } else {
       let cmd = base_command
@@ -1310,10 +1345,11 @@ impl Build {
 
   /// [`Self::run`]'s elevated path: the same `nix build` invocation
   /// [`NixCommand`] would have produced unelevated, run through
-  /// [`Command`]'s own elevation machinery instead of `Build`'s own
-  /// `nom`-aware pipeline. `into_parts` is what keeps the two paths
+  /// [`Command`]'s own elevation machinery so the sudo/doas/pkexec
+  /// prompt actually happens. `into_parts` is what keeps the two paths
   /// from drifting apart: same binary, same argv, same env, decided in
-  /// exactly one place ([`NixCommand`] itself).
+  /// exactly one place ([`NixCommand`] itself). [`Self::nom`] picks
+  /// which of [`Command`]'s own run methods formats the output.
   fn run_elevated(&self, strategy: ElevationStrategy) -> Result<()> {
     let installable_args = self.installable.to_args();
     let (binary, args, env) = NixCommand::new(CommandKind::Build)
@@ -1327,12 +1363,13 @@ impl Build {
       .elevate(Some(strategy))
       .with_required_env();
     for (key, value) in env {
-      cmd = cmd.set_env(
-        key.to_string_lossy().into_owned(),
-        value.to_string_lossy().into_owned(),
-      );
+      cmd = cmd.set_env(key.to_string_lossy(), value.to_string_lossy());
     }
-    cmd.run()
+
+    if self.nom {
+      return cmd.run_elevated_nom();
+    }
+    cmd.show_output(true).run()
   }
 }
 
@@ -1817,7 +1854,10 @@ mod tests {
 
     // Exactly one sudo invocation...
     assert_eq!(
-      cmdline.split_whitespace().filter(|t| t.ends_with("sudo")).count(),
+      cmdline
+        .split_whitespace()
+        .filter(|t| t.ends_with("sudo"))
+        .count(),
       1
     );
     // ...wrapping a single script that chains both steps with `&&`.
@@ -1842,7 +1882,10 @@ mod tests {
   fn test_run_elevated_batch_without_elevation_runs_each_step() {
     // No elevation set: run_elevated_batch must not require (or
     // resolve) an elevation program at all.
-    let steps = [Command::new("true").dry(true), Command::new("true").dry(true)];
+    let steps = [
+      Command::new("true").dry(true),
+      Command::new("true").dry(true),
+    ];
     Command::run_elevated_batch(&steps)
       .expect("unelevated batch should just run each step");
   }

@@ -18,6 +18,7 @@ humantime.workspace     = true
 indicatif.workspace     = true
 inquire.workspace       = true
 nix.workspace           = true
+nix-build-log.workspace = true
 nix-command.workspace   = true
 regex.workspace         = true
 reqwest.workspace       = true
@@ -33,6 +34,7 @@ subprocess.workspace    = true
 thiserror.workspace     = true
 toml_edit.workspace     = true
 tracing.workspace       = true
+url.workspace           = true
 which.workspace         = true
 yansi.workspace         = true
 

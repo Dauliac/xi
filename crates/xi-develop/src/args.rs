@@ -177,6 +177,39 @@ pub struct DaemonStartArgs {
   /// Eval cache mode: none, lock (default), inputs
   #[arg(long, default_value = "lock", env = "XI_EVAL_CACHE")]
   pub eval_cache:    String,
+
+  /// The daemon's OWN cache targets, filled from the daemon process's
+  /// own `config.toml` read at startup by `apply_cache_config`.
+  ///
+  /// This is an authorization list, not a client's wish: a
+  /// `CachePush` request names one of these, and a name that is not
+  /// here cannot be reached. Deliberately not handed over by whoever
+  /// spawns the daemon, because a target carries URLs and key paths
+  /// and a command line is world-readable.
+  #[command(flatten)]
+  pub cache: xi_core::args::CacheArgs,
+}
+
+impl DaemonStartArgs {
+  /// The cache args this daemon's own config was applied to.
+  pub const fn cache_args_mut(&mut self) -> &mut xi_core::args::CacheArgs {
+    &mut self.cache
+  }
+}
+
+impl DevelopArgs {
+  /// Reach the daemon's cache args so xi's config cascade fills them
+  /// before `run_daemon` hands them to the server.
+  pub const fn cache_args_mut(
+    &mut self,
+  ) -> Option<&mut xi_core::args::CacheArgs> {
+    match self.action {
+      Some(DevelopAction::Daemon(DaemonArgs {
+        action: DaemonAction::Start(ref mut start),
+      })) => Some(start.cache_args_mut()),
+      _ => None,
+    }
+  }
 }
 
 #[derive(Args, Debug)]

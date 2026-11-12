@@ -9,22 +9,23 @@ rust-version = "1.95.0"
 version      = "4.5.0"
 
 [workspace.dependencies]
-nix-command = { path = "crates/nix-command", version = "0.2.3" }
-xi          = { path = "crates/xi", version = "4.5.0" }
-xi-agent    = { path = "crates/xi-agent", version = "4.5.0" }
-xi-auth     = { path = "crates/xi-auth", version = "4.5.0" }
-xi-core     = { path = "crates/xi-core", version = "4.5.0" }
-xi-darwin   = { path = "crates/xi-darwin", version = "4.5.0" }
-xi-deploy   = { path = "crates/xi-deploy", version = "4.5.0" }
-xi-develop  = { path = "crates/xi-develop", version = "4.5.0" }
-xi-diff     = { path = "crates/xi-diff", version = "4.5.0" }
-xi-flake    = { path = "crates/xi-flake", version = "4.5.0" }
-xi-home     = { path = "crates/xi-home", version = "4.5.0" }
-xi-nixos    = { path = "crates/xi-nixos", version = "4.5.0" }
-xi-remote   = { path = "crates/xi-remote", version = "4.5.0" }
-xi-repl     = { path = "crates/xi-repl", version = "4.5.0" }
-xi-search   = { path = "crates/xi-search", version = "4.5.0" }
-xi-vm       = { path = "crates/xi-vm", version = "4.5.0" }
+nix-build-log = { path = "crates/nix-build-log", version = "0.1.0" }
+nix-command   = { path = "crates/nix-command", version = "0.2.3" }
+xi            = { path = "crates/xi", version = "4.5.0" }
+xi-agent      = { path = "crates/xi-agent", version = "4.5.0" }
+xi-auth       = { path = "crates/xi-auth", version = "4.5.0" }
+xi-core       = { path = "crates/xi-core", version = "4.5.0" }
+xi-darwin     = { path = "crates/xi-darwin", version = "4.5.0" }
+xi-deploy     = { path = "crates/xi-deploy", version = "4.5.0" }
+xi-develop    = { path = "crates/xi-develop", version = "4.5.0" }
+xi-diff       = { path = "crates/xi-diff", version = "4.5.0" }
+xi-flake      = { path = "crates/xi-flake", version = "4.5.0" }
+xi-home       = { path = "crates/xi-home", version = "4.5.0" }
+xi-nixos      = { path = "crates/xi-nixos", version = "4.5.0" }
+xi-remote     = { path = "crates/xi-remote", version = "4.5.0" }
+xi-repl       = { path = "crates/xi-repl", version = "4.5.0" }
+xi-search     = { path = "crates/xi-search", version = "4.5.0" }
+xi-vm         = { path = "crates/xi-vm", version = "4.5.0" }
 
 xi-sources-daemon        = { path = "crates/xi-sources-daemon", version = "4.5.0" }
 xi-sources-observability = { path = "crates/xi-sources-observability", version = "4.5.0" }
@@ -61,6 +62,7 @@ nix = { default-features = false, features = [
   "hostname",
   "process",
   "signal",
+  "socket",
   "user",
 ], version = "0.31.1" }
 proptest = "1.9.0"
@@ -76,7 +78,7 @@ reqwest = { default-features = false, features = [
 # for it. Not yet consumed - reserved for Phase 2 (xi-repl syntax
 # highlighting, openspec/changes/xi-repl tasks.md task 6.1).
 rnix-parser = { package = "rnix", version = "0.15.1" }
-roff = "1.0.0"
+roff        = "1.0.0"
 # Held at 0.40 to match the libsqlite3-sys that `dix` (via xi-develop) already
 # pulls in. libsqlite3-sys declares `links = "sqlite3"`, so two majors in one
 # graph is a hard resolver error, not a duplicate-dependency warning.
@@ -100,6 +102,7 @@ thiserror            = "2.0.17"
 toml_edit            = "0.25.12"
 tracing              = "0.1.41"
 tracing-subscriber   = { features = [ "env-filter", "registry", "std" ], version = "0.3.20" }
+url                  = "2.5.8"
 urlencoding          = "2.1.3"
 walkdir              = "2.5.0"
 which                = "8.0.0"

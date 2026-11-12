@@ -77,10 +77,17 @@ fn resolve_context_at(
       })
       .collect::<Vec<_>>()
       .join("\n");
+    // Names `xi deploy`, not the `xi push` verb this module is still
+    // called `push` after: `push` has no CLI spelling any more. This is
+    // the error an operator sees when they run `xi deploy` on a machine
+    // that has adopted nothing, so it has to name a command that parses,
+    // and the adoption flags are what actually get them out of it.
     bail!(
-      "no sources configured for the {scope} scope; `xi push` deploys from \
-       the sources model, so there is nothing to push yet. Configure one \
-       of:\n{hints}"
+      "no sources configured for the {scope} scope; `xi deploy` activates \
+       from the sources model, so there is nothing to deploy yet. Adopt a \
+       config repo with `xi deploy --scope {} --adopt <url-or-path>`, or \
+       configure one of:\n{hints}",
+      scope.as_str()
     );
   }
 

@@ -1648,6 +1648,19 @@ dependencies = [
  "cfg-if",
  "cfg_aliases",
  "libc",
+ "memoffset",
+]
+
+[[package]]
+name = "nix-build-log"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "subprocess",
+ "tempfile",
+ "thiserror 2.0.19",
+ "tracing",
 ]
 
 [[package]]
@@ -3738,6 +3751,7 @@ dependencies = [
  "indicatif",
  "inquire",
  "nix",
+ "nix-build-log",
  "nix-command",
  "proptest",
  "regex",
@@ -3757,6 +3771,7 @@ dependencies = [
  "thiserror 2.0.19",
  "toml_edit",
  "tracing",
+ "url",
  "which",
  "yansi",
 ]
@@ -3812,6 +3827,7 @@ dependencies = [
  "git2",
  "libc",
  "nix",
+ "nix-build-log",
  "nix-command",
  "notify",
  "serde",
@@ -3849,6 +3865,7 @@ dependencies = [
  "color-eyre",
  "glob",
  "indicatif",
+ "nix-build-log",
  "nix-command",
  "serde",
  "serde_json",
@@ -3903,6 +3920,7 @@ dependencies = [
  "color-eyre",
  "dix",
  "inquire",
+ "nix-build-log",
  "nix-command",
  "proptest",
  "secrecy",

@@ -87,16 +87,12 @@ pub fn shutdown(socket_path: &Path) -> Result<()> {
 pub fn cache_push(
   socket_path: &Path,
   store_path: &str,
-  cache_url: &str,
-  push_command: &[String],
-  sign_key: Option<&str>,
+  target: &str,
 ) -> Result<bool> {
   let stream = connect(socket_path)?;
   let request = DaemonRequest::CachePush(CachePushRequest {
-    store_path:   store_path.to_string(),
-    cache_url:    cache_url.to_string(),
-    push_command: push_command.to_vec(),
-    sign_key:     sign_key.map(String::from),
+    store_path: store_path.to_string(),
+    target:     target.to_string(),
   });
   match call(&stream, &request)? {
     DaemonResponse::CachePush(resp) => Ok(resp.accepted),

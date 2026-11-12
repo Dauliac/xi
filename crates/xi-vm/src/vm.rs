@@ -159,6 +159,11 @@ fn run_build(
       },
     };
     println!("{}", path.display());
+
+    if xi_core::cache::is_push_configured(&args.cache) {
+      let push_result = xi_core::cache::push_to_cache(&args.cache, &path);
+      xi_core::cache::enforce_required(&push_result)?;
+    }
   }
   Ok(())
 }
@@ -205,7 +210,7 @@ fn run_check(
               .as_deref()
               .map(|d| format!("\n  {}", style::dim(d)))
               .unwrap_or_default()
-          )
+          );
         },
       }
     }

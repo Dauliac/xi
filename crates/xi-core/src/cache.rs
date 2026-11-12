@@ -3,7 +3,7 @@ use std::{
   path::{Path, PathBuf},
   process::Stdio,
   sync::mpsc,
-  time::UNIX_EPOCH,
+  time::{Duration, Instant, UNIX_EPOCH},
 };
 
 use color_eyre::{Result, eyre::Context};
@@ -269,9 +269,10 @@ where
 /// Returns an error if the push fails.
 pub fn push_single_target(target: &CacheTarget, out_path: &Path) -> Result<()> {
   if !target.push_command.is_empty() {
-    push_via_command(&target.push_command, out_path)
+    push_via_command(&target.name, &target.push_command, out_path)
   } else if let Some(url) = target.effective_push_url() {
     push_via_nix_copy(
+      &target.name,
       &url,
       target.signing_key.as_deref(),
       target.credentials.as_ref(),
@@ -281,6 +282,7 @@ pub fn push_single_target(target: &CacheTarget, out_path: &Path) -> Result<()> {
     let url = Secret::from_file(Path::new(path))?;
     url.with_secret(|url| {
       push_via_nix_copy(
+        &target.name,
         url,
         target.signing_key.as_deref(),
         target.credentials.as_ref(),
@@ -310,14 +312,7 @@ fn push_to_cache_async(targets: &[CacheTarget], out_path: &Path) {
   let socket_path = daemon_socket_path();
   if socket_path.exists() {
     for target in targets {
-      let cache_url = target.push_url.clone().unwrap_or_default();
-      match send_daemon_cache_push(
-        &socket_path,
-        out_path_str,
-        &cache_url,
-        &target.push_command,
-        target.signing_key.as_deref(),
-      ) {
+      match send_daemon_cache_push(&socket_path, out_path_str, &target.name) {
         Ok(true) => {
           info!("[cache] push '{}' delegated to daemon", target.name);
           continue;
@@ -377,9 +372,7 @@ fn daemon_socket_path() -> std::path::PathBuf {
 fn send_daemon_cache_push(
   socket_path: &Path,
   store_path: &str,
-  cache_url: &str,
-  push_command: &[String],
-  sign_key: Option<&str>,
+  target: &str,
 ) -> Result<bool> {
   use std::{
     io::{Read, Write},
@@ -394,9 +387,7 @@ fn send_daemon_cache_push(
   let request = serde_json::json!({
     "type": "CachePush",
     "store_path": store_path,
-    "cache_url": cache_url,
-    "push_command": push_command,
-    "sign_key": sign_key,
+    "target": target,
   });
 
   let payload = serde_json::to_vec(&request)?;
@@ -688,13 +679,100 @@ fn build_copy_command(
   Ok(cmd)
 }
 
+/// Coerce a plain `http(s)://<endpoint>/<bucket>` URL - the shape an
+/// S3-compatible provider's own dashboard hands an operator, endpoint
+/// host plus bucket path, no Nix-specific syntax - into the writable
+/// `s3://<bucket>?endpoint=<scheme>://<endpoint>&region=...` store URI
+/// `nix copy --to` actually needs. Lets a secret hold that plain
+/// provider URL verbatim instead of requiring it to already be
+/// hand-written in Nix's own query-string dialect.
+///
+/// Returns `None` - nothing to coerce, the caller's existing
+/// scheme-specific handling applies unchanged - when `url` is not
+/// `http(s)://`, fails to parse, or has no path segment to read a
+/// bucket name from. That last case is deliberate, not a missed
+/// shortcut: a bare domain with the bucket baked into DNS routing
+/// instead of the path (a read-only CDN/custom-domain host, exactly
+/// the mistake [`ensure_writable_store_uri`] below exists to catch)
+/// is indistinguishable from a genuine endpoint typo at this layer,
+/// so it is left to fail loudly there rather than silently guessed at.
+fn coerce_https_s3_endpoint(url: &str) -> Option<String> {
+  let parsed = url::Url::parse(url).ok()?;
+  if !matches!(parsed.scheme(), "http" | "https") {
+    return None;
+  }
+
+  let bucket = parsed
+    .path_segments()?
+    .find(|segment| !segment.is_empty())?
+    .to_owned();
+
+  let endpoint = &parsed[..url::Position::AfterPort];
+
+  let mut query = vec![format!("endpoint={endpoint}")];
+  let has_region = parsed.query_pairs().any(|(k, _)| k == "region");
+  if !has_region {
+    query.push("region=auto".to_owned());
+  }
+  query.extend(parsed.query_pairs().map(|(k, v)| format!("{k}={v}")));
+
+  Some(format!("s3://{bucket}?{}", query.join("&")))
+}
+
+/// Nix's own "does not appear to be a binary cache" error (raised by
+/// `nix copy --to` itself, not this function) is cryptic about *why*:
+/// an `http(s)://` binary cache is a valid *pull* source but Nix never
+/// implements the writable side of that protocol. [`coerce_https_s3_endpoint`]
+/// already rescues the common case (a plain endpoint+bucket URL); this
+/// is what still catches the mistake that isn't rescuable - a public
+/// cache *read* endpoint (an R2/S3 bucket's custom domain, a CDN
+/// front, etc. - no bucket-shaped path to coerce from) pasted into a
+/// *push* target. "http(s) is never writable" is unconditionally true
+/// regardless of which the operator meant, so this fails fast with an
+/// actionable message instead of forwarding Nix's own.
+fn ensure_writable_store_uri(url: &str) -> Result<()> {
+  if url.starts_with("http://") || url.starts_with("https://") {
+    color_eyre::eyre::bail!(
+      "push target '{url}' is an http(s) URL, which Nix can only read \
+       from, never push to - `nix copy --to` needs a writable store URI \
+       instead. For an S3-compatible bucket (R2, MinIO, etc.), either \
+       include the bucket as the URL's path (e.g. \
+       `https://<account>.r2.cloudflarestorage.com/<bucket>`, coerced \
+       automatically) or spell it out as `s3://<bucket>?endpoint=\
+       <https-endpoint>&region=auto` yourself - not the bucket's public \
+       read domain. Check what this cache target's `push-url`/\
+       `push-url-file` actually resolves to."
+    );
+  }
+  Ok(())
+}
+
 fn push_via_nix_copy(
+  label: &str,
   url: &str,
   signing_key: Option<&str>,
   credentials: Option<&CacheCredentials>,
   out_path: &Path,
 ) -> Result<()> {
-  info!("[cache] pushing to {}", optimize_store_uri(url));
+  let coerced = coerce_https_s3_endpoint(url);
+  let url = coerced.as_deref().unwrap_or(url);
+  if coerced.is_some() {
+    debug!("[cache] coerced push target to {url}");
+  }
+
+  ensure_writable_store_uri(url)?;
+
+  let optimized = optimize_store_uri(url);
+  // The full URI, query string and all, is what an operator needs when
+  // a push misbehaves - but it is not what they need on every single
+  // successful build, so it goes one level down.
+  debug!("[cache] {label}: push target {optimized}");
+  info!(
+    "[cache] {label}: pushing {} to {}",
+    describe_closure(out_path),
+    display_store_uri(&optimized)
+  );
+  let started = Instant::now();
 
   if let Some(key) = signing_key {
     debug!("[cache] signing store paths with key: {key}");
@@ -721,7 +799,10 @@ fn push_via_nix_copy(
     .wrap_err("Failed to run nix copy")?;
 
   if output.status.success() {
-    info!("[cache] push complete");
+    info!(
+      "[cache] {label}: push complete in {}",
+      format_elapsed(started.elapsed())
+    );
     Ok(())
   } else {
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -731,17 +812,25 @@ fn push_via_nix_copy(
     } else {
       format!("nix copy exited with status {}:\n{stderr}", output.status)
     };
-    warn!("[cache] {msg}");
+    warn!("[cache] {label}: {msg}");
     color_eyre::eyre::bail!("{msg}")
   }
 }
 
-fn push_via_command(push_command: &[String], out_path: &Path) -> Result<()> {
+fn push_via_command(
+  label: &str,
+  push_command: &[String],
+  out_path: &Path,
+) -> Result<()> {
   let Some((cmd, args)) = push_command.split_first() else {
     return Err(color_eyre::eyre::eyre!("push_command is empty"));
   };
 
-  info!("[cache] pushing via {cmd}");
+  info!(
+    "[cache] {label}: pushing {} via {cmd}",
+    describe_closure(out_path)
+  );
+  let started = Instant::now();
 
   let out_path_str = out_path.to_str().ok_or_else(|| {
     color_eyre::eyre::eyre!("Output path contains invalid UTF-8")
@@ -756,7 +845,10 @@ fn push_via_command(push_command: &[String], out_path: &Path) -> Result<()> {
     .wrap_err_with(|| format!("Failed to run push command: {cmd}"))?;
 
   if output.status.success() {
-    info!("[cache] push complete");
+    info!(
+      "[cache] {label}: push complete in {}",
+      format_elapsed(started.elapsed())
+    );
     Ok(())
   } else {
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -766,8 +858,68 @@ fn push_via_command(push_command: &[String], out_path: &Path) -> Result<()> {
     } else {
       format!("{cmd} exited with status {}:\n{stderr}", output.status)
     };
-    warn!("[cache] {msg}");
+    warn!("[cache] {label}: {msg}");
     color_eyre::eyre::bail!("{msg}")
+  }
+}
+
+/// How much work a push is about to be, for the operator-facing log
+/// line: `"1847 paths (4.2 GiB)"`.
+///
+/// `nix copy` uploads the whole closure of `out_path`, not just the
+/// path itself, which is why a one-line "pushing to <url>" reads as
+/// instant and then takes minutes. The count is the closure, not the
+/// upload: nix asks the destination which paths it already has and
+/// skips those, so a repeat push of the same closure moves almost
+/// nothing.
+///
+/// Falls back to `"closure"` when the store cannot be queried, because
+/// a missing metric is never a reason to fail a push.
+fn describe_closure(out_path: &Path) -> String {
+  let Some(path) = out_path.to_str() else {
+    return "closure".to_owned();
+  };
+
+  crate::sources::deployment::closure_stats(path)
+    .map_or_else(|| "closure".to_owned(), format_closure)
+}
+
+/// The rendering half of [`describe_closure`], split out so it is
+/// testable without a store to query.
+fn format_closure(stats: crate::sources::deployment::ClosureStats) -> String {
+  let plural = if stats.path_count == 1 { "" } else { "s" };
+
+  format!("{} path{plural} ({})", stats.path_count, stats.human_size())
+}
+
+/// Short, readable form of a push target: the store URI without the
+/// query string [`optimize_store_uri`] bolts on, plus the endpoint
+/// host when there is one, since that is what tells two S3-compatible
+/// buckets apart.
+fn display_store_uri(url: &str) -> String {
+  let (base, query) = url.split_once('?').unwrap_or((url, ""));
+
+  let endpoint = query
+    .split('&')
+    .find_map(|pair| pair.strip_prefix("endpoint="))
+    .map(|endpoint| {
+      endpoint
+        .split_once("://")
+        .map_or(endpoint, |(_scheme, host)| host)
+        .trim_end_matches('/')
+    });
+
+  endpoint.map_or_else(|| base.to_owned(), |host| format!("{base} ({host})"))
+}
+
+/// Wall-clock time in the units an operator cares about: milliseconds
+/// for a no-op push, whole seconds upwards for a real one.
+fn format_elapsed(elapsed: Duration) -> String {
+  if elapsed < Duration::from_secs(1) {
+    format!("{}ms", elapsed.as_millis())
+  } else {
+    humantime::format_duration(Duration::from_secs(elapsed.as_secs()))
+      .to_string()
   }
 }
 
@@ -966,7 +1118,6 @@ mod push_url_file_tests {
       "expected a Pending-style message, got: {err}"
     );
   }
-
 }
 
 #[cfg(test)]
@@ -1196,7 +1347,151 @@ mod parallel_push_tests {
 #[cfg(test)]
 #[expect(clippy::unwrap_used, reason = "Fine in tests")]
 mod tests {
-  use super::{optimize_store_uri, shell_escape};
+  use std::time::Duration;
+
+  use super::{
+    coerce_https_s3_endpoint,
+    display_store_uri,
+    ensure_writable_store_uri,
+    format_closure,
+    format_elapsed,
+    optimize_store_uri,
+    shell_escape,
+  };
+  use crate::sources::deployment::ClosureStats;
+
+  /// The count is the whole closure `nix copy` walks, which is the
+  /// number that explains why a "pushing to ..." line then takes
+  /// minutes.
+  #[test]
+  fn a_closure_reports_its_path_count_and_size() {
+    assert_eq!(
+      format_closure(ClosureStats {
+        total_size_bytes: 50_122_752,
+        path_count:       8,
+      }),
+      "8 paths (47.8 MiB)"
+    );
+  }
+
+  #[test]
+  fn a_single_path_closure_is_not_pluralised() {
+    assert_eq!(
+      format_closure(ClosureStats {
+        total_size_bytes: 120,
+        path_count:       1,
+      }),
+      "1 path (120.0 B)"
+    );
+  }
+
+  /// The line an operator actually reads on every build names the
+  /// bucket and the endpoint host, not the four query parameters
+  /// `optimize_store_uri` appends.
+  #[test]
+  fn a_push_target_displays_as_bucket_and_endpoint_host() {
+    let uri = optimize_store_uri(
+      "s3://nix-binary-cache?endpoint=https://c8e9c90f954ef2a7a00e5a16c86\
+       cccd2.r2.cloudflarestorage.com&region=auto",
+    );
+
+    assert_eq!(
+      display_store_uri(&uri),
+      "s3://nix-binary-cache \
+       (c8e9c90f954ef2a7a00e5a16c86cccd2.r2.cloudflarestorage.com)"
+    );
+  }
+
+  #[test]
+  fn a_target_without_an_endpoint_displays_as_just_the_store_uri() {
+    assert_eq!(display_store_uri("s3://plain-bucket"), "s3://plain-bucket");
+    assert_eq!(
+      display_store_uri("s3://plain-bucket?compression=zstd"),
+      "s3://plain-bucket"
+    );
+    assert_eq!(
+      display_store_uri("ssh://builder.example.com"),
+      "ssh://builder.example.com"
+    );
+  }
+
+  /// A push that uploaded nothing should not read as "0s".
+  #[test]
+  fn a_sub_second_push_reports_milliseconds() {
+    assert_eq!(format_elapsed(Duration::from_millis(340)), "340ms");
+    assert_eq!(format_elapsed(Duration::from_secs(1)), "1s");
+    assert_eq!(format_elapsed(Duration::from_secs(72)), "1m 12s");
+  }
+
+  #[test]
+  fn coerces_an_r2_style_endpoint_and_bucket_path_to_a_writable_s3_uri() {
+    let result = coerce_https_s3_endpoint(
+      "https://c8e9c90f954ef2a7a00e5a16c86cccd2.r2.cloudflarestorage.com/\
+       nix-binary-cache",
+    )
+    .expect("endpoint with a bucket path must coerce");
+    assert!(
+      result.starts_with("s3://nix-binary-cache?"),
+      "got: {result}"
+    );
+    assert!(
+      result.contains(
+        "endpoint=https://c8e9c90f954ef2a7a00e5a16c86cccd2.r2.\
+         cloudflarestorage.com"
+      ),
+      "got: {result}"
+    );
+    assert!(result.contains("region=auto"), "got: {result}");
+  }
+
+  #[test]
+  fn coercion_preserves_an_explicit_region_instead_of_defaulting() {
+    let result = coerce_https_s3_endpoint(
+      "https://s3.eu-west-3.amazonaws.com/my-bucket?region=eu-west-3",
+    )
+    .expect("endpoint with a bucket path must coerce");
+    assert!(result.contains("region=eu-west-3"), "got: {result}");
+    assert!(!result.contains("region=auto"), "got: {result}");
+  }
+
+  #[test]
+  fn coercion_declines_a_bare_domain_with_no_bucket_path() {
+    assert!(
+      coerce_https_s3_endpoint("https://nix-binary-cache.raylovers.club")
+        .is_none(),
+      "a bare domain has no bucket-shaped path to coerce from - it must still \
+       fail via ensure_writable_store_uri, not be guessed at"
+    );
+  }
+
+  #[test]
+  fn coercion_declines_non_http_schemes() {
+    assert!(coerce_https_s3_endpoint("s3://already-fine").is_none());
+    assert!(coerce_https_s3_endpoint("ssh://server/path").is_none());
+  }
+
+  #[test]
+  fn a_bucket_path_url_passes_ensure_writable_store_uri_once_coerced() {
+    let url = "https://account.r2.cloudflarestorage.com/my-bucket";
+    let coerced = coerce_https_s3_endpoint(url).expect("coerces");
+    ensure_writable_store_uri(&coerced).expect("s3:// is always writable");
+  }
+
+  #[test]
+  fn rejects_http_push_targets_with_an_actionable_message() {
+    let err = ensure_writable_store_uri("https://cache.example.com")
+      .expect_err("http(s) must never be accepted as a push target");
+    let message = format!("{err}");
+    assert!(message.contains("never push to"), "got: {message}");
+    assert!(message.contains("s3://"), "got: {message}");
+  }
+
+  #[test]
+  fn accepts_s3_ssh_and_file_push_targets() {
+    for url in ["s3://bucket", "ssh://server", "file:///tmp/cache"] {
+      ensure_writable_store_uri(url).expect("writable store uri accepted");
+    }
+  }
 
   #[test]
   fn adds_zstd_compression_to_bare_s3_url() {

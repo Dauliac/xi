@@ -158,7 +158,7 @@ pub struct ProjectDoctorConfig {
   /// all ~17 checks uniformly); the group flags and
   /// `require_official_nixpkgs` predate it and stay for backward
   /// compatibility rather than being folded into this map.
-  pub rules: HashMap<String, RuleSetting>,
+  pub rules:                    HashMap<String, RuleSetting>,
 }
 
 /// Consumer flake configuration.
@@ -193,13 +193,12 @@ impl Default for ProjectConsumerConfig {
 // table and a repo-local `[doctor.rules]` table both survive rather than
 // one replacing the other wholesale):
 //
-//   1. global:      sorted *.toml files in the XDG config dir for `xi`
-//                    (same directory `xi::config::default_config_path()`
-//                    resolves to; `$XI_CONFIG` overrides to a single
-//                    explicit file instead of globbing its directory).
-//   2. repo-shared:  ./xi.toml, then ./.xi.toml (first found; both do NOT
-//                    merge with each other -- pick one spelling), then
-//                    every sorted *.toml in ./.config/xi/.
+//   1. global:      sorted *.toml files in the XDG config dir for `xi` (same
+//      directory `xi::config::default_config_path()` resolves to; `$XI_CONFIG`
+//      overrides to a single explicit file instead of globbing its directory).
+//   2. repo-shared:  ./xi.toml, then ./.xi.toml (first found; both do NOT merge
+//      with each other -- pick one spelling), then every sorted *.toml in
+//      ./.config/xi/.
 //   3. repo-local:   ./.xi.local.toml (personal, meant to be gitignored).
 //
 // This loader is deliberately lenient end to end (unparseable or missing
@@ -236,8 +235,19 @@ fn non_empty_env(name: &str) -> Option<String> {
 fn global_config_dir() -> Option<PathBuf> {
   let base = non_empty_env("XDG_CONFIG_HOME")
     .map(PathBuf::from)
-    .or_else(|| non_empty_env("HOME").map(|h| PathBuf::from(h).join(".config")))?;
+    .or_else(|| {
+      non_empty_env("HOME").map(|h| PathBuf::from(h).join(".config"))
+    })?;
   Some(base.join("xi"))
+}
+
+/// Tier 0: system config sources, in merge order - a NixOS/
+/// system-manager-written machine default, lowest rank so every
+/// other tier below can override it. Unlike tier 1, `XI_CONFIG`
+/// never redirects this: it names *the user's* file, not the
+/// system's.
+fn system_config_sources() -> Vec<PathBuf> {
+  glob_toml_files(Path::new("/etc/xi"))
 }
 
 /// Tier 1: global config sources, in merge order.
@@ -245,7 +255,9 @@ fn global_config_sources() -> Vec<PathBuf> {
   if let Some(explicit) = non_empty_env("XI_CONFIG") {
     return vec![PathBuf::from(explicit)];
   }
-  global_config_dir().map(|dir| glob_toml_files(&dir)).unwrap_or_default()
+  global_config_dir()
+    .map(|dir| glob_toml_files(&dir))
+    .unwrap_or_default()
 }
 
 /// The single repo-shared config file, if any: `xi.toml` takes
@@ -280,16 +292,18 @@ fn repo_local_config_source(dir: &Path) -> Option<PathBuf> {
 }
 
 /// Load project config, merging every layer (see the tier helpers above):
-/// global `~/.config/xi` fragments first, then the repo-shared
-/// `xi.toml`/`.xi.toml` and `.config/xi/*.toml` fragments, then the
-/// gitignored `.xi.local.toml` -- later files win. Unreadable or
-/// unparseable files are skipped with a warning, not a hard failure --
+/// system `/etc/xi` fragments first, then global `~/.config/xi`
+/// fragments, then the repo-shared `xi.toml`/`.xi.toml` and
+/// `.config/xi/*.toml` fragments, then the gitignored
+/// `.xi.local.toml` -- later files win. Unreadable or unparseable
+/// files are skipped with a warning, not a hard failure --
 /// consistent with this module's existing leniency.
 pub fn load_project_config(flake_dir: Option<&Path>) -> ProjectConfig {
   let dir = flake_dir.unwrap_or_else(|| Path::new("."));
   let mut config = default_config();
 
-  let mut sources = global_config_sources();
+  let mut sources = system_config_sources();
+  sources.extend(global_config_sources());
   sources.extend(repo_shared_config_sources(dir));
   if let Some(local) = repo_local_config_source(dir) {
     sources.push(local);
@@ -396,7 +410,7 @@ fn apply_project_document(
     // [doctor.rules] -- one entry per check code, e.g.
     // `rules.dirty-tree = "off"` or `rules.package-version = false`.
     if let Some(rules) = doctor.get("rules").and_then(|v| v.as_table()) {
-      for (code, item) in rules.iter() {
+      for (code, item) in rules {
         let setting = if let Some(b) = item.as_bool() {
           if b {
             continue; // "on" is the default -- not stored as an override.
@@ -410,17 +424,14 @@ fn apply_project_document(
             "on" => continue,
             other => {
               warn!(
-                "[doctor.rules.{code}] unknown setting '{other}' (expected \
-                 a bool, or one of \"off\"/\"warn\"/\"fail\"/\"on\"); \
-                 ignoring"
+                "[doctor.rules.{code}] unknown setting '{other}' (expected a \
+                 bool, or one of \"off\"/\"warn\"/\"fail\"/\"on\"); ignoring"
               );
               continue;
             },
           }
         } else {
-          warn!(
-            "[doctor.rules.{code}] must be a bool or a string; ignoring"
-          );
+          warn!("[doctor.rules.{code}] must be a bool or a string; ignoring");
           continue;
         };
         config.doctor.rules.insert(code.to_string(), setting);
@@ -661,10 +672,10 @@ mod tests {
   /// whatever real config happens to exist on the machine running the
   /// test. Restores the previous values on drop.
   struct GlobalConfigGuard {
-    empty_dir:     tempfile::TempDir,
-    prior_xi:      Option<std::ffi::OsString>,
-    prior_xdg:     Option<std::ffi::OsString>,
-    prior_home:    Option<std::ffi::OsString>,
+    empty_dir:  tempfile::TempDir,
+    prior_xi:   Option<std::ffi::OsString>,
+    prior_xdg:  Option<std::ffi::OsString>,
+    prior_home: Option<std::ffi::OsString>,
   }
 
   impl GlobalConfigGuard {
@@ -682,7 +693,12 @@ mod tests {
         std::env::set_var("XDG_CONFIG_HOME", empty_dir.path());
         std::env::remove_var("HOME");
       }
-      Self { empty_dir, prior_xi, prior_xdg, prior_home }
+      Self {
+        empty_dir,
+        prior_xi,
+        prior_xdg,
+        prior_home,
+      }
     }
   }
 
@@ -744,8 +760,8 @@ mod tests {
     assert_eq!(
       names,
       vec![".xi.toml", "a.toml", "b.toml"],
-      "the single shared file comes first, then fragment-dir *.toml \
-       files in sorted order, with non-.toml files excluded: {names:?}"
+      "the single shared file comes first, then fragment-dir *.toml files in \
+       sorted order, with non-.toml files excluded: {names:?}"
     );
   }
 
@@ -851,8 +867,8 @@ mod tests {
     assert_eq!(
       config.doctor.rules.get("dirty-tree"),
       Some(&RuleSetting::Off),
-      "the repo-local layer must win over the repo-shared layer for the \
-       same key"
+      "the repo-local layer must win over the repo-shared layer for the same \
+       key"
     );
   }
 }

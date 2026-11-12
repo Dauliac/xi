@@ -24,16 +24,18 @@ use xi_remote::RemoteHost;
 
 #[derive(Debug, Subcommand)]
 pub enum HomeSubcommand {
-  /// Build and activate a home-manager configuration
+  /// Build and activate a home-manager configuration. Not a CLI
+  /// subcommand: `xi deploy`'s dispatch target for the user scope.
   ///
-  /// Removed from the CLI (xi-fxgx.5.4, past the deprecation window
-  /// xi-fxgx.5.2 opened): `xi home switch` no longer parses, since no
-  /// variant is named `switch` anymore - renamed rather than deleted
-  /// because `xi deploy`'s internal dispatch
-  /// (`crates/xi/src/deploy.rs::home_args`) still constructs this exact
-  /// variant and calls `.run()` on it directly in Rust, bypassing CLI
-  /// parsing entirely. Deleting the variant outright would break that.
-  #[command(hide = true, name = "__deploy_internal_switch")]
+  /// `xi home switch` was replaced by `xi deploy --scope user` and has
+  /// no CLI spelling at all - `#[command(skip)]` keeps this variant out
+  /// of clap's subcommand list *and* out of its parser, so there is no
+  /// hidden back door that activates a configuration. The variant
+  /// itself stays because `xi deploy`'s internal dispatch
+  /// (`crates/xi/src/deploy.rs::home_args`) constructs it and calls
+  /// `.run()` on it directly in Rust, never through CLI parsing.
+  /// Deleting it outright would break that.
+  #[command(skip)]
   Switch(HomeRebuildArgs),
 
   /// Build a home-manager configuration
@@ -51,7 +53,12 @@ pub enum HomeSubcommand {
 }
 
 #[derive(Debug, Args)]
-/// Home-manager functionality
+/// Home-manager builds, sources, and status
+///
+/// What `xi deploy` does not cover for the user scope: building without
+/// activating, the Nix REPL, and inspecting this scope's sources and
+/// deployment status. Activation itself lives on `xi deploy --scope
+/// user`.
 pub struct HomeArgs {
   #[command(subcommand)]
   pub subcommand: HomeSubcommand,

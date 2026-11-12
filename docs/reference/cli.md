@@ -8,11 +8,18 @@ not instruct. For task-oriented instructions, see the
 
 | Group            | Commands                                                                                |
 | ---------------- | --------------------------------------------------------------------------------------- |
-| Configuration    | `os`, `home`, `darwin`, `system`                                                        |
+| Per-scope ops    | `os`, `home`, `darwin`, `system`                                                        |
 | Flake operations | `build`, `check`, `run`, `fmt`, `show`, `init`, `update`, `ci`, `lib`, `test`, `doctor` |
 | Deployment       | `deploy`                                                                                |
 | Development      | `develop`, `search`, `repl`, `vm`                                                       |
 | Maintenance      | `cache`, `clean`, `nix`, `completions`                                                  |
+
+Activation is owned by one verb,
+[`xi deploy`](#xi-deploy--build-and-activate-a-configuration). The per-scope
+commands own everything `deploy` does not: building without activating,
+generation inspection and rollback, images, the Nix REPL, and sources and
+deployment-status inspection. The four `xi <scope> switch` verbs no longer
+exist.
 
 ## Global options
 
@@ -25,27 +32,30 @@ xi [OPTIONS] <COMMAND>
 | `-v, --verbose`                       | Increase log verbosity (repeat: `-vv`, `-vvv`, `-vvvv`)                                   |
 | `-e, --elevation-strategy <STRATEGY>` | Privilege elevation: `auto`, `none`, `passwordless`, or `program:<path>` (doas/sudo/run0) |
 
-## Configuration management
+## Per-scope operations
 
-### xi os — NixOS system management
+### xi os — NixOS builds, generations, and images
 
 ```
 xi os <SUBCOMMAND> [INSTALLABLE] [OPTIONS]
 ```
 
-| Subcommand    | Description                                           |
-| ------------- | ----------------------------------------------------- |
-| `switch`      | Build and activate configuration, set as boot default |
-| `boot`        | Build and set as boot default without activation      |
-| `test`        | Build and activate without setting boot default       |
-| `build`       | Build only, leave result in `./result`                |
-| `repl`        | Load configuration in interactive REPL                |
-| `info`        | List system generations                               |
-| `rollback`    | Revert to previous generation                         |
-| `build-vm`    | Build a VM activation script                          |
-| `build-image` | Build a disk image                                    |
+| Subcommand    | Description                                      |
+| ------------- | ------------------------------------------------ |
+| `boot`        | Build and set as boot default without activation |
+| `test`        | Build and activate without setting boot default  |
+| `build`       | Build only, leave result in `./result`           |
+| `repl`        | Load configuration in interactive REPL           |
+| `info`        | List system generations                          |
+| `rollback`    | Revert to previous generation                    |
+| `build-vm`    | Build a VM activation script                     |
+| `build-image` | Build a disk image                               |
+| `sources`     | Inspect and manage this scope's config repo      |
 
-Flags for `switch` / `boot` / `test` / `build`:
+There is no `switch` subcommand. Build, activate, and set as boot default is
+`xi deploy --mechanism nixos`.
+
+Flags for `boot` / `test` / `build`:
 
 | Option                        | Description                      |
 | ----------------------------- | -------------------------------- |
@@ -58,6 +68,9 @@ Flags for `switch` / `boot` / `test` / `build`:
 | `-R, --bypass-root-check`     | Allow running as root (advanced) |
 | `--no-validate`               | Skip pre-activation validation   |
 | `--show-activation-logs`      | Show activation output           |
+
+`-H`, `-s`, `-S`, `--install-bootloader`, `--build-host`, and `--target-host`
+exist here only. `xi deploy` does not accept them.
 
 Plus the [common build options](#common-build-options) and
 [cache push options](#cache-push-options).
@@ -93,11 +106,14 @@ Plus the [common build options](#common-build-options) and
 xi home <SUBCOMMAND> [INSTALLABLE] [OPTIONS]
 ```
 
-| Subcommand | Description        |
-| ---------- | ------------------ |
-| `switch`   | Build and activate |
-| `build`    | Build only         |
-| `repl`     | Load in REPL       |
+| Subcommand | Description                                 |
+| ---------- | ------------------------------------------- |
+| `build`    | Build only                                  |
+| `repl`     | Load in REPL                                |
+| `sources`  | Inspect and manage this scope's config repo |
+| `status`   | Report this scope's deployment              |
+
+There is no `switch` subcommand. Build and activate is `xi deploy --scope user`.
 
 | Option                         | Description                                        |
 | ------------------------------ | -------------------------------------------------- |
@@ -108,6 +124,12 @@ xi home <SUBCOMMAND> [INSTALLABLE] [OPTIONS]
 | `--build-host <HOST>`          | Build on remote host (SSH)                         |
 | `--show-activation-logs`       | Show activation output                             |
 
+`xi home status`:
+
+| Option   | Description                                             |
+| -------- | ------------------------------------------------------- |
+| `--json` | Emit the house JSON envelope instead of a human summary |
+
 Plus the [common build options](#common-build-options) and
 [cache push options](#cache-push-options).
 
@@ -117,11 +139,14 @@ Plus the [common build options](#common-build-options) and
 xi darwin <SUBCOMMAND> [INSTALLABLE] [OPTIONS]
 ```
 
-| Subcommand | Description        |
-| ---------- | ------------------ |
-| `switch`   | Build and activate |
-| `build`    | Build only         |
-| `repl`     | Load in REPL       |
+| Subcommand | Description                                 |
+| ---------- | ------------------------------------------- |
+| `build`    | Build only                                  |
+| `repl`     | Load in REPL                                |
+| `sources`  | Inspect and manage this scope's config repo |
+
+There is no `switch` subcommand. Build and activate is
+`xi deploy --mechanism darwin`.
 
 | Option                    | Description                                             |
 | ------------------------- | ------------------------------------------------------- |
@@ -142,10 +167,19 @@ For non-NixOS Linux managed by
 xi system <SUBCOMMAND> [INSTALLABLE] [OPTIONS]
 ```
 
-| Subcommand | Description        |
-| ---------- | ------------------ |
-| `switch`   | Build and activate |
-| `build`    | Build only         |
+| Subcommand  | Description                                            |
+| ----------- | ------------------------------------------------------ |
+| `build`     | Build only                                             |
+| `sources`   | Inspect and manage this scope's config repo            |
+| `status`    | Report this scope's deployment                         |
+| `uninstall` | Reverse a prior `--mechanism system-manager` bootstrap |
+
+There is no `switch` subcommand. Build and activate is
+`xi deploy --mechanism system-manager`.
+
+`uninstall` reads `bootstrap-receipt.json` and undoes every recorded action in
+last-applied-first order, including a delegated Nix install. It refuses when
+this host has no receipt.
 
 | Option                    | Description                           |
 | ------------------------- | ------------------------------------- |
@@ -155,6 +189,25 @@ xi system <SUBCOMMAND> [INSTALLABLE] [OPTIONS]
 
 Plus the [common build options](#common-build-options) and
 [cache push options](#cache-push-options).
+
+### xi &lt;scope&gt; sources
+
+Available on all four scopes: `xi os sources`, `xi home sources`,
+`xi darwin sources`, `xi system sources`. Reads config and the state directory
+only. It never evaluates a flake, so it needs no working `nix` binary.
+
+```
+xi <scope> sources <SUBCOMMAND> [OPTIONS]
+```
+
+| Subcommand | Description                                                    |
+| ---------- | -------------------------------------------------------------- |
+| `status`   | Report the sources model for this scope as a JSON envelope     |
+| `diff`     | Diff the remote, the sources dir, and the working dir          |
+| `sync`     | Copy the sources dir over the working dir, one way             |
+| `cache`    | Prestage, unstage, or inspect this scope's binary-cache config |
+| `log`      | Read the gitops daemon's structured log for this scope         |
+| `events`   | List the gitops daemon's structured events for this scope      |
 
 ## Flake operations
 
@@ -328,30 +381,114 @@ Thresholds are configured in the `[doctor]` section of `.xi.toml`.
 
 ## Deployment
 
-### xi deploy — deploy configurations to remote machines
+### xi deploy — build and activate a configuration
 
 ```
-xi deploy [FLAKE_REF] [TARGETS...] [OPTIONS]
+xi deploy [TARGETS...] [OPTIONS]
 ```
 
-`xi deploy` selects a deployment backend based on what your flake exposes:
+The single activation verb. It replaced the four `xi <scope> switch` verbs, the
+`push` verb, and `deploy-legacy`. None of those parse any more.
 
-- `deploy` output → **deploy-rs** backend (native)
-- `colmenaHive` output → **colmena** backend (shell-out)
-- otherwise → **builtin** backend (xi's own SSH deploy loop)
+With no flags, `xi deploy` resolves what to do from host state, in this order:
+an explicit target list, then whether this host is itself a fleet member, then
+whether the scope has adopted sources, then whether the relevant tree is dirty,
+then whether any inventory or flake deploy outputs exist, then whether the
+cached fleet digest still matches. Every one of those decisions has a flag that
+forces it. The result does not depend on the current working directory.
 
-Use `--backend` to force a specific one.
+`xi deploy` always activates what it builds. Building without activating is the
+per-scope `build` subcommands.
 
-| Option                    | Description                                           |
-| ------------------------- | ----------------------------------------------------- |
-| `--backend <BACKEND>`     | `auto` (default), `deploy-rs`, `colmena`, `builtin`   |
-| `--on <TAG>`              | Filter targets by tag/label (repeatable)              |
-| `-n, --dry-run`           | Build and show the plan without applying              |
-| `--skip-checks`           | Skip pre-deploy flake checks                          |
-| `--no-magic-rollback`     | Disable auto-rollback (deploy-rs backend)             |
-| `--confirm-timeout <SEC>` | Seconds to wait for user confirmation before rollback |
-| `-t, --show-trace`        | Display Nix error tracebacks                          |
-| `--no-nom`                | Disable nix-output-monitor                            |
+#### Positionals
+
+| Form                                  | Read as                                     |
+| ------------------------------------- | ------------------------------------------- |
+| no positional                         | this scope's recorded source                |
+| one bare word matching a known target | a fleet target name                         |
+| one other positional                  | a path, URL, scp spec, or flake installable |
+| two or more positionals               | always a target list, never an installable  |
+
+A known target is a `.xi.toml` `[[push.hosts]]` entry or a flake-discovered
+target name. `--target` forces the target reading; `--adopt` and `--no-adopt`
+force the installable reading.
+
+#### Where
+
+| Option                    | Description                                                              |
+| ------------------------- | ------------------------------------------------------------------------ |
+| `--target <TARGET>`       | Force every positional to be read as a fleet target name                 |
+| `--scope <SCOPE>`         | `system` (default), `user`, or `all` (both, in sequence)                 |
+| `--mechanism <MECHANISM>` | `nixos`, `darwin`, or `system-manager`, bypassing host detection         |
+| `--local`, `--here`       | Activate locally, bypassing the fleet-rollout branch                     |
+| `--fleet`                 | Force a whole-fleet rollout, bypassing the local-activation branches     |
+| `--on <ON>`               | Filter discovered targets by tag (`@tag`) or by regex                    |
+| `--branch <BRANCH>`       | Branch to track on the adopted remote                                    |
+| `--adopt`                 | Read the positional as a config repo to adopt, whatever its shape        |
+| `--no-adopt`              | Read the positional as a flake installable, whatever its shape           |
+| `--force`                 | Allow re-pointing this scope at a different remote                       |
+| `--force-dirty`           | Evaluate the working dir even when its tree is dirty                     |
+| `--force-working-dir`     | Build from a positional that disagrees with the configured `working_dir` |
+
+`--on` takes a single value and is not repeatable.
+
+#### How it builds
+
+| Option                            | Description                                                      |
+| --------------------------------- | ---------------------------------------------------------------- |
+| `--backend <BACKEND>`             | `auto` (default), `deploy-rs`, `colmena`, `builtin`              |
+| `--mode <MODE>`                   | `closure`, `sources`, or `target-pull`                           |
+| `--remote-build <true\|false>`    | Build on the target instead of copying a closure in              |
+| `--sources-transport <TRANSPORT>` | `operator-copy` or `target-pull`                                 |
+| `--build-strategy <STRATEGY>`     | `interleaved` (default) or `batched`                             |
+| `--build-only`                    | Build every target upfront, write a manifest, ship nothing       |
+| `--from-manifest <PATH>`          | Ship a previously built manifest instead of building             |
+| `--copy-via <VIA>`                | `local` (default) or `target`                                    |
+| `--parallel <N>`                  | Targets to activate concurrently (default `1`)                   |
+| `--retry <N>`                     | Retry attempts for a transient SSH, rsync, or `nix copy` failure |
+| `--phase <CSV>`                   | Bring-up phases to run (default `activate`)                      |
+| `--interactive-sudo`              | Allocate a PTY so a remote sudo prompt reaches the terminal      |
+| `-d, --diff <DIFF>`               | Package diff display                                             |
+| `-o, --out-link <PATH>`           | Where to save the result link                                    |
+| `--show-activation-logs`          | Show the activation script's own output                          |
+| `--no-nom`                        | Disable nix-output-monitor                                       |
+
+`--backend auto` probes the flake: a `deploy.*` output selects deploy-rs, a
+`colmenaHive` output selects colmena, otherwise xi's own SSH pipeline runs.
+
+`--build-only` is only meaningful with `--build-strategy batched`, and conflicts
+with `--from-manifest`. The manifest it writes lands in the scope's state
+directory as `push-manifest.json`.
+
+Left unset, `--sources-transport` resolves through a per-host `.xi.toml`
+`[[push.hosts]]` override, then the table-level `[push] sources-transport`
+default, then the compiled floor `operator-copy`. An explicit `--mode` outranks
+whatever it resolves to. `--retry` resolves through the same ladder with a
+compiled floor of `3`; `--retry 0` means one attempt and no retrying.
+
+#### Safety
+
+| Option                       | Description                                                                           |
+| ---------------------------- | ------------------------------------------------------------------------------------- |
+| `-n, --dry`, `--dry-run`     | Print the resolved plan only; build, copy, and activate nothing                       |
+| `-a, --ask`                  | Ask for confirmation                                                                  |
+| `--magic-rollback <SECONDS>` | Seconds to confirm the new generation in before rolling back (`0` = off, the default) |
+| `--fail-fast`                | Stop at the first failing target instead of finishing the rest                        |
+| `--reattach [<PUSH_ID>]`     | Reattach to a remote-build push; with no id, list local receipts                      |
+| `--notify <COMMAND>`         | Run `COMMAND` once when a terminal outcome for this push is observed                  |
+
+Plus the [common build options](#common-build-options) and
+[cache push options](#cache-push-options).
+
+#### Flags the switch verbs had and `deploy` does not
+
+`xi deploy` does not accept `-H, --hostname`, `-s, --specialisation`,
+`-S, --no-specialisation`, `--install-bootloader`, `--build-host`,
+`--target-host`, `--update`, or `--update-input`. Those remain on the per-scope
+commands only.
+
+For worked invocations, see `xi deploy --help`, which prints an examples section
+below its flag list, and the [deploy guide](../guides/deploy.md).
 
 ## Development
 
@@ -418,27 +555,27 @@ If no mode is given, uses `--default-search` (or `XI_DEFAULT_SEARCH`, or
 `xi search prs` reads a GitHub token from, in order: `GH_TOKEN`,
 `$XDG_STATE_HOME/xi/github-token`, `~/.local/state/xi/github-token`.
 
-### xi vm  -  declarative multi-VM dev-space lifecycle
+### xi vm - declarative multi-VM dev-space lifecycle
 
 ```
 xi vm [--flake <REF>] <SUBCOMMAND>
 ```
 
-Operates on `xi.vm.<name>` entries declared by the flake at `--flake`
-(default `.`). See [`docs/guides/vm.md`](../guides/vm.md).
+Operates on `xi.vm.<name>` entries declared by the flake at `--flake` (default
+`.`). See [`docs/guides/vm.md`](../guides/vm.md).
 
-| Subcommand           | Description                                                  |
-| -------------------- | -------------------------------------------------------------- |
-| `list`               | Every declared VM with its status                            |
-| `build [NAME\|--all]` | `--dev` (default)/`--test`, `-B/--with-bootloader`            |
-| `check [NAME\|--all]` | `--json`, `--build-only` (boot-free pre-check)                |
-| `start [NAME\|--all]` | `--graphical`/`--headless`, `--background`, `--allow-port-fallback`, `-B` |
-| `stop [NAME\|--all]`  | Terminate a backgrounded instance                             |
-| `connect NAME`        | SSH in with the xi-managed keypair; `--console` is unimplemented (see `docs/guides/vm.md`) |
-| `status [NAME\|--all]` | `--json`                                                      |
+| Subcommand             | Description                                                                                |
+| ---------------------- | ------------------------------------------------------------------------------------------ |
+| `list`                 | Every declared VM with its status                                                          |
+| `build [NAME\|--all]`  | `--dev` (default)/`--test`, `-B/--with-bootloader`                                         |
+| `check [NAME\|--all]`  | `--json`, `--build-only` (boot-free pre-check)                                             |
+| `start [NAME\|--all]`  | `--graphical`/`--headless`, `--background`, `--allow-port-fallback`, `-B`                  |
+| `stop [NAME\|--all]`   | Terminate a backgrounded instance                                                          |
+| `connect NAME`         | SSH in with the xi-managed keypair; `--console` is unimplemented (see `docs/guides/vm.md`) |
+| `status [NAME\|--all]` | `--json`                                                                                   |
 
-`kind = "nixos"` only for `start`/`stop`/`connect`; `kind = "distro"`
-supports `list`/`build`/`check`/`start` (foreground only).
+`kind = "nixos"` only for `start`/`stop`/`connect`; `kind = "distro"` supports
+`list`/`build`/`check`/`start` (foreground only).
 
 ## Maintenance
 

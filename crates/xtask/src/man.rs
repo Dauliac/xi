@@ -240,26 +240,46 @@ pub fn generate(out_dir: &str) -> Result<(), String> {
     .map_err(|e| format!("Failed to write files section: {e}"))?;
 
   // EXAMPLES section
+  //
+  // `xi deploy` replaced the four `<scope> switch` verbs, so no example
+  // here may spell one: they no longer parse. Only flags `DeployArgs`
+  // actually declares may appear on a `xi deploy` line - it is a
+  // hand-assembled union, not a flatten of each scope's rebuild args,
+  // so per-scope knobs like `--hostname`/`--specialisation` are *not*
+  // part of it and belong on the surviving per-scope verbs instead.
   let examples = [
     (
-      "Switch to a new NixOS configuration",
-      "xi os switch --hostname myhost --specialisation dev",
+      "Activate this host's configuration from its adopted sources",
+      "xi deploy",
+    ),
+    (
+      "Activate the flake in the current working directory",
+      "xi deploy --local .",
+    ),
+    (
+      "Print the resolved deployment plan without building anything",
+      "xi deploy -n",
+    ),
+    ("Roll out to every discovered target", "xi deploy --fleet"),
+    (
+      "Roll out to one remote target, built on the target itself",
+      "xi deploy web-01 --remote-build true",
+    ),
+    (
+      "Activate only the user half of this host",
+      "xi deploy --scope user",
+    ),
+    (
+      "Build a NixOS configuration without activating it",
+      "xi os build --hostname myhost --specialisation dev",
     ),
     (
       "Rollback to a previous NixOS generation",
       "xi os rollback --to 42",
     ),
     (
-      "Switch to a home-manager configuration",
-      "xi home switch --configuration alice@work",
-    ),
-    (
       "Build a home-manager configuration with backup",
-      "xi home build --backup-extension .bak",
-    ),
-    (
-      "Switch to a darwin configuration",
-      "xi darwin switch --hostname mymac",
+      "xi home build --configuration alice@work --backup-extension .bak",
     ),
     ("Search for ripgrep", "xi search ripgrep"),
     (

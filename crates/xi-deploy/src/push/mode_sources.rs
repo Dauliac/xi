@@ -489,8 +489,8 @@ mod tests {
     let target = push_target("web1", "nixos-rebuild");
     assert_eq!(
       switch_script(&target, Scope::System, "operator-host"),
-      "XI_APPLIED_ORIGIN=push:operator-host xi deploy --local --scope \
-       system /etc/xi/sources#web1"
+      "XI_APPLIED_ORIGIN=push:operator-host xi deploy --local --scope system \
+       /etc/xi/sources#web1"
     );
   }
 
@@ -499,8 +499,8 @@ mod tests {
     let target = push_target("mac1", "darwin-rebuild");
     assert_eq!(
       switch_script(&target, Scope::System, "operator-host"),
-      "XI_APPLIED_ORIGIN=push:operator-host xi deploy --local --scope \
-       system /etc/xi/sources#mac1"
+      "XI_APPLIED_ORIGIN=push:operator-host xi deploy --local --scope system \
+       /etc/xi/sources#mac1"
     );
   }
 
@@ -604,8 +604,8 @@ mod tests {
       wrapped,
       "systemd-run --wait --pipe --collect \
        --unit=xi-push-web1-1700000000-abc123 -- \
-       XI_APPLIED_ORIGIN=push:operator-host xi deploy --local --scope \
-       system /etc/xi/sources#web1"
+       XI_APPLIED_ORIGIN=push:operator-host xi deploy --local --scope system \
+       /etc/xi/sources#web1"
     );
   }
 

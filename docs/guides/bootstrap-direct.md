@@ -1,7 +1,7 @@
 # How to Bootstrap a Machine Directly from the OS
 
 Use this when you are sitting at the machine you want to configure: a laptop or
-a workstation. Xi adopts your config repo and switches to it in one command, no
+a workstation. Xi adopts your config repo and activates it in one command, no
 separate install step beyond Nix itself.
 
 Precondition: Nix is already installed and `xi` is reachable (via
@@ -14,21 +14,22 @@ zero-to-Nix flow.
 
 ## Pick a scope
 
-- **User scope** (`xi home switch`): your dotfiles, no root needed.
-- **System scope** (`xi system switch`): host-wide, via NixOS, nix-darwin, or
-  system-manager on non-NixOS Linux. Needs elevation for the final activation
-  step only.
+- **User scope** (`xi deploy --scope user`): your dotfiles, no root needed.
+- **System scope** (`xi deploy --scope system`): host-wide, via NixOS,
+  nix-darwin, or system-manager on non-NixOS Linux. Needs elevation for the
+  final activation step only.
 
-Both take the same shape.
+Both take the same shape. System scope is the default, so `--scope system` can
+be left off.
 
-## Adopt and switch in one step
+## Adopt and activate in one step
 
 ```sh
-xi home switch --branch main git@github.com:you/dotfiles.git
+xi deploy --scope user --branch main git@github.com:you/dotfiles.git
 ```
 
 ```sh
-xi system switch --branch main git@github.com:you/dotfiles.git
+xi deploy --branch main git@github.com:you/dotfiles.git
 ```
 
 Xi auto-detects a `git@host:path`, `ssh://`, or `https://` URL as a config repo
@@ -36,7 +37,7 @@ to adopt rather than a flake installable. A bare local path is ambiguous with a
 flake directory, so name it explicitly:
 
 ```sh
-xi system switch --branch main --adopt /srv/mirror/dotfiles
+xi deploy --branch main --adopt /srv/mirror/dotfiles
 ```
 
 This clones the remote into xi's own sources directory, records it, and builds
@@ -45,15 +46,22 @@ directory and not any uncommitted changes sitting in some other checkout. If
 your remote's default branch is not `main`, `--branch` is required on this first
 call: there is no `.xi.toml` yet to read it from.
 
+On a non-NixOS Linux host where nothing is set up yet, there may be no marker
+for xi to detect the mechanism from. Name it:
+
+```sh
+xi deploy --mechanism system-manager --branch main --adopt /srv/mirror/dotfiles
+```
+
 ## If system scope refuses to run
 
-`xi system switch` refuses outright if you run it as root: it elevates
+A system-scope `xi deploy` refuses outright if you run it as root: it elevates
 internally only for the steps that need it (writing `/etc`, activating the new
 generation), using `--elevation-strategy` (`pkexec` by default). Run it as
 yourself.
 
 On a host where `/var/lib/xi` has never existed, the very first system-scope
-switch can fail with a bare permission error before it gets that far, creating
+deploy can fail with a bare permission error before it gets that far, creating
 that directory is not yet wired through xi's own elevation path. Provision it
 once:
 
@@ -62,7 +70,7 @@ sudo install -d -m 0700 -o "$(id -un)" -g "$(id -gn)" \
   /var/lib/xi /var/lib/xi/sources /var/lib/xi/state
 ```
 
-Then run the switch as yourself, not under `sudo`.
+Then run the deploy as yourself, not under `sudo`.
 
 ## Verify
 
@@ -74,13 +82,31 @@ xi system sources status --explain
 `--explain` shows which rung (CLI flag, env var, `.xi.toml`, or Nix module)
 answered each config key.
 
-## Switching again later
+For a shorter human summary of the same deployment:
+
+```sh
+xi system status
+```
+
+## Activating again later
 
 Once adopted, drop the remote:
 
 ```sh
-xi system switch
+xi deploy
 ```
 
 This re-resolves from what was recorded on the first call. Passing the remote
 again is only needed to re-point at a different one, with `--force`.
+
+## Undoing a system-manager bootstrap
+
+To reverse an adoption done with `--mechanism system-manager`:
+
+```sh
+xi system uninstall
+```
+
+It reads `bootstrap-receipt.json` and undoes every recorded action in
+last-applied-first order, including a delegated Nix install. It refuses when
+this host has no receipt.

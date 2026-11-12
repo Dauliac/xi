@@ -1243,31 +1243,24 @@ fn should_filter_check_line(line: &str) -> bool {
 
 /// Run a build command piped through nix-output-monitor.
 pub(crate) fn run_with_nom(base_command: Exec) -> Result<()> {
-  let pipeline = {
-    base_command
-      .args(["--log-format", "internal-json", "--verbose"])
-      .stderr(Redirection::Merge)
-      .stdout(Redirection::Pipe)
-      | Exec::cmd("nom").args(["--json"])
-  }
-  .stdout(Redirection::None);
+  run_with_nom_recorded(base_command).map(|_| ())
+}
 
-  debug!(?pipeline);
+/// [`run_with_nom`], keeping the record of what the invocation built.
+///
+/// The rendering and the exit-status rule (nix's status, never nom's)
+/// live in `nix-build-log` now; this is the thin adapter that turns a
+/// failed build into xi's own [`ExitError`].
+pub(crate) fn run_with_nom_recorded(
+  base_command: Exec,
+) -> Result<nix_build_log::BuildRecord> {
+  let run = nix_build_log::run_with_nom(base_command)?;
 
-  let job = pipeline.start()?;
-
-  for proc in &job.processes {
-    proc.wait()?;
-  }
-
-  if let Some(nix_proc) = job.processes.first() {
-    let exit_status = nix_proc.wait()?;
-    if !exit_status.success() {
-      bail!(ExitError::new(exit_status));
-    }
+  if !run.status.success() {
+    bail!(ExitError::new(run.status));
   }
 
-  Ok(())
+  Ok(run.record)
 }
 
 /// Run an exec command streaming output directly.
@@ -1308,7 +1301,9 @@ pub(crate) fn run_exec_streaming(base_command: Exec) -> Result<()> {
 ///
 /// Returns an error if `nix flake show --json` fails to start, exits
 /// non-zero, or its stdout doesn't parse as JSON.
-pub(crate) fn fetch_flake_show_json(flake_ref: &str) -> Result<serde_json::Value> {
+pub(crate) fn fetch_flake_show_json(
+  flake_ref: &str,
+) -> Result<serde_json::Value> {
   let cmd = NixCommand::new(CommandKind::Flake)
     .arg("show")
     .arg("--json")
@@ -1396,14 +1391,14 @@ fn discover_single_category(
 #[derive(Debug, Clone, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PackageMetaInfo {
-  pub has_description:            bool,
-  pub has_license:                bool,
-  pub maintainers_count:          u64,
-  pub has_platforms:              bool,
-  pub version:                    Option<String>,
-  pub pname:                      Option<String>,
-  pub main_program:               Option<String>,
-  pub insecure:                   bool,
+  pub has_description:             bool,
+  pub has_license:                 bool,
+  pub maintainers_count:           u64,
+  pub has_platforms:               bool,
+  pub version:                     Option<String>,
+  pub pname:                       Option<String>,
+  pub main_program:                Option<String>,
+  pub insecure:                    bool,
   pub known_vulnerabilities_count: u64,
 }
 

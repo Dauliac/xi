@@ -281,6 +281,12 @@ pub struct BuildArgs {
   pub cache: xi_core::args::CacheArgs,
 }
 
+impl xi_core::args::HasCacheArgs for BuildArgs {
+  fn cache_args_mut(&mut self) -> Option<&mut xi_core::args::CacheArgs> {
+    Some(&mut self.cache)
+  }
+}
+
 #[derive(Debug, Args)]
 /// Check a flake for errors (defaults to current directory)
 ///

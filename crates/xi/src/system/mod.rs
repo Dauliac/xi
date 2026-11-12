@@ -57,11 +57,30 @@ impl SystemRebuildArgs {
   ) -> Result<()> {
     use SystemRebuildVariant::{Build, Switch};
 
-    if nix::unistd::Uid::effective().is_root() && !self.bypass_root_check {
-      bail!(
-        "Don't run xi system as root. I will call sudo internally as needed"
-      );
+    if nix::unistd::Uid::effective().is_root() {
+      if !self.bypass_root_check && !xi_core::util::is_self_elevated() {
+        bail!(
+          "Don't run xi system as root. I will call sudo internally as needed"
+        );
+      }
+    } else if !matches!(elevation, ElevationStrategy::None) {
+      // Self-elevate the whole operation once instead of elevating the
+      // build step and the set_profile+activate step separately: two
+      // sudo prompts per deploy for what a human experiences as one
+      // operation (xi-8e2q followup). Everything from here on,
+      // including the dix diff and the optional `--ask` confirmation,
+      // runs as this one already-root re-exec - the same shape as
+      // running `nixos-rebuild switch` under `sudo` directly.
+      xi_core::util::self_elevate_once(elevation);
     }
+
+    // Already root by this point (directly, or via the self-elevate
+    // above) - no further per-step elevation is needed or wanted.
+    let elevate = if nix::unistd::Uid::effective().is_root() {
+      None
+    } else {
+      Some(elevation)
+    };
 
     let hostname = get_hostname(self.hostname)?;
 
@@ -107,17 +126,17 @@ impl SystemRebuildArgs {
       &[],
     )?;
 
-    // Elevated unconditionally, not just detected-and-retried: the
-    // installable resolved above almost always points at this scope's
-    // managed sources clone (`/var/lib/xi/sources`, intentionally
-    // `0750 root:xi-status`), and Nix's `git+file` fetcher refuses to
-    // open a repository it does not own (libgit2's dubious-ownership
-    // check) regardless of read permission bits - an unprivileged
-    // build hits that before it ever evaluates anything (xi-8e2q).
-    // `nom` output formatting is lost on this path (see `Build::elevate`'s
-    // own doc comment); the prompt itself is also separate from
-    // `set_profile`/`activate`'s own batch below, since the dix diff
-    // and `--ask` confirmation both need this build's result first.
+    // Elevated whenever not already root: the installable resolved
+    // above almost always points at this scope's managed sources
+    // clone (`/var/lib/xi/sources`, intentionally `0750
+    // root:xi-status`), and Nix's `git+file` fetcher refuses to open a
+    // repository it does not own (libgit2's dubious-ownership check)
+    // regardless of read permission bits - an unprivileged build hits
+    // that before it ever evaluates anything (xi-8e2q). When `elevate`
+    // is `None` here, it is because the self-elevate-once above
+    // already made this whole process root, so this and the
+    // `set_profile`/`activate` batch below run unelevated as that one
+    // already-root process instead of prompting again.
     xi_core::command::Build::new(toplevel)
       .extra_arg("--out-link")
       .extra_arg(&out_path)
@@ -125,7 +144,7 @@ impl SystemRebuildArgs {
       .passthrough(&self.common.passthrough)
       .message("Building system-manager configuration")
       .nom(!self.common.no_nom)
-      .elevate(Some(elevation.clone()))
+      .elevate(elevate.clone())
       .run()
       .wrap_err("Failed to build system-manager configuration")?;
 
@@ -172,7 +191,7 @@ impl SystemRebuildArgs {
       let set_profile = Command::new(find_real_nix_binary())
         .args(["build", "--no-link", "--profile", SYSTEM_PROFILE])
         .arg(&store_path)
-        .elevate(Some(elevation.clone()))
+        .elevate(elevate.clone())
         .dry(self.common.dry)
         .with_required_env();
 
@@ -181,7 +200,7 @@ impl SystemRebuildArgs {
 
       let activate = Command::new(activate_script)
         .message("Activating system-manager configuration")
-        .elevate(Some(elevation))
+        .elevate(elevate)
         .dry(self.common.dry)
         .show_output(self.show_activation_logs)
         .with_required_env();

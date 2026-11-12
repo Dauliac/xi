@@ -87,6 +87,7 @@ fn run_daemon(args: &args::DaemonArgs) -> Result<()> {
         a.watch_extra.clone(),
         xi_core::cache_queue::QueueConfig::default(),
         eval_cache_mode,
+        a.cache.config_targets.clone(),
       ));
       daemon::server::run(&socket_path, &state)
     },

@@ -17,6 +17,7 @@
 
 use std::{
   collections::{BTreeMap, BTreeSet},
+  fmt::Write as _,
   path::{Component, Path, PathBuf},
 };
 
@@ -226,7 +227,7 @@ pub fn clean_lexical(path: &Path) -> PathBuf {
 /// encoded their path does not get double-encoded; a stray `%` is escaped.
 #[must_use]
 pub fn percent_encode_path(raw: &str) -> String {
-  fn unreserved(b: u8) -> bool {
+  const fn unreserved(b: u8) -> bool {
     b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~' | b'/')
   }
 
@@ -253,7 +254,9 @@ pub fn percent_encode_path(raw: &str) -> String {
     if unreserved(b) {
       out.push(b as char);
     } else {
-      out.push_str(&format!("%{b:02X}"));
+      // Writing into a String cannot fail, and the alternative
+      // (push_str of a fresh format!) allocates per byte.
+      let _ignore_infallible = write!(out, "%{b:02X}");
     }
     i += 1;
   }
@@ -634,7 +637,7 @@ pub fn report(outcome: &Outcome) {
           r.name,
           path.display(),
           r.source.label(),
-        )
+        );
       },
       None => {
         tracing::info!(
@@ -642,7 +645,7 @@ pub fn report(outcome: &Outcome) {
           r.name,
           r.flakeref,
           r.source.label(),
-        )
+        );
       },
     }
   }

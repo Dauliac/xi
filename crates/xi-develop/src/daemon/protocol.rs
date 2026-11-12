@@ -129,17 +129,28 @@ pub enum ChangeKind {
   Updated,
 }
 
-/// Request to push a store path to a binary cache in the background.
+/// Request to push a store path to one of the daemon's own
+/// configured binary caches.
+///
+/// This request *names* a capability; it does not carry one. It used
+/// to carry `cache_url`, `push_command` and `sign_key`, which meant
+/// the client chose the destination, the executable and the signing
+/// key, and the daemon obeyed. That is survivable only while the
+/// daemon runs as the same user as its clients. The moment one runs
+/// privileged, the same handler is a root shell for anyone who can
+/// reach the socket, a cache-poisoning oracle for anyone who wants a
+/// store path signed, and an exfiltration channel to a destination of
+/// the caller's choosing.
+///
+/// The destination, the executable and the key now come from the
+/// daemon's own configuration, selected by `target`. A name the
+/// daemon does not have is refused.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct CachePushRequest {
   /// Nix store path to push.
-  pub store_path:   String,
-  /// Cache URL (s3://, ssh://, etc.) — if empty, uses `push_command`.
-  pub cache_url:    String,
-  /// External push command (e.g. `["cachix", "push", "mycache"]`).
-  pub push_command: Vec<String>,
-  /// Signing key path (optional).
-  pub sign_key:     Option<String>,
+  pub store_path: String,
+  /// Name of a `[cache.<name>]` target in the daemon's own config.
+  pub target:     String,
 }
 
 /// Response to a cache push request.

@@ -2,7 +2,7 @@ use std::os::unix::process::CommandExt;
 
 use color_eyre::{Result, eyre::bail};
 use nix_command::{CommandKind, NixCommand};
-use subprocess::{Exec, Redirection};
+use subprocess::Exec;
 use tracing::debug;
 
 use crate::{
@@ -289,29 +289,14 @@ fn ensure_flake_locked(flake_ref: &str) -> Result<()> {
 }
 
 /// Run a build command piped through nix-output-monitor.
+///
+/// The pipeline itself lives in `nix-build-log`; what stays here is
+/// the translation of a failed build into xi's own error type.
 fn run_with_nom(base_command: Exec) -> Result<()> {
-  let pipeline = {
-    base_command
-      .args(["--log-format", "internal-json", "--verbose"])
-      .stderr(Redirection::Merge)
-      .stdout(Redirection::Pipe)
-      | Exec::cmd("nom").args(["--json"])
-  }
-  .stdout(Redirection::None);
+  let run = nix_build_log::run_with_nom(base_command)?;
 
-  debug!(?pipeline);
-
-  let job = pipeline.start()?;
-
-  for proc in &job.processes {
-    proc.wait()?;
-  }
-
-  if let Some(nix_proc) = job.processes.first() {
-    let exit_status = nix_proc.wait()?;
-    if !exit_status.success() {
-      bail!(xi_core::command::ExitError::new(exit_status));
-    }
+  if !run.status.success() {
+    bail!(xi_core::command::ExitError::new(run.status));
   }
 
   Ok(())

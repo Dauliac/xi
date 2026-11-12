@@ -296,6 +296,7 @@ fn hook_eval_and_expr_eval_run_concurrently_without_deadlock_or_corruption() {
     Vec::new(),
     xi_core::cache_queue::QueueConfig::default(),
     EvalCacheMode::Lock,
+    Vec::new(),
   ));
 
   let run_socket = socket_path.clone();

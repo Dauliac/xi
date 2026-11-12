@@ -18,6 +18,7 @@ dix               = { workspace = true }
 git2              = { default-features = false, version = "0.20" }
 libc              = "0.2"
 nix               = { workspace = true }
+nix-build-log     = { workspace = true }
 nix-command       = { workspace = true }
 notify            = "7"
 serde             = { workspace = true }

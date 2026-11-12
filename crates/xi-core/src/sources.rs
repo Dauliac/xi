@@ -68,9 +68,10 @@ pub mod transaction;
 )]
 #[serde(rename_all = "snake_case")]
 pub enum Scope {
-  /// Host-wide configuration (`xi nixos|darwin|system switch`).
+  /// Host-wide configuration (`xi deploy --scope system`, whose
+  /// mechanism is one of nixos/darwin/system-manager).
   System,
-  /// Per-user configuration (`xi home switch`).
+  /// Per-user configuration (`xi deploy --scope user`).
   User,
 }
 
@@ -89,6 +90,31 @@ impl Scope {
     match verb {
       "nixos" | "darwin" | "system" => Some(Self::System),
       "home" => Some(Self::User),
+      _ => None,
+    }
+  }
+
+  /// The `xi deploy` flags that reproduce `xi <verb> switch`, now that
+  /// none of the four switch verbs parse any more.
+  ///
+  /// Lives next to [`Self::SWITCH_VERBS`] and [`Self::for_switch_verb`]
+  /// for the same reason they live next to each other: the migration
+  /// hint [`verbless_switch_error`] prints is generated from this table,
+  /// so a verb can never be listed without the replacement invocation
+  /// that supersedes it. `home` maps to a `--scope` flag rather than a
+  /// `--mechanism` one because it is the only verb of the four that
+  /// named a scope instead of a system activation mechanism.
+  ///
+  /// Returns `None` for any verb outside the fixed table.
+  #[must_use]
+  pub const fn deploy_replacement_for_switch_verb(
+    verb: &str,
+  ) -> Option<&'static str> {
+    match verb.as_bytes() {
+      b"nixos" => Some("--mechanism nixos"),
+      b"darwin" => Some("--mechanism darwin"),
+      b"system" => Some("--mechanism system-manager"),
+      b"home" => Some("--scope user"),
       _ => None,
     }
   }
@@ -129,14 +155,36 @@ impl fmt::Display for Scope {
 ///
 /// Named here (rather than inline at the parse site) so the scope table and
 /// the help text can never drift apart.
+///
+/// This used to tell the operator to "name the scope explicitly" and list
+/// the four `xi <verb> switch` spellings. All four were replaced by `xi
+/// deploy` and none of them parse any more, so listing them sent anyone
+/// who typed `xi switch` straight into a second, less helpful parse
+/// error. It now prints the `xi deploy` invocation that supersedes each
+/// one, generated from
+/// [`Scope::deploy_replacement_for_switch_verb`] so the old verb and its
+/// replacement cannot drift apart either.
 #[must_use]
 pub fn verbless_switch_error() -> String {
+  let width = Scope::SWITCH_VERBS
+    .iter()
+    .map(|verb| verb.len())
+    .max()
+    .unwrap_or(0);
   let verbs = Scope::SWITCH_VERBS
     .iter()
-    .map(|verb| format!("  xi {verb} switch"))
+    .filter_map(|verb| {
+      Scope::deploy_replacement_for_switch_verb(verb).map(|flags| {
+        format!("  xi {verb:<width$} switch  ->  xi deploy {flags}")
+      })
+    })
     .collect::<Vec<_>>()
     .join("\n");
-  format!("`xi switch` is ambiguous  -  name the scope explicitly:\n{verbs}")
+  format!(
+    "`xi switch` was replaced by `xi deploy`, which resolves the scope and \
+     activation mechanism itself:\n  xi deploy\n\nTo force what the four \
+     removed switch verbs used to name explicitly:\n{verbs}"
+  )
 }
 
 // ---------------------------------------------------------------------------
@@ -464,7 +512,8 @@ pub fn write_state_file(
 #[cfg(unix)]
 fn is_ownership_denied(err: &io::Error) -> bool {
   const EPERM: i32 = 1;
-  err.kind() == io::ErrorKind::PermissionDenied || err.raw_os_error() == Some(EPERM)
+  err.kind() == io::ErrorKind::PermissionDenied
+    || err.raw_os_error() == Some(EPERM)
 }
 
 /// Best-effort: tighten `dir` to owner-only when this process owns it.

@@ -23,10 +23,10 @@ deprecation warning. They will be removed in a future major version.
 
 ### CLI structure
 
-Commands follow `xi <category> <action>`:
+Most commands follow `xi <category> <action>`:
 
 ```
-xi os switch
+xi os build
 xi home build
 xi search packages
 xi cache status
@@ -35,6 +35,34 @@ xi develop trust
 ```
 
 Categories are nouns. Actions are verbs.
+
+Activation is the deliberate exception. It used to follow the same grammar, once
+per scope: `xi os switch`, `xi home switch`, `xi darwin switch`,
+`xi system switch`. The problem was that the category carried information the
+operator should not have had to supply. Which of those four verbs was correct
+depended on facts about the host (is this NixOS, nix-darwin, or system-manager?)
+and about intent (this machine, or the fleet?), and xi could read every one of
+those facts itself. Four verbs meant four places to fix a bug, and meant a
+bootstrap one-liner had to know what kind of machine it was about to land on.
+
+Those four verbs, plus `push` and `deploy-legacy`, collapsed into one bare verb:
+
+```
+xi deploy
+```
+
+It resolves scope and mechanism from host state, and every decision it makes has
+a flag that forces it (`--scope`, `--mechanism`, `--local`, `--fleet`,
+`--target`). What the per-scope categories kept is everything that is not
+activation: building without activating, generation inspection and rollback,
+images, the REPL, and sources inspection. Those still need the category, because
+`xi os build` and `xi home build` genuinely are different operations rather than
+one operation with a detectable parameter.
+
+The trade-off is that the CLI grammar is no longer uniform, and that a few
+per-scope flags (`--hostname`, `--specialisation`, `--install-bootloader`,
+`--build-host`, `--target-host`) did not come along to `xi deploy`, so some
+tasks still reach for the category form.
 
 ### Config keys
 

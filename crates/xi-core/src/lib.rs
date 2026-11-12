@@ -13,6 +13,7 @@ pub mod flake_output;
 pub mod installable;
 pub mod nix_value;
 pub mod override_input;
+pub mod peer;
 pub mod progress;
 pub mod retry;
 pub mod sources;

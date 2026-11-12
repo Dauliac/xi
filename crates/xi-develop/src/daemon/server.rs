@@ -109,6 +109,14 @@ pub struct ServerState {
   pub queue_drain_in_progress: Mutex<bool>,
   /// Cache queue configuration.
   pub queue_config:            xi_core::cache_queue::QueueConfig,
+  /// The cache targets this daemon will push to, read from its own
+  /// config at startup.
+  ///
+  /// This is an authorization list. A `CachePush` request selects one
+  /// by name; a name absent here is refused, which is what keeps a
+  /// client from choosing the destination, the executable or the
+  /// signing key.
+  pub cache_targets:           Vec<xi_core::args::CacheTarget>,
   /// Per-PID shell instance tracking.
   pub shell_registry:          Mutex<ShellRegistry>,
   /// Eval cache mode (from config.toml \[develop\] `eval_cache`).
@@ -126,6 +134,7 @@ impl ServerState {
     watch_extra: Vec<String>,
     queue_config: xi_core::cache_queue::QueueConfig,
     eval_cache_mode: EvalCacheMode,
+    cache_targets: Vec<xi_core::args::CacheTarget>,
   ) -> Self {
     // Warm-start: load previous state from meta.json
     let loaded_meta = meta::load(&state_dir).ok();
@@ -162,6 +171,7 @@ impl ServerState {
       last_queue_drain: Mutex::new(None),
       queue_drain_in_progress: Mutex::new(false),
       queue_config,
+      cache_targets,
       shell_registry: Mutex::new(ShellRegistry::new()),
       eval_cache_mode,
       eval_input_hash: RwLock::new(cached_input_hash),
@@ -267,13 +277,25 @@ impl ServerState {
 /// # Errors
 /// Returns an error if socket binding fails.
 pub fn run(socket_path: &Path, state: &Arc<ServerState>) -> Result<()> {
-  // Remove stale socket
-  let _ = std::fs::remove_file(socket_path);
+  // Pin the directory's mode BEFORE binding, not after. Between
+  // `bind` and a later `chmod` the socket is reachable by whoever the
+  // umask happened to allow; a directory a stranger cannot traverse
+  // closes that window. Owner-only also means nobody else can unlink
+  // the socket and bind their own in its place, which would be
+  // impersonation of the daemon rather than mere access to it.
   if let Some(parent) = socket_path.parent() {
-    std::fs::create_dir_all(parent)?;
+    xi_core::peer::socket_dir_mode(parent, xi_core::peer::DIR_PRIVATE)?;
   }
+  let _ = std::fs::remove_file(socket_path);
 
   let listener = UnixListener::bind(socket_path)?;
+  xi_core::peer::socket_mode(socket_path, xi_core::peer::SOCK_PRIVATE)?;
+
+  // Belt and braces: the filesystem decides who can reach the socket,
+  // and this decides who gets answered. Two independent checks,
+  // because the first one is a mode on a path someone may later
+  // change and the second is the kernel's own unforgeable answer.
+  let policy = xi_core::peer::Policy::owner_only();
 
   info!("Daemon listening on {}", socket_path.display());
 
@@ -295,6 +317,13 @@ pub fn run(socket_path: &Path, state: &Arc<ServerState>) -> Result<()> {
       loop {
         match listener.accept() {
           Ok((stream, _)) => {
+            // Refuse before touching anything, including the idle
+            // timer: an unauthorized caller must not be able to keep
+            // this daemon alive, let alone be served by it.
+            if !policy.authorize(&stream) {
+              continue;
+            }
+
             *accept_state
               .last_activity
               .lock()
@@ -475,7 +504,27 @@ fn handle_cache_push(
   req: CachePushRequest,
   state: &Arc<ServerState>,
 ) -> CachePushResponse {
-  info!("[cache] push requested for {}", req.store_path);
+  // The authorization step: the request names a target, and only a
+  // target this daemon was configured with can be named. Everything
+  // the push needs (destination, executable, signing key) is read
+  // from the daemon's own config here, never from the request.
+  let Some(target) = state
+    .cache_targets
+    .iter()
+    .find(|candidate| candidate.name == req.target)
+    .cloned()
+  else {
+    warn!(
+      "[cache] refused push to '{}': this daemon has no such configured target",
+      req.target
+    );
+    return CachePushResponse { accepted: false };
+  };
+
+  info!(
+    "[cache] push requested for {} to '{}'",
+    req.store_path, target.name
+  );
 
   // Track active push
   {
@@ -489,22 +538,33 @@ fn handle_cache_push(
   let state = Arc::clone(state);
   std::thread::spawn(move || {
     let store_path = std::path::Path::new(&req.store_path);
-    let cache = xi_core::args::CacheArgs {
-      push_to:           if req.cache_url.is_empty() {
-        None
-      } else {
-        Some(req.cache_url)
-      },
-      push_command:      req.push_command,
-      sign_key:          req.sign_key,
-      no_push:           false,
-      async_push:        false,
-      config_targets:    Vec::new(),
-      match_candidate:   None,
-      max_parallel_jobs: None,
-    };
 
-    let push_result = xi_core::cache::push_to_cache(&cache, store_path);
+    // One resolved target, pushed directly: going back through
+    // `push_to_cache` would re-run match selection, which would drop
+    // a target whose `match` patterns do not fit the daemon's own
+    // (absent) working directory. The client already chose, and this
+    // daemon already authorized that choice.
+    let push_result =
+      match xi_core::cache::push_single_target(&target, store_path) {
+        Ok(()) => xi_core::cache::PushResult::default(),
+        Err(err) => {
+          warn!("[cache] push to '{}' failed: {err}", target.name);
+          xi_core::cache_queue::enqueue(
+            &req.store_path,
+            &target,
+            &format!("{err}"),
+            &state.queue_config,
+          );
+          xi_core::cache::PushResult {
+            outcomes: vec![xi_core::cache::TargetOutcome {
+              name:     target.name.clone(),
+              required: target.required,
+              error:    Some(err),
+            }],
+          }
+        },
+      };
+
     if push_result.required_failed() {
       // This push already ran detached from whatever command triggered
       // it; there is no live exit code left to flip. Surface it loudly

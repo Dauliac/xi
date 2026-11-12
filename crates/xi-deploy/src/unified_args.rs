@@ -66,6 +66,84 @@ pub enum DeployMechanism {
   SystemManager,
 }
 
+/// The worked examples `xi deploy --help` prints below its flag list.
+///
+/// A flag list answers "what can I pass"; it never answers "which three
+/// flags do I combine for the thing I actually want". These are the
+/// cases the flag headings ("Where", "How it builds", "Safety") cut
+/// across: local vs. remote, one host vs. a fleet, preview vs. real,
+/// build-here vs. build-there, and build-without-activating - which
+/// `deploy` deliberately cannot do at all, so the last block points at
+/// the per-scope `build` verbs that can.
+///
+/// Attached as `after_long_help` rather than `after_help` so `-h` stays
+/// a one-screen flag summary; the short help gets the pointer line in
+/// [`DEPLOY_EXAMPLES_HINT`] instead.
+const DEPLOY_EXAMPLES: &str = "\
+Examples:
+  Activate this host from its adopted sources - the no-flag default,
+  which resolves local-vs-fleet from host state:
+    $ xi deploy
+
+  Force a local activation, whatever a configured fleet would imply:
+    $ xi deploy --local
+
+  Build and activate the flake in the current working dir:
+    $ xi deploy --local .
+    $ xi deploy --local . --force-dirty         # tree has uncommitted edits
+    $ xi deploy --local . --force-working-dir   # path disagrees with config
+
+  Deploy only the user half, or both halves in sequence:
+    $ xi deploy --scope user
+    $ xi deploy --scope all
+
+  Adopt a config repo on a machine that has none yet, then activate it:
+    $ xi deploy --adopt --branch main git@github.com:you/dotfiles.git
+
+  Deploy one remote machine, by inventory or flake-discovered name:
+    $ xi deploy web-01
+    $ xi deploy --target web-01     # when the name could read as a path
+
+  Deploy several named machines - two or more positionals are always
+  read as a target list, never as an installable:
+    $ xi deploy web-01 web-02
+
+  Deploy the whole discovered fleet, or a tag/regex slice of it:
+    $ xi deploy --fleet
+    $ xi deploy --fleet --on @prod
+
+  Print the resolved plan and stop - builds nothing, ships nothing,
+  activates nothing:
+    $ xi deploy -n
+    $ xi deploy --fleet --on @prod -n
+
+  Build here and copy the closure in (the default), or have the target
+  build from synced sources itself:
+    $ xi deploy web-01
+    $ xi deploy web-01 --remote-build true
+
+  Build every target upfront and stop before shipping, then ship that
+  manifest later without rebuilding anything:
+    $ xi deploy --fleet --build-strategy batched --build-only
+    $ xi deploy --fleet --from-manifest <state dir>/push-manifest.json
+
+  Guard a risky rollout: confirm first, roll a target back when the new
+  generation is not confirmed within 60s, stop at the first failure:
+    $ xi deploy --fleet --ask --magic-rollback 60 --fail-fast
+
+  To build a configuration without activating it, `deploy` is the wrong
+  verb - it always activates what it builds. Use the per-scope build
+  verbs, which also own repl/rollback/generation inspection:
+    $ xi os build        # NixOS            (also: boot, test, rollback, info)
+    $ xi darwin build    # nix-darwin
+    $ xi system build    # system-manager
+    $ xi home build      # home-manager
+";
+
+/// The one-line pointer `-h` prints in place of [`DEPLOY_EXAMPLES`].
+const DEPLOY_EXAMPLES_HINT: &str =
+  "Run `xi deploy --help` for worked examples.";
+
 /// The full flag surface for `xi deploy`.
 ///
 /// See the module docs for why this is a hand-assembled union rather
@@ -85,7 +163,11 @@ pub enum DeployMechanism {
 /// flattened sub-struct's own un-annotated fields (`sources`,
 /// `passthrough`, `cache`) pick up their heading from
 /// `next_help_heading` set on the flatten field itself instead.
-#[derive(Debug, Args)]
+#[derive(Debug, Clone, Args)]
+#[command(
+  after_help = DEPLOY_EXAMPLES_HINT,
+  after_long_help = DEPLOY_EXAMPLES,
+)]
 pub struct DeployArgs {
   /// A fleet target name, a path/URL/scp-spec installable to adopt or
   /// build, or several target names (two or more positionals are
@@ -279,6 +361,22 @@ pub struct DeployArgs {
   pub notify: Option<String>,
 }
 
+impl xi_core::args::HasCacheArgs for DeployArgs {
+  fn cache_args_mut(&mut self) -> Option<&mut CacheArgs> {
+    Some(&mut self.cache)
+  }
+}
+
+impl xi_core::args::HasBuildArgs for DeployArgs {
+  fn build_passthrough_mut(&mut self) -> Option<&mut NixBuildPassthroughArgs> {
+    Some(&mut self.passthrough)
+  }
+
+  fn no_nom_mut(&mut self) -> Option<&mut bool> {
+    Some(&mut self.no_nom)
+  }
+}
+
 #[cfg(test)]
 mod tests {
   use clap::Parser;
@@ -353,6 +451,36 @@ mod tests {
     assert!(args.sources.adopt);
     assert!(args.sources.force);
     assert!(args.sources.force_dirty);
+  }
+
+  #[test]
+  fn flags_before_the_positional_still_parse_as_flags() {
+    // `targets` is `trailing_var_arg = true`: a flag has to precede
+    // the positional. A caller building this argv programmatically
+    // (`xi deploy`'s own bootstrap-adopt, re-exec'ing itself under
+    // sudo with an explicit `--adopt`/`--branch`) has to get this
+    // order right, or the flag is silently swallowed into `targets`
+    // instead of being parsed - see the next test.
+    let args =
+      parse(&["--adopt", "--branch", "master", "/some/path"]).expect("parses");
+    assert_eq!(args.sources.branch, Some("master".to_owned()));
+    assert!(args.sources.adopt);
+    assert_eq!(args.targets, vec!["/some/path".to_owned()]);
+  }
+
+  #[test]
+  fn a_flag_after_the_positional_is_swallowed_into_targets() {
+    let args =
+      parse(&["--adopt", "/some/path", "--branch", "master"]).expect("parses");
+    assert_eq!(
+      args.sources.branch, None,
+      "trailing_var_arg ate --branch/master as targets, not a flag"
+    );
+    assert_eq!(args.targets, vec![
+      "/some/path".to_owned(),
+      "--branch".to_owned(),
+      "master".to_owned()
+    ]);
   }
 
   #[test]

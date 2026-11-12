@@ -220,9 +220,12 @@ pub fn prepare(
   {
     debug!("using recorded source for {scope}: {recorded}");
     if !paths.sources_dir.join(".git").is_dir() {
+      // The hint names `xi deploy`, not the `xi <scope> switch` verb this
+      // function is still called from: that verb has no CLI spelling any
+      // more, so printing it would send the operator into a parse error.
       warn!(
-        "{scope} records {recorded} but {} is not a clone; run `xi {} switch \
-         {recorded}` to restore it",
+        "{scope} records {recorded} but {} is not a clone; run `xi deploy \
+         --scope {} --adopt {recorded}` to restore it",
         paths.sources_dir.display(),
         scope.as_str()
       );
@@ -883,7 +886,16 @@ fn git_head(repo: &Path) -> Result<Option<String>> {
     return Ok(None);
   }
 
+  // `-c safe.directory=<repo>` scopes the trust override to this one
+  // read, rather than a global `git config --global --add
+  // safe.directory`: a system-scope clone is intentionally root-owned
+  // (`0750 root:xi-status`) so an unprivileged caller cannot tamper
+  // with what it fetches, but this unprivileged read of its own HEAD
+  // after a successful activation is not the write access that
+  // ownership check guards against (xi-8e2q).
   let out = Command::new("git")
+    .arg("-c")
+    .arg(format!("safe.directory={}", repo.display()))
     .arg("-C")
     .arg(repo)
     .args(["rev-parse", "HEAD"])

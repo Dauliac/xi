@@ -3,10 +3,65 @@
 Xi supports SSH-based remote builds and deployments. Derivations are copied to
 the remote host, built there, and results transferred back.
 
-## Build on a remote host
+There are two routes, and they are not interchangeable:
+
+- **`xi deploy <target>`** for anything in your fleet. Targets are named: they
+  come from a `.xi.toml` `[[push.hosts]]` entry or from a flake-discovered
+  configuration. An ad-hoc `user@host` SSH spec is not a valid target name.
+- **`xi os` with `--build-host` / `--target-host`** for a one-off host that is
+  in no inventory. `xi deploy` carries neither flag.
+
+## Deploy to a fleet target
+
+Once the host is named, deploying to it is one word:
 
 ```sh
-xi os switch --build-host user@builder.example.com
+xi deploy web-01
+```
+
+Name it in `.xi.toml` if it is not a flake-discovered configuration:
+
+```toml
+[[push.hosts]]
+name = "web-01"
+ssh  = "root@server.example.com"
+```
+
+`ssh` takes `[user@]hostname[:port]`.
+
+## Choose where a fleet target builds
+
+By default xi builds locally and copies a closure in. To have the target build
+itself from synced sources:
+
+```sh
+xi deploy web-01 --remote-build true
+```
+
+Or set it per host, so you do not repeat the flag:
+
+```toml
+[[push.hosts]]
+name         = "web-01"
+ssh          = "root@server.example.com"
+remote-build = true
+```
+
+To let the target fetch the closure from its own substituters rather than
+receiving it over SSH:
+
+```sh
+xi deploy web-01 --copy-via target
+```
+
+## Build on a remote builder, activate here
+
+This is an `xi os` flow. `xi deploy` has no `--build-host`:
+
+```sh
+xi os test --build-host user@builder.example.com    # this session only
+xi os boot --build-host user@builder.example.com    # next boot
+xi os build --build-host user@builder.example.com   # build only
 ```
 
 The flow:
@@ -15,12 +70,15 @@ The flow:
 2. Copy derivations to the remote builder via `nix copy`
 3. Build on the remote host
 4. Copy results back to the local machine
-5. Activate locally
+5. Activate locally (`test`/`boot` only)
 
-## Deploy to a remote target
+## Rebuild a one-off host that is in no inventory
+
+Also an `xi os` flow, since `xi deploy` has no `--target-host`:
 
 ```sh
-xi os switch --target-host root@server.example.com
+xi os test --target-host root@server.example.com
+xi os boot --target-host root@server.example.com
 ```
 
 The flow:
@@ -30,10 +88,14 @@ The flow:
 3. Copy closure to the target
 4. Activate on the target over SSH
 
-## Build remotely, deploy remotely
+`test` activates without touching the boot default; `boot` sets the boot default
+without activating. If you want both, as the removed `switch` verb did, give the
+host a `[[push.hosts]]` entry and use `xi deploy` instead.
+
+## Build remotely and deploy remotely
 
 ```sh
-xi os switch --build-host builder@build.local --target-host root@prod.local
+xi os boot --build-host builder@build.local --target-host root@prod.local
 ```
 
 ## Host specification formats
@@ -66,7 +128,7 @@ export XI_SSHOPTS="-o StrictHostKeyChecking=no"
 Or per-invocation:
 
 ```sh
-XI_SSHOPTS="-p 2222" xi os switch --target-host user@host
+XI_SSHOPTS="-p 2222" xi deploy web-01
 ```
 
 ## Elevation on the remote host
@@ -77,28 +139,49 @@ root, no elevation is attempted.
 For passwordless sudo:
 
 ```sh
-xi os switch --target-host root@host --elevation-strategy passwordless
+xi deploy web-01 --elevation-strategy passwordless
 ```
 
 For no elevation:
 
 ```sh
-xi os switch --target-host root@host --elevation-strategy none
+xi deploy web-01 --elevation-strategy none
+```
+
+If the remote sudo prompts for a password interactively, give it a PTY so the
+prompt reaches your terminal:
+
+```sh
+xi deploy web-01 --interactive-sudo
 ```
 
 ## Use binary cache substitutes during copy
 
 ```sh
-xi os switch --target-host root@host --use-substitutes
+xi deploy web-01 --use-substitutes
 ```
 
 The target host fetches paths from its configured substituters instead of
 receiving everything over SSH.
 
-## Skip pre-activation validation
+## Retry a flaky link
+
+A transient SSH, rsync, or `nix copy` failure is retried three times by default.
+Override it per invocation:
 
 ```sh
-xi os switch --target-host root@host --no-validate
+xi deploy web-01 --retry 5
+xi deploy web-01 --retry 0   # one attempt, no retrying
+```
+
+Or per host, via `retry-attempts` in the `[[push.hosts]]` entry.
+
+## Skip pre-activation validation
+
+This is an `xi os` flag:
+
+```sh
+xi os test --target-host root@host --no-validate
 ```
 
 Or set `XI_NO_VALIDATE=1`.
@@ -109,7 +192,7 @@ Opt-in. When Ctrl+C is pressed, xi can attempt to kill remote Nix processes:
 
 ```sh
 export XI_REMOTE_CLEANUP=1
-xi os switch --target-host root@host
+xi deploy web-01
 ```
 
 ## Remote diff
@@ -119,16 +202,16 @@ current system profile over SSH before building.
 
 ## Build-location floor (opt-in)
 
-`xi push`'s build-location ladder decides whether a target builds itself
-(remote-build) or gets built locally and copied (closure) when nothing else
-resolves the question: no `--remote-build` flag, no `.xi.toml [push]` entry
-(table-level or per-host), and no Nix-module default. That floor has always
-defaulted to closure: every build runs on the operator's own machine, even for a
-large, genuinely remote fleet where each target building itself would spread the
-load instead.
+The build-location ladder decides whether a target builds itself (remote-build)
+or gets built locally and copied (closure) when nothing else resolves the
+question: no `--remote-build` flag, no `.xi.toml [push]` entry (table-level or
+per-host), and no Nix-module default. That floor has always defaulted to
+closure: every build runs on the operator's own machine, even for a large,
+genuinely remote fleet where each target building itself would spread the load
+instead.
 
 Set `XI_BUILD_FLOOR_REMOTE=1` to opt into the new floor: an unconfigured target
-that is not the machine `xi push` is running on resolves to remote-build by
+that is not the machine `xi deploy` is running on resolves to remote-build by
 default. A target that _is_ the local machine never consults the floor at all;
 nothing changes there.
 
@@ -140,6 +223,6 @@ the answer when none of those apply changes.
 This is a one-release opt-in before the floor flips by default. To keep today's
 closure-built-by-operator behavior once that happens, set `remote-build = false`
 at the table level in `.xi.toml [push]` (or the equivalent Nix-module option)
-once, before the opt-in window ends. `xi push` prints this same fix as a
-one-time warning whenever a push resolves at least one target through the new
+once, before the opt-in window ends. `xi deploy` prints this same fix as a
+one-time warning whenever a rollout resolves at least one target through the new
 floor.

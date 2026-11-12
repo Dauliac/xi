@@ -334,3 +334,14 @@ disambiguates
 distro
 distro's
 dotfiles
+positionals
+Positionals
+scp
+rollout
+rollouts
+rsync
+Prestage
+unstage
+reattach
+Reattach
+substitute

@@ -351,7 +351,10 @@ fn refuse_if_dirty(context: &SourcesContext, force_dirty: bool) -> Result<()> {
   };
   let tree = inspect_working_tree(working_dir)?;
   if tree.is_dirty() {
-    bail!("{}", tree.refusal("xi push"));
+    // Names the verb the operator actually typed. This module is still
+    // called `push` internally, but `xi push` has no CLI spelling any
+    // more: a fleet rollout is reached through `xi deploy`.
+    bail!("{}", tree.refusal("xi deploy"));
   }
   Ok(())
 }
@@ -1131,18 +1134,24 @@ fn activation_script(
   // into "system"): the discovered profile kind already knows which of
   // the two it is.
   match &target.kind {
-    ProfileKind::HomeManager => format!(
-      "XI_APPLIED_ORIGIN=push:{origin_host} xi deploy --local --scope user \
-       {store_path}"
-    ),
-    ProfileKind::NixOS => format!(
-      "XI_APPLIED_ORIGIN=push:{origin_host} xi deploy --local --scope \
-       system --mechanism nixos {store_path}"
-    ),
-    ProfileKind::Darwin => format!(
-      "XI_APPLIED_ORIGIN=push:{origin_host} xi deploy --local --scope \
-       system --mechanism darwin {store_path}"
-    ),
+    ProfileKind::HomeManager => {
+      format!(
+        "XI_APPLIED_ORIGIN=push:{origin_host} xi deploy --local --scope user \
+         {store_path}"
+      )
+    },
+    ProfileKind::NixOS => {
+      format!(
+        "XI_APPLIED_ORIGIN=push:{origin_host} xi deploy --local --scope \
+         system --mechanism nixos {store_path}"
+      )
+    },
+    ProfileKind::Darwin => {
+      format!(
+        "XI_APPLIED_ORIGIN=push:{origin_host} xi deploy --local --scope \
+         system --mechanism darwin {store_path}"
+      )
+    },
     ProfileKind::Custom { activate_command } => {
       activate_command.replace(discover::STORE_PATH_PLACEHOLDER, store_path)
     },
@@ -1674,9 +1683,8 @@ mod tests {
       "got: {switch_call}"
     );
     assert!(
-      switch_call.ends_with(
-        "xi deploy --local --scope system /etc/xi/sources#web1"
-      ),
+      switch_call
+        .ends_with("xi deploy --local --scope system /etc/xi/sources#web1"),
       "got: {switch_call}"
     );
   }
@@ -2531,7 +2539,7 @@ mod tests {
     let context = context_with_working_dir(working_dir);
 
     let err = refuse_if_dirty(&context, false).expect_err("dirty tree refuses");
-    assert!(format!("{err}").contains("xi push"), "got: {err}");
+    assert!(format!("{err}").contains("xi deploy"), "got: {err}");
 
     assert!(
       refuse_if_dirty(&context, true).is_ok(),
@@ -2556,8 +2564,7 @@ mod tests {
   }
 
   #[test]
-  fn nixos_darwin_and_home_manager_activate_via_the_remote_deploy_entrypoint()
-   {
+  fn nixos_darwin_and_home_manager_activate_via_the_remote_deploy_entrypoint() {
     for (kind, expected_flags) in [
       (ProfileKind::NixOS, "--scope system --mechanism nixos"),
       (ProfileKind::Darwin, "--scope system --mechanism darwin"),

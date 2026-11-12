@@ -3,26 +3,30 @@
 Xi includes a persistent cache push system with async background pushes,
 automatic retry, and queue management.
 
+These flags live on `xi deploy` and on every per-scope `build` verb
+(`xi os build`, `xi home build`, and so on), so you can push from an activation
+or from a build-only run.
+
 ## Push after a build
 
 Push to an S3 cache:
 
 ```sh
-xi os switch --push-to "s3://my-cache?region=eu-west-1" --sign-key /path/to/key
+xi deploy --push-to "s3://my-cache?region=eu-west-1" --sign-key /path/to/key
 ```
 
 Push using an external command (e.g. Cachix):
 
 ```sh
-xi os switch --push-cmd cachix push mycache
+xi deploy --push-cmd cachix push mycache
 ```
 
 ## Async push
 
-Push in the background so the switch completes immediately:
+Push in the background so the deploy completes immediately:
 
 ```sh
-xi os switch --push-to "s3://..." --sign-key /path/to/key --async-push
+xi deploy --push-to "s3://..." --sign-key /path/to/key --async-push
 ```
 
 Or set `XI_CACHE_ASYNC=1` globally.
@@ -80,7 +84,7 @@ xi cache clear
 ## Disable pushing
 
 ```sh
-xi os switch --no-push
+xi deploy --no-push
 ```
 
 ## Environment variables

@@ -53,6 +53,18 @@ pub struct Main {
   /// elevation programs in order: doas, sudo, run0, pkexec)
   pub elevation_strategy: Option<xi_core::command::ElevationStrategyArg>,
 
+  #[arg(
+    long,
+    global = true,
+    env = "XI_CONFIG",
+    value_hint = clap::ValueHint::FilePath
+  )]
+  /// Path to the general settings config.toml, highest-precedence
+  /// rung of the config cascade (system `/etc/xi/config.toml` <
+  /// user `$XDG_CONFIG_HOME/xi/config.toml` < project
+  /// `.xi.toml`/`.xi.local.toml` < this).
+  pub config: Option<PathBuf>,
+
   #[command(subcommand)]
   pub command: XiCommand,
 }
@@ -60,7 +72,15 @@ pub struct Main {
 #[derive(Subcommand, Debug)]
 #[command(disable_help_subcommand = true)]
 pub enum XiCommand {
-  // -- Config mgmt --
+  // -- Per-scope ops --
+  // These four no longer own activation - `xi deploy` does. What is left
+  // here is per-scope work `deploy` deliberately does not cover: build
+  // without activating, the non-switch NixOS activation verbs, the Nix
+  // REPL, generation listing and rollback, VM and disk images, sources
+  // and deployment-status inspection, and the system-manager bootstrap
+  // reversal. Hence the "Per-scope ops" heading rather than the former
+  // "Config mgmt": managing the configuration is `deploy`'s job now.
+  //
   // `nixos` is the spelling the xi-sources-model scope table uses;
   // `os` stays the primary name.
   #[command(alias = "nixos")]
@@ -68,7 +88,8 @@ pub enum XiCommand {
   Home(xi_home::args::HomeArgs),
   Darwin(xi_darwin::args::DarwinArgs),
   System(crate::system::args::SystemArgs),
-  /// Rejected on purpose: names the four concrete switch verbs.
+  /// Rejected on purpose: points at the `xi deploy` invocations that
+  /// replaced the four removed `xi <scope> switch` verbs.
   #[command(hide = true)]
   Switch,
 
@@ -87,15 +108,28 @@ pub enum XiCommand {
   Doctor(xi_flake::args::DoctorArgs),
 
   // -- Deployment --
-  /// Resolve and activate: the one verb that replaces `os switch`,
-  /// `home switch`, `darwin switch`, `system switch`, and `push`.
+  // `deploy-legacy` and `push`, deprecated alongside the four `<scope>
+  // switch` verbs, are gone from the CLI entirely; `push`'s
+  // orchestration logic itself stays, since `xi deploy`'s fleet-rollout
+  // decision dispatches straight into
+  // `xi_deploy::push::orchestrate::run` without going through this
+  // enum. The worked examples `--help` prints live on
+  // `DeployArgs`'s own `after_long_help`, not here: this doc comment is
+  // also what the one-line command listing in `xi --help` shows, so it
+  // has to stay short.
+  /// Build and activate a configuration, here or across a fleet
   ///
-  /// `deploy-legacy` and `push` (xi-fxgx.5.2's other two deprecated
-  /// verbs) are removed from the CLI entirely (xi-fxgx.5.4, past the
-  /// deprecation window); `push`'s orchestration logic itself stays,
-  /// since `xi deploy`'s fleet-rollout decision dispatches straight
-  /// into `xi_deploy::push::orchestrate::run` without going through
-  /// this enum.
+  /// The one verb for every activation: this host or a remote one, the
+  /// system half or the user half, one machine or the whole fleet. With
+  /// no flags it resolves what to do from host state - which scopes have
+  /// adopted sources, whether this host is itself a fleet member,
+  /// whether the source tree is dirty, whether an inventory or any flake
+  /// deploy outputs exist at all - and every one of those decisions has
+  /// a flag that forces it (`--local`, `--fleet`, `--scope`,
+  /// `--mechanism`, `--target`).
+  ///
+  /// `xi deploy --help` lists worked examples; `xi deploy -n` prints the
+  /// plan it resolved without building or activating anything.
   Deploy(xi_deploy::unified_args::DeployArgs),
 
   // -- Development --
@@ -127,7 +161,7 @@ pub enum XiCommand {
 /// comments are what a human reads when adding a command; this table is
 /// what the renderer reads.
 const COMMAND_GROUPS: &[(&str, &[&str])] = &[
-  ("Config mgmt", &["os", "home", "darwin", "system"]),
+  ("Per-scope ops", &["os", "home", "darwin", "system"]),
   ("Flake ops", &[
     "build", "check", "run", "fmt", "show", "init", "update", "ci", "lib",
     "test", "doctor",
@@ -172,6 +206,29 @@ pub enum CompletionShell {
   Nushell,
 }
 
+/// The single place that knows which `XiCommand` variants embed a
+/// [`xi_core::args::CacheArgs`] - every config-defaults/pull-flags
+/// function that wants to read or set it calls [`Self::cache_args_mut`]
+/// instead of re-deriving its own match, so adding a new
+/// cache-capable command (or forgetting to wire an existing one in)
+/// is a one-line change here rather than an easy-to-miss edit in
+/// every caller.
+impl HasCacheArgs for XiCommand {
+  fn cache_args_mut(&mut self) -> Option<&mut xi_core::args::CacheArgs> {
+    match self {
+      Self::Os(args) => args.cache_args_mut(),
+      Self::Home(args) => args.cache_args_mut(),
+      Self::Darwin(args) => args.cache_args_mut(),
+      Self::System(args) => args.cache_args_mut(),
+      Self::Build(args) => args.cache_args_mut(),
+      Self::Deploy(args) => args.cache_args_mut(),
+      Self::Vm(args) => args.cache_args_mut(),
+      Self::Develop(args) => args.cache_args_mut(),
+      _ => None,
+    }
+  }
+}
+
 impl XiCommand {
   /// The sources scope this command deploys, if it is a scope verb that
   /// actually needs `nix` on `PATH`.
@@ -190,25 +247,33 @@ impl XiCommand {
   /// before it ever gets to read anything, because `sudo` resets `PATH`
   /// and drops the invoking user's `nix`.
   #[must_use]
-  pub fn sources_scope(&self) -> Option<xi_core::sources::Scope> {
+  pub const fn sources_scope(&self) -> Option<xi_core::sources::Scope> {
     match self {
-      Self::Os(args) => match &args.subcommand {
-        xi_nixos::args::OsSubcommand::Sources(_) => None,
-        _ => Some(xi_nixos::args::OsArgs::scope()),
+      Self::Os(args) => {
+        match &args.subcommand {
+          xi_nixos::args::OsSubcommand::Sources(_) => None,
+          _ => Some(xi_nixos::args::OsArgs::scope()),
+        }
       },
-      Self::Home(args) => match &args.subcommand {
-        xi_home::args::HomeSubcommand::Sources(_)
-        | xi_home::args::HomeSubcommand::Status(_) => None,
-        _ => Some(xi_home::args::HomeArgs::scope()),
+      Self::Home(args) => {
+        match &args.subcommand {
+          xi_home::args::HomeSubcommand::Sources(_)
+          | xi_home::args::HomeSubcommand::Status(_) => None,
+          _ => Some(xi_home::args::HomeArgs::scope()),
+        }
       },
-      Self::Darwin(args) => match &args.subcommand {
-        xi_darwin::args::DarwinSubcommand::Sources(_) => None,
-        _ => Some(xi_darwin::args::DarwinArgs::scope()),
+      Self::Darwin(args) => {
+        match &args.subcommand {
+          xi_darwin::args::DarwinSubcommand::Sources(_) => None,
+          _ => Some(xi_darwin::args::DarwinArgs::scope()),
+        }
       },
-      Self::System(args) => match &args.subcommand {
-        crate::system::args::SystemSubcommand::Sources(_)
-        | crate::system::args::SystemSubcommand::Status(_) => None,
-        _ => Some(crate::system::args::SystemArgs::scope()),
+      Self::System(args) => {
+        match &args.subcommand {
+          crate::system::args::SystemSubcommand::Sources(_)
+          | crate::system::args::SystemSubcommand::Status(_) => None,
+          _ => Some(crate::system::args::SystemArgs::scope()),
+        }
       },
       Self::Deploy(args) => {
         Some(match args.scope {
@@ -233,25 +298,31 @@ impl XiCommand {
   ///
   /// [`sources_scope`]: Self::sources_scope
   #[must_use]
-  pub fn needs_nix(&self) -> bool {
+  pub const fn needs_nix(&self) -> bool {
     match self {
       Self::Os(args) => {
         !matches!(args.subcommand, xi_nixos::args::OsSubcommand::Sources(_))
       },
-      Self::Home(args) => !matches!(
-        args.subcommand,
-        xi_home::args::HomeSubcommand::Sources(_)
-          | xi_home::args::HomeSubcommand::Status(_)
-      ),
-      Self::Darwin(args) => !matches!(
-        args.subcommand,
-        xi_darwin::args::DarwinSubcommand::Sources(_)
-      ),
-      Self::System(args) => !matches!(
-        args.subcommand,
-        crate::system::args::SystemSubcommand::Sources(_)
-          | crate::system::args::SystemSubcommand::Status(_)
-      ),
+      Self::Home(args) => {
+        !matches!(
+          args.subcommand,
+          xi_home::args::HomeSubcommand::Sources(_)
+            | xi_home::args::HomeSubcommand::Status(_)
+        )
+      },
+      Self::Darwin(args) => {
+        !matches!(
+          args.subcommand,
+          xi_darwin::args::DarwinSubcommand::Sources(_)
+        )
+      },
+      Self::System(args) => {
+        !matches!(
+          args.subcommand,
+          crate::system::args::SystemSubcommand::Sources(_)
+            | crate::system::args::SystemSubcommand::Status(_)
+        )
+      },
       Self::Completions(..) => false,
       _ => true,
     }
@@ -292,17 +363,16 @@ impl XiCommand {
 
   /// Apply cache defaults from config.toml to all commands that have
   /// cache args. Config values are lowest priority (CLI > env > config).
+  ///
+  /// Dispatch itself lives in [`HasCacheArgs for XiCommand`]: every
+  /// command variant with a [`xi_core::args::CacheArgs`] field wires
+  /// in there, once, instead of in every function that wants to read
+  /// or set it - a new variant (or a `--push-to`-capable command that
+  /// forgets to add itself to a hand-rolled match here) used to mean
+  /// `xi deploy` silently never pushed or pulled from any configured
+  /// cache at all, see xi-fxgx's own regression.
   pub fn apply_cache_config(&mut self, cache_config: &CacheConfig) {
-    let cache = match self {
-      Self::Os(args) => args.cache_args_mut(),
-      Self::Home(args) => args.cache_args_mut(),
-      Self::Darwin(args) => args.cache_args_mut(),
-      Self::System(args) => args.cache_args_mut(),
-      Self::Build(args) => Some(&mut args.cache),
-      _ => None,
-    };
-
-    if let Some(cache) = cache {
+    if let Some(cache) = self.cache_args_mut() {
       cache.apply_config_defaults(
         &cache_config.targets,
         cache_config.async_push,
@@ -437,7 +507,24 @@ impl XiCommand {
     use nix_command::CommandKind as K;
 
     match self {
-      Self::Build(_) | Self::Ci(_) | Self::Test(_) => Some((K::Build, None)),
+      // The activation verbs sit in the same arm as `xi build` because
+      // they all end in a `nix build`  -  of a configuration's toplevel
+      // rather than of a flake output, which the flag does not care
+      // about. Leaving them out is what made a `.xi.local.toml` pointing
+      // an input at a local checkout inert for the one set of commands
+      // that actually installs the result, with no report to say so.
+      // Their read-only subcommands (`sources`, `status`, `repl`,
+      // `info`, `rollback`) are filtered out by
+      // [`Self::activation_passthrough_mut`], the single place that
+      // knows which subcommands carry a build passthrough.
+      Self::Build(_)
+      | Self::Ci(_)
+      | Self::Test(_)
+      | Self::Os(_)
+      | Self::Home(_)
+      | Self::Darwin(_)
+      | Self::System(_)
+      | Self::Deploy(_) => Some((K::Build, None)),
       Self::Check(_) => Some((K::Flake, Some("check"))),
       Self::Run(_) => Some((K::Run, None)),
       Self::Fmt(_) => Some((K::Fmt, None)),
@@ -445,6 +532,40 @@ impl XiCommand {
       Self::FlakeShow(_) => Some((K::Flake, Some("show"))),
       // Lock-writing: must never receive the flag.
       Self::Update(_) => Some((K::Flake, Some("update"))),
+      _ => None,
+    }
+  }
+
+  /// Whether this command is an activation verb, whose subcommand - not
+  /// the verb - decides whether a build happens at all.
+  const fn is_activation_verb(&self) -> bool {
+    matches!(
+      self,
+      Self::Os(_)
+        | Self::Home(_)
+        | Self::Darwin(_)
+        | Self::System(_)
+        | Self::Deploy(_)
+    )
+  }
+
+  /// The build passthrough an activation verb installs the resolved
+  /// cascade onto.
+  ///
+  /// `None` for a verb's read-only subcommands (`sources`, `status`,
+  /// `repl`, `info`, `rollback`), which never invoke a build. That
+  /// doubles as the gate that keeps the per-invocation report off a
+  /// command which would not apply anything: reporting an override there
+  /// would advertise a substitution that never happened.
+  fn activation_passthrough_mut(
+    &mut self,
+  ) -> Option<&mut xi_core::args::NixBuildPassthroughArgs> {
+    match self {
+      Self::Os(args) => args.build_passthrough_mut(),
+      Self::Home(args) => args.build_passthrough_mut(),
+      Self::Darwin(args) => args.build_passthrough_mut(),
+      Self::System(args) => args.build_passthrough_mut(),
+      Self::Deploy(args) => Some(&mut args.passthrough),
       _ => None,
     }
   }
@@ -464,7 +585,15 @@ impl XiCommand {
       return;
     };
 
-    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    // An activation verb's read-only subcommands carry no build
+    // passthrough, so there is nothing to install and nothing honest to
+    // report for them.
+    if self.is_activation_verb() && self.activation_passthrough_mut().is_none()
+    {
+      return;
+    }
+
+    let cwd = xi_core::util::original_or_current_dir();
     let flake_dir = oi::discover_flake_dir(&cwd);
 
     // `.xi.toml` and `.xi.local.toml` live next to `flake.nix`.
@@ -515,7 +644,11 @@ impl XiCommand {
   }
 
   /// The `--override-input` pairs already parsed from the command line.
-  fn override_input_pairs(&self) -> Option<Vec<String>> {
+  fn override_input_pairs(&mut self) -> Option<Vec<String>> {
+    if let Some(pt) = self.activation_passthrough_mut() {
+      return Some(pt.override_input.clone());
+    }
+
     match self {
       Self::Build(args) => Some(args.passthrough.override_input.clone()),
       Self::Check(args) => Some(args.passthrough.override_input.clone()),
@@ -532,6 +665,11 @@ impl XiCommand {
     &mut self,
     resolved: &std::collections::BTreeMap<String, String>,
   ) {
+    if let Some(pt) = self.activation_passthrough_mut() {
+      pt.apply_override_input_defaults(resolved);
+      return;
+    }
+
     match self {
       Self::Build(args) => {
         args.passthrough.apply_override_input_defaults(resolved);
@@ -607,14 +745,7 @@ impl XiCommand {
       }
     }
 
-    if let Some(cache) = match self {
-      Self::Os(args) => args.cache_args_mut(),
-      Self::Home(args) => args.cache_args_mut(),
-      Self::Darwin(args) => args.cache_args_mut(),
-      Self::System(args) => args.cache_args_mut(),
-      Self::Build(args) => Some(&mut args.cache),
-      _ => None,
-    } {
+    if let Some(cache) = self.cache_args_mut() {
       cache.set_match_candidate(candidate);
     }
 
@@ -623,6 +754,7 @@ impl XiCommand {
       Self::Home(args) => args.build_passthrough_mut(),
       Self::Darwin(args) => args.build_passthrough_mut(),
       Self::System(args) => args.build_passthrough_mut(),
+      Self::Deploy(args) => Some(&mut args.passthrough),
       _ => None,
     } {
       passthrough.apply_cache_pull_flags(
@@ -755,5 +887,89 @@ impl CompletionsArgs {
       "xi",
       &mut io::stdout(),
     );
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use clap::Parser;
+  use xi_core::args::CacheTarget;
+
+  use super::*;
+  use crate::config::CacheConfig;
+
+  fn parse_deploy(args: &[&str]) -> XiCommand {
+    Main::try_parse_from(std::iter::once("xi").chain(args.iter().copied()))
+      .expect("parses")
+      .command
+  }
+
+  fn example_cache_config() -> CacheConfig {
+    CacheConfig {
+      targets: vec![CacheTarget {
+        name: "dauliac-r2".to_owned(),
+        default: true,
+        push_url: Some("s3://bucket".to_owned()),
+        ..CacheTarget::default()
+      }],
+      ..CacheConfig::default()
+    }
+  }
+
+  /// `xi deploy` is a `XiCommand` variant like any of `os`/`home`/
+  /// `darwin`/`system`/`build`, which `apply_cache_config` and
+  /// `apply_cache_pull_config` already dispatch to - it was simply
+  /// missing from both match arms, so `config.toml`'s `[cache.*]`
+  /// targets never reached `DeployArgs.cache` at all and `xi deploy`
+  /// silently never pushed or pulled from any configured cache.
+  #[test]
+  fn apply_cache_config_reaches_deploy_args() {
+    let mut command = parse_deploy(&["deploy"]);
+
+    command.apply_cache_config(&example_cache_config());
+
+    let XiCommand::Deploy(args) = command else {
+      panic!("expected Deploy");
+    };
+    assert_eq!(args.cache.config_targets.len(), 1, "got: {:?}", args.cache);
+    assert!(xi_core::cache::is_push_configured(&args.cache));
+  }
+
+  /// Every `XiCommand` variant that can build a derivation should be
+  /// reachable through [`HasCacheArgs for XiCommand`] - `xi vm build`
+  /// is the newest one wired in (`xi system`/`home`/`darwin`/`os`/
+  /// `build`/`deploy` already were); a future variant that forgets to
+  /// add itself to that one match is the only way this gap can
+  /// reappear now.
+  #[test]
+  fn apply_cache_config_reaches_vm_build_args() {
+    let mut command = parse_deploy(&["vm", "build", "--all"]);
+
+    command.apply_cache_config(&example_cache_config());
+
+    let XiCommand::Vm(args) = command else {
+      panic!("expected Vm");
+    };
+    let xi_vm::args::VmSubcommand::Build(build_args) = args.subcommand else {
+      panic!("expected Build");
+    };
+    assert_eq!(
+      build_args.cache.config_targets.len(),
+      1,
+      "got: {:?}",
+      build_args.cache
+    );
+    assert!(xi_core::cache::is_push_configured(&build_args.cache));
+  }
+
+  /// `xi vm list` has nothing to push - [`HasCacheArgs::cache_args_mut`]
+  /// must return `None` for it rather than panicking on a subcommand
+  /// that carries no `CacheArgs` at all.
+  #[test]
+  fn apply_cache_config_is_a_noop_for_vm_list() {
+    let mut command = parse_deploy(&["vm", "list"]);
+    command.apply_cache_config(&example_cache_config());
+    // No assertion beyond "did not panic": VmSubcommand::List carries
+    // no cache args, so apply_cache_config has nothing to do.
   }
 }

@@ -57,12 +57,9 @@ pub fn did_you_mean(
     let suffix = format!(".{name}");
     let parent = input.strip_suffix(&suffix)?.to_owned();
     (parent, name)
-  } else if let Some(name) =
-    extract_quoted_between(message, "undefined variable '", "'")
-  {
-    (FLAKE_SCOPE_EXPR.to_owned(), name)
   } else {
-    return None;
+    let name = extract_quoted_between(message, "undefined variable '", "'")?;
+    (FLAKE_SCOPE_EXPR.to_owned(), name)
   };
 
   let mut candidates = fetch_candidate_names(socket_path, &scope_expr);

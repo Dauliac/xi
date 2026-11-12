@@ -727,10 +727,11 @@ mod tests {
     // profile generation link (e.g. home-manager driven by
     // system-manager, which has no `/nix/var/nix/profiles` entry of its
     // own). Even though its resolved destination is a direct
-    // `/nix/store` child - the same shape `gcroot_filter_passes_auto_store_direct_child`
-    // asserts IS prunable for a one-off build result - this one must
-    // never match, because deleting it would orphan a generation the
-    // keep/keep-since generation logic already decided to retain.
+    // `/nix/store` child - the same shape
+    // `gcroot_filter_passes_auto_store_direct_child` asserts IS prunable for a
+    // one-off build result - this one must never match, because deleting it
+    // would orphan a generation the keep/keep-since generation logic already
+    // decided to retain.
     let src = Path::new("/nix/var/nix/gcroots/auto/example");
     let dst =
       Path::new("/home/user/.local/state/nix/profiles/home-manager-10-link");

@@ -262,7 +262,9 @@ impl DarwinRebuildArgs {
         Command::run_elevated_batch(&[set_profile, activate])
           .wrap_err("Darwin activation failed")?;
       } else {
-        set_profile.run().wrap_err("Failed to set Darwin system profile")?;
+        set_profile
+          .run()
+          .wrap_err("Failed to set Darwin system profile")?;
         activate.run().wrap_err("Darwin activation failed")?;
       }
 

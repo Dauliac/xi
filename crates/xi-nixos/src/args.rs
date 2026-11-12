@@ -42,9 +42,12 @@ use crate::{
 
 #[derive(Args, Debug)]
 #[clap(verbatim_doc_comment)]
-/// `NixOS` functionality
+/// `NixOS` builds, generations, and images
 ///
-/// Implements functionality mostly around but not exclusive to nixos-rebuild
+/// What `xi deploy` does not cover for this scope: building without
+/// activating, the non-switch activation verbs (boot, test), generation
+/// listing and rollback, VM and disk images, and the Nix REPL.
+/// Activation itself lives on `xi deploy --mechanism nixos`.
 pub struct OsArgs {
   #[command(subcommand)]
   pub subcommand: OsSubcommand,
@@ -105,16 +108,20 @@ impl OsArgs {
 
 #[derive(Debug, Subcommand)]
 pub enum OsSubcommand {
-  /// Build and activate the new configuration, and make it the boot default
+  /// Build and activate the new configuration and make it the boot
+  /// default. Not a CLI subcommand: `xi deploy`'s dispatch target for
+  /// the NixOS mechanism.
   ///
-  /// Removed from the CLI (xi-fxgx.5.4, past the deprecation window
-  /// xi-fxgx.5.2 opened): `xi os switch` no longer parses, since no
-  /// variant is named `switch` anymore - renamed rather than deleted
-  /// because `xi deploy`'s internal dispatch
-  /// (`crates/xi/src/deploy.rs::os_args`) still constructs this exact
-  /// variant and calls `.run()` on it directly in Rust, bypassing CLI
-  /// parsing entirely. Deleting the variant outright would break that.
-  #[command(hide = true, name = "__deploy_internal_switch")]
+  /// `xi os switch` was replaced by `xi deploy --mechanism nixos` and
+  /// has no CLI spelling at all - `#[command(skip)]` keeps this variant
+  /// out of clap's subcommand list *and* out of its parser, so there is
+  /// no hidden back door that activates a configuration. The variant
+  /// itself stays because `xi deploy`'s internal dispatch
+  /// (`crates/xi/src/deploy.rs::os_args`) constructs it and calls
+  /// `.run()` on it directly in Rust, never through CLI parsing.
+  /// Deleting it outright would break that. `boot` and `test` below are
+  /// the remaining CLI-reachable activation verbs for this scope.
+  #[command(skip)]
   Switch(OsRebuildActivateArgs),
 
   /// Build the new configuration and make it the boot default

@@ -23,9 +23,11 @@ use xi_core::{
 };
 use xi_remote::RemoteHost;
 
-/// Nix-darwin functionality
+/// Nix-darwin builds and sources
 ///
-/// Implements functionality mostly around but not exclusive to darwin-rebuild
+/// What `xi deploy` does not cover for this scope: building without
+/// activating, the Nix REPL, and inspecting this scope's sources.
+/// Activation itself lives on `xi deploy --mechanism darwin`.
 #[derive(Debug, Args)]
 pub struct DarwinArgs {
   #[command(subcommand)]
@@ -60,17 +62,18 @@ impl DarwinArgs {
 
 #[derive(Debug, Subcommand)]
 pub enum DarwinSubcommand {
-  /// Build and activate a nix-darwin configuration
+  /// Build and activate a nix-darwin configuration. Not a CLI
+  /// subcommand: `xi deploy`'s dispatch target for the darwin mechanism.
   ///
-  /// Removed from the CLI (xi-fxgx.5.4, past the deprecation window
-  /// xi-fxgx.5.2 opened): `xi darwin switch` no longer parses, since no
-  /// variant is named `switch` anymore - renamed rather than deleted
-  /// because `xi deploy`'s internal dispatch
-  /// (`crates/xi/src/deploy.rs::darwin_args`) still constructs this
-  /// exact variant and calls `.run()` on it directly in Rust, bypassing
-  /// CLI parsing entirely. Deleting the variant outright would break
-  /// that.
-  #[command(hide = true, name = "__deploy_internal_switch")]
+  /// `xi darwin switch` was replaced by `xi deploy --mechanism darwin`
+  /// and has no CLI spelling at all - `#[command(skip)]` keeps this
+  /// variant out of clap's subcommand list *and* out of its parser, so
+  /// there is no hidden back door that activates a configuration. The
+  /// variant itself stays because `xi deploy`'s internal dispatch
+  /// (`crates/xi/src/deploy.rs::darwin_args`) constructs it and calls
+  /// `.run()` on it directly in Rust, never through CLI parsing.
+  /// Deleting it outright would break that.
+  #[command(skip)]
   Switch(DarwinRebuildArgs),
   /// Build a nix-darwin configuration
   Build(DarwinRebuildArgs),

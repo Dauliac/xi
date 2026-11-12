@@ -972,7 +972,7 @@ fn try_find_default_for_os() -> color_eyre::Result<Installable> {
     Err(FallbackError::PermissionDenied(path)) => {
       Err(color_eyre::eyre::eyre!(
         "Permission denied accessing {}.\nPlease either:\n- Pass a flake path \
-         as an argument (e.g., 'xi os switch .')\n- Set the XI_FLAKE \
+         as an argument (e.g., 'xi os build .')\n- Set the XI_FLAKE \
          environment variable\n- Set the XI_OS_FLAKE environment \
          variable\n\n{}",
         path.display(),
@@ -990,7 +990,7 @@ fn try_find_default_for_os() -> color_eyre::Result<Installable> {
     Err(FallbackError::NotFound) => {
       Err(color_eyre::eyre::eyre!(
         "No installable specified and no flake found at {}/flake.nix.\nPlease \
-         either:\n- Pass a flake path as an argument (e.g., 'xi os switch \
+         either:\n- Pass a flake path as an argument (e.g., 'xi os build \
          .')\n- Set the XI_FLAKE environment variable\n- Set the XI_OS_FLAKE \
          environment variable\n\n{}",
         default_dir.display(),
@@ -1045,7 +1045,7 @@ fn try_find_default_for_home() -> color_eyre::Result<Installable> {
     Err(FallbackError::PermissionDenied(path)) => {
       Err(color_eyre::eyre::eyre!(
         "Permission denied accessing {}.\nPlease either:\n- Pass a flake path \
-         as an argument (e.g., 'xi home switch .')\n- Set the XI_FLAKE \
+         as an argument (e.g., 'xi home build .')\n- Set the XI_FLAKE \
          environment variable\n- Set the XI_HOME_FLAKE environment \
          variable\n\n{}",
         path.display(),
@@ -1063,7 +1063,7 @@ fn try_find_default_for_home() -> color_eyre::Result<Installable> {
     Err(FallbackError::NotFound) => {
       Err(color_eyre::eyre::eyre!(
         "No installable specified and no flake found at {}/flake.nix.\nPlease \
-         either:\n- Pass a flake path as an argument (e.g., 'xi home switch \
+         either:\n- Pass a flake path as an argument (e.g., 'xi home build \
          .')\n- Set the XI_FLAKE environment variable\n- Set the \
          XI_HOME_FLAKE environment variable\n\n{}",
         default_dir.display(),
@@ -1114,7 +1114,7 @@ fn try_find_default_for_darwin() -> color_eyre::Result<Installable> {
     Err(FallbackError::PermissionDenied(path)) => {
       Err(color_eyre::eyre::eyre!(
         "Permission denied accessing {}.\nPlease either:\n- Pass a flake path \
-         as an argument (e.g., 'xi darwin switch .')\n- Set the XI_FLAKE \
+         as an argument (e.g., 'xi darwin build .')\n- Set the XI_FLAKE \
          environment variable\n- Set the XI_DARWIN_FLAKE environment \
          variable\n\n{}",
         path.display(),
@@ -1132,7 +1132,7 @@ fn try_find_default_for_darwin() -> color_eyre::Result<Installable> {
     Err(FallbackError::NotFound) => {
       Err(color_eyre::eyre::eyre!(
         "No installable specified and no flake found at {}/flake.nix.\nPlease \
-         either:\n- Pass a flake path as an argument (e.g., 'xi darwin switch \
+         either:\n- Pass a flake path as an argument (e.g., 'xi darwin build \
          .')\n- Set the XI_FLAKE environment variable\n- Set the \
          XI_DARWIN_FLAKE environment variable\n\n{}",
         default_dir.display(),
@@ -1187,7 +1187,7 @@ fn try_find_default_for_system() -> color_eyre::Result<Installable> {
     Err(FallbackError::PermissionDenied(path)) => {
       Err(color_eyre::eyre::eyre!(
         "Permission denied accessing {}.\nPlease either:\n- Pass a flake path \
-         as an argument (e.g., 'xi system switch .')\n- Set the XI_FLAKE \
+         as an argument (e.g., 'xi system build .')\n- Set the XI_FLAKE \
          environment variable\n- Set the XI_SYSTEM_FLAKE environment \
          variable\n\n{}",
         path.display(),
@@ -1205,7 +1205,7 @@ fn try_find_default_for_system() -> color_eyre::Result<Installable> {
     Err(FallbackError::NotFound) => {
       Err(color_eyre::eyre::eyre!(
         "No installable specified and no flake found at {}/flake.nix.\nPlease \
-         either:\n- Pass a flake path as an argument (e.g., 'xi system switch \
+         either:\n- Pass a flake path as an argument (e.g., 'xi system build \
          .')\n- Set the XI_FLAKE environment variable\n- Set the \
          XI_SYSTEM_FLAKE environment variable\n\n{}",
         default_dir.display(),
