@@ -2004,10 +2004,15 @@ mod tests {
       _target: &TargetAddr,
       _cmd: &RemoteCommand,
     ) -> Result<Outcome> {
-      Ok(Outcome::ok(
-        "ActiveState=inactive\nSubState=dead\nExecMainStatus=0\\
-         nExecMainCode=1\n",
-      ))
+      // One property per line via `concat!`: a single long literal gets
+      // wrapped by rustfmt across the `\n` escape, which silently turns the
+      // line break into a literal backslash plus a stray `n`.
+      Ok(Outcome::ok(concat!(
+        "ActiveState=inactive\n",
+        "SubState=dead\n",
+        "ExecMainStatus=0\n",
+        "ExecMainCode=1\n",
+      )))
     }
 
     fn copy_closure(

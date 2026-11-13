@@ -255,8 +255,12 @@ impl BuildArgs {
     if let Some(ref out_link) = self.out_link
       && xi_core::cache::is_push_configured(&self.cache)
     {
-      let push_result = xi_core::cache::push_to_cache(&self.cache, out_link);
-      xi_core::cache::enforce_required(&push_result)?;
+      let pushed = xi_core::cache::push_to_cache(&self.cache, out_link);
+      // A target marked `required = true` must block the operation: that
+      // is the documented contract of `push_to_cache` and what
+      // `enforce_required` exists for. Nothing called it until now, so
+      // `required` silently behaved like best-effort.
+      xi_core::cache::enforce_required(&pushed)?;
     }
 
     Ok(())

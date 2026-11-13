@@ -254,9 +254,7 @@ pub fn percent_encode_path(raw: &str) -> String {
     if unreserved(b) {
       out.push(b as char);
     } else {
-      // Writing into a String cannot fail, and the alternative
-      // (push_str of a fresh format!) allocates per byte.
-      let _ignore_infallible = write!(out, "%{b:02X}");
+      let _ = write!(out, "%{b:02X}");
     }
     i += 1;
   }

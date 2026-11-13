@@ -166,7 +166,7 @@ const COMMAND_GROUPS: &[(&str, &[&str])] = &[
     "build", "check", "run", "fmt", "show", "init", "update", "ci", "lib",
     "test", "doctor",
   ]),
-  ("Deployment", &["deploy"]),
+  ("Deployment", &["deploy", "deploy-legacy", "push"]),
   ("Development", &["develop", "search", "repl", "vm"]),
   ("Agentic", &["agent", "auth"]),
   ("Other", &["cache", "clean", "nix", "completions"]),

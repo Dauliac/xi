@@ -277,6 +277,11 @@ impl ServerState {
 /// # Errors
 /// Returns an error if socket binding fails.
 pub fn run(socket_path: &Path, state: &Arc<ServerState>) -> Result<()> {
+  // A too-long path makes `bind` fail with a bare "invalid argument",
+  // which is opaque when XI_RUNTIME_DIR points at a deep directory.
+  // Name it.
+  dirs::check_socket_path_len(socket_path)?;
+
   // Pin the directory's mode BEFORE binding, not after. Between
   // `bind` and a later `chmod` the socket is reachable by whoever the
   // umask happened to allow; a directory a stranger cannot traverse
@@ -1015,7 +1020,7 @@ fn spawn_eval(state: Arc<ServerState>) {
 /// - `Lock`: hash(flake.lock + flake.nix)
 /// - `Inputs`: hash(flake.lock + all *.nix files in git index)
 /// - `None`: returns None (never skip)
-fn compute_input_hash(
+pub(crate) fn compute_input_hash(
   flake_root: &Path,
   mode: EvalCacheMode,
 ) -> Option<String> {
@@ -1126,7 +1131,9 @@ fn run_full_eval(
       .read()
       .unwrap_or_else(std::sync::PoisonError::into_inner)
       .clone();
-    if cached.as_deref() == Some(current.as_str()) {
+    if cached.as_deref() == Some(current.as_str())
+      && dirs::env_hook_files_exist(&state.state_dir, target)
+    {
       debug!(
         "Eval cache hit (mode={:?}, hash={}), skipping nix call",
         state.eval_cache_mode,
@@ -1159,7 +1166,8 @@ fn run_full_eval(
     .as_ref()
     .map(|e| e.env_hash.clone());
   let env_unchanged = prev_hash.as_deref() == Some(&dev_env.env_hash)
-    && !dev_env.env_hash.is_empty();
+    && !dev_env.env_hash.is_empty()
+    && dirs::env_hook_files_exist(&state.state_dir, target);
 
   if env_unchanged {
     // See ensure_generation_files_exist: dedup intentionally skips the real
@@ -1219,6 +1227,11 @@ fn run_full_eval(
       .last_error
       .write()
       .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+
+    // Same reasoning as the Step 0 fast-path above: this branch skips the
+    // generation bump on purpose (nothing changed), but a never-created
+    // counter must not read as "already current" for a brand-new consumer.
+    dirs::ensure_generation_files_exist(&state.state_dir);
 
     return Ok(vec![]);
   }

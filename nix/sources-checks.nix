@@ -468,6 +468,7 @@ let
             failures (
               nixosWith (
                 lib.recursiveUpdate enabledSystem {
+                  programs.xi.sources.gitops.enable = true;
                   home-manager.users.anon.programs.xi.sources = {
                     enable = true;
                     remote = "git@github.com:you/dotfiles.git";

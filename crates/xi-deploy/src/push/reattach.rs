@@ -724,11 +724,16 @@ mod tests {
 
   #[test]
   fn a_still_active_unit_is_running() {
-    let transport = ScriptedTransport(Outcome::ok(
-      "ActiveState=active\nSubState=running\nExecMainStatus=0\nExecMainCode=0\\
-       \
-       n",
-    ));
+    // One property per line via `concat!`. The previous single long literal
+    // was wrapped by rustfmt across the `\n` escape, which produced a literal
+    // backslash, a real newline and a stray `n` instead of a line break, and
+    // rustfmt could not re-converge on it so `cargo fmt --check` stayed red.
+    let transport = ScriptedTransport(Outcome::ok(concat!(
+      "ActiveState=active\n",
+      "SubState=running\n",
+      "ExecMainStatus=0\n",
+      "ExecMainCode=0\n",
+    )));
     assert_eq!(
       query_unit(&transport, &addr(), "xi-push-web1-1").expect("query"),
       ReattachOutcome::Running
@@ -737,10 +742,12 @@ mod tests {
 
   #[test]
   fn a_deactivating_unit_is_running() {
-    let transport = ScriptedTransport(Outcome::ok(
-      "ActiveState=deactivating\nSubState=stop-sigterm\nExecMainStatus=0\\
-       nExecMainCode=0\n",
-    ));
+    let transport = ScriptedTransport(Outcome::ok(concat!(
+      "ActiveState=deactivating\n",
+      "SubState=stop-sigterm\n",
+      "ExecMainStatus=0\n",
+      "ExecMainCode=0\n",
+    )));
     assert_eq!(
       query_unit(&transport, &addr(), "xi-push-web1-1").expect("query"),
       ReattachOutcome::Running

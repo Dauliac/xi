@@ -297,6 +297,8 @@ Available codes:
 | `per-system-output-gap`         | an output present for one system exists for all  |
 | `checks-output-missing`         | `checks.<system>.*` output is present            |
 | `nonstandard-output-key`        | no unrecognised top-level flake output keys      |
+| `local-toml-untracked`          | `.xi.local.toml` is gitignored, not committed    |
+| `input-override`                | reports each flake input override in effect      |
 
 ### `[fmt]` — formatting
 

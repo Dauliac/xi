@@ -1128,31 +1128,16 @@ fn check_nonstandard_output_keys(
 // Run all health checks
 // ---------------------------------------------------------------------------
 
-/// Join a scoped check thread, re-raising a child panic rather than
-/// replacing it with one of our own.
+/// Re-raise a worker thread's panic in the joining thread.
 ///
-/// `join` fails only when the child panicked, and the only correct
-/// response is to propagate. `resume_unwind` keeps the child's
-/// original payload, which `expect` would discard along with the
-/// message a developer actually needs.
-fn join_or_resume<T>(handle: thread::ScopedJoinHandle<'_, T>) -> T {
-  handle
-    .join()
-    .unwrap_or_else(|payload| std::panic::resume_unwind(payload))
+/// `resume_unwind` rather than `expect`: the panic is re-raised carrying its
+/// original payload and location, instead of being flattened into a generic
+/// "thread panicked" message that discards what actually failed.
+fn rejoin<T>(r: std::thread::Result<T>) -> T {
+  r.unwrap_or_else(|payload| std::panic::resume_unwind(payload))
 }
 
 /// Run all flake health checks and return results.
-///
-/// The four `Option::expect` calls below assert a local invariant, not
-/// an external fact: each optional result is `Some` exactly when its
-/// check group is enabled, and every `expect` sits inside the `else`
-/// branch of that same group's `disable_*` test. The message names the
-/// invariant it relies on.
-#[expect(
-  clippy::expect_used,
-  reason = "each expect is guarded by the disable_* branch that decides \
-            whether its thread was spawned at all"
-)]
 pub fn run_health_checks(
   flake_dir: &Path,
   flake_ref: &str,
@@ -1238,11 +1223,11 @@ pub fn run_health_checks(
       .then(|| scope.spawn(|| crate::fetch_flake_show_json(flake_ref)));
 
     (
-      join_or_resume(formatter_handle),
-      metadata_handle.map(join_or_resume),
-      package_meta_handle.map(join_or_resume),
-      app_names_handle.map(join_or_resume),
-      show_handle.map(join_or_resume),
+      rejoin(formatter_handle.join()),
+      metadata_handle.map(|h| rejoin(h.join())),
+      package_meta_handle.map(|h| rejoin(h.join())),
+      app_names_handle.map(|h| rejoin(h.join())),
+      show_handle.map(|h| rejoin(h.join())),
     )
   });
 
@@ -1270,14 +1255,15 @@ pub fn run_health_checks(
 
     // Flake description + dirty-tree checks share the one `nix flake
     // metadata --json` call fetched concurrently above.
-    match metadata_result
-      .expect("structure group is enabled, so the metadata thread was spawned")
-    {
-      Ok(metadata) => {
+    match metadata_result {
+      Some(Ok(metadata)) => {
         results.push(check_flake_description(&metadata));
         results.push(check_dirty_tree(&metadata));
       },
-      Err(e) => debug!("failed to fetch nix flake metadata --json: {e}"),
+      Some(Err(e)) => {
+        debug!("failed to fetch nix flake metadata --json: {e}");
+      },
+      None => debug!("metadata thread was not spawned"),
     }
 
     // nixConfig substituter/trusted-key pairing -- textual flake.nix parse.
@@ -1294,10 +1280,8 @@ pub fn run_health_checks(
   if config.disable_metadata_checks {
     debug!("metadata check group disabled via .xi.toml [doctor]");
   } else {
-    match package_meta_result.expect(
-      "metadata group is enabled, so the package-meta thread was spawned",
-    ) {
-      Ok(package_meta) => {
+    match package_meta_result {
+      Some(Ok(package_meta)) => {
         for (name, info) in &package_meta {
           results.extend(check_package_meta_completeness(name, info));
           if let Some(r) = check_package_version(name, info) {
@@ -1311,10 +1295,8 @@ pub fn run_health_checks(
         // apps.<system>.<name> matched to packages.<system>.<name> by
         // identical attribute name -- see check_app_main_program's doc
         // comment for the heuristic limitation this carries.
-        match app_names_result.expect(
-          "metadata group is enabled, so the app-names thread was spawned",
-        ) {
-          Ok(app_names) => {
+        match app_names_result {
+          Some(Ok(app_names)) => {
             for app_name in &app_names {
               if let Some(info) = package_meta.get(app_name)
                 && let Some(r) = check_app_main_program(app_name, info)
@@ -1323,10 +1305,12 @@ pub fn run_health_checks(
               }
             }
           },
-          Err(e) => debug!("failed to discover app names: {e}"),
+          Some(Err(e)) => debug!("failed to discover app names: {e}"),
+          None => debug!("app-names thread was not spawned"),
         }
       },
-      Err(e) => debug!("failed to discover package meta: {e}"),
+      Some(Err(e)) => debug!("failed to discover package meta: {e}"),
+      None => debug!("package-meta thread was not spawned"),
     }
   }
 
@@ -1336,15 +1320,16 @@ pub fn run_health_checks(
   if config.disable_output_checks {
     debug!("output check group disabled via .xi.toml [doctor]");
   } else {
-    match show_result
-      .expect("output group is enabled, so the flake-show thread was spawned")
-    {
-      Ok(show_json) => {
+    match show_result {
+      Some(Ok(show_json)) => {
         results.extend(check_per_system_output_gaps(&show_json));
         results.push(check_checks_output_present(&show_json));
         results.extend(check_nonstandard_output_keys(&show_json));
       },
-      Err(e) => debug!("failed to fetch nix flake show --json: {e}"),
+      Some(Err(e)) => {
+        debug!("failed to fetch nix flake show --json: {e}");
+      },
+      None => debug!("flake-show thread was not spawned"),
     }
   }
 
@@ -1416,7 +1401,7 @@ fn check_local_toml_untracked(flake_dir: &Path) -> Option<CheckResult> {
 
   Some(if tracked {
     CheckResult {
-      code:   "local-toml-tracked",
+      code:   "local-toml-untracked",
       name:   ".xi.local.toml",
       status: CheckStatus::Warn(
         "tracked by git; it holds machine-local paths that are wrong on every \
@@ -1426,7 +1411,7 @@ fn check_local_toml_untracked(flake_dir: &Path) -> Option<CheckResult> {
     }
   } else {
     CheckResult {
-      code:   "local-toml-tracked",
+      code:   "local-toml-untracked",
       name:   ".xi.local.toml",
       status: CheckStatus::Ok("present and untracked".to_string()),
     }

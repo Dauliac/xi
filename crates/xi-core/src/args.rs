@@ -533,16 +533,6 @@ pub struct NixBuildPassthroughArgs {
   #[arg(skip)]
   pub connect_timeout: Option<u64>,
 
-  /// Overrides resolved from the config cascade (global `config.toml`,
-  /// `.xi.toml`, `.xi.local.toml`, `XI_OVERRIDE_INPUT`), keyed by input
-  /// name and already normalized to flakerefs.
-  ///
-  /// Not a CLI flag  -  injected via `apply_override_input_defaults`. Kept
-  /// separate from `override_input` so a `--override-input` flag can
-  /// replace a configured entry by name at emission time.
-  #[arg(skip)]
-  pub config_override_input: std::collections::BTreeMap<String, String>,
-
   /// Resolved substituter URLs for every matched cache target.
   /// Injected as additive `--option extra-substituters`. Not a CLI
   /// flag; applied via `apply_cache_pull_flags`.
@@ -554,6 +544,16 @@ pub struct NixBuildPassthroughArgs {
   /// CLI flag; applied via `apply_cache_pull_flags`.
   #[arg(skip)]
   pub extra_trusted_public_keys: Vec<String>,
+
+  /// Overrides resolved from the config cascade (global `config.toml`,
+  /// `.xi.toml`, `.xi.local.toml`, `XI_OVERRIDE_INPUT`), keyed by input
+  /// name and already normalized to flakerefs.
+  ///
+  /// Not a CLI flag  -  injected via `apply_override_input_defaults`. Kept
+  /// separate from `override_input` so a `--override-input` flag can
+  /// replace a configured entry by name at emission time.
+  #[arg(skip)]
+  pub config_override_input: std::collections::BTreeMap<String, String>,
 }
 
 /// Push `--$flag` onto `$args` when `$self.$field` is `true`.
