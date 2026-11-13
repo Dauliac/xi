@@ -751,7 +751,22 @@ in
           name = "xi-sources-nixos-sources-module";
 
           nodes.machine = {
-            imports = [ self.nixosModules.sources ];
+            # `nixosModules.sources` deliberately does not import a
+            # nix-lib module class of its own (see the comment on its
+            # definition in nix/modules.nix: doing so clashes with a
+            # consumer who already imports a different class head of
+            # the same flake). It states a precondition instead, that
+            # the consumer's evaluation already provides one, so the
+            # `nix-lib.lib` namespace `modules/shared/lib/*.nix` writes
+            # into exists. A bare NixOS fixture provides nothing, so
+            # this test has to stand in for the consumer and import a
+            # class itself. Without it the whole flake fails to
+            # evaluate on `nodes.machine.nix-lib' does not exist,
+            # which takes `nix develop` down with it.
+            imports = [
+              inputs.nix-lib.nixosModules.default
+              self.nixosModules.sources
+            ];
 
             programs.xi = {
               enable = true;
