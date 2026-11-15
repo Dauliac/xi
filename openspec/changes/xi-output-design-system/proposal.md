@@ -335,6 +335,21 @@ implementation has a contract rather than a reference picture.
    alive does not force the old double-rendering back in for the flag's
    lifetime; if it does, a clean break is better than a flag that reintroduces
    the defect this change exists to remove.
+
+   **Resolved: clean break, with a named retention.** The assumption does not
+   hold. `nom` is the exclusive reader of the piped `internal-json` stream at
+   all five pipe sites, and the workspace already pays for that with a second
+   ssh round trip whose own comment says so. Its whole CLI is three flags and
+   none of them makes it render less. A tee is the double rendering by
+   definition and is strictly worse than today, because two processes would
+   redraw one terminal. The only workable reading of the flag is "nom instead
+   of xi's live view", which voids SC-ODS-001, SC-ODS-002, SC-ODS-008 and
+   SC-ODS-025 along with the zero-box and glyph-table requirements, so it is
+   not a flag over one product but two unverifiable ones. The retention is the
+   third option the question did not list: nom stays on PATH as an
+   operator-invoked tool, out of xi's pipeline, so nobody loses the tool and
+   xi stops competing with it for one terminal. Task 10 drops the flag.
+   Evidence and the five pipe sites: `decision-nom.md`.
 5. `xi.agent/v1` is today the schema of seven `xi agent` subcommands. The
    `Json` renderer widens it to every command that accepts `--json`, which
    adds `command` values without changing the envelope's shape. Decide whether
@@ -343,6 +358,20 @@ implementation has a contract rather than a reference picture.
    know, but anything that parses `data` positionally per command would
    disagree, and that should be checked against `xi agent install`'s
    consumers before the first release that widens it.
+
+   **Resolved: `v1` extension. No `v2`.** The rule that decides it: an
+   extension may add members, and may add values to a field whose domain was
+   published as open, and MUST NOT change the meaning, the requiredness or
+   the type of a member for a `command` value that already exists. Widening
+   adds `command` values and adds `data` shapes reachable only through those
+   new values, so it touches none of the seven that exist and no `v1`
+   consumer can observe a changed field. The bump is not merely unnecessary,
+   it would be counterproductive: a `v2` carrying the same shape forces every
+   consumer to hold two parsers that differ in nothing. The decision is
+   conditional on obligations placed on task 9.2, two of which prevent a
+   widening that would genuinely require `v2`; whoever picks up 9.2 must read
+   them before widening anything. Evidence and the consumer search:
+   `decision-agent-envelope.md`.
 6. Of the eight components added for the non-streaming surfaces, `ReplTurn`
    is the one with no corpus behind it: the repl is Phase 0 and the typed
    classification it returns has not been captured across a range of

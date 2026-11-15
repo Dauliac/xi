@@ -1,5 +1,22 @@
 # Design
 
+## The four section 1 artifacts
+
+Section 1's work is recorded in its own files rather than folded into this
+one, because the evidence behind each conclusion is longer than the
+conclusion and stays useful next to it:
+
+- `cross-links.md` tabulates every value this change's views borrow from
+  `xi-sources-observability`, `xi-binary-cache`, `xi-deploy-unified-verb` and
+  `xi-push-target-pull`, spelled as its owning change spells it, and tests
+  the claim "none of their schemas change here" rather than repeating it.
+  **The claim is false for three rows**, all added fields rather than widened
+  or renamed ones. It also settles whether the cache band may draw a Bar.
+- `decision-nom.md` resolves open question 4 as a clean break.
+- `decision-agent-envelope.md` resolves open question 5 as a `v1` extension.
+- `invocation-map.md` maps all 131 invocations to seventeen views and names
+  the holes, with a proposed absorption for each.
+
 ## Where the evidence comes from
 
 Every number in `proposal.md` is reproducible from `lab/nix-error-dx/`:

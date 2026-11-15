@@ -26,21 +26,92 @@ Neither is design work. Both reach all 131 invocations and ship alone.
 
 ## 1. Specification (P1)
 
-- [ ] 1.1 Land the ten `specs/*/spec.md` deltas.
-- [ ] 1.2 Cross-link with `xi-sources-observability` (merged, unchanged),
+- [x] 1.1 Land the eleven `specs/*/spec.md` deltas. Eleven, not ten: the
+      count predates section 15, which brought `xi-output-architecture` with
+      it. They existed but were untracked for the whole change, so any commit
+      would have dropped the source of truth silently; tracking them is what
+      this task turned out to mean.
+- [x] 1.2 Cross-link with `xi-sources-observability` (merged, unchanged),
       `xi-binary-cache` (whose transfers the cache band renders), and
       `xi-deploy-unified-verb` / `xi-push-target-pull` (whose phases the
-      deploy view renders). None of their schemas change here.
-- [ ] 1.3 Resolve open question 4 before task 10: whether `nom` can stay
-      behind a flag without reintroducing the double rendering. If it cannot,
-      amend the proposal to a clean break rather than shipping the defect
-      behind a flag.
-- [ ] 1.4 Resolve open question 5 before task 9.2: whether widening
+      deploy view renders). **"None of their schemas change here" is false
+      for three rows**, each an added field rather than a widened or renamed
+      one, so none is a compatibility break: `plan.dry`'s build-strategy row
+      (`DeployPlan` has no `build_strategy`; the row prints `build_mode`),
+      the host board's generation column (nothing produces a per-host
+      generation for a remote target), and `plan.dry`'s transport row. See
+      `cross-links.md`, which also settles that the cache band may draw a Bar
+      from `resSetExpected` on the kind-103 aggregate while `cache.push.*`
+      may not, because `nix copy` is spawned `--quiet` with no event channel.
+- [x] 1.3 Resolve open question 4 before task 10: whether `nom` can stay
+      behind a flag without reintroducing the double rendering. **It cannot.**
+      Resolved as a clean break with a named retention, nom stays on PATH as
+      an operator-invoked tool and leaves xi's pipeline. The proposal is
+      amended; task 10 drops the flag. See `decision-nom.md`.
+- [x] 1.4 Resolve open question 5 before task 9.2: whether widening
       `xi.agent/v1` to every `--json` command is a `v1` extension or needs
-      `v2`. Check `xi agent install`'s consumers first.
-- [ ] 1.5 Map all 131 invocations to their view and record the mapping
+      `v2`. **A `v1` extension**, conditional on obligations recorded for
+      task 9.2. See `decision-agent-envelope.md`.
+- [x] 1.5 Map all 131 invocations to their view and record the mapping
       (SC-ODS-020). An invocation that maps to none is a specification gap to
-      close here, not a new layout to invent later.
+      close here, not a new layout to invent later. The count was verified
+      rather than assumed. See `invocation-map.md`, whose holes carry a
+      proposed absorption each, preferring absorption over invention because
+      the component inventory is closed at six primitives and eight
+      components.
+
+The map found **thirty of the 131 map to no view**, in seven groups. Task 1.5
+says a hole is a specification gap to close here, so they are tasks rather
+than findings. None proposes an eighteenth view and none adds a component.
+
+- [ ] 1.6 **SC-ODS-020 as written can never pass, and that is the single
+      largest correction this map produces.** Twenty invocations yield stdout
+      to another program: `xi run` and `xi vm start` exec, `xi nix` is a
+      declared proxy, `xi develop` hands over to `nix develop`, the three
+      `<scope> repl` verbs hand over to `nix repl`, the three `auth` verbs
+      forward argv to the bundled `nix-auth`, `sources log tail --follow`
+      streams, `completions` and `develop activate` write a script only ever
+      `eval`ed. No view can fix this: inventing `session.passthrough` would
+      be a view with no blocks, and `xi-output-live` already commits to the
+      opposite rule, that producer bytes pass through unchanged because xi
+      never reinterprets another program's control codes. Add one requirement
+      to `specs/xi-output-views/spec.md` stating the exemption and
+      **enumerating** it, with scenarios for the four mechanisms (exec,
+      proxy, delegated binary, generated artifact), the rule that xi's
+      pre-handoff output and its failure path still use the existing views,
+      and the rule that adding an invocation to the list is a specification
+      change. Amend SC-ODS-020 to "maps to exactly one of the seventeen
+      views, or appears in the enumerated handoff exemption". Note three of
+      the twenty build first, so their build half is `build.tty` and only the
+      tail is exempt.
+- [ ] 1.7 `<scope> sources status` is machine-only on all four scopes: it has
+      no `--json` flag because JSON is all it has. Give it `status.report`
+      and move the envelope behind `--json` like every other scope command,
+      which is the `machine.json` path. `--explain`'s provenance map is
+      exactly `ConfigLocation` rendered, so no new component.
+- [ ] 1.8 `<scope> sources diff` has no view at all on all four scopes.
+      Absorb into `status.report`: the three revisions as a KeyVal record,
+      the divergent paths as a `StatusList` whose rows carry which legs
+      disagree, with `Elision` and its omitted count when the set is long.
+- [ ] 1.9 The closure diff is rendered by a dependency on ten invocations.
+      Absorb as the closing block of the `build` or `deploy` view that
+      requested it: added, removed and version-changed are three counted
+      groups of named things, which is `Inventory` with `Summary` for the
+      tally and `Elision` for the cap.
+- [ ] 1.10 Seven invocations are nix work that is not a build. `xi update`,
+      `xi init` and `xi fmt` take `build.tty` / `build.ci`, because their work
+      arrives as nix activities with parents, which is what `Tree` renders.
+- [ ] 1.11 The confirmation prompt is a surface with no view on fourteen
+      invocations. Render it as `plan.dry · confirm`, because the thing an
+      operator is asked to confirm is exactly the resolved plan, and every one
+      of the fourteen already has the `-n` dry flag that renders that plan.
+      Depends on the facade gaining a prompt request shape; see bead xi-r50y,
+      which records that two shapes are needed, Decision and Secret.
+- [ ] 1.12 Two flags change the layout rather than adding a row, which
+      `specs/xi-output-views/spec.md` forbids. Render `xi vm list`
+      unconditionally as an inventory so a single VM is an inventory with one
+      row and `--all` adds rows; for `xi test --list`, accept that a listing
+      flag and a running command are different views.
 
 ## 2. The state and reference views (P1)
 
@@ -198,12 +269,28 @@ text. Section 2 does not wait for it.
 - [ ] 9.2 The `Renderer` trait with Line, Tui, Json and Plain. **Plain is
       byte-identical for fixed input**, which is what makes golden tests
       stable and `NO_COLOR` free. Json emits `xi.agent/v1`, the schema
-      `xi agent` already uses, not a second one. Blocked on 1.4.
+      `xi agent` already uses, not a second one. 1.4 is resolved: widening is
+      a `v1` extension, **conditional on obligations this task must honour**,
+      two of which exist precisely to prevent a widening that would require
+      `v2`. Read `decision-agent-envelope.md`'s closing section before
+      widening anything. Note the facade already ships an `Envelope`
+      component and a zero-dependency canonical JSON writer
+      (`crates/xi-view/src/json.rs`: ordered pairs, no float variant,
+      deterministic), so whatever this task emits must be expressible by that
+      writer.
 - [ ] 9.3 The seventeen views, assembled rather than designed.
 - [ ] 9.4 The deploy board: one row per host, copy and activate as columns of
       one table, generation as the progress measure.
 
 ## 10. Cut over (P1)
+
+**Open question 4 is resolved and it confirms this section as written rather
+than amending it.** The question asked whether `nom` could stay behind a flag
+for one release. It cannot, so the answer is the clean break 10.1 and 10.4
+already describe: `proxy.rs` stops piping, and `--no-nom` becomes a no-op
+because there is no longer a pipe for it to suppress. The retention is that
+nom stays on PATH as an operator-invoked tool, which costs this section
+nothing. Reasoning and the five pipe sites: `decision-nom.md`.
 
 - [ ] 10.1 `proxy.rs` stops piping to `nom`.
 - [ ] 10.2 Re-run the harness and assert SC-ODS-001 through SC-ODS-004
