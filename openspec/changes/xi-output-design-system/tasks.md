@@ -1,0 +1,378 @@
+# Tasks: xi-output-design-system
+
+Live state in beads under `change:xi-output-design-system`.
+
+Reference: `lab/nix-error-dx/design/xi-design-system.html` (the rendered
+design, held to fifteen checkers) and `lab/nix-error-dx/ANALYSIS.md` (F1 to
+F10, the measured findings). Corpus: `lab/nix-error-dx/logs/`, 43 captures,
+plus `logs/_help-tree.txt` (131 invocations) and `logs/_cli/` (21 read-only
+invocations) from `harness/cli_harvest.py` and `harness/cli_probe.sh`.
+
+**Ordering note.** Sections 0 and 2 come before `xi-nixlog` deliberately.
+They are the items that reach every invocation rather than the fifteen that
+stream, and none of them needs a model of nix's log. See design.md, "The first
+pass specified fifteen invocations out of 131".
+
+## 0. The two one-line fixes (P0)
+
+Neither is design work. Both reach all 131 invocations and ship alone.
+
+- [ ] 0.1 Stop the error reporter printing `Location: crates/…`. One change
+      at one site; today seven of seven failing probes print it. Gate:
+      `harness/cli_probe.sh` reports zero (SC-ODS-015).
+- [ ] 0.2 Re-enable clap's `help` subcommand, so `xi help` and
+      `xi help <cmd>` work (SC-ODS-019). Today `xi help` exits 2 and suggests
+      `repl`.
+
+## 1. Specification (P1)
+
+- [ ] 1.1 Land the ten `specs/*/spec.md` deltas.
+- [ ] 1.2 Cross-link with `xi-sources-observability` (merged, unchanged),
+      `xi-binary-cache` (whose transfers the cache band renders), and
+      `xi-deploy-unified-verb` / `xi-push-target-pull` (whose phases the
+      deploy view renders). None of their schemas change here.
+- [ ] 1.3 Resolve open question 4 before task 10: whether `nom` can stay
+      behind a flag without reintroducing the double rendering. If it cannot,
+      amend the proposal to a clean break rather than shipping the defect
+      behind a flag.
+- [ ] 1.4 Resolve open question 5 before task 9.2: whether widening
+      `xi.agent/v1` to every `--json` command is a `v1` extension or needs
+      `v2`. Check `xi agent install`'s consumers first.
+- [ ] 1.5 Map all 131 invocations to their view and record the mapping
+      (SC-ODS-020). An invocation that maps to none is a specification gap to
+      close here, not a new layout to invent later.
+
+## 2. The state and reference views (P1)
+
+These need `xi-tokens` (section 4) and `xi-ui` (section 5) and **nothing
+else**: no parser, no activity graph, no live region, no timing cache. They
+cover the large majority of the 131 invocations, so they ship as soon as
+sections 4 and 5 land, ahead of `xi-nixlog`.
+
+- [ ] 2.1 `status.report`: KeyVal, Absence, Remedies, nothing new. Absent
+      facts render absent rather than being omitted. One label column; today
+      `xi develop status` has five of six labels aligned.
+- [ ] 2.2 `doctor.report`: HealthCheck folds instances under one finding,
+      remedies print once each, worst first, tally last. Acceptance:
+      `xi doctor` on the xi flake prints `xi update` exactly once
+      (SC-ODS-017), against seven times today.
+- [ ] 2.3 `inventory.list`: InventoryGroup, Elision, Summary. Empty groups
+      are stated, hidden groups are counted and name their flag, capped result
+      sets say how many were dropped. Acceptance: `xi vm list` in a VM-less
+      flake exits 0 with an empty inventory (SC-ODS-016).
+- [ ] 2.4 `plan.dry`: ResolvedPlan with a provenance column on every row,
+      verdict first, flag spellings not `Debug` output (SC-ODS-018), and a
+      non-zero exit when the plan would refuse (SC-ODS-022).
+- [ ] 2.5 `help.usage`: UsageBlock, examples above the flag list, the
+      remainder elided behind a flag with the count stated. Group labels
+      unbracketed, and carrying a colon at Tier 0.
+- [ ] 2.6 `report.failure · usage`: route clap's parse errors through the
+      existing Headline, Frame, DidYouMean and Remedies, with the span
+      covering the offending argv token. Exit code stays 2. Depends on 0.2,
+      because the remedy it prints names `xi help`.
+- [ ] 2.7 `ConfigLocation`: the gutter carrying a rung where a store path
+      would be, plus the next rung down when one exists. `audit_locations.py`
+      is already scoped for this.
+- [ ] 2.8 Golden tests from `logs/_cli/` for each of the above, which is
+      what makes the four prohibitions regressions rather than opinions.
+
+## 3. xi-nixlog: own the model (P1)
+
+This is the gate for everything that **streams**. Nothing live can be built on
+text. Section 2 does not wait for it.
+
+- [ ] 3.1 `Event` as a typed enum keyed on the **pair** `(action, type)`, not
+      on `type`. The two numbering spaces are the single most likely source of
+      a silent bug: `type=105` is a build start on `start` and a progress
+      result on `result`.
+- [ ] 3.2 Activity graph from `parent` ids, so a log line can be attributed
+      to its derivation and its phase.
+- [ ] 3.3 `fields[1]` of a build start is the machine; empty means local.
+      Expose it as an `Origin`, never as a boolean.
+- [ ] 3.4 Progress keyed per activity id with its unit (compressed wire
+      bytes, uncompressed store bytes, path count). **Never merge ids**: the
+      compressed total exceeds the uncompressed one, so a merge fabricates an
+      overflow.
+- [ ] 3.5 Expectations attach to the reporting activity, which is the
+      aggregate, not to the activity whose kind the payload names.
+- [ ] 3.6 ANSI stripping by **interpreting** escape sequences, not deleting
+      escape bytes. Naive stripping produced `error:g /home/...` in the lab;
+      `harness/clean.py` is the reference behaviour.
+- [ ] 3.7 Golden tests over all 43 corpus captures. These are the regression
+      suite for every later task.
+
+## 4. xi-tokens (P1)
+
+- [ ] 4.1 Palette, intention and component layers as three types, with the
+      resolution direction enforced by the type system rather than by
+      convention.
+- [ ] 4.2 `Ink`, `Space` (Indent, Gap and Block as **distinct** types),
+      `Measure`, `Motion`, `Glyph` families.
+- [ ] 4.3 Capability detection cascade in one place. **Redraw and colour are
+      separate outputs** of it, not one tier number gating both.
+- [ ] 4.4 The glyph-to-intention table as data, so the pairing is checkable
+      in a unit test the way `audit_semantics.py` checks the document. The
+      table is complete in both directions: a glyph with no entry and an
+      entry no surface prints are both errors.
+- [ ] 4.5 Width classification: refuse Wide and Fullwidth in aligned
+      surfaces; treat Ambiguous as one declared dependency with a retirement
+      path.
+- [ ] 4.6 The eleven atoms and five molecules as types: `DurationMeasured`,
+      `DurationPredicted`, `Rate`, `Rev`, `OriginLocal`, `OriginRemote`,
+      `PathWorktree`, `PathInput`, `PathStore`, `Installable`, `Remote`, then
+      `Elision`, `Remaining`, `InFlight`, `DeltaOver`, `DeltaUnder`. Each
+      resolves exactly one intention **at the type level**, so a renderer
+      cannot pass an ink. A molecule owns the order and spelling of its atoms,
+      so a call site cannot vary them. This is the layering rule made
+      unrepresentable rather than merely checked.
+- [ ] 4.7 `DurationPredicted` resolves the **same** intention as
+      `DurationMeasured`. The `~` carries the distinction; a second channel
+      repeating it breaks when either is stripped. `DeltaOver` and
+      `DeltaUnder` do differ, because there the difference is meaning.
+- [ ] 4.8 A test over the corpus that no rendered atom wears an ink chosen at
+      its call site, which is `audit_taxonomy.py` applied to output rather
+      than to the document.
+
+## 5. xi-ui (P1, because section 2 depends on it)
+
+- [ ] 5.1 The six layout primitives (Frame, Tree, StatusList, Bar, KeyVal,
+      Summary), each owning its own alignment, elision and tier fallback.
+      Elision is a molecule, not a seventh primitive: it owns no layout.
+- [ ] 5.2 `Bar` requires a measured total at the type level, so a predicted
+      duration cannot be passed to it at all.
+- [ ] 5.3 Prose wrapping in display columns, with the limit subtracting the
+      indent. This is what `xi home status`'s 138-column warning line needs.
+- [ ] 5.4 Elision is mandatory on every truncating primitive.
+- [ ] 5.5 The eight further components: HealthCheck, InventoryGroup,
+      ResolvedPlan, ConfigLocation, StepBoard, UsageBlock, ReplTurn,
+      Envelope. Each is a shape over data another crate computed, which is
+      why they live here and not in a crate of their own.
+- [ ] 5.6 `Envelope` does not consult the tier at all, and a unit test
+      asserts byte-identical output across tty, pipe, file, `NO_COLOR` set
+      and unset (SC-ODS-021).
+
+## 6. xi-live (P2)
+
+- [ ] 6.1 The commit protocol: synchronised update, hide cursor, erase
+      upward, write complete lines, redraw, show cursor.
+- [ ] 6.2 The four safeguards, each with its own test: partial-line grace,
+      resize retry (three attempts), height anchoring, permanent retirement.
+- [ ] 6.3 Byte-exact passthrough of producer output.
+- [ ] 6.4 Open on plan, freeze on failure into scrollback.
+- [ ] 6.5 Stall detection as a warning that never changes the exit code.
+
+## 7. xi-timings (P2)
+
+- [ ] 7.1 Store outside the nix store, keyed `(pname, system, builder)`.
+- [ ] 7.2 Record concurrency alongside; suppress the delta when it differs.
+- [ ] 7.3 Two floors, both required, before a delta is printed.
+- [ ] 7.4 Median over retained samples as the basis.
+- [ ] 7.5 Failure-tolerant by construction: a missing or corrupt history
+      degrades every prediction to silence, never to a wrong number. Test
+      with a deliberately corrupt file.
+
+## 8. xi-failure, xi-diagnostic, xi-remedy (P2)
+
+- [ ] 8.1 The failure model: layer, kind, summary, location, folded frames,
+      build context, verbatim output.
+- [ ] 8.2 Location rewriting. Owns the store-path rewrite because it is the
+      only place holding both the store path and the flake root. **Both are
+      always printed**, never one.
+- [ ] 8.3 The `./` prefix rule for working-tree paths, and the input prefix
+      for paths from an input. Never both.
+- [ ] 8.4 The gutter grammar: `-->`, `:::`, `|`, `=`. No four-sided box.
+- [ ] 8.5 Semantic log selection, so the real error is shown regardless of
+      its position in a 2 002-line log.
+- [ ] 8.6 Remedies with applicability. The gitignored-file case corrects
+      nix's own advice, which is a silent no-op there.
+- [ ] 8.7 Author messages verbatim; distinguish a catchable throw from an
+      uncatchable abort and give only the latter a "report this" remedy.
+
+## 9. xi-view (P2)
+
+- [ ] 9.1 `Report` and `Board` view models. A `Report` is **not** a failure
+      report: `status.report`, `doctor.report`, `inventory.list`, `plan.dry`
+      and `help.usage` are all `Report`s with no failure in them, and
+      modelling them otherwise is what made the state surfaces invisible to
+      the first pass.
+- [ ] 9.2 The `Renderer` trait with Line, Tui, Json and Plain. **Plain is
+      byte-identical for fixed input**, which is what makes golden tests
+      stable and `NO_COLOR` free. Json emits `xi.agent/v1`, the schema
+      `xi agent` already uses, not a second one. Blocked on 1.4.
+- [ ] 9.3 The seventeen views, assembled rather than designed.
+- [ ] 9.4 The deploy board: one row per host, copy and activate as columns of
+      one table, generation as the progress measure.
+
+## 10. Cut over (P1)
+
+- [ ] 10.1 `proxy.rs` stops piping to `nom`.
+- [ ] 10.2 Re-run the harness and assert SC-ODS-001 through SC-ODS-004
+      against the corpus: not more lines than stock nix, no error printed
+      twice, every openable location paired with its store path, cause first.
+- [ ] 10.3 Re-run `harness/cli_probe.sh` and assert SC-ODS-015 through
+      SC-ODS-019 and SC-ODS-022 against xi's own surfaces.
+- [ ] 10.4 `--no-nom` becomes a no-op rather than an error.
+- [ ] 10.5 Document the stdout break and the `Json` renderer as its
+      replacement in the release notes.
+
+## 11. xi-output-debug (P3)
+
+Deliberately last: it depends on the model, the components and the live
+region, and it is the only part with no existing behaviour to regress.
+
+- [ ] 11.1 Session entry, recap, and the honest degraded path when no build
+      tree was kept.
+- [ ] 11.2 The `(derivation, phase)` cursor and the commands that move it.
+- [ ] 11.3 Injection listing, shell-only injection, append-never-prepend path
+      mode.
+- [ ] 11.4 Reference resolution that refuses an ambiguous prefix.
+- [ ] 11.5 The config table, scalars before sub-tables, unknown key is an
+      error.
+
+## 12. session.repl and pipeline (P3)
+
+- [ ] 12.1 `pipeline.tty` / `pipeline.ci` for `xi ci` and `xi test`:
+      StepBoard above the tree that already exists, `n of m` and never a
+      percentage, every declared step shown even before it starts. Depends on
+      the live region, so it sits here rather than in 1b.
+- [ ] 12.2 `session.repl`: ReplTurn with the kind as a word so the
+      classification survives Tier 0, and a failed turn rendered at one
+      indent rather than as a full report. Blocked on open question 6.
+
+## 13. Close the corpus gaps (P3)
+
+- [ ] 13.1 Add a cache case that substitutes **many** paths, so contention,
+      ordering and a stall among many are observed rather than assumed. This
+      is open question 1 and the stated gap in the nix-side evidence base.
+- [ ] 13.2 Re-run `harness/subcheck.py` and fold the result into ANALYSIS.md
+      F10.
+- [ ] 13.3 Capture the daemon's `ExprEval` responses across a range of
+      expression kinds, so `ReplTurn` rests on observed shapes rather than on
+      one. This is open question 6 and the stated gap in the xi-side evidence
+      base.
+- [ ] 13.4 Extend `harness/cli_probe.sh` beyond read-only invocations once
+      there is a disposable fixture to run them against. The four
+      prohibitions are asserted today only where it is safe to invoke.
+
+## 14. Preconditions: strip the ad-hoc presentation (RUNS FIRST, P0)
+
+**Section numbers are identities, not order.** This section and section 15
+are appended so the 73 existing beads keep their ids, and both run **before
+every rendering section**. The dependency graph carries the order; see the
+beads under `change:xi-output-design-system`.
+
+Nothing new is built here. Everything that decides how output looks, outside
+the UI definition that does not exist yet, is removed first, so the new layer
+lands on a surface with no competing opinions. Measured starting point:
+
+| what                          | count     | files     |
+| ----------------------------- | --------- | --------- |
+| yansi styling call sites      | 254       | 27        |
+| direct `println!`/`eprintln!` | 384       | 47        |
+| non-ASCII glyph literals      | 63 lines  | 20        |
+| `color-eyre`                  | -         | 16 crates |
+| `inquire` prompts             | -         | 7 crates  |
+| `indicatif` bars              | 4         | 2 crates  |
+
+**These three numbers were restated once, after 14.1 measured them.** The
+table first recorded 249/26, 395/48 and 450 lines from a hand count; it now
+records what `cargo run -p xtask -- inventory` measures, and the differences
+are stated rather than silent, because a number that changes without a reason
+cannot be told from a typo:
+
+- **yansi 254/27, was 249/26.** The hand count matched `.method(` only, so
+  five UFCS call sites in `xi-develop` were invisible, including the whole of
+  `src/diff.rs`. `x.green()` and `Paint::green(&x)` are one ink decision in
+  two spellings and both are counted, so the ceiling cannot be lowered by
+  rewriting one as the other. This is a correction of an undercount.
+- **stream writes 384/47, was 395/48.** The eleven that drop out are
+  `xtask`'s six (the gate's own reporter, exempt so it cannot count itself),
+  three doc-comment mentions, which are not call sites, and two sites inside
+  `#[cfg(test)]`. The file that drops out is `crates/xi-core/src/nix_value.rs`,
+  whose only match was the doc comment. This is a correction of an overcount.
+- **glyph literals 63 lines, alongside 450.** These are two different
+  quantities, not a correction. 450 is lines carrying a non-ASCII character
+  *anywhere*, comments and doc prose included; the gate still reports it
+  (450 lines in 88 files) but never ratchets it, because a ceiling on it would
+  fail the build for writing a doc comment with an em dash. 63 is the
+  string-and-char-literal subset, which is what 14.5 actually replaces, so
+  14.5 is sized by the 63.
+
+The exact counting rules, exclusions and blind spots behind each figure are in
+`crates/xtask/src/inventory/rules.rs`; the same explanation is recorded in the
+`note` array of `crates/xtask/inventory-baseline.json`.
+
+- [ ] 14.1 Write the inventory gate first, reporting the six counts above, so
+      the demolition is measurable rather than asserted. It fails on an
+      increase from the day it lands, and its target is zero outside the UI
+      definition.
+- [ ] 14.2 Strip the 254 yansi call sites to plain text. Output goes
+      deliberately monochrome for the duration; `Plain` is the renderer
+      specified first anyway, so this is the baseline it will be measured
+      against, not a regression. (254, not the 249 first recorded: the hand
+      count matched `.method(` only and missed five UFCS sites in
+      `xi-develop`, so the scope is five call sites and one file larger than
+      it read.)
+- [ ] 14.3 Remove the 4 `indicatif` bars. Three of them have no measured
+      denominator, which is the defect `Bar` exists to prevent, so they are
+      deleted rather than ported.
+- [ ] 14.4 Route the 384 direct stream writes through a single sink. Nothing
+      renders yet; the sink just takes the string and writes it, so the call
+      sites become countable and the next step can replace the payload rather
+      than hunt for the writers. (384, not the 395 first recorded: the eleven
+      that drop out are `xtask`'s six, which this gate exempts so it cannot
+      count itself, three doc-comment mentions and two `#[cfg(test)]` sites,
+      none of them operator-facing writers.)
+- [ ] 14.5 Replace the 63 glyph-literal lines with named constants resolved
+      from one table, so the glyph vocabulary is governed by
+      `audit_glyph_table.py`'s Rust counterpart rather than by whoever typed
+      the character. The 63 is the string-and-char-literal subset, which is
+      what a named constant can actually replace. (63, not the 450 first
+      recorded, and that is a change of quantity rather than a correction:
+      450 counts lines carrying a non-ASCII character anywhere, comments and
+      doc prose included. That figure still exists, reported by the gate as a
+      diagnostic at 450 lines in 88 files, and is deliberately never
+      ratcheted, because a ceiling on it would fail the build for writing a
+      doc comment with an em dash. This task is sized by the 63 and leaves
+      the other 387 lines of prose alone.)
+- [ ] 14.6 Lift the 7 crates' `inquire` prompts behind one confirmation
+      function. A prompt picks glyphs, colours and a layout exactly as a
+      report does, so it is a UI surface and may not stay at the call site.
+- [ ] 14.7 Strip `color-eyre`'s formatting configuration from all 16 crates,
+      leaving the error type and removing the reporter's opinions. This is
+      what prints a path into xi's own crates on seven of seven failing
+      invocations (task 0.1 removes the footer; this removes the ability to
+      reintroduce it).
+- [ ] 14.8 Re-run `harness/cli_probe.sh` and record the plain baseline into
+      `logs/_cli-plain/`. Every later rendering task is a diff against this,
+      which is the only way to show the new layer improved anything.
+
+## 15. Architecture: the facade and the inverted dependency (RUNS FIRST, P0)
+
+Capability: `xi-output-architecture`. Runs alongside section 14 and before
+every rendering section. The rule is one line: **a consumer emits a view
+model and never formatted bytes**, and it is worth nothing unless the
+dependency graph makes the alternative unavailable.
+
+- [ ] 15.1 Create `xi-view` as the facade: the view models and the
+      `Renderer` trait, and nothing else. Its manifest names no terminal,
+      colour, width, prompt or progress crate. A facade that depends on a
+      renderer is a re-export.
+- [ ] 15.2 Invert the edges. Consumers depend on `xi-view`; `xi-ui`,
+      `xi-tokens` and `xi-live` also depend on `xi-view`. No edge runs from a
+      consumer to a renderer or back.
+- [ ] 15.3 Move composition to the binary's entry point: exactly one site
+      constructs a renderer, after the capability cascade has resolved the
+      tier, the colour decision and the stream.
+- [ ] 15.4 Forbid a global renderer or style in any library crate. A global
+      is the composition root smuggled into a library, and it makes the
+      boundary untestable.
+- [ ] 15.5 The architecture gate: read the workspace manifests and assert
+      zero consumer-to-renderer edges, zero presentation dependencies above
+      the facade, and zero direct stream writes outside the composition root.
+      It states which classes it checks by manifest and which by source scan,
+      so the limit of the check is documented rather than discovered.
+- [ ] 15.6 One consumer ported end to end as the proof: it returns a view
+      model, a unit test renders it with `Plain` and asserts on the bytes
+      with no terminal, no environment variable and no global involved. Until
+      one exists, the boundary is a diagram.
