@@ -1,0 +1,37 @@
+capture: x01-flake-show
+lines: 71
+events: 50
+foreign: 21
+unreadable: 0
+shapes:
+  start/unknown 23
+  stop 23
+  msg 4
+activities: 23
+  a1 unknown parent=root level=talkative log=0 text="copying \"/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/f..." stopped=true
+  a2 unknown parent=root level=info log=0 text="evaluating ''" stopped=true
+  a3 unknown parent=root level=info log=0 text="evaluating 'eval'" stopped=true
+  a4 unknown parent=root level=info log=0 text="evaluating 'modules'" stopped=true
+  a5 unknown parent=root level=info log=0 text="evaluating 'packages'" stopped=true
+  a6 unknown parent=root level=info log=0 text="evaluating 'packages.x86_64-linux'" stopped=true
+  a7 unknown parent=root level=info log=0 text="evaluating 'packages.x86_64-linux.b01-exit-one'" stopped=true
+  a8 unknown parent=root level=info log=0 text="evaluating 'packages.x86_64-linux.b02-command-not-found'" stopped=true
+  a9 unknown parent=root level=info log=0 text="evaluating 'packages.x86_64-linux.b03-compile-error'" stopped=true
+  a10 unknown parent=root level=info log=0 text="evaluating 'packages.x86_64-linux.b04-no-output'" stopped=true
+  a11 unknown parent=root level=info log=0 text="evaluating 'packages.x86_64-linux.b05-hash-mismatch'" stopped=true
+  a12 unknown parent=root level=info log=0 text="evaluating 'packages.x86_64-linux.b06-network-in-sandbox'" stopped=true
+  a13 unknown parent=root level=info log=0 text="evaluating 'packages.x86_64-linux.b07-long-log'" stopped=true
+  a14 unknown parent=root level=info log=0 text="evaluating 'packages.x86_64-linux.b08-check-phase'" stopped=true
+  a15 unknown parent=root level=info log=0 text="evaluating 'packages.x86_64-linux.b09-timeout'" stopped=true
+  a16 unknown parent=root level=info log=0 text="evaluating 'packages.x86_64-linux.b10-collision'" stopped=true
+  a17 unknown parent=root level=info log=0 text="evaluating 'packages.x86_64-linux.b11-wrong-system'" stopped=true
+  a18 unknown parent=root level=info log=0 text="evaluating 'packages.x86_64-linux.c01-success'" stopped=true
+  a19 unknown parent=root level=info log=0 text="evaluating 'packages.x86_64-linux.f02-not-a-derivation'" stopped=true
+  a20 unknown parent=root level=info log=0 text="evaluating 'packages.x86_64-linux.p01-unfree'" stopped=true
+  a21 unknown parent=root level=info log=0 text="evaluating 'packages.x86_64-linux.p02-broken'" stopped=true
+  a22 unknown parent=root level=info log=0 text="evaluating 'packages.x86_64-linux.p03-insecure'" stopped=true
+  a23 unknown parent=root level=info log=0 text="evaluating 'packages.x86_64-linux.p04-unsupported-platform'" stopped=true
+progress: 0
+expectations: 0
+diagnostics: 0
+messages: 4

@@ -20,10 +20,12 @@ xi-develop  = { path = "crates/xi-develop", version = "4.5.0" }
 xi-diff     = { path = "crates/xi-diff", version = "4.5.0" }
 xi-flake    = { path = "crates/xi-flake", version = "4.5.0" }
 xi-home     = { path = "crates/xi-home", version = "4.5.0" }
+xi-nixlog   = { path = "crates/xi-nixlog", version = "4.5.0" }
 xi-nixos    = { path = "crates/xi-nixos", version = "4.5.0" }
 xi-remote   = { path = "crates/xi-remote", version = "4.5.0" }
 xi-repl     = { path = "crates/xi-repl", version = "4.5.0" }
 xi-search   = { path = "crates/xi-search", version = "4.5.0" }
+xi-tokens   = { path = "crates/xi-tokens", version = "4.5.0" }
 xi-view     = { path = "crates/xi-view", version = "4.5.0" }
 xi-vm       = { path = "crates/xi-vm", version = "4.5.0" }
 

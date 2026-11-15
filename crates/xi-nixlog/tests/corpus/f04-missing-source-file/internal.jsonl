@@ -1,0 +1,7 @@
+@nix {"action":"msg","level":4,"msg":"evaluating file '«nix-internal»/derivation-internal.nix'"}
+@nix {"action":"start","id":16545270586146816,"level":4,"parent":0,"text":"copying \"/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake/cases/subflakes/missing-file\" to the store","type":0}
+@nix {"action":"stop","id":16545270586146816}
+@nix {"action":"msg","level":4,"msg":"evaluating file '/nix/store/p32y92nk14vf32b481rzgjn11cmvq3wx-source/flake.nix'"}
+@nix {"action":"msg","level":4,"msg":"evaluating file '/nix/store/p32y92nk14vf32b481rzgjn11cmvq3wx-source/flake.nix'"}
+@nix {"action":"msg","level":4,"msg":"evaluating file '«flakes-internal»/call-flake.nix'"}
+@nix {"action":"msg","column":null,"file":null,"level":0,"line":null,"msg":"\u001b[31;1merror:\u001b[0m\n       … while calling the '\u001b[35;1mimport\u001b[0m' builtin\n         \u001b[34;1mat \u001b[35;1m/nix/store/p32y92nk14vf32b481rzgjn11cmvq3wx-source/flake.nix:13:13\u001b[0m:\n           12|     # PATH, not the repo-relative path you actually edit.\n           13|     value = import ./settings.nix;\n             |             \u001b[31;1m^\u001b[0m\n           14|   };\n\n       \u001b[31;1merror:\u001b[0m path '\u001b[35;1m/nix/store/p32y92nk14vf32b481rzgjn11cmvq3wx-source/settings.nix\u001b[0m' does not exist","raw_msg":"path '\u001b[35;1m/nix/store/p32y92nk14vf32b481rzgjn11cmvq3wx-source/settings.nix\u001b[0m' does not exist"}

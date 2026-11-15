@@ -1,0 +1,10 @@
+{
+  "id": "b01-exit-one",
+  "layer": "build",
+  "exit_human": 1,
+  "exit_pipe": 1,
+  "exit_xi": 1,
+  "duration_ms": 1631,
+  "lines": { "human": 8, "pipe": 11, "trace": 11, "raw": 11, "json": 44, "xi": 54 },
+  "bytes": { "human": 388, "pipe": 557, "trace": 557, "raw": 557, "json": 4761, "xi": 4738 }
+}

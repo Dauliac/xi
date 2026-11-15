@@ -1,0 +1,10 @@
+{
+  "id": "x01-flake-show",
+  "layer": "cli",
+  "exit_human": 0,
+  "exit_pipe": 0,
+  "exit_xi": 2,
+  "duration_ms": 148,
+  "lines": { "human": 22, "pipe": 44, "trace": 44, "raw": 44, "json": 71, "xi": 8 },
+  "bytes": { "human": 1375, "pipe": 2829, "trace": 2829, "raw": 2829, "json": 6318, "xi": 225 }
+}

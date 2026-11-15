@@ -1,0 +1,491 @@
+//! Tasks 4.6 and 4.8: the inventory as types, checked against the
+//! corpus.
+//!
+//! Task 4.8 asks for "a test over the corpus that no rendered atom wears
+//! an ink chosen at its call site, which is `audit_taxonomy.py` applied
+//! to output rather than to the document". The corpus is
+//! `tests/corpus/atom-spans.tsv`: 261 subcomponent occurrences extracted
+//! from the reference design, each as the class it was marked with and
+//! the text it printed.
+//!
+//! The question that file answers is narrow and worth stating precisely.
+//! It is **not** "is every duration grey". It is: *was the ink decided
+//! once, at the row, or 261 times, wherever the data happened to be?*
+//! Before the subcomponent layer existed the answer was the second one,
+//! and the measurement is in the change's own numbers - a measured
+//! duration in **7** inks across 145 occurrences, a store path in **3**
+//! across 28, one of them brighter than the openable path beside it, a
+//! git rev in **5** across 10, three of which claimed a clean tree by
+//! wearing the success intention.
+//!
+//! So each occurrence here carries a class and nothing else, and the
+//! class resolves through [`ComponentToken`] to exactly one intention. An
+//! occurrence that had chosen for itself would show up as a second class
+//! token on the span, and a class nobody declared would show up as a
+//! lookup that failed.
+
+#![allow(
+  clippy::unwrap_used,
+  clippy::expect_used,
+  clippy::panic,
+  clippy::missing_panics_doc
+)]
+
+use std::{
+  collections::{BTreeMap, BTreeSet},
+  fs,
+  path::PathBuf,
+};
+
+use xi_tokens::{
+  ComponentToken,
+  GlyphRole,
+  Level,
+  Molecule,
+  OriginAtom,
+  Part,
+  PathAtom,
+  Rev,
+  Scheme,
+  molecules::ElidedCount,
+};
+use xi_view::{ElisionReason, Origin, PathKind, PathRef, Unit};
+
+/// The captures this file reads.
+const CAPTURES: &[&str] = &["atom-spans.tsv"];
+
+fn corpus_dir() -> PathBuf {
+  PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/corpus")
+}
+
+fn corpus(name: &str) -> String {
+  fs::read_to_string(corpus_dir().join(name))
+    .unwrap_or_else(|e| panic!("corpus capture {name} is readable: {e}"))
+}
+
+/// One marked occurrence: the class it carried and the text it printed.
+struct Occurrence {
+  class: String,
+  text:  String,
+}
+
+fn occurrences() -> Vec<Occurrence> {
+  corpus("atom-spans.tsv")
+    .lines()
+    .filter(|line| !line.starts_with('#') && !line.trim().is_empty())
+    .map(|line| {
+      let (class, text) = line.split_once('\t').unwrap_or_else(|| {
+        panic!("every corpus line is `class<TAB>text`, found: {line}")
+      });
+      Occurrence {
+        class: class.to_owned(),
+        text:  text.to_owned(),
+      }
+    })
+    .collect()
+}
+
+/// Scenario: the corpus lives inside the crate.
+///
+/// `lab/` is untracked and outside the nix build's source fileset, so a
+/// test reading a fixture from there passes on one laptop and aborts
+/// inside the build meant to run it. That has already happened twice in
+/// this change, which is why this guard is a scenario and not a comment.
+#[test]
+fn the_corpus_lives_inside_the_crate() {
+  // GIVEN the directory the fixtures read from
+  let dir = corpus_dir();
+
+  // THEN it is under this crate, not under `lab/` or any sibling
+  let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+  assert!(
+    dir.starts_with(&manifest),
+    "the corpus must live inside the crate: {dir:?}"
+  );
+  assert!(
+    !dir.to_string_lossy().contains(".."),
+    "the corpus path must not climb out of the crate: {dir:?}"
+  );
+
+  // AND every capture a fixture names is present and non-empty
+  for name in CAPTURES {
+    assert!(
+      !corpus(name).trim().is_empty(),
+      "corpus capture {name} is empty; an empty capture proves nothing"
+    );
+  }
+
+  // AND no fixture reads a capture that is not in that list
+  let source = fs::read_to_string(manifest.join("tests/bdd_corpus_atoms.rs"))
+    .expect("this test file is readable");
+  for line in source.lines() {
+    if let Some((_, rest)) = line.split_once("corpus(\"") {
+      let name = rest.split('"').next().unwrap_or_default();
+      assert!(
+        CAPTURES.contains(&name),
+        "{name} is read by a fixture but not listed in CAPTURES, so nothing \
+         checks that it ships with the crate"
+      );
+    }
+  }
+}
+
+/// Scenario: the corpus is the size it claims to be.
+///
+/// A fixture that silently lost half its rows would make every scenario
+/// below pass more easily, which is the one failure mode a corpus test
+/// cannot detect from the inside.
+#[test]
+fn the_corpus_is_two_hundred_and_sixty_one_occurrences() {
+  assert_eq!(occurrences().len(), 261);
+}
+
+/// Scenario: no rendered atom wears an ink chosen at its call site.
+///
+/// This is task 4.8. Each occurrence carries exactly one class token and
+/// no second one: an ink chosen where the data happened to be would have
+/// been written as an additional class on the same span, which is
+/// precisely how the 166 violations were found in the first place.
+#[test]
+fn no_occurrence_carries_a_second_class() {
+  for occurrence in occurrences() {
+    assert!(
+      !occurrence.class.contains(char::is_whitespace),
+      "`{}` carries more than one class, so something was decided at the call \
+       site: {}",
+      occurrence.class,
+      occurrence.text
+    );
+    assert!(
+      occurrence.class.starts_with("at-")
+        || occurrence.class.starts_with("mol-"),
+      "`{}` is not a subcomponent class",
+      occurrence.class
+    );
+  }
+}
+
+/// Scenario: every class a surface uses has a row.
+///
+/// The first of the inventory's two completeness directions. A class
+/// that resolves nothing is a value that reached a terminal with nobody
+/// having decided how it looks.
+#[test]
+fn every_class_in_the_corpus_resolves_a_row() {
+  let mut unknown = BTreeSet::new();
+  for occurrence in occurrences() {
+    if ComponentToken::from_class(&occurrence.class).is_none() {
+      unknown.insert(occurrence.class);
+    }
+  }
+  assert!(
+    unknown.is_empty(),
+    "these classes are printed and declared nowhere: {unknown:?}"
+  );
+}
+
+/// Scenario: and every row is a class a surface uses.
+///
+/// The other direction, and the one that is easy to skip. "A table row
+/// naming no class is a failing check": a row nothing prints is an ink
+/// decision kept alive by nobody, and it is how `┬` survived long after
+/// the span pointer stopped needing a tee.
+#[test]
+fn every_row_is_used_by_the_corpus() {
+  let used: BTreeSet<String> =
+    occurrences().into_iter().map(|o| o.class).collect();
+  let mut orphaned = Vec::new();
+  for token in ComponentToken::ALL {
+    if !used.contains(token.class()) {
+      orphaned.push(token.class());
+    }
+  }
+  assert!(
+    orphaned.is_empty(),
+    "these rows are declared and nothing prints them: {orphaned:?}"
+  );
+}
+
+/// Scenario: the ink was decided once, at the row.
+///
+/// The measured defect, restated as an assertion. Every occurrence of a
+/// class resolves through the same row to the same intention, so the
+/// distinct-ink count per atom is 1 by construction - which is the point:
+/// it used to be 7, and it was 7 because the question was asked 145
+/// times.
+#[test]
+fn each_class_resolves_exactly_one_intention_across_the_whole_corpus() {
+  let mut inks: BTreeMap<String, BTreeSet<&str>> = BTreeMap::new();
+  let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+  for occurrence in occurrences() {
+    let token = ComponentToken::from_class(&occurrence.class)
+      .expect("every corpus class resolves a row");
+    inks
+      .entry(occurrence.class.clone())
+      .or_default()
+      .insert(token.intention().ink(Scheme::Dark).palette_name());
+    *counts.entry(occurrence.class).or_default() += 1;
+  }
+  for (class, intentions) in &inks {
+    assert_eq!(
+      intentions.len(),
+      1,
+      "{class} wears {} different inks across {} occurrences",
+      intentions.len(),
+      counts[class]
+    );
+  }
+
+  // And the two the change measured, by name, so a future reader can see
+  // the before alongside the after.
+  assert_eq!(
+    counts["at-dur"], 108,
+    "a measured duration, formerly 7 inks"
+  );
+  assert_eq!(
+    counts["at-path-store"], 26,
+    "a store path, formerly 3 inks, one brighter than the openable path"
+  );
+  assert_eq!(counts["at-rev"], 4, "a git rev, formerly 5 inks");
+}
+
+/// Scenario: an identity is inked by what the operator can do with it.
+///
+/// Over every occurrence rather than over the rows, because the claim is
+/// about what a reader sees: on a failure screen the openable path is the
+/// thing they are meant to act on, and the store path beneath it must not
+/// compete.
+#[test]
+fn across_the_corpus_no_store_path_outshines_an_openable_one() {
+  let store = ComponentToken::AtPathStore.intention();
+  let work = ComponentToken::AtPathWork.intention();
+  let input = ComponentToken::AtPathInput.intention();
+
+  assert_eq!(store.recession(), Some(4), "the most recessed ink there is");
+  for openable in [work, input] {
+    assert!(
+      openable.is_hue(),
+      "a path the operator can open takes the accent intention"
+    );
+  }
+
+  // And the resolution is not accidentally equal once it reaches ink.
+  for scheme in [Scheme::Dark, Scheme::Light] {
+    assert_ne!(
+      store.ink(scheme).palette_name(),
+      work.ink(scheme).palette_name()
+    );
+  }
+}
+
+/// Scenario: a value is a field, or it is part of a sentence.
+///
+/// The same store path takes its atom's intention after a column gap and
+/// takes none inside a runnable command line, "because inside running
+/// text the enclosing construct owns the ink". Without the distinction
+/// the rule recolours the word "local" in prose and the `--local` flag,
+/// which is how a shape-gated rule starts lying.
+#[test]
+fn the_same_path_resolves_differently_as_a_field_and_as_an_argument() {
+  let path = "/nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/x.nix";
+
+  let as_field = PathAtom::of(&PathRef {
+    kind: PathKind::Store,
+    path: path.to_owned(),
+  });
+  let as_argument = PathAtom::of(&PathRef {
+    kind: PathKind::Argv,
+    path: path.to_owned(),
+  });
+
+  assert_eq!(as_field.token(), Some(ComponentToken::AtPathStore));
+  assert_eq!(as_argument.token(), None);
+}
+
+/// Scenario: every corpus occurrence round-trips through its atom type.
+///
+/// The link between the document's classes and this crate's types. A
+/// class is only worth having if the type that claims it accepts the
+/// values the class is actually used for, and the shape assertions below
+/// are the gated half of the inventory: `at-origin-local` is deliberately
+/// absent from them, because `local` is an ordinary English word and no
+/// pattern distinguishes it.
+#[test]
+fn the_gated_atoms_accept_what_the_corpus_prints() {
+  for occurrence in occurrences() {
+    let (class, text) = (occurrence.class.as_str(), occurrence.text.as_str());
+    match class {
+      "at-rev" => {
+        Rev::new(text).unwrap_or_else(|e| panic!("{text}: {e}"));
+      },
+      "at-dur-pred" => {
+        assert!(
+          text.starts_with('~'),
+          "a prediction is spelled with the tilde that carries the \
+           distinction: {text}"
+        );
+      },
+      "at-dur" => {
+        assert!(
+          !text.starts_with('~'),
+          "a measurement is bare, so it cannot be read as a prediction: {text}"
+        );
+      },
+      "at-path-work" => {
+        assert!(
+          text.starts_with("./"),
+          "the explicit ./ is a claim that it is relative to where the \
+           operator is standing: {text}"
+        );
+      },
+      "at-path-input" => {
+        assert!(
+          text.contains(':') && !text.starts_with("./"),
+          "a path inside an input is prefixed by the input and never by ./, \
+           which would claim it is the local tree: {text}"
+        );
+      },
+      "at-path-store" => {
+        assert!(
+          text.starts_with("/nix/store/"),
+          "a store path is a store path: {text}"
+        );
+      },
+      "at-origin-remote" => {
+        assert!(
+          text.starts_with('@'),
+          "a remote origin names the machine: {text}"
+        );
+      },
+      "at-origin-local" => assert_eq!(text, "local"),
+      "at-installable" => {
+        assert!(
+          text.starts_with(".#") || text.contains('#'),
+          "an installable is what the operator would type to ask again: {text}"
+        );
+      },
+      "at-remote" => {
+        assert!(
+          text.contains("://") || text.contains('+'),
+          "a remote is named as a URI: {text}"
+        );
+      },
+      "at-rate" => {
+        assert!(text.contains('/'), "a rate is per something: {text}");
+      },
+      _ => {},
+    }
+  }
+}
+
+/// Scenario: a molecule owns the order of its atoms.
+///
+/// `⏸ 24 deps remain` is a glyph, a count, a unit and a label in one
+/// order. The order is a constant on the type, so a call site that wanted
+/// `24 deps remain ⏸` has nothing to say it with - and that is the
+/// difference between a molecule and four adjacent things that each wore
+/// whatever ink was nearest.
+#[test]
+fn a_molecule_s_parts_are_a_constant_and_not_a_parameter() {
+  let model = xi_view::Elision::of(19, ElisionReason::Capped { limit: 5 })
+    .expect("19 items were omitted");
+  let molecule = ElidedCount::of(&model, Unit::Derivations);
+
+  assert_eq!(molecule.omitted(), 19);
+  assert_eq!(molecule.token(), ComponentToken::MolElision);
+  assert_eq!(molecule.parts(), ElidedCount::PARTS);
+  assert_eq!(molecule.token().level(), Level::Molecule);
+
+  // AND the reason crossed the boundary with it. The facade spends a
+  // whole non-optional field making a reason-less omission
+  // unrepresentable; dropping it here would end that guarantee at the
+  // one type a renderer actually holds, and "capped at 5", "all
+  // pending" and "`--all` shows them" would all render identically.
+  assert_eq!(molecule.reason(), &ElisionReason::Capped { limit: 5 });
+  assert_eq!(molecule.reason().describe(), "capped at 5");
+  let folded = xi_view::Elision::of(19, ElisionReason::FoldedUnderFinding)
+    .expect("19 items were omitted");
+  assert_ne!(
+    ElidedCount::of(&folded, Unit::Derivations),
+    molecule,
+    "two omissions of the same size for different reasons are not the same \
+     note"
+  );
+
+  // AND `PARTS` still has no slot for it, because the reference
+  // design's row for `mol-elision` is glyph, count, unit, label: the
+  // reason belongs to the sentence the component writes around the
+  // molecule, and `reason()` is what that component consults.
+  assert_eq!(ElidedCount::PARTS, &[
+    Part::Glyph(GlyphRole::ColumnElision),
+    Part::Count,
+    Part::Unit,
+    Part::Label,
+  ]);
+
+  // AND the glyph it leads with is the COLUMN elision, which is the
+  // one the design prints for a dropped-rows note. `xi-core`'s
+  // `elision` row is the in-line truncation, and binding this molecule
+  // to it would join cleanly in both directions and still render the
+  // wrong character.
+  assert_ne!(GlyphRole::ColumnElision.row(), GlyphRole::Elision.row());
+  assert!(!GlyphRole::ColumnElision.is_governed());
+}
+
+/// Scenario: elision is a molecule, which is why the primitives are six.
+///
+/// "It owns no alignment, no wrapping and no tier fallback, so it is a
+/// molecule, and the layout primitives are `Frame`, `Tree`,
+/// `StatusList`, `Bar`, `KeyVal` and `Summary`."
+#[test]
+fn elision_owns_no_layout_so_it_sits_below_the_primitives() {
+  assert_eq!(ComponentToken::MolElision.level(), Level::Molecule);
+  assert_eq!(
+    Level::Molecule.below(),
+    Some(Level::Atom),
+    "a molecule names atoms and nothing above them"
+  );
+  assert!(
+    Level::Molecule < Level::Component,
+    "a layout primitive is a component; elision is not one"
+  );
+}
+
+/// Scenario: the facade's meaning resolves without being redefined.
+///
+/// `xi-view` already carries `Origin`, `PathRef`, `PathKind`, `Timing`
+/// and `Elision`. None of them is redefined here: an atom is built
+/// **from** one, and all it adds is the one thing the facade must never
+/// carry. This scenario is the proof that the division holds in both
+/// directions - every variant of the facade's types reaches a decision
+/// here, and none of them had to be forked to do it.
+#[test]
+fn every_facade_variant_reaches_a_decision_here() {
+  assert_eq!(
+    OriginAtom::of(&Origin::Local).token(),
+    ComponentToken::AtOriginLocal
+  );
+  assert_eq!(
+    OriginAtom::of(&Origin::Remote("builder-01".to_owned())).token(),
+    ComponentToken::AtOriginRemote
+  );
+
+  let kinds = [
+    (PathKind::Worktree, Some(ComponentToken::AtPathWork)),
+    (
+      PathKind::Input {
+        input: "nixpkgs".to_owned(),
+      },
+      Some(ComponentToken::AtPathInput),
+    ),
+    (PathKind::Store, Some(ComponentToken::AtPathStore)),
+    (PathKind::Argv, None),
+  ];
+  for (kind, expected) in kinds {
+    let reference = PathRef {
+      kind,
+      path: "lib/modules.nix".to_owned(),
+    };
+    assert_eq!(PathAtom::of(&reference).token(), expected);
+  }
+}

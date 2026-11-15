@@ -1,0 +1,265 @@
+# Every subcomponent span the reference design prints, as
+# `class<TAB>text`. 261 occurrences across 16 classes, extracted from
+# lab/nix-error-dx/design/xi-design-system.html and vendored here:
+# see README.md. Regenerate, do not edit.
+at-dur	61s
+at-dur	2s
+at-dur	1m
+at-dur	4s
+at-path-store	/nix/store/csk2wwy3q7bxiw4iqnpaz3xz6jfz1r6s-api-1.0.drv
+at-origin-remote	@builder-01
+at-dur	2m02s
+at-dur-pred	~2m10s
+at-dur	1m04s
+mol-remain	⏸ 24 deps remain
+at-origin-remote	@builder-01
+at-dur	18s
+at-dur-pred	~2m10s
+mol-elision	⋮ 3 elided
+at-origin-local	local
+at-dur	1m04s
+mol-delta-over	▲ +22s
+mol-remain	⏸ 7 deps remain
+at-origin-local	local
+at-dur	42s
+at-dur-pred	~1m
+mol-inflight	↓ 23 pulling
+at-rate	18 MiB/s
+at-rate	18 MiB/s
+at-origin-local	local
+at-dur	1m26s
+mol-delta-over	▲ +44s
+at-origin-remote	@builder-01
+at-dur	2m02s
+at-dur-pred	~2m10s
+at-origin-local	local
+at-dur	48s
+at-dur-pred	~1m
+at-dur	1m02s
+at-dur	1m12s
+at-remote	s3://xi-cache
+at-rate	18 MiB/s
+at-dur-pred	~38s
+at-remote	ssh://attic
+at-rate	9.4 MiB/s
+at-remote	s3://xi-cache
+at-rate	18 MiB/s
+at-dur-pred	~38s
+at-remote	ssh://attic
+at-rate	9.4 MiB/s
+at-remote	s3://xi-cache
+at-dur	61s
+at-remote	ssh://attic
+at-remote	ssh://attic
+at-dur	2m04s
+at-dur	4m12s
+mol-remain	⏸ 24 drv remain
+at-origin-remote	@builder-01
+at-dur	2m14s
+at-dur-pred	~3m
+mol-elision	⋮ 6 elided
+at-origin-local	local
+at-dur	5m02s
+mol-delta-over	▲ +18s
+mol-inflight	↓ 23 pulling
+at-dur	8m44s
+at-dur	6m18s
+at-dur	42s
+at-dur	1m04s
+at-dur	38s
+at-dur	31s
+at-dur	2m31s
+mol-remain	⏸ 24 drv remain
+at-origin-local	local
+at-dur	2m14s
+at-dur-pred	~3m
+mol-elision	⋮ 6 elided
+at-origin-local	local
+at-dur	5m02s
+mol-delta-over	▲ +18s
+mol-inflight	↓ 23 pulling
+at-rate	18 MiB/s
+at-dur	6m18s
+at-dur	42s
+at-dur	1m04s
+at-dur	38s
+at-dur	31s
+at-path-work	./modules/hosts/alpha.nix
+at-path-store	/nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/modules/hosts/alpha.nix
+at-origin-local	local
+at-path-store	/nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/modules/hosts/alpha.nix
+at-path-input	nixpkgs:/lib/modules.nix
+at-path-store	/nix/store/avsx1rmnsw6y72f9qggjpjgnhc2jmgi7-source/lib/modules.nix
+at-path-store	/nix/store/1bzh2c0dwngkwb2x68wfyijw8pqvdgnz-source/module.nix
+at-path-work	./modules/hosts/alpha.nix
+at-path-store	/nix/store/qp4rn583wmhlm0g9nlxg53yrdq3psbyj-source/modules/hosts/alpha.nix
+at-path-store	/nix/store/csk2wwy3q7bxiw4iqnpaz3xz6jfz1r6s-api-1.0.drv
+at-path-work	./cases/eval/e02-undefined-variable.nix
+at-path-store	/nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/cases/eval/e02-undefined-variable.nix
+at-path-work	./cases/eval/e07-throw.nix
+at-path-store	/nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/cases/eval/e07-throw.nix
+at-path-work	./cases/eval/e08-abort.nix
+at-path-store	/nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/cases/eval/e08-abort.nix
+at-path-work	./cases/eval/e06-assert-failed.nix
+at-path-store	/nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/cases/eval/e06-assert-failed.nix
+at-path-work	./cases/eval/e05-infinite-recursion.nix
+at-path-store	/nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/cases/eval/e05-infinite-recursion.nix
+at-path-work	./cases/build/b05.nix
+at-path-work	./modules/base.nix
+at-path-work	./modules/overrides.nix
+at-path-store	/nix/store/…-b04-no-output
+at-dur	5s
+at-dur	5s
+at-dur	4s
+at-installable	.#packages.x86_64-linux.myapp
+mol-elision	⋮  19 derivations elided
+at-dur	1m 31s
+at-dur	6m31s
+at-dur	2m31s
+at-dur	2m14s
+mol-delta-over	▲ +22%
+at-dur	1m02s
+at-dur	18s
+at-dur	6m05s
+at-dur	18s
+at-dur	1m02s
+at-dur	2m14s
+at-dur	2m31s
+at-dur	13s
+at-path-work	./pkgs/api/default.nix
+at-path-store	/nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/pkgs/api/default.nix
+at-dur	1m 31s
+at-path-store	/nix/store/csk2wwy3q7bxiw4iqnpaz3xz6jfz1r6s-api-1.0.drv
+at-dur	0.1s
+at-dur	0.0s
+at-dur	12.4s
+at-dur	3.1s
+at-dur	46s
+at-path-work	./pkgs/api/default.nix
+at-path-store	/nix/store/csk2wwy3q7bxiw4iqnpaz3xz6jfz1r6s-api-1.0.drv
+at-path-store	/nix/store/jfn70qfpcqqp716rhyfx16f063l28x2h-api-1.0
+at-dur	1m 04s
+at-origin-local	local
+at-dur	4.2s
+at-origin-remote	@builder-01
+at-dur	1m04s
+at-origin-local	local
+at-origin-remote	@builder-01
+at-dur	40s
+at-origin-local	local
+at-dur	5m02s
+at-origin-remote	@builder-01
+at-dur	2m14s
+at-origin-remote	@alpha
+at-dur	18s
+at-rate	18 MiB/s
+at-dur-pred	~38s
+at-remote	s3://xi-cache
+at-rate	9.4 MiB/s
+at-remote	s3://xi-cache
+mol-inflight	↓ 23 pulling
+at-rate	18 MiB/s
+at-dur	1m02s
+at-dur	18s
+at-dur-pred	~2m10s
+at-dur	1m04s
+mol-delta-over	▲ +22s
+at-dur	48s
+at-dur-pred	~1m
+at-dur	4.2s
+mol-delta-under	▼ -18s
+at-dur	1m31s
+at-origin-remote	@builder-01
+at-dur	0.4s
+at-dur	18s
+at-dur-pred	~31s
+at-dur	1m04s
+mol-remain	⏸ 44 drv remain
+at-origin-local	local
+at-dur	1m04s
+mol-delta-over	▲ +22s
+at-dur	0.4s
+at-dur	2.1s
+at-dur	31s
+at-dur	1m26s
+at-dur	42s
+at-dur	1m04s
+at-dur	38s
+at-dur	31s
+mol-elision	… 1 960 lines elided
+mol-elision	… 40 lines elided
+at-path-work	./modules/hosts/
+at-path-store	/nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/modules/hosts/
+mol-elision	+4 more
+mol-elision	… 1 960 lines elided
+mol-elision	+4 more
+mol-elision	⋮ +3 more
+at-rev	7551caf
+at-path-work	./.xi.toml
+mol-elision	⋮ +4 more
+at-rev	d1187f8
+at-rev	7551caf
+at-rev	7551caf
+mol-elision	⋮ +9 more
+at-path-store	/nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/cases/eval/e02-undefined-variable.nix
+at-path-store	/nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/modules/hosts/alpha.nix
+at-path-work	./cases/build/b08-check-phase.nix
+at-path-store	/nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/cases/build/b08-check-phase.nix
+at-dur	15.6s
+at-path-store	/nix/store/csk2wwy3q7bxiw4iqnpaz3xz6jfz1r6s-b08-check-phase-0.1.0.drv
+at-origin-local	local
+at-dur	15.6s
+at-path-input	path:/home/j/src/xi
+at-remote	git+file:///home/j/src/xi
+at-dur	1.2s
+mol-inflight	↓ 1 substituting
+at-dur	38s
+at-origin-local	local
+at-dur	4.2s
+at-origin-remote	@builder-01
+at-dur	31s
+at-rate	18 MiB/s
+at-dur	1m12s
+at-origin-local	local
+at-dur	4.2s
+at-origin-remote	@builder-01
+at-dur	47s
+at-origin-local	local
+at-dur	9s
+at-remote	s3://xi-cache
+at-dur	1m31s
+at-origin-local	local
+at-dur	4.2s
+at-origin-remote	@builder-01
+at-dur	47s
+at-origin-local	local
+at-remote	s3://xi-cache
+at-path-work	./pkgs/api/default.nix
+at-path-store	/nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/pkgs/api/default.nix
+at-dur	1m 31s
+at-path-store	/nix/store/csk2wwy3q7bxiw4iqnpaz3xz6jfz1r6s-api-1.0.drv
+at-installable	.#packages.x86_64-linux.api
+at-path-store	/nix/store/csk2wwy3q7bxiw4iqnpaz3xz6jfz1r6s-api-1.0.drv
+at-installable	.#default
+at-dur	0.3s
+at-dur	2s
+at-dur	1m
+at-dur	40s
+at-dur	4s
+at-path-store	/nix/store/jfn70qfpcqqp716rhyfx16f063l28x2h-api-1.0
+mol-elision	… 5 lines
+at-dur	1.2s
+at-dur	4.2s
+at-origin-local	local
+at-dur	47s
+at-origin-remote	@builder-01
+at-dur	1m
+at-dur	33s
+at-origin-local	local
+at-dur	6.1s
+at-dur	12s
+at-origin-remote	@builder-01
+at-installable	.#packages.x86_64-linux.image
+at-dur	12m
+at-dur	1m 31s
+at-dur	4.2s

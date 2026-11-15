@@ -1,0 +1,33 @@
+capture: b03-compile-error
+lines: 51
+events: 51
+foreign: 0
+unreadable: 0
+shapes:
+  start/unknown 3
+  start/realise 1
+  start/copy-paths 1
+  start/builds 1
+  start/build 1
+  stop 7
+  result/build-log-line 11
+  result/progress 10
+  result/set-expected 10
+  msg 6
+activities: 7
+  a1 unknown parent=root level=talkative log=0 text="evaluating derivation 'path:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research..." stopped=true
+  a2 unknown parent=root level=talkative log=0 text="copying \"/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/f..." stopped=true
+  a3 unknown parent=root level=debug log=0 text="querying info about missing paths" stopped=true
+  a4 realise parent=root level=error log=0 stopped=true
+  a5 builds parent=root level=error log=0 stopped=true
+  a6 copy-paths parent=root level=error log=0 stopped=true
+  a7 build parent=root level=info log=11 drv=r6n03rdd3x14ql8008iiwkwgdxmzks67-b03-compile-error.drv origin=local text="building '/nix/store/r6n03rdd3x14ql8008iiwkwgdxmzks67-b03-compile-error.drv'" stopped=true
+progress: 2
+  a5 builds unit=derivations reports=5 peak=0/3 overflow=false
+  a6 copy-paths unit=paths reports=5 peak=0/0 overflow=false
+expectations: 2
+  reporter=a4 (realise) about=file-transfer expected=0 unit=compressed bytes by-aggregate=true
+  reporter=a4 (realise) about=copy-path expected=0 unit=store bytes by-aggregate=true
+diagnostics: 1
+  level=error position=none raw-styled=true frames=1 raw="builder for '/nix/store/r6n03rdd3x14ql8008iiwkwgdxmzks67-b03-compile-error.drv' failed with exit cod..."
+messages: 6

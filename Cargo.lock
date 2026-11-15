@@ -3849,6 +3849,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "xi-nixlog"
+version = "4.5.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "xi-view",
+]
+
+[[package]]
 name = "xi-nixos"
 version = "4.5.0"
 dependencies = [
@@ -3969,6 +3978,13 @@ dependencies = [
  "tracing-opentelemetry",
  "tracing-subscriber",
  "xi-core",
+]
+
+[[package]]
+name = "xi-tokens"
+version = "4.5.0"
+dependencies = [
+ "xi-view",
 ]
 
 [[package]]

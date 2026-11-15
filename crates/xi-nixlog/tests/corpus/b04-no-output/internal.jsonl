@@ -1,0 +1,42 @@
+@nix {"action":"msg","level":4,"msg":"evaluating file '«nix-internal»/derivation-internal.nix'"}
+@nix {"action":"start","id":16575837868392448,"level":4,"parent":0,"text":"evaluating derivation 'path:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake#b04-no-output'","type":0}
+@nix {"action":"start","id":16575837868392449,"level":4,"parent":0,"text":"copying \"/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake\" to the store","type":0}
+@nix {"action":"stop","id":16575837868392449}
+@nix {"action":"msg","level":4,"msg":"evaluating file '/nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/flake.nix'"}
+@nix {"action":"msg","level":4,"msg":"evaluating file '/nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/flake.nix'"}
+@nix {"action":"stop","id":16575837868392448}
+@nix {"action":"start","id":16576082681528320,"level":6,"parent":0,"text":"querying info about missing paths","type":0}
+@nix {"action":"stop","id":16576082681528320}
+@nix {"action":"msg","level":3,"msg":"this derivation will be built:"}
+@nix {"action":"msg","level":3,"msg":"  /nix/store/97dhdbmm0jg9rhnw26splpgzz8lmkbcr-b04-no-output.drv"}
+@nix {"action":"start","id":16576082681528321,"level":0,"parent":0,"text":"","type":102}
+@nix {"action":"start","id":16576082681528322,"level":0,"parent":0,"text":"","type":104}
+@nix {"action":"start","id":16576082681528323,"level":0,"parent":0,"text":"","type":103}
+@nix {"action":"result","fields":[0,1,0,0],"id":16576082681528322,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":16576082681528323,"type":105}
+@nix {"action":"result","fields":[101,0],"id":16576082681528321,"type":106}
+@nix {"action":"result","fields":[100,0],"id":16576082681528321,"type":106}
+@nix {"action":"result","fields":[0,3,0,0],"id":16576082681528322,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":16576082681528323,"type":105}
+@nix {"action":"result","fields":[101,0],"id":16576082681528321,"type":106}
+@nix {"action":"result","fields":[100,0],"id":16576082681528321,"type":106}
+@nix {"action":"result","fields":[0,1,0,0],"id":16576082681528322,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":16576082681528323,"type":105}
+@nix {"action":"result","fields":[101,0],"id":16576082681528321,"type":106}
+@nix {"action":"result","fields":[100,0],"id":16576082681528321,"type":106}
+@nix {"action":"start","fields":["/nix/store/97dhdbmm0jg9rhnw26splpgzz8lmkbcr-b04-no-output.drv","",1,1],"id":16576082681528324,"level":3,"parent":0,"text":"building '/nix/store/97dhdbmm0jg9rhnw26splpgzz8lmkbcr-b04-no-output.drv'","type":105}
+@nix {"action":"result","fields":[0,1,1,0],"id":16576082681528322,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":16576082681528323,"type":105}
+@nix {"action":"result","fields":[101,0],"id":16576082681528321,"type":106}
+@nix {"action":"result","fields":[100,0],"id":16576082681528321,"type":106}
+@nix {"action":"result","fields":["building artifact"],"id":16576082681528324,"type":101}
+@nix {"action":"result","fields":["build finished successfully"],"id":16576082681528324,"type":101}
+@nix {"action":"stop","id":16576082681528324}
+@nix {"action":"result","fields":[0,0,0,1],"id":16576082681528322,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":16576082681528323,"type":105}
+@nix {"action":"result","fields":[101,0],"id":16576082681528321,"type":106}
+@nix {"action":"result","fields":[100,0],"id":16576082681528321,"type":106}
+@nix {"action":"stop","id":16576082681528323}
+@nix {"action":"stop","id":16576082681528322}
+@nix {"action":"stop","id":16576082681528321}
+@nix {"action":"msg","column":null,"file":null,"level":0,"line":null,"msg":"\u001b[31;1merror:\u001b[0m \u001b[0mbuilder for '\u001b[35;1m/nix/store/97dhdbmm0jg9rhnw26splpgzz8lmkbcr-b04-no-output.drv\u001b[0m' failed to produce output path for output '\u001b[35;1mout\u001b[0m' at '\u001b[35;1m/nix/store/97dhdbmm0jg9rhnw26splpgzz8lmkbcr-b04-no-output.drv.chroot/nix/store/4612yakmh7py21q122f1xqd6qfmm8882-b04-no-output\u001b[0m'","raw_msg":"\u001b[0mbuilder for '\u001b[35;1m/nix/store/97dhdbmm0jg9rhnw26splpgzz8lmkbcr-b04-no-output.drv\u001b[0m' failed to produce output path for output '\u001b[35;1mout\u001b[0m' at '\u001b[35;1m/nix/store/97dhdbmm0jg9rhnw26splpgzz8lmkbcr-b04-no-output.drv.chroot/nix/store/4612yakmh7py21q122f1xqd6qfmm8882-b04-no-output\u001b[0m'"}

@@ -1,0 +1,32 @@
+[0m[Kcopying "/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake" to the store[0m[K[0m[K[K[31;1merror:[0m
+       … in the condition of the assert statement
+         [34;1mat [35;1m«https://releases.nixos.org/nixos/unstable/nixos-26.11pre1027867.d407951447dc/nixexprs.tar.xz?lastModified=1783224372&narHash=sha256-FGQ8TfSm9WviNE/fQAWsKs%2By4GkX8fU4EScewpw54Y8%3D&rev=d407951447dcd00442e97087bf374aad70c04cea»/lib/customisation.nix:416:13[0m:
+          415|           drvPath =
+          416|             assert condition;
+             |             [31;1m^[0m
+          417|             drv.drvPath;
+
+       … while evaluating the attribute '[35;1mhandled[0m'
+         [34;1mat [35;1m«https://releases.nixos.org/nixos/unstable/nixos-26.11pre1027867.d407951447dc/nixexprs.tar.xz?lastModified=1783224372&narHash=sha256-FGQ8TfSm9WviNE/fQAWsKs%2By4GkX8fU4EScewpw54Y8%3D&rev=d407951447dcd00442e97087bf374aad70c04cea»/pkgs/stdenv/generic/check-meta.nix:737:11[0m:
+          736|           valid = if problems.error == null then "warn" else "no";
+          737|           handled = handle {
+             |           [31;1m^[0m
+          738|             inherit attrs meta;
+
+       [35;1m(stack trace truncated; use '--show-trace' to show the full, detailed trace)[0m
+
+       [31;1merror:[0m Refusing to evaluate package 'p02-broken' in /nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/cases/policy/p02-broken.nix:7 because it has problems:
+       - broken: This package is broken.
+
+       See also https://nixos.org/manual/nixpkgs/unstable#sec-problems
+       To allow evaluation regardless, use:
+       - Nixpkgs import: import nixpkgs { config = <below code>; }
+       - NixOS: nixpkgs.config = <below code>;
+       - nix-* commands: Put below code in ~/.config/nixpkgs/config.nix
+
+         {
+           problems.handlers = {
+             p02-broken.broken = "warn"; # or "ignore"
+           };
+         }[0m
+[K

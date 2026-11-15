@@ -1,0 +1,18 @@
+# Snapshot of xi_core::glyph::TABLE: row name, the characters it
+# prints, and its recorded East Asian Width class. Vendored, not
+# read from ../xi-core: see README.md. Regenerate, do not edit.
+name	text	width
+outcome-ok	✓	Narrow
+outcome-failed	✗	Narrow
+outcome-in-flight	⟳	Narrow
+needs-attention	▲	Ambiguous
+state-stated	●	Ambiguous
+transition	→	Ambiguous
+elision	…	Ambiguous
+rule	─	Ambiguous
+tree-last-child	└	Ambiguous
+aside	—	Ambiguous
+field-separator	·	Ambiguous
+delta-added	+	Narrow
+delta-removed	-	Narrow
+delta-changed	~	Narrow

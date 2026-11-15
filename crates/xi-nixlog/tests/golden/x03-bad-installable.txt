@@ -1,0 +1,17 @@
+capture: x03-bad-installable
+lines: 16
+events: 16
+foreign: 0
+unreadable: 0
+shapes:
+  start/unknown 2
+  stop 2
+  msg 12
+activities: 2
+  a1 unknown parent=root level=talkative log=0 text="evaluating derivation 'path:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research..." stopped=true
+  a2 unknown parent=root level=talkative log=0 text="copying \"/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/f..." stopped=true
+progress: 0
+expectations: 0
+diagnostics: 1
+  level=error position=none raw-styled=true frames=1 raw="expected flake output attribute 'packages.x86_64-linux' to be a derivation or path but found a set: ..."
+messages: 12

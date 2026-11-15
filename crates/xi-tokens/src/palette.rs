@@ -1,0 +1,191 @@
+//! Layer one: the palette, and the only place a colour value is written.
+//!
+//! A [`Primitive`] is a raw colour with a name and no meaning. It is
+//! `pub(crate)` and it will stay that way: the three-layer rule says only
+//! the intention layer may resolve a primitive, and a type a renderer
+//! cannot name is that rule expressed as a type rather than as a
+//! paragraph. The reference document had the same rule in prose for three
+//! passes and broke it in 166 places.
+//!
+//! # What is deliberately missing
+//!
+//! Grounds. The reference document carries `--ground`, `--surface`,
+//! `--rule` and `--console`, because an HTML page owns its background. A
+//! terminal does not: the background belongs to the operator, and a token
+//! crate that picked one would be fighting a theme it cannot see. So the
+//! palette here is the ink half of the document's palette, and the
+//! omission is a decision rather than an oversight.
+
+/// A colour channel triple.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Rgb {
+  /// Red.
+  pub r: u8,
+  /// Green.
+  pub g: u8,
+  /// Blue.
+  pub b: u8,
+}
+
+impl Rgb {
+  /// Build a triple.
+  const fn new(r: u8, g: u8, b: u8) -> Self {
+    Self { r, g, b }
+  }
+}
+
+/// Which resolution of the palette applies.
+///
+/// The document resolves its intentions twice: once for a light page and
+/// once for the dark consoles. A terminal has the same two cases, so the
+/// scheme is an input to resolution rather than a second set of
+/// intentions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Scheme {
+  /// Dark ground. The consoles' own resolution, and xi's default.
+  Dark,
+  /// Light ground.
+  ///
+  /// `xi-output-tokens` records that this one **cannot pass**: red,
+  /// amber and green are not mutually separable under deuteranopia on a
+  /// light ground at any saturation, "and the mitigation is structural
+  /// rather than chromatic". That mitigation is the glyph and the
+  /// severity word, which every surface carries anyway.
+  Light,
+}
+
+/// One palette entry: a name, a colour, and the two approximations a
+/// terminal that cannot take 24-bit colour needs.
+///
+/// Crate-private on purpose. See the module documentation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Primitive {
+  /// The entry's name, spelled as the reference document spells it.
+  pub name:     &'static str,
+  /// The 24-bit value.
+  pub rgb:      Rgb,
+  /// Nearest entry in the 256-colour cube.
+  pub ansi_256: u8,
+  /// Nearest entry in the 16-colour set.
+  ///
+  /// Lossy, and the loss is stated rather than hidden: `ink-3` and
+  /// `ink-4` both land on bright black, so two recession levels collapse
+  /// into one. That is survivable precisely because severity never rides
+  /// on hue alone - the glyph and the severity word carry it - which is
+  /// the same argument that lets Tier 0 carry the whole message.
+  pub ansi_16:  u8,
+}
+
+impl Primitive {
+  const fn new(
+    name: &'static str,
+    rgb: Rgb,
+    ansi_256: u8,
+    ansi_16: u8,
+  ) -> Self {
+    Self {
+      name,
+      rgb,
+      ansi_256,
+      ansi_16,
+    }
+  }
+}
+
+// -- the four hues -----------------------------------------------------
+
+pub const RED_L: Primitive =
+  Primitive::new("p-red-l", Rgb::new(0xC6, 0x28, 0x28), 124, 1);
+pub const RED_D: Primitive =
+  Primitive::new("p-red-d", Rgb::new(0xFF, 0x6B, 0x6B), 203, 9);
+pub const AMBER_L: Primitive =
+  Primitive::new("p-amber-l", Rgb::new(0xB2, 0x6A, 0x00), 136, 3);
+pub const AMBER_D: Primitive =
+  Primitive::new("p-amber-d", Rgb::new(0xFF, 0xB3, 0x40), 215, 11);
+pub const GREEN_L: Primitive =
+  Primitive::new("p-green-l", Rgb::new(0x1F, 0x8A, 0x56), 29, 2);
+pub const GREEN_D: Primitive =
+  Primitive::new("p-green-d", Rgb::new(0x3D, 0xDC, 0x97), 79, 10);
+pub const CYAN_L: Primitive =
+  Primitive::new("p-cyan-l", Rgb::new(0x0B, 0x6E, 0xA8), 25, 6);
+pub const CYAN_D: Primitive =
+  Primitive::new("p-cyan-d", Rgb::new(0x5A, 0xD8, 0xFF), 81, 14);
+
+// -- the four recession levels, light ----------------------------------
+
+pub const GREY_900: Primitive =
+  Primitive::new("p-grey-900", Rgb::new(0x0F, 0x1A, 0x18), 233, 0);
+pub const GREY_700: Primitive =
+  Primitive::new("p-grey-700", Rgb::new(0x2C, 0x3A, 0x36), 236, 0);
+pub const GREY_500: Primitive =
+  Primitive::new("p-grey-500", Rgb::new(0x5F, 0x6D, 0x6A), 59, 8);
+pub const GREY_400: Primitive =
+  Primitive::new("p-grey-400", Rgb::new(0x8A, 0x9A, 0x96), 245, 8);
+
+// -- the four recession levels, dark (the consoles' own) ---------------
+
+pub const ASH_100: Primitive =
+  Primitive::new("p-ash-100", Rgb::new(0xEE, 0xF4, 0xF2), 255, 15);
+pub const ASH_300: Primitive =
+  Primitive::new("p-ash-300", Rgb::new(0xB9, 0xC6, 0xC2), 252, 7);
+pub const ASH_500: Primitive =
+  Primitive::new("p-ash-500", Rgb::new(0x7E, 0x8D, 0x89), 245, 8);
+pub const ASH_700: Primitive =
+  Primitive::new("p-ash-700", Rgb::new(0x55, 0x63, 0x5F), 240, 8);
+
+/// Every entry, which is what makes "no primitive is reachable from
+/// outside" checkable from inside.
+///
+/// Test-only, and that is the point rather than an oversight: nothing in
+/// the resolution path needs to enumerate the palette, so a constant
+/// that existed outside `cfg(test)` would be a handle on the layer the
+/// crate is built to keep unreachable.
+#[cfg(test)]
+pub const PALETTE: &[Primitive] = &[
+  RED_L, RED_D, AMBER_L, AMBER_D, GREEN_L, GREEN_D, CYAN_L, CYAN_D, GREY_900,
+  GREY_700, GREY_500, GREY_400, ASH_100, ASH_300, ASH_500, ASH_700,
+];
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn every_entry_is_named_once() {
+    for (index, entry) in PALETTE.iter().enumerate() {
+      assert!(
+        entry.name.starts_with("p-"),
+        "{} is not spelled as a palette entry",
+        entry.name
+      );
+      for other in &PALETTE[index + 1..] {
+        assert_ne!(entry.name, other.name, "duplicate palette entry");
+      }
+    }
+  }
+
+  #[test]
+  fn the_two_recession_ladders_descend() {
+    // A ladder whose rungs are not ordered is not a ladder. Light ink
+    // starts dark and gets lighter; dark ink starts light and gets
+    // darker. Both move monotonically, because "ink-4 is more recessed
+    // than ink-3" has to be true of the values and not only of the names.
+    let light = [GREY_900, GREY_700, GREY_500, GREY_400];
+    let dark = [ASH_100, ASH_300, ASH_500, ASH_700];
+    let luma = |p: Primitive| {
+      u32::from(p.rgb.r) + u32::from(p.rgb.g) + u32::from(p.rgb.b)
+    };
+    for pair in light.windows(2) {
+      assert!(
+        luma(pair[0]) < luma(pair[1]),
+        "light ink must recede upward"
+      );
+    }
+    for pair in dark.windows(2) {
+      assert!(
+        luma(pair[0]) > luma(pair[1]),
+        "dark ink must recede downward"
+      );
+    }
+  }
+}

@@ -1,0 +1,8 @@
+@nix {"action":"msg","level":4,"msg":"evaluating file '«nix-internal»/derivation-internal.nix'"}
+@nix {"action":"start","id":16535851722866688,"level":4,"parent":0,"text":"evaluating derivation 'path:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake#totally-bogus-package'","type":0}
+@nix {"action":"start","id":16535851722866689,"level":4,"parent":0,"text":"copying \"/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake\" to the store","type":0}
+@nix {"action":"stop","id":16535851722866689}
+@nix {"action":"msg","level":4,"msg":"evaluating file '/nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/flake.nix'"}
+@nix {"action":"msg","level":4,"msg":"evaluating file '/nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/flake.nix'"}
+@nix {"action":"stop","id":16535851722866688}
+@nix {"action":"msg","column":null,"file":null,"level":0,"line":null,"msg":"\u001b[31;1merror:\u001b[0m flake '\u001b[35;1mpath:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake\u001b[0m' does not provide attribute \u001b[35;1m'packages.x86_64-linux.totally-bogus-package', 'legacyPackages.x86_64-linux.totally-bogus-package' or 'totally-bogus-package'\u001b[0m","raw_msg":"flake '\u001b[35;1mpath:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake\u001b[0m' does not provide attribute \u001b[35;1m'packages.x86_64-linux.totally-bogus-package', 'legacyPackages.x86_64-linux.totally-bogus-package' or 'totally-bogus-package'\u001b[0m"}

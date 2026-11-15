@@ -1,0 +1,392 @@
+//! Tasks 4.1, 4.2 and 4.7: the three layers, the four families, and the
+//! one precise rule about durations and deltas.
+//!
+//! The compile-time half of task 4.1 lives in `compile_fail` doctests on
+//! [`xi_tokens::Intention`] and [`xi_tokens::space`], because a rule
+//! enforced by the type system can only be tested by something that
+//! tries to break it and fails to build. What is here is everything that
+//! *does* compile and still has to be true.
+
+#![allow(
+  clippy::unwrap_used,
+  clippy::expect_used,
+  clippy::panic,
+  clippy::missing_panics_doc
+)]
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use xi_tokens::{
+  Atom,
+  ComponentToken,
+  DurationMeasured,
+  DurationPredicted,
+  Gap,
+  Gating,
+  Indent,
+  Intention,
+  Level,
+  Measure,
+  Molecule,
+  Scheme,
+  VerticalSpace,
+  molecules::{DeltaOver, DeltaUnder},
+};
+
+// ---------------------------------------------------------------------
+// 4.1 Three layers, resolved in one direction only
+// ---------------------------------------------------------------------
+
+/// Scenario: a view cannot reach a primitive.
+///
+/// The chain is component to intention to primitive, and the third step
+/// happens inside this crate. The observable form of that is: the only
+/// thing a caller can hold is an `Ink`, and the only way to get one is
+/// through an intention, and the only way to get an intention is through
+/// a component token.
+#[test]
+fn the_chain_is_component_to_intention_to_primitive() {
+  for token in ComponentToken::ALL {
+    let intention = token.intention();
+    for scheme in [Scheme::Dark, Scheme::Light] {
+      let ink = intention.ink(scheme);
+      // AND the primitive it landed on is a palette entry, which is the
+      // only thing about the palette a caller can observe at all.
+      assert!(
+        ink.palette_name().starts_with("p-"),
+        "{} resolved to something that is not a palette entry",
+        token.class()
+      );
+    }
+  }
+}
+
+/// Scenario: every component token resolves exactly one intention.
+///
+/// "Exactly one" is the whole measured defect restated. A duration wore
+/// seven inks because the question was asked 145 times instead of once.
+#[test]
+fn a_component_token_resolves_exactly_one_intention() {
+  let mut seen: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+  for token in ComponentToken::ALL {
+    seen
+      .entry(token.class())
+      .or_default()
+      .insert(token.intention().ink(Scheme::Dark).palette_name());
+  }
+  for (class, intentions) in seen {
+    assert_eq!(
+      intentions.len(),
+      1,
+      "{class} resolves {intentions:?}, which is how a token layer starts \
+       drifting"
+    );
+  }
+}
+
+/// Scenario: the reader can look up any class.
+///
+/// "A class absent from that table, or a table row naming no class, is a
+/// failing check." Both directions are the same assertion here, because
+/// the table *is* the enum: every row carries its example and its
+/// reason, and a row with neither would be a checker's private note
+/// rather than something a reader can use.
+#[test]
+fn every_row_states_what_it_is_and_why_that_intention() {
+  for token in ComponentToken::ALL {
+    assert!(!token.class().is_empty(), "{token:?} has no class");
+    assert!(
+      !token.example().is_empty(),
+      "{} has no example, so a reader cannot recognise it",
+      token.class()
+    );
+    assert!(
+      token.rationale().len() > 40,
+      "{} states no reason for its intention; \"because\" is the column that \
+       stops the next call site re-deciding",
+      token.class()
+    );
+  }
+}
+
+/// Scenario: the layer can be enumerated without being spoken.
+///
+/// A checker has to ask questions about the eight meanings; a renderer
+/// must not be able to pick one. Both are served by handing out *text*:
+/// [`xi_tokens::Intention::inventory`] answers "which meanings are
+/// there, which are hues, what do they resolve" with rows that carry no
+/// [`xi_tokens::Intention`] and no [`xi_tokens::Ink`], so "find the
+/// warning row" ends at a palette name with nothing to hand a renderer.
+///
+/// This is the scenario that stops the rule going back to prose. With a
+/// public `ALL` and a public `name()`, enumerating *was* naming - one
+/// `.find()` away - and the 166-violation failure mode the design
+/// records was reachable again with no compile error and no test.
+#[test]
+fn the_intention_layer_is_enumerable_but_not_nameable() {
+  let rows = Intention::inventory();
+
+  // THEN the eight meanings are all there, in the document's order
+  let names: Vec<&str> = rows.iter().map(|row| row.name()).collect();
+  assert_eq!(names, vec![
+    "danger", "warning", "success", "accent", "ink-1", "ink-2", "ink-3",
+    "ink-4",
+  ]);
+
+  // AND four are hues and four are levels, which is the measured
+  // decision `help` and `info` lost at a delta-E of 0.4
+  assert_eq!(rows.iter().filter(|row| row.is_hue()).count(), 4);
+  assert_eq!(
+    rows
+      .iter()
+      .filter_map(|row| row.recession())
+      .collect::<Vec<_>>(),
+    vec![1, 2, 3, 4]
+  );
+
+  // AND no two meanings resolve one palette entry under either scheme,
+  // because two that did would be indistinguishable
+  for scheme in [Scheme::Dark, Scheme::Light] {
+    let entries: BTreeSet<&str> =
+      rows.iter().map(|row| row.palette_name(scheme)).collect();
+    assert_eq!(entries.len(), rows.len(), "{scheme:?}");
+  }
+
+  // AND a row is the end of the line: it answers in text, and the only
+  // way to obtain an `Intention` is still to name a component token.
+  // The `compile_fail` doctests on `Intention` hold the other half.
+  let warning = rows
+    .iter()
+    .find(|row| row.name() == "warning")
+    .expect("the layer declares a warning");
+  assert_eq!(warning.palette_name(Scheme::Dark), "p-amber-d");
+  assert!(warning.is_hue());
+  assert_eq!(warning.recession(), None);
+}
+
+/// Scenario: the inventory is closed and small.
+#[test]
+fn the_inventory_is_eleven_atoms_and_five_molecules() {
+  let atoms = ComponentToken::ALL
+    .iter()
+    .filter(|t| t.level() == Level::Atom)
+    .count();
+  let molecules = ComponentToken::ALL
+    .iter()
+    .filter(|t| t.level() == Level::Molecule)
+    .count();
+  assert_eq!(atoms, 11, "the atom inventory is closed");
+  assert_eq!(molecules, 5, "and so is the molecule inventory");
+  assert_eq!(ComponentToken::ALL.len(), atoms + molecules);
+}
+
+/// Scenario: a shape with no shape is declared, not gated.
+///
+/// "The inventory states which atoms are gated and which are declared, so
+/// the limit of the gate is documented rather than discovered."
+#[test]
+fn the_limit_of_the_gate_is_documented() {
+  let declared: Vec<_> = ComponentToken::ALL
+    .iter()
+    .filter(|t| t.gating() == Gating::Declared)
+    .map(|t| t.class())
+    .collect();
+  assert_eq!(
+    declared,
+    vec!["at-origin-local"],
+    "`local` is the one atom whose shape is an ordinary English word; if a \
+     second one is added it has to say so here rather than be found later"
+  );
+}
+
+/// Scenario: an identity is inked by what the operator can do with it.
+#[test]
+fn a_store_path_never_competes_with_the_path_above_it() {
+  let store = ComponentToken::AtPathStore.intention();
+  let work = ComponentToken::AtPathWork.intention();
+  let installable = ComponentToken::AtInstallable.intention();
+
+  // The first two take the accent intention, because they are what the
+  // operator acts on and retypes.
+  assert!(work.is_hue() && work == installable);
+  // And the store path takes the most recessed ink there is.
+  assert_eq!(store.recession(), Some(4));
+  assert!(
+    !store.is_hue(),
+    "ground truth is not a verdict and must not wear one"
+  );
+}
+
+// ---------------------------------------------------------------------
+// 4.2 Four families, with distinct types
+// ---------------------------------------------------------------------
+
+/// Scenario: the right edge does not move with nesting.
+#[test]
+fn the_wrap_limit_subtracts_the_indent() {
+  let measure = Measure::PROSE;
+  for indent in [Indent::NONE, Indent::ENTRY, Indent::EVIDENCE] {
+    assert_eq!(
+      u32::from(measure.wrap_limit(indent)) + u32::from(indent.get()),
+      u32::from(measure.get()),
+      "the limit is M - I, so the right edge lands on one column at any depth"
+    );
+  }
+}
+
+/// Scenario: indent, gap and block are distinct even at equal values.
+///
+/// The compile-time half is a `compile_fail` doctest on
+/// [`xi_tokens::space`]. This half states the thing that makes the rule
+/// worth having: the values coincide *today*, which is exactly when a
+/// single shared type looks harmless and stops being correct silently.
+#[test]
+fn equal_values_do_not_make_one_family() {
+  assert_eq!(Indent::ENTRY.get(), Gap::FACT.get());
+  assert_ne!(Gap::FACT.get(), Gap::COLUMN.get());
+  // And `VerticalSpace` is not even the same unit: lines, not cells.
+  assert_eq!(VerticalSpace::SECTION.get(), 1);
+}
+
+/// Scenario: the live measure is one value per surface.
+#[test]
+fn each_surface_has_one_measure() {
+  let measures = [
+    Measure::LIVE,
+    Measure::FALLBACK,
+    Measure::PROSE,
+    Measure::FRAME,
+  ];
+  let distinct: BTreeSet<u16> = measures.iter().map(|m| m.get()).collect();
+  assert_eq!(
+    distinct.len(),
+    measures.len(),
+    "two surfaces sharing a measure is one surface"
+  );
+  assert_eq!(
+    Measure::LIVE.get(),
+    63,
+    "the live measure is MEASURED, not chosen: it is the widest row the live \
+     components actually produce"
+  );
+}
+
+// ---------------------------------------------------------------------
+// 4.7 One distinction, one channel - and the one place that differs
+// ---------------------------------------------------------------------
+
+/// Scenario: one distinction is carried on one channel.
+#[test]
+fn a_prediction_resolves_the_same_intention_as_a_measurement() {
+  // GIVEN a measured duration and a predicted one
+  let measured = DurationMeasured::of(core::time::Duration::from_secs(64));
+  let predicted = DurationPredicted::of(core::time::Duration::from_secs(130));
+
+  // WHEN both are rendered
+  let (left, right) = (measured.token(), predicted.token());
+
+  // THEN they resolve the SAME intention, because the `~` already
+  // carries the distinction and encoding it a second time in ink would
+  // break when either channel is stripped.
+  assert_eq!(left.intention(), right.intention());
+  assert_eq!(dark_of(left.intention()), dark_of_row("ink-3"));
+
+  // AND they are still two rows, because a reader meeting `~2m10s` has
+  // to be able to look the spelling up.
+  assert_ne!(left, right);
+  assert_eq!(left.class(), "at-dur");
+  assert_eq!(right.class(), "at-dur-pred");
+}
+
+/// Scenario: a delta's two directions are two subcomponents.
+#[test]
+fn a_delta_s_two_directions_resolve_different_intentions() {
+  // GIVEN a timing delta slower than usual and one faster
+  let over = DeltaOver::TOKEN;
+  let under = DeltaUnder::TOKEN;
+
+  // THEN they resolve different intentions, warning and success, because
+  // the difference between them is meaning rather than drift.
+  assert_ne!(over.intention(), under.intention());
+  assert_eq!(dark_of(over.intention()), dark_of_row("warning"));
+  assert_eq!(dark_of(under.intention()), dark_of_row("success"));
+  assert!(over.intention().is_hue() && under.intention().is_hue());
+}
+
+/// Scenario: and the two rules are not in tension.
+///
+/// Stated as one test because getting one half right and the other wrong
+/// is the likely failure, and a reader of this file should be able to see
+/// both sentences next to each other. The rule is: a second channel is
+/// redundant when the spelling already carries the distinction, and it is
+/// *information* when the distinction is meaning the spelling does not
+/// carry.
+#[test]
+fn the_rule_is_about_whether_the_spelling_already_says_it() {
+  let duration_pair_shares_ink =
+    DurationMeasured::TOKEN.intention() == DurationPredicted::TOKEN.intention();
+  let delta_pair_shares_ink =
+    DeltaOver::TOKEN.intention() == DeltaUnder::TOKEN.intention();
+  assert!(duration_pair_shares_ink, "the `~` already says it");
+  assert!(
+    !delta_pair_shares_ink,
+    "nothing else says slower from faster"
+  );
+}
+
+/// Scenario: moving markup between layers changes no rendered character.
+///
+/// The Rust form of "the layer a colour is chosen at is invisible to a
+/// terminal": resolving through the full chain and resolving the
+/// intention directly must agree, so a later refactor that moves a
+/// decision between layers cannot change a byte.
+#[test]
+fn resolving_through_the_chain_agrees_with_resolving_directly() {
+  for token in ComponentToken::ALL {
+    // WHEN the chain is walked: token -> intention -> ink, under both
+    // schemes
+    let light = token.intention().ink(Scheme::Light).palette_name();
+    let dark = token.intention().ink(Scheme::Dark).palette_name();
+
+    // THEN it lands on exactly one row of the intention layer, and the
+    // same row under both schemes. One row and not "at least one"
+    // because two rows resolving one pair of entries would make the two
+    // meanings indistinguishable; zero rows would mean a token resolved
+    // a colour the layer does not declare.
+    let matched: Vec<&str> = Intention::inventory()
+      .iter()
+      .filter(|row| {
+        row.palette_name(Scheme::Light) == light
+          && row.palette_name(Scheme::Dark) == dark
+      })
+      .map(|row| row.name())
+      .collect();
+    assert_eq!(
+      matched.len(),
+      1,
+      "{} resolves {light}/{dark}, which the layer declares {} times: \
+       {matched:?}",
+      token.class(),
+      matched.len()
+    );
+  }
+}
+
+/// The palette entry an intention resolves under the dark scheme.
+///
+/// A test may hold an `Intention` - it got one by naming a token, which
+/// is the supported direction - but it cannot name one, so an assertion
+/// about *which* meaning a token took is written against the layer's
+/// own inventory rather than against a string the crate hands out.
+const fn dark_of(intention: Intention) -> &'static str {
+  intention.ink(Scheme::Dark).palette_name()
+}
+
+/// The palette entry the layer records for one named row.
+fn dark_of_row(name: &str) -> &'static str {
+  Intention::inventory()
+    .iter()
+    .find(|row| row.name() == name)
+    .map(|row| row.palette_name(Scheme::Dark))
+    .expect("the layer declares that row")
+}

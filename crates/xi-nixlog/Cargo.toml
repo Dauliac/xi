@@ -1,0 +1,23 @@
+[package]
+name                   = "xi-nixlog"
+description            = "A typed model of nix's internal-json log stream (no terminal, no ink)"
+version.workspace      = true
+publish                = true
+edition.workspace      = true
+license.workspace      = true
+rust-version.workspace = true
+
+[dependencies]
+# JSON, because `--log-format internal-json` is JSON. Nothing else is needed
+# to turn a line into a typed value, and `tests/bdd_manifest_discipline.rs`
+# fails the build if anything else appears here.
+serde      = { workspace = true }
+serde_json = { workspace = true }
+# The semantic vocabulary already landed in the facade. `Origin` and `Unit`
+# live there; defining a second copy here is what task 3.3 exists to prevent.
+xi-view = { workspace = true }
+
+[dev-dependencies]
+
+[lints]
+workspace = true

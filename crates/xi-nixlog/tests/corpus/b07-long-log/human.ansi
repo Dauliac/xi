@@ -1,0 +1,30 @@
+[0m[Kcopying "/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake" to the store[0m[Kevaluating derivation 'path:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake#b07-long-log'[0m[Kquerying [1mb07-long-log[0m on https://cache.nixos.org[0m[K[[32;1m0[0m/1 built, [32;1m0.0[0m KiB DL] [0m[K[[34;1m1[0m/[32;1m0[0m/1 built, [32;1m0.0[0m KiB DL] building [1mb07-long-log[0m[0m[K[K[31;1merror:[0m [0mbuilder for '[35;1m/nix/store/qkw8m01vjz8gd8vvbl263c43k0vpbyyq-b07-long-log.drv[0m' failed with exit code 1;
+       last 25 log lines:
+       > [1977/2000] CC   src/module_1977.o
+       > [1978/2000] CC   src/module_1978.o
+       > [1979/2000] CC   src/module_1979.o
+       > [1980/2000] CC   src/module_1980.o
+       > [1981/2000] CC   src/module_1981.o
+       > [1982/2000] CC   src/module_1982.o
+       > [1983/2000] CC   src/module_1983.o
+       > [1984/2000] CC   src/module_1984.o
+       > [1985/2000] CC   src/module_1985.o
+       > [1986/2000] CC   src/module_1986.o
+       > [1987/2000] CC   src/module_1987.o
+       > [1988/2000] CC   src/module_1988.o
+       > [1989/2000] CC   src/module_1989.o
+       > [1990/2000] CC   src/module_1990.o
+       > [1991/2000] CC   src/module_1991.o
+       > [1992/2000] CC   src/module_1992.o
+       > [1993/2000] CC   src/module_1993.o
+       > [1994/2000] CC   src/module_1994.o
+       > [1995/2000] CC   src/module_1995.o
+       > [1996/2000] CC   src/module_1996.o
+       > [1997/2000] CC   src/module_1997.o
+       > [1998/2000] CC   src/module_1998.o
+       > [1999/2000] CC   src/module_1999.o
+       > [2000/2000] CC   src/module_2000.o
+       > collect2: error: ld returned 1 exit status
+       For full logs, run:
+        [1mnix log /nix/store/qkw8m01vjz8gd8vvbl263c43k0vpbyyq-b07-long-log.drv[0m[0m
+[0 built ([31;1m1 failed[0m), [32;1m0.0[0m KiB DL][0m[K[K

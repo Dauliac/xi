@@ -1,0 +1,10 @@
+{
+  "id": "b11-wrong-system",
+  "layer": "build",
+  "exit_human": 1,
+  "exit_pipe": 1,
+  "exit_xi": 1,
+  "duration_ms": 406,
+  "lines": { "human": 1, "pipe": 3, "trace": 3, "raw": 3, "json": 26, "xi": 19 },
+  "bytes": { "human": 226, "pipe": 324, "trace": 324, "raw": 324, "json": 2995, "xi": 1206 }
+}

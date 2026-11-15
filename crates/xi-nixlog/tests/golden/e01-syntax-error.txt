@@ -1,0 +1,16 @@
+capture: e01-syntax-error
+lines: 15
+events: 15
+foreign: 0
+unreadable: 0
+shapes:
+  start/unknown 1
+  stop 1
+  msg 13
+activities: 1
+  a1 unknown parent=root level=talkative log=0 text="copying \"/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/f..." stopped=true
+progress: 0
+expectations: 0
+diagnostics: 1
+  level=error position=e01-syntax-error.nix:7:8:7:8 raw-styled=false frames=2 raw="syntax error, unexpected '=', expecting ';'"
+messages: 13

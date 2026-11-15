@@ -1,0 +1,17 @@
+capture: f02-not-a-derivation
+lines: 17
+events: 17
+foreign: 0
+unreadable: 0
+shapes:
+  start/unknown 2
+  stop 2
+  msg 13
+activities: 2
+  a1 unknown parent=root level=talkative log=0 text="evaluating derivation 'path:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research..." stopped=true
+  a2 unknown parent=root level=talkative log=0 text="copying \"/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/f..." stopped=true
+progress: 0
+expectations: 0
+diagnostics: 1
+  level=error position=none raw-styled=true frames=2 raw="string 'this is a string, not a derivation' has 0 entries in its context. It should only have exactl..."
+messages: 13

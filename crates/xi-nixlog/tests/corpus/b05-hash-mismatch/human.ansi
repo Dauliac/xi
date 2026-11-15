@@ -1,0 +1,7 @@
+[0m[Kcopying "/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake" to the store[0m[Kevaluating derivation 'path:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake#b05-hash-mismatch'[0m[Kquerying [1mb05-hash-mismatch[0m on https://cache.nixos.org[0m[K[[32;1m0[0m/1 built, [32;1m0.0[0m KiB DL] [0m[K[[32;1m0[0m/2 built, [32;1m0.0[0m KiB DL] [0m[K[[32;1m0[0m/1 built, [32;1m0.0[0m KiB DL] [0m[K[[34;1m1[0m/[32;1m0[0m/1 built, [32;1m0.0[0m KiB DL] building [1mb05-hash-mismatch[0m[0m[K[[34;1m1[0m/[32;1m0[0m/1 built, [32;1m0.0[0m KiB DL] [0m[K[K[31;1merror:[0m [0mhash mismatch in fixed-output derivation '[35;1m/nix/store/sl28g2896a49k0w4j0nlr9lbw5vfn7wg-b05-hash-mismatch.drv[0m':
+           likely URL: [35;1m(unknown)[0m
+            specified: [35;1msha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=[0m
+                  got: [35;1msha256-3RBpirZvwJYzRb5mD5L39vXVOJ+0uXcAn8VzliMBH9o=[0m
+        expected path: [35;1m/nix/store/wk3privlmlcz8v60vi6033yn0kr85kwf-b05-hash-mismatch[0m
+             got path: [35;1m/nix/store/qbh7sa9msr899w8wsngf6f22gpj79ldj-b05-hash-mismatch[0m[0m
+[0 built ([31;1m1 failed[0m), [32;1m0.0[0m KiB DL][0m[K[K

@@ -1,0 +1,10 @@
+[0m[Kcopying "/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake" to the store[0m[K[0m[K[K[31;1merror:[0m
+       … while calling the '[35;1mthrow[0m' builtin
+         [34;1mat [35;1m/nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/cases/eval/e07-throw.nix:11:7[0m:
+           10|     else
+           11|       throw "unsupported URL scheme '${scheme}': xi only speaks https, got it from sources.toml";
+             |       [31;1m^[0m
+           12| in
+
+       [31;1merror:[0m unsupported URL scheme 'gopher': xi only speaks https, got it from sources.toml[0m
+[K

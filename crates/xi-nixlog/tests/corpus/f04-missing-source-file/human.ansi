@@ -1,0 +1,10 @@
+[0m[Kcopying "/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake/cases/subflakes/missing-file" to the store[0m[K[K[31;1merror:[0m
+       … while calling the '[35;1mimport[0m' builtin
+         [34;1mat [35;1m/nix/store/p32y92nk14vf32b481rzgjn11cmvq3wx-source/flake.nix:13:13[0m:
+           12|     # PATH, not the repo-relative path you actually edit.
+           13|     value = import ./settings.nix;
+             |             [31;1m^[0m
+           14|   };
+
+       [31;1merror:[0m path '[35;1m/nix/store/p32y92nk14vf32b481rzgjn11cmvq3wx-source/settings.nix[0m' does not exist[0m
+[0m[K[K

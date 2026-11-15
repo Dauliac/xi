@@ -1,0 +1,42 @@
+@nix {"action":"msg","level":4,"msg":"evaluating file '«nix-internal»/derivation-internal.nix'"}
+@nix {"action":"start","id":16595878185795584,"level":4,"parent":0,"text":"evaluating derivation 'path:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake#b06-network-in-sandbox'","type":0}
+@nix {"action":"start","id":16595878185795585,"level":4,"parent":0,"text":"copying \"/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake\" to the store","type":0}
+@nix {"action":"stop","id":16595878185795585}
+@nix {"action":"msg","level":4,"msg":"evaluating file '/nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/flake.nix'"}
+@nix {"action":"msg","level":4,"msg":"evaluating file '/nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/flake.nix'"}
+@nix {"action":"stop","id":16595878185795584}
+@nix {"action":"start","id":16595976970043392,"level":6,"parent":0,"text":"querying info about missing paths","type":0}
+@nix {"action":"stop","id":16595976970043392}
+@nix {"action":"msg","level":3,"msg":"this derivation will be built:"}
+@nix {"action":"msg","level":3,"msg":"  /nix/store/b3qk9ac4kg36drqzlrrn3aa9hjhvqmjp-b06-network-in-sandbox.drv"}
+@nix {"action":"start","id":16595976970043393,"level":0,"parent":0,"text":"","type":102}
+@nix {"action":"start","id":16595976970043394,"level":0,"parent":0,"text":"","type":104}
+@nix {"action":"start","id":16595976970043395,"level":0,"parent":0,"text":"","type":103}
+@nix {"action":"result","fields":[0,1,0,0],"id":16595976970043394,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":16595976970043395,"type":105}
+@nix {"action":"result","fields":[101,0],"id":16595976970043393,"type":106}
+@nix {"action":"result","fields":[100,0],"id":16595976970043393,"type":106}
+@nix {"action":"result","fields":[0,4,0,0],"id":16595976970043394,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":16595976970043395,"type":105}
+@nix {"action":"result","fields":[101,0],"id":16595976970043393,"type":106}
+@nix {"action":"result","fields":[100,0],"id":16595976970043393,"type":106}
+@nix {"action":"result","fields":[0,1,0,0],"id":16595976970043394,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":16595976970043395,"type":105}
+@nix {"action":"result","fields":[101,0],"id":16595976970043393,"type":106}
+@nix {"action":"result","fields":[100,0],"id":16595976970043393,"type":106}
+@nix {"action":"start","fields":["/nix/store/b3qk9ac4kg36drqzlrrn3aa9hjhvqmjp-b06-network-in-sandbox.drv","",1,1],"id":16595976970043396,"level":3,"parent":0,"text":"building '/nix/store/b3qk9ac4kg36drqzlrrn3aa9hjhvqmjp-b06-network-in-sandbox.drv'","type":105}
+@nix {"action":"result","fields":[0,1,1,0],"id":16595976970043394,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":16595976970043395,"type":105}
+@nix {"action":"result","fields":[101,0],"id":16595976970043393,"type":106}
+@nix {"action":"result","fields":[100,0],"id":16595976970043393,"type":106}
+@nix {"action":"result","fields":["fetching dependency manifest"],"id":16595976970043396,"type":101}
+@nix {"action":"result","fields":["curl: (6) Could not resolve host: channels.nixos.org"],"id":16595976970043396,"type":101}
+@nix {"action":"stop","id":16595976970043396}
+@nix {"action":"result","fields":[0,0,0,1],"id":16595976970043394,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":16595976970043395,"type":105}
+@nix {"action":"result","fields":[101,0],"id":16595976970043393,"type":106}
+@nix {"action":"result","fields":[100,0],"id":16595976970043393,"type":106}
+@nix {"action":"stop","id":16595976970043395}
+@nix {"action":"stop","id":16595976970043394}
+@nix {"action":"stop","id":16595976970043393}
+@nix {"action":"msg","column":null,"file":null,"level":0,"line":null,"msg":"\u001b[31;1merror:\u001b[0m \u001b[0mbuilder for '\u001b[35;1m/nix/store/b3qk9ac4kg36drqzlrrn3aa9hjhvqmjp-b06-network-in-sandbox.drv\u001b[0m' failed with exit code 6;\n       last 2 log lines:\n       > fetching dependency manifest\n       > curl: (6) Could not resolve host: channels.nixos.org\n       For full logs, run:\n       \t\u001b[1mnix log /nix/store/b3qk9ac4kg36drqzlrrn3aa9hjhvqmjp-b06-network-in-sandbox.drv\u001b[0m","raw_msg":"\u001b[0mbuilder for '\u001b[35;1m/nix/store/b3qk9ac4kg36drqzlrrn3aa9hjhvqmjp-b06-network-in-sandbox.drv\u001b[0m' failed with exit code 6;\nlast 2 log lines:\n> fetching dependency manifest\n> curl: (6) Could not resolve host: channels.nixos.org\nFor full logs, run:\n\t\u001b[1mnix log /nix/store/b3qk9ac4kg36drqzlrrn3aa9hjhvqmjp-b06-network-in-sandbox.drv\u001b[0m"}
