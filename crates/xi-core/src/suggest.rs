@@ -125,24 +125,6 @@ pub fn print_suggestions_on_failure(
   flake_ref: &str,
   attempted_attr: &str,
   category: Option<&str>,
-) {
-  print_suggestions_on_failure_to(
-    flake_ref,
-    attempted_attr,
-    category,
-    &Sink::stdio(),
-  );
-}
-
-/// [`print_suggestions_on_failure`], with the sink supplied.
-///
-/// The injectable half: eleven call sites in six other crates keep the
-/// three-argument spelling, and a test asserts on the suggestion block's
-/// bytes with no terminal.
-pub fn print_suggestions_on_failure_to(
-  flake_ref: &str,
-  attempted_attr: &str,
-  category: Option<&str>,
   sink: &Sink,
 ) {
   if let Err(e) =

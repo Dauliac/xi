@@ -911,23 +911,6 @@ impl SourcesLock {
   pub fn acquire(
     state_dir: &Path,
     opts: &LockOptions,
-  ) -> Result<Self, LockError> {
-    Self::acquire_to(state_dir, opts, &Sink::stdio())
-  }
-
-  /// [`SourcesLock::acquire`], with the sink the progress line goes to
-  /// supplied.
-  ///
-  /// The progress line is the only thing this writes, so this is the
-  /// injectable half: a test asserts a contended wait reports its holder,
-  /// with no terminal.
-  ///
-  /// # Errors
-  ///
-  /// As [`SourcesLock::acquire`].
-  pub fn acquire_to(
-    state_dir: &Path,
-    opts: &LockOptions,
     sink: &Sink,
   ) -> Result<Self, LockError> {
     fs::create_dir_all(state_dir)?;
@@ -1030,14 +1013,19 @@ impl SourcesLock {
   /// A dead-pid record still costs `opts.dead_pid_grace`: the spec makes the
   /// grace part of stealing, not part of waiting.
   ///
+  /// Has no caller in this workspace, and takes a `sink` it only forwards.
+  /// Bead xi-17jb deletes it; it is not deleted here because removing a
+  /// public item of a published crate is not a plumbing-refactor decision.
+  ///
   /// # Errors
   ///
   /// As [`SourcesLock::acquire`].
   pub fn try_acquire(
     state_dir: &Path,
     opts: &LockOptions,
+    sink: &Sink,
   ) -> Result<Self, LockError> {
-    Self::acquire(state_dir, &opts.clone().wait_for(Duration::ZERO))
+    Self::acquire(state_dir, &opts.clone().wait_for(Duration::ZERO), sink)
   }
 
   /// Finish acquisition: record, liveness, queue cleanup.

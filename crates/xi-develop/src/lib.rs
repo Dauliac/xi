@@ -42,24 +42,7 @@ impl DevelopArgs {
   /// # Errors
   ///
   /// Returns an error if the command fails.
-  pub fn run(self) -> Result<()> {
-    self.run_to(&Sink::stdio())
-  }
-
-  /// Run the develop command, writing every operator-facing line to
-  /// `sink`.
-  ///
-  /// [`DevelopArgs::run`] is the one-line delegate that constructs
-  /// [`Sink::stdio`], so `crates/xi` does not change and a test can still
-  /// inject a [`Sink::capture`]. Task 15.3 is where the `run`/`run_to`
-  /// pair collapses back into one function fed from the binary's entry
-  /// point; until then this is the crate's single default-construction
-  /// site, and the only one in it.
-  ///
-  /// # Errors
-  ///
-  /// Returns an error if the command fails.
-  pub fn run_to(self, sink: &Sink) -> Result<()> {
+  pub fn run(self, sink: &Sink) -> Result<()> {
     match self.action {
       Some(DevelopAction::Trust(ref a)) => {
         let flake = self.resolve_flake();
@@ -124,16 +107,19 @@ fn run_daemon(args: &args::DaemonArgs, sink: &Sink) -> Result<()> {
 
       match daemon::client::status(&socket_path) {
         Ok(s) => {
-          ui::info(sink, format!(
-            "daemon {:?} | uptime {}s | target {} | {} packages | {} \
-             consumers | v{}",
-            s.state,
-            s.uptime_secs,
-            s.current_target,
-            s.package_count,
-            s.consumer_count,
-            s.version
-          ));
+          ui::info(
+            sink,
+            format!(
+              "daemon {:?} | uptime {}s | target {} | {} packages | {} \
+               consumers | v{}",
+              s.state,
+              s.uptime_secs,
+              s.current_target,
+              s.package_count,
+              s.consumer_count,
+              s.version
+            ),
+          );
         },
         Err(_) => {
           ui::warn(sink, "daemon not running");
@@ -198,8 +184,8 @@ fn clean(args: &args::CleanArgs, sink: &Sink) -> Result<()> {
       ui::success(
         sink,
         format!(
-          "devshell cache cleared {aside} run \"xi develop trust\" to \
-           enable auto-activation"
+          "devshell cache cleared {aside} run \"xi develop trust\" to enable \
+           auto-activation"
         ),
       );
     }
@@ -220,10 +206,10 @@ fn clean(args: &args::CleanArgs, sink: &Sink) -> Result<()> {
 /// distinguished by column position alone. Two things survived the strip,
 /// because they are vocabulary rather than ink:
 ///
-/// * the leading glyph, `state-stated` out of [`xi_core::glyph`]: a
-///   package is reported, with no verdict attached to it;
-/// * the marker on an over-long name, `elision` out of the same table
-///   rather than a character typed here.
+/// * the leading glyph, `state-stated` out of [`xi_core::glyph`]: a package is
+///   reported, with no verdict attached to it;
+/// * the marker on an over-long name, `elision` out of the same table rather
+///   than a character typed here.
 ///
 /// Stdout, because this is the answer the invocation was asked for and a
 /// pipe downstream reads it. `--json` goes there too, for the same reason.
@@ -419,10 +405,7 @@ fn status(sink: &Sink) -> Result<()> {
         Stream::Out,
         format_args!("  target:   {}", s.current_target),
       );
-      sink.line(
-        Stream::Out,
-        format_args!("  packages: {}", s.package_count),
-      );
+      sink.line(Stream::Out, format_args!("  packages: {}", s.package_count));
 
       // Cache push state
       if !s.active_cache_pushes.is_empty() {
@@ -494,10 +477,7 @@ fn status(sink: &Sink) -> Result<()> {
 
       // Eval cache info
       if let Some(ref ih) = m.input_hash {
-        sink.line(
-          Stream::Out,
-          format_args!("  eval cache: {ih} (lock mode)"),
-        );
+        sink.line(Stream::Out, format_args!("  eval cache: {ih} (lock mode)"));
       }
     } else {
       sink.line(Stream::Out, "  last eval: none");
@@ -527,8 +507,8 @@ fn status(sink: &Sink) -> Result<()> {
       sink.line(
         Stream::Out,
         format_args!(
-          "  queue:    {} {queue_count} pending push{} {} run xi cache \
-           retry to flush",
+          "  queue:    {} {queue_count} pending push{} {} run xi cache retry \
+           to flush",
           Icon::Warn.glyph(),
           if queue_count == 1 { "" } else { "es" },
           glyph::ASIDE,

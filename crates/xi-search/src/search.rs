@@ -7,29 +7,16 @@ use crate::{args, issues, offline, online, prs};
 impl args::SearchArgs {
   /// Execute the search subcommand.
   ///
-  /// Writes to the process streams. The body lives in
-  /// [`args::SearchArgs::run_to`]; this is the one place in the crate that
-  /// constructs a [`Sink`], which is what task 15.3 deletes once the binary
-  /// threads one in from its own entry point.
+  /// Writes through the `sink` handed down from the binary's entry
+  /// point (task 15.3): nothing in this crate constructs one, which is
+  /// what lets a test read any search surface back out of a
+  /// [`Sink::capture`] with no terminal.
   ///
   /// # Errors
   ///
   /// Returns an error if no query is provided when using the shorthand form,
   /// if the channel is unsupported, or if the underlying search request fails.
-  pub fn run(&self) -> Result<()> {
-    self.run_to(&Sink::stdio())
-  }
-
-  /// [`args::SearchArgs::run`], with the sink supplied.
-  ///
-  /// The injectable half: every operator-facing byte this subcommand writes
-  /// goes through `sink`, so a test asserts on the bytes with no terminal
-  /// and no process-wide state.
-  ///
-  /// # Errors
-  ///
-  /// As [`args::SearchArgs::run`].
-  pub fn run_to(&self, sink: &Sink) -> Result<()> {
+  pub fn run(&self, sink: &Sink) -> Result<()> {
     trace!("args: {self:?}");
     match self.resolved_mode()? {
       args::ResolvedSearchMode::Packages {

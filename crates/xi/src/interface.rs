@@ -6,6 +6,7 @@ use xi_core::{
   args::{HasBuildArgs, HasCacheArgs, HasInstallableArgs},
   checks::{FeatureRequirements, NoFeatures},
   command::ElevationStrategy,
+  sink::Sink,
 };
 use xi_nixos;
 
@@ -681,41 +682,50 @@ impl XiCommand {
 
   /// Run the selected subcommand.
   ///
+  /// `sink` is the process's one [`Sink`], constructed by
+  /// [`crate::main`] and handed down from here. This match is the seam
+  /// task 15.3 of `openspec/changes/xi-output-design-system/tasks.md`
+  /// names: every arm that writes to a stream receives the sink rather
+  /// than constructing one, so "exactly one site constructs a renderer"
+  /// is a property of the call graph and not of a convention. An arm
+  /// that takes no `sink` writes nothing to a stream at all; giving it
+  /// one anyway would say it does.
+  ///
   /// # Errors
   ///
   /// Returns an error if required Nix features are unavailable or if the
   /// selected subcommand fails.
-  pub fn run(self, elevation: ElevationStrategy) -> Result<()> {
+  pub fn run(self, elevation: ElevationStrategy, sink: &Sink) -> Result<()> {
     // Check features specific to this command
     let requirements = self.get_feature_requirements();
     requirements.check_features()?;
 
     match self {
-      Self::Os(args) => args.run(elevation),
-      Self::Home(args) => args.run(),
-      Self::Darwin(args) => args.run(elevation),
-      Self::System(args) => args.run(elevation),
-      Self::Build(args) => args.run(),
-      Self::Check(args) => args.run(),
-      Self::Run(args) => args.run(),
+      Self::Os(args) => args.run(elevation, sink),
+      Self::Home(args) => args.run(sink),
+      Self::Darwin(args) => args.run(elevation, sink),
+      Self::System(args) => args.run(elevation, sink),
+      Self::Build(args) => args.run(sink),
+      Self::Check(args) => args.run(sink),
+      Self::Run(args) => args.run(sink),
       Self::Fmt(args) => args.run(),
-      Self::FlakeShow(args) => args.run(),
-      Self::Develop(args) => args.run(),
+      Self::FlakeShow(args) => args.run(sink),
+      Self::Develop(args) => args.run(sink),
       Self::Init(args) => args.run(),
       Self::Update(args) => args.run(),
-      Self::Ci(args) => args.run(),
-      Self::Lib(args) => args.run(),
-      Self::Test(args) => args.run(),
-      Self::Doctor(args) => args.run(),
-      Self::Deploy(args) => crate::deploy::run(&args, &elevation),
+      Self::Ci(args) => args.run(sink),
+      Self::Lib(args) => args.run(sink),
+      Self::Test(args) => args.run(sink),
+      Self::Doctor(args) => args.run(sink),
+      Self::Deploy(args) => crate::deploy::run(&args, &elevation, sink),
       Self::Agent(args) => xi_agent::run(args),
-      Self::Search(args) => args.run(),
+      Self::Search(args) => args.run(sink),
       Self::Repl(args) => args.run(),
-      Self::Vm(args) => xi_vm::vm::run(args),
+      Self::Vm(args) => xi_vm::vm::run(args, sink),
       Self::Auth(args) => xi_auth::run(&args),
       Self::Switch => crate::sources::verbless_switch(),
-      Self::Cache(proxy) => proxy.run(),
-      Self::Clean(proxy) => proxy.command.run(elevation),
+      Self::Cache(proxy) => proxy.run(sink),
+      Self::Clean(proxy) => proxy.command.run(elevation, sink),
       Self::Nix(args) => args.run(),
       Self::Completions(args) => {
         args.run();

@@ -17,7 +17,7 @@ static HYPERLINKS_SUPPORTED: OnceLock<bool> = OnceLock::new();
 /// SGR pair taken from `xi_core::style::color`, which was the workspace's
 /// second styling vocabulary and the one the inventory gate cannot see. The
 /// OSC-8 sequence itself is not styling - it carries the link target, not
-/// an ink - so it stays until the capability cascade of task 15.3 owns the
+/// an ink - so it stays until the capability cascade of task 4.3 owns the
 /// decision.
 pub(super) fn hyperlink(text: &str, link: &str) -> String {
   let hyperlinks =

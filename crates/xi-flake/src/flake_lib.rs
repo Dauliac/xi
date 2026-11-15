@@ -161,20 +161,7 @@ impl LibArgs {
   /// # Errors
   ///
   /// Returns an error if nix evaluation fails.
-  pub fn run(self) -> Result<()> {
-    self.run_to(&Sink::stdio())
-  }
-
-  /// [`LibArgs::run`], with the sink supplied.
-  ///
-  /// The injectable half of the pair documented in [`xi_core::sink`]:
-  /// `run` keeps its signature for the binary, and a test asserts on
-  /// these bytes with no terminal attached.
-  ///
-  /// # Errors
-  ///
-  /// Returns an error if nix evaluation fails.
-  pub fn run_to(self, sink: &Sink) -> Result<()> {
+  pub fn run(self, sink: &Sink) -> Result<()> {
     let flake_ref = self.flake_ref.as_deref().unwrap_or(".");
     ensure_flake_locked(resolve_local_flake_dir(Some(flake_ref)))?;
 

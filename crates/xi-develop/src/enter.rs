@@ -46,6 +46,7 @@ pub fn enter(args: &DevelopArgs, sink: &Sink) -> Result<()> {
         flake_ref,
         target,
         Some("devShells"),
+        sink,
       );
     }
     result?;
@@ -58,6 +59,7 @@ pub fn enter(args: &DevelopArgs, sink: &Sink) -> Result<()> {
       flake_ref,
       target,
       Some("devShells"),
+      sink,
     );
   }
   let (dev_env, _state_dir) = eval_result?;

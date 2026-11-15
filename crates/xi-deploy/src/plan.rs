@@ -167,19 +167,12 @@ pub fn format_plan(plan: &DeployPlan) -> String {
 
 /// Print `plan` to stdout - `--dry`'s whole visible effect.
 ///
-/// A one-line delegate over [`print_plan_to`] on a [`Sink::stdio`], so
-/// no caller outside this crate changes while a test can still inject a
-/// [`Sink::capture`]. Task 15.3 deletes this half and threads the sink
-/// from the binary's entry point instead.
-pub fn print_plan(plan: &DeployPlan) {
-  print_plan_to(plan, &Sink::stdio());
-}
-
-/// [`print_plan`], writing into `sink`.
-///
 /// Stays on [`Stream::Out`]: the resolved plan is the answer `xi deploy
 /// --dry` was asked for, and something downstream reads it.
-pub fn print_plan_to(plan: &DeployPlan, sink: &Sink) {
+///
+/// Takes the sink rather than building one (task 15.3), so a test reads
+/// the plan back out of a [`Sink::capture`] with no terminal.
+pub fn print_plan(plan: &DeployPlan, sink: &Sink) {
   sink.line(Stream::Out, format_plan(plan));
 }
 
@@ -203,24 +196,10 @@ pub fn print_plan_to(plan: &DeployPlan, sink: &Sink) {
 pub fn run_or_preview(
   args: &DeployArgs,
   plan: &DeployPlan,
-  dispatch: impl FnOnce() -> Result<()>,
-) -> Result<()> {
-  run_or_preview_to(args, plan, &Sink::stdio(), dispatch)
-}
-
-/// [`run_or_preview`], writing the plan into `sink`.
-///
-/// # Errors
-///
-/// Propagates whatever error `dispatch` returns; `--dry` itself never
-/// fails.
-pub fn run_or_preview_to(
-  args: &DeployArgs,
-  plan: &DeployPlan,
   sink: &Sink,
   dispatch: impl FnOnce() -> Result<()>,
 ) -> Result<()> {
-  print_plan_to(plan, sink);
+  print_plan(plan, sink);
   if args.dry {
     return Ok(());
   }
@@ -336,7 +315,7 @@ mod tests {
     });
 
     let dispatched = Cell::new(false);
-    let result = run_or_preview(&args, &plan, || {
+    let result = run_or_preview(&args, &plan, &Sink::capture(), || {
       dispatched.set(true);
       Ok(())
     });
@@ -359,7 +338,7 @@ mod tests {
     );
 
     let dispatched = Cell::new(false);
-    let result = run_or_preview(&args, &plan, || {
+    let result = run_or_preview(&args, &plan, &Sink::capture(), || {
       dispatched.set(true);
       Ok(())
     });

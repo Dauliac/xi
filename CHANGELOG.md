@@ -20,6 +20,22 @@ functionality, under the "Removed" section.
 
 ### Changed
 
+- **Breaking (library consumers only):** the `*_to` delegate pairs that task
+  14.4 introduced are gone. Every surface that writes output now takes a
+  single `sink: &xi_core::sink::Sink` parameter instead of offering a
+  no-argument spelling beside a `*_to` sibling, and the one
+  `Sink::stdio()` in the workspace lives in `xi`'s `main`. Affected public
+  items in the published crates are, in `xi-core`,
+  `cli_help::print_styled`, `suggest::print_suggestions_on_failure`,
+  `SourcesLock::acquire`, `SourcesLock::try_acquire`,
+  `BootstrapPlan::confirm`, `BootstrapPlan::execute`,
+  `DeploymentStatusArgs::run`, `cache_prestage::Prestage::run`,
+  `sources::switch::prepare` and the `*Args::run` surfaces in
+  `sources::args`; and in `xi-diff`, `print_dix_diff` and
+  `handle_nixos_diff`. Out-of-tree callers pass the sink they already own,
+  or `Sink::stdio()` to keep the previous behaviour. No printed byte and no
+  stream assignment changed.
+
 ### Fixed
 
 - `tag.yaml` never declared `permissions:`, so `GITHUB_TOKEN` fell back to

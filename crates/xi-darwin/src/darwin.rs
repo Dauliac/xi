@@ -19,6 +19,7 @@ use xi_core::{
   },
   installable::{CommandContext, Installable, resolve_toplevel},
   prompt::Confirmation,
+  sink::Sink,
   update::update,
   util::get_hostname,
 };
@@ -48,18 +49,18 @@ impl DarwinArgs {
   /// - Remote operations encounter network or SSH issues
   /// - Nix evaluation or building fails
   /// - File system operations fail
-  pub fn run(self, elevation: ElevationStrategy) -> Result<()> {
+  pub fn run(self, elevation: ElevationStrategy, sink: &Sink) -> Result<()> {
     use DarwinRebuildVariant::{Build, Switch};
     match self.subcommand {
-      DarwinSubcommand::Switch(args) => args.rebuild(&Switch, elevation),
+      DarwinSubcommand::Switch(args) => args.rebuild(&Switch, elevation, sink),
       DarwinSubcommand::Build(args) => {
         if args.common.ask || args.common.dry {
           warn!("`--ask` and `--dry` have no effect for `xi darwin build`");
         }
-        args.rebuild(&Build, elevation)
+        args.rebuild(&Build, elevation, sink)
       },
       DarwinSubcommand::Repl(args) => args.run(),
-      DarwinSubcommand::Sources(proxy) => proxy.run(Self::scope()),
+      DarwinSubcommand::Sources(proxy) => proxy.run(Self::scope(), sink),
     }
   }
 }
@@ -74,6 +75,7 @@ impl DarwinRebuildArgs {
     self,
     variant: &DarwinRebuildVariant,
     elevation: ElevationStrategy,
+    sink: &Sink,
   ) -> Result<()> {
     use DarwinRebuildVariant::{Build, Switch};
 
@@ -106,6 +108,7 @@ impl DarwinRebuildArgs {
       crate::args::DarwinArgs::scope(),
       self.common.installable.clone(),
       &self.common.sources,
+      sink,
     )?;
     let installable = prepared
       .installable()
@@ -164,6 +167,7 @@ impl DarwinRebuildArgs {
           Some(
             xi_core::flake_output::FlakeOutput::DarwinConfigurations.as_str(),
           ),
+          sink,
         );
       }
       result?;
@@ -187,6 +191,7 @@ impl DarwinRebuildArgs {
           Some(
             xi_core::flake_output::FlakeOutput::DarwinConfigurations.as_str(),
           ),
+          sink,
         );
       }
       result?;
@@ -216,7 +221,8 @@ impl DarwinRebuildArgs {
         "Comparing with target profile: {}",
         target_profile.display()
       );
-      let _ = print_dix_diff(&PathBuf::from(CURRENT_PROFILE), &target_profile);
+      let _ =
+        print_dix_diff(&PathBuf::from(CURRENT_PROFILE), &target_profile, sink);
     }
 
     let asked =

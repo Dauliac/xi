@@ -3,18 +3,17 @@
 //!
 //! Two claims, and they are deliberately different *kinds* of claim:
 //!
-//! * [`the_generation_table_is_plain_text_on_stdout`] is a behaviour
-//!   scenario. It drives the one operator-facing output surface this crate
-//!   has through a [`Sink::capture`] and reads the bytes back, which is the
-//!   property task 14.4 exists to create: before it, nothing in this crate
-//!   could be observed without a terminal.
-//! * [`the_crate_neither_styles_nor_writes_to_a_stream_directly`] is a
-//!   source scan, and it is what makes the strip a regression rather than a
-//!   one-off cleanup. The inventory gate
-//!   (`cargo run -p xtask -- inventory`) counts the same classes
-//!   workspace-wide, but it is a ratchet that someone has to bless; this
-//!   fails `cargo test -p xi-nixos` the moment the next `println!` is added
-//!   here.
+//! * [`the_generation_table_is_plain_text_on_stdout`] is a behaviour scenario.
+//!   It drives the one operator-facing output surface this crate has through a
+//!   [`Sink::capture`] and reads the bytes back, which is the property task
+//!   14.4 exists to create: before it, nothing in this crate could be observed
+//!   without a terminal.
+//! * [`the_crate_neither_styles_nor_writes_to_a_stream_directly`] is a source
+//!   scan, and it is what makes the strip a regression rather than a one-off
+//!   cleanup. The inventory gate (`cargo run -p xtask -- inventory`) counts the
+//!   same classes workspace-wide, but it is a ratchet that someone has to
+//!   bless; this fails `cargo test -p xi-nixos` the moment the next `println!`
+//!   is added here.
 //!
 //! The scan reads this crate's own `src/`, resolved from
 //! `CARGO_MANIFEST_DIR`, so it needs no vendored fixture and cannot drift
@@ -40,8 +39,8 @@ fn src_root() -> PathBuf {
 /// Every `.rs` file under `src_root`, as `(path, contents)`.
 fn sources() -> Vec<(PathBuf, String)> {
   fn walk(dir: &PathBuf, out: &mut Vec<(PathBuf, String)>) {
-    let entries =
-      fs::read_dir(dir).unwrap_or_else(|e| panic!("read {}: {e}", dir.display()));
+    let entries = fs::read_dir(dir)
+      .unwrap_or_else(|e| panic!("read {}: {e}", dir.display()));
     for entry in entries {
       let path = entry.expect("a readable directory entry").path();
       if path.is_dir() {
@@ -120,7 +119,7 @@ fn the_generation_table_is_plain_text_on_stdout() {
   let sink = Sink::capture();
 
   // WHEN
-  generations::print_info_to(two_generations(), None, &sink)
+  generations::print_info(two_generations(), None, &sink)
     .expect("printing a generation table into a capture cannot fail");
 
   // THEN
@@ -152,8 +151,8 @@ fn the_generation_table_is_plain_text_on_stdout() {
   // AND, the task 14.2 half: monochrome, deliberately, for the duration.
   assert!(
     !out.contains('\u{1b}'),
-    "output went monochrome in task 14.2; the generation table still \
-     carries an ANSI escape: {out:?}"
+    "output went monochrome in task 14.2; the generation table still carries \
+     an ANSI escape: {out:?}"
   );
 
   // AND nothing diagnostic was invented on the way.
@@ -180,7 +179,10 @@ fn the_generation_table_is_plain_text_on_stdout() {
 fn the_crate_neither_styles_nor_writes_to_a_stream_directly() {
   const FORBIDDEN: &[(&str, &str)] = &[
     ("println!", "task 14.4: write through xi_core::sink instead"),
-    ("eprintln!", "task 14.4: write through xi_core::sink instead"),
+    (
+      "eprintln!",
+      "task 14.4: write through xi_core::sink instead",
+    ),
     ("print!", "task 14.4: write through xi_core::sink instead"),
     ("eprint!", "task 14.4: write through xi_core::sink instead"),
     ("io::stdout()", "task 14.4: take a Sink::writer instead"),

@@ -23,29 +23,32 @@ use std::{cell::RefCell, collections::BTreeMap, fs};
 
 use serial_test::serial;
 use tempfile::TempDir;
-use xi_core::sources::{
-  Scope,
-  cache_prestage::{
-    AmendOutcome,
-    AttrReader,
-    CacheSettings,
-    ConfPaths,
-    DaemonReload,
-    INCLUDE_LINE,
-    KeyAdvertiser,
-    Prestage,
-    PrestageError,
-    PrestageOptions,
-    PrestageStatus,
-    XI_CONF_NAME,
-    candidate_attr_paths,
-    parse_xi_conf,
-    scope_needs_reload,
+use xi_core::{
+  sink::Sink,
+  sources::{
+    Scope,
+    cache_prestage::{
+      AmendOutcome,
+      AttrReader,
+      CacheSettings,
+      ConfPaths,
+      DaemonReload,
+      INCLUDE_LINE,
+      KeyAdvertiser,
+      Prestage,
+      PrestageError,
+      PrestageOptions,
+      PrestageStatus,
+      XI_CONF_NAME,
+      candidate_attr_paths,
+      parse_xi_conf,
+      scope_needs_reload,
+    },
+    lock::{ActorName, LOCK_FILE, LockOptions, SourcesLock},
+    receipt::Receipt,
+    repair::{self, Finding, RepairContext, WRITE_XI_CONF_ACTION},
+    transaction::{SENTINEL_NAME, Sentinel, Transaction},
   },
-  lock::{ActorName, LOCK_FILE, LockOptions, SourcesLock},
-  receipt::Receipt,
-  repair::{self, Finding, RepairContext, WRITE_XI_CONF_ACTION},
-  transaction::{SENTINEL_NAME, Sentinel, Transaction},
 };
 
 /// Sets `XI_SOURCES_LOCK_WAIT` for the duration of a test and restores
@@ -272,7 +275,12 @@ fn sc_k_001_prestage_writes_the_declared_caches_without_building() {
 
   let report = m
     .prestage(&reader, &advertiser, Scope::System)
-    .run(FLAKE, &candidates(), &PrestageOptions::default())
+    .run(
+      FLAKE,
+      &candidates(),
+      &PrestageOptions::default(),
+      &Sink::capture(),
+    )
     .expect("prestage");
 
   assert_eq!(report.status, PrestageStatus::Applied);
@@ -310,7 +318,7 @@ fn sc_k_002_the_include_is_added_once_and_prestage_is_idempotent() {
 
   let first = m
     .prestage(&reader, &advertiser, Scope::System)
-    .run(FLAKE, &candidates(), &opts)
+    .run(FLAKE, &candidates(), &opts, &Sink::capture())
     .expect("first prestage");
   assert_eq!(first.status, PrestageStatus::Applied);
   assert_eq!(first.amend, Some(AmendOutcome::Added));
@@ -321,7 +329,7 @@ fn sc_k_002_the_include_is_added_once_and_prestage_is_idempotent() {
 
   let second = m
     .prestage(&reader, &advertiser, Scope::System)
-    .run(FLAKE, &candidates(), &opts)
+    .run(FLAKE, &candidates(), &opts, &Sink::capture())
     .expect("second prestage");
 
   assert_eq!(
@@ -358,7 +366,12 @@ fn sc_k_002_an_existing_nix_conf_keeps_its_content() {
   let reader = TableReader::declaring(&nixos_attr());
   let advertiser = Advertiser::vouching_for(KEY);
   m.prestage(&reader, &advertiser, Scope::System)
-    .run(FLAKE, &candidates(), &PrestageOptions::default())
+    .run(
+      FLAKE,
+      &candidates(),
+      &PrestageOptions::default(),
+      &Sink::capture(),
+    )
     .expect("prestage");
 
   let conf = m.nix_conf().expect("nix.conf");
@@ -400,7 +413,12 @@ fn sc_k_003_the_effective_config_reflects_the_declared_values() {
   let advertiser = Advertiser::vouching_for(ONE_KEY);
 
   m.prestage(&reader, &advertiser, Scope::System)
-    .run(FLAKE, &candidates(), &PrestageOptions::default())
+    .run(
+      FLAKE,
+      &candidates(),
+      &PrestageOptions::default(),
+      &Sink::capture(),
+    )
     .expect("prestage");
 
   let settings = parse_xi_conf(&m.xi_conf().expect("fragment"));
@@ -434,7 +452,12 @@ fn sc_k_004_a_home_manager_only_flake_is_found_by_fallback() {
 
   let report = m
     .prestage(&reader, &advertiser, Scope::User)
-    .run(FLAKE, &candidates(), &PrestageOptions::default())
+    .run(
+      FLAKE,
+      &candidates(),
+      &PrestageOptions::default(),
+      &Sink::capture(),
+    )
     .expect("prestage");
 
   assert_eq!(report.status, PrestageStatus::Applied);
@@ -459,7 +482,12 @@ fn sc_k_004_the_flake_level_convention_is_the_last_resort() {
 
   let report = m
     .prestage(&reader, &advertiser, Scope::User)
-    .run(FLAKE, &candidates(), &PrestageOptions::default())
+    .run(
+      FLAKE,
+      &candidates(),
+      &PrestageOptions::default(),
+      &Sink::capture(),
+    )
     .expect("prestage");
 
   assert_eq!(report.attr_path.as_deref(), Some("nixCache.settings"));
@@ -480,7 +508,12 @@ fn sc_k_004_a_flake_declaring_nothing_is_missing_and_writes_no_file() {
 
   let report = m
     .prestage(&reader, &advertiser, Scope::System)
-    .run(FLAKE, &candidates(), &PrestageOptions::default())
+    .run(
+      FLAKE,
+      &candidates(),
+      &PrestageOptions::default(),
+      &Sink::capture(),
+    )
     .expect("a flake with no caches is not an error");
 
   assert_eq!(report.status, PrestageStatus::Missing);
@@ -511,7 +544,12 @@ fn a_reader_failure_is_an_error_rather_than_a_missing_status() {
 
   let err = m
     .prestage(&reader, &advertiser, Scope::System)
-    .run(FLAKE, &candidates(), &PrestageOptions::default())
+    .run(
+      FLAKE,
+      &candidates(),
+      &PrestageOptions::default(),
+      &Sink::capture(),
+    )
     .expect_err("an unreadable flake is an error");
 
   assert!(matches!(err, PrestageError::Reader(_)), "got {err:?}");
@@ -532,7 +570,12 @@ fn sc_k_005_an_unverifiable_key_is_refused_and_writes_nothing() {
 
   let err = m
     .prestage(&reader, &advertiser, Scope::System)
-    .run(FLAKE, &candidates(), &PrestageOptions::default())
+    .run(
+      FLAKE,
+      &candidates(),
+      &PrestageOptions::default(),
+      &Sink::capture(),
+    )
     .expect_err("an unvouched key must be refused");
 
   let PrestageError::UnverifiedKeys { keys } = &err else {
@@ -568,9 +611,14 @@ fn sc_k_005_trust_declared_keys_bypasses_and_records_what_it_waved_through() {
 
   let report = m
     .prestage(&reader, &advertiser, Scope::System)
-    .run(FLAKE, &candidates(), &PrestageOptions {
-      trust_declared_keys: true,
-    })
+    .run(
+      FLAKE,
+      &candidates(),
+      &PrestageOptions {
+        trust_declared_keys: true,
+      },
+      &Sink::capture(),
+    )
     .expect("the bypass must let the write through");
 
   assert_eq!(report.status, PrestageStatus::Applied);
@@ -595,7 +643,12 @@ fn sc_k_005_a_verified_key_is_not_reported_as_waved_through() {
 
   let report = m
     .prestage(&reader, &advertiser, Scope::System)
-    .run(FLAKE, &candidates(), &PrestageOptions::default())
+    .run(
+      FLAKE,
+      &candidates(),
+      &PrestageOptions::default(),
+      &Sink::capture(),
+    )
     .expect("prestage");
 
   assert!(
@@ -621,7 +674,12 @@ fn sc_k_006_unstage_restores_nix_conf_byte_for_byte() {
   let advertiser = Advertiser::vouching_for(KEY);
 
   m.prestage(&reader, &advertiser, Scope::System)
-    .run(FLAKE, &candidates(), &PrestageOptions::default())
+    .run(
+      FLAKE,
+      &candidates(),
+      &PrestageOptions::default(),
+      &Sink::capture(),
+    )
     .expect("prestage");
   assert_ne!(
     fs::read(&m.paths.nix_conf).expect("read amended"),
@@ -658,7 +716,12 @@ fn sc_k_006_a_machine_with_no_nix_conf_gets_none_back() {
   let reader = TableReader::declaring(&nixos_attr());
   let advertiser = Advertiser::vouching_for(KEY);
   m.prestage(&reader, &advertiser, Scope::System)
-    .run(FLAKE, &candidates(), &PrestageOptions::default())
+    .run(
+      FLAKE,
+      &candidates(),
+      &PrestageOptions::default(),
+      &Sink::capture(),
+    )
     .expect("prestage");
   assert!(m.nix_conf().is_some(), "the prestage created it");
 
@@ -683,7 +746,12 @@ fn sc_k_006_an_edited_nix_conf_is_refused_rather_than_clobbered() {
   let reader = TableReader::declaring(&nixos_attr());
   let advertiser = Advertiser::vouching_for(KEY);
   m.prestage(&reader, &advertiser, Scope::System)
-    .run(FLAKE, &candidates(), &PrestageOptions::default())
+    .run(
+      FLAKE,
+      &candidates(),
+      &PrestageOptions::default(),
+      &Sink::capture(),
+    )
     .expect("prestage");
 
   // The operator edits the file afterwards.
@@ -749,7 +817,12 @@ fn sc_k_007_only_a_system_scope_prestage_reloads_the_daemon() {
 
   let report = system
     .prestage(&reader, &advertiser, Scope::System)
-    .run(FLAKE, &candidates(), &PrestageOptions::default())
+    .run(
+      FLAKE,
+      &candidates(),
+      &PrestageOptions::default(),
+      &Sink::capture(),
+    )
     .expect("prestage");
   assert!(
     report.reloaded,
@@ -762,7 +835,12 @@ fn sc_k_007_only_a_system_scope_prestage_reloads_the_daemon() {
     TableReader::declaring(r#"homeConfigurations."alice".config.nix.settings"#);
   let report = user
     .prestage(&user_reader, &advertiser, Scope::User)
-    .run(FLAKE, &candidates(), &PrestageOptions::default())
+    .run(
+      FLAKE,
+      &candidates(),
+      &PrestageOptions::default(),
+      &Sink::capture(),
+    )
     .expect("prestage");
   assert!(!report.reloaded);
   assert_eq!(
@@ -805,7 +883,12 @@ fn prestage_takes_the_sources_lock_and_releases_it() {
 
   machine
     .prestage(&reader, &advertiser, Scope::User)
-    .run(FLAKE, &candidates(), &PrestageOptions::default())
+    .run(
+      FLAKE,
+      &candidates(),
+      &PrestageOptions::default(),
+      &Sink::capture(),
+    )
     .expect("prestage");
 
   let lock_path = machine.state_dir.join(LOCK_FILE);
@@ -834,12 +917,18 @@ fn prestage_refuses_a_held_lock_and_names_the_holder() {
   let held = SourcesLock::acquire(
     &machine.state_dir,
     &LockOptions::new(ActorName::Daemon, "tick").without_refresh(),
+    &Sink::capture(),
   )
   .expect("the test takes the free lock first");
 
   let err = machine
     .prestage(&reader, &advertiser, Scope::User)
-    .run(FLAKE, &candidates(), &PrestageOptions::default())
+    .run(
+      FLAKE,
+      &candidates(),
+      &PrestageOptions::default(),
+      &Sink::capture(),
+    )
     .expect_err("a held lock must refuse the run");
   let PrestageError::Lock(message) = &err else {
     panic!("expected PrestageError::Lock, got {err:?}");
@@ -882,7 +971,12 @@ fn a_successful_prestage_records_the_generic_receipt_and_leaves_no_sentinel() {
 
   let report = m
     .prestage(&reader, &advertiser, Scope::System)
-    .run(FLAKE, &candidates(), &PrestageOptions::default())
+    .run(
+      FLAKE,
+      &candidates(),
+      &PrestageOptions::default(),
+      &Sink::capture(),
+    )
     .expect("prestage");
   assert_eq!(report.status, PrestageStatus::Applied);
 
@@ -911,7 +1005,12 @@ fn a_second_prestage_does_not_duplicate_the_generic_receipt_entry() {
 
   let first_reader = TableReader::declaring(&nixos_attr());
   m.prestage(&first_reader, &advertiser, Scope::System)
-    .run(FLAKE, &candidates(), &PrestageOptions::default())
+    .run(
+      FLAKE,
+      &candidates(),
+      &PrestageOptions::default(),
+      &Sink::capture(),
+    )
     .expect("first prestage");
 
   // A second cache added on the second run, so `changed` is true again
@@ -929,7 +1028,12 @@ fn a_second_prestage_does_not_duplicate_the_generic_receipt_entry() {
   let second_advertiser = Advertiser::vouching_for(KEY);
   let second = m
     .prestage(&second_reader, &second_advertiser, Scope::System)
-    .run(FLAKE, &candidates(), &PrestageOptions::default())
+    .run(
+      FLAKE,
+      &candidates(),
+      &PrestageOptions::default(),
+      &Sink::capture(),
+    )
     .expect("second prestage");
   assert_eq!(
     second.status,

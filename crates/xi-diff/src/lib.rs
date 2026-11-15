@@ -2,20 +2,21 @@
 //!
 //! # Output, after section 14 of `xi-output-design-system`
 //!
-//! * **Task 14.2.** The `<<<` / `>>>` header used to be bold. It is plain
-//!   now: the demolition strips every styling decision taken outside the UI
-//!   definition, and `yansi` is gone from this crate's manifest so the
-//!   manifest no longer claims that this crate styles anything.
-//! * **Task 14.4.** Nothing here writes to a stream directly any more. Both
-//!   public entry points ([`print_dix_diff`], [`handle_nixos_diff`]) keep
-//!   their signatures and delegate to a `*_to` sibling that takes the
-//!   [`Sink`], so no caller in another crate had to change and a test can
-//!   capture the header without a terminal. The report body goes through
+//! * **Task 14.2.** The `<<<` / `>>>` header used to be bold. It is plain now:
+//!   the demolition strips every styling decision taken outside the UI
+//!   definition, and `yansi` is gone from this crate's manifest so the manifest
+//!   no longer claims that this crate styles anything.
+//! * **Task 14.4, and 15.3 after it.** Nothing here writes to a stream directly
+//!   any more. Both public entry points ([`print_dix_diff`],
+//!   [`handle_nixos_diff`]) take the [`Sink`] their caller was handed; the
+//!   `*_to` siblings 14.4 introduced, so that no caller in another crate had to
+//!   change while it landed, were collapsed back into these two by 15.3. A test
+//!   still captures the header without a terminal. The report body goes through
 //!   [`Sink::writer`] rather than a locked `io::stdout()`, because
-//!   `dix::write_diff_report` streams into an [`io::Write`] and has to be
-//!   able to report a write failure mid-report.
-//! * **Task 14.5.** This crate prints no non-ASCII glyph, so there is
-//!   nothing here to resolve out of `xi_core::glyph`.
+//!   `dix::write_diff_report` streams into an [`io::Write`] and has to be able
+//!   to report a write failure mid-report.
+//! * **Task 14.5.** This crate prints no non-ASCII glyph, so there is nothing
+//!   here to resolve out of `xi_core::glyph`.
 
 use std::{
   fmt,
@@ -84,21 +85,6 @@ impl QueriedDiff {
 pub fn print_dix_diff(
   old_generation: &Path,
   new_generation: &Path,
-) -> Result<()> {
-  print_dix_diff_to(old_generation, new_generation, &Sink::stdio())
-}
-
-/// [`print_dix_diff`], writing into `sink`.
-///
-/// The injectable half of the pair task 14.4 asks for; see this module's
-/// own documentation for why the pair exists.
-///
-/// # Errors
-///
-/// Returns an error if querying the store or writing the diff report fails.
-pub fn print_dix_diff_to(
-  old_generation: &Path,
-  new_generation: &Path,
   sink: &Sink,
 ) -> Result<()> {
   query_local_dix_diff(old_generation, new_generation)?.write(sink)
@@ -124,32 +110,6 @@ fn query_local_dix_diff(
 /// Returns an error if local or remote store snapshot queries fail, or if the
 /// diff report cannot be written.
 pub fn handle_nixos_diff(
-  diff: &DiffType,
-  target_host: Option<&RemoteHost>,
-  target_profile: &Path,
-  actual_store_path: Option<&Path>,
-  out_path: &Path,
-) -> Result<()> {
-  handle_nixos_diff_to(
-    diff,
-    target_host,
-    target_profile,
-    actual_store_path,
-    out_path,
-    &Sink::stdio(),
-  )
-}
-
-/// [`handle_nixos_diff`], writing into `sink`.
-///
-/// The injectable half of the pair task 14.4 asks for; see this module's
-/// own documentation for why the pair exists.
-///
-/// # Errors
-///
-/// Returns an error if local or remote store snapshot queries fail, or if the
-/// diff report cannot be written.
-pub fn handle_nixos_diff_to(
   diff: &DiffType,
   target_host: Option<&RemoteHost>,
   target_profile: &Path,
@@ -207,7 +167,7 @@ fn print_nixos_generation_diff(
   sink: &Sink,
 ) -> Result<()> {
   let Some(target_host) = target_host else {
-    return print_dix_diff_to(current_profile, target_profile, sink);
+    return print_dix_diff(current_profile, target_profile, sink);
   };
 
   let remote_profile =

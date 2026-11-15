@@ -29,11 +29,14 @@ use color_eyre::{
   eyre::{bail, eyre},
 };
 use tracing::{info, warn};
-use xi_core::sources::{
-  SourcesContext,
-  conflict::inspect_working_tree,
-  secrets::{SecretSpec, UploadAt},
-  shadow,
+use xi_core::{
+  sink::Sink,
+  sources::{
+    SourcesContext,
+    conflict::inspect_working_tree,
+    secrets::{SecretSpec, UploadAt},
+    shadow,
+  },
 };
 
 use super::{
@@ -236,7 +239,7 @@ impl PushReport {
 /// `--force-dirty`, and otherwise returns an error naming how many
 /// targets failed once every target has been attempted (preflight and
 /// `--fail-fast` both run to completion first).
-pub fn run(args: &PushArgs) -> Result<()> {
+pub fn run(args: &PushArgs, sink: &Sink) -> Result<()> {
   if let Some(id) = &args.reattach {
     // A reattach's receipts live under the scope's state dir regardless
     // of whether that scope currently has sources configured, so this
@@ -246,7 +249,7 @@ pub fn run(args: &PushArgs) -> Result<()> {
     let state_dir =
       xi_core::sources::config::ScopePaths::resolve(args.sources_scope())
         .state_dir;
-    return reattach::run(id, &state_dir, &SshTransport);
+    return reattach::run(id, &state_dir, &SshTransport, sink);
   }
 
   args.validate()?;
@@ -283,6 +286,7 @@ pub fn run(args: &PushArgs) -> Result<()> {
     Path::new(".xi.toml"),
     &nix,
     &transport,
+    sink,
   )?;
 
   for result in &report.results {
@@ -382,6 +386,7 @@ pub fn execute(
   xi_toml_path: &Path,
   nix: &dyn Nix,
   transport: &dyn Transport,
+  sink: &Sink,
 ) -> Result<PushReport> {
   let all_targets = discover::discover(nix, flake_ref)?;
   let selected =
@@ -444,7 +449,7 @@ pub fn execute(
       targets.extend(group);
     } else {
       backend = resolved;
-      delegate(resolved, flake_ref, args, &group)?;
+      delegate(resolved, flake_ref, args, &group, sink)?;
       results.extend(group.into_iter().map(|target| {
         TargetResult {
           name:    target.addr.name,
@@ -676,6 +681,7 @@ fn delegate(
   flake_ref: &str,
   args: &PushArgs,
   targets: &[PushTarget],
+  sink: &Sink,
 ) -> Result<()> {
   let deploy_args = crate::args::DeployArgs {
     flake_ref:         Some(flake_ref.to_owned()),
@@ -694,7 +700,7 @@ fn delegate(
     show_trace:        false,
     extra_args:        Vec::new(),
   };
-  crate::detect_and_deploy(&deploy_args)
+  crate::detect_and_deploy(&deploy_args, sink)
 }
 
 /// Push one target through preflight, build-or-sync, activate, secrets
@@ -1131,18 +1137,24 @@ fn activation_script(
   // into "system"): the discovered profile kind already knows which of
   // the two it is.
   match &target.kind {
-    ProfileKind::HomeManager => format!(
-      "XI_APPLIED_ORIGIN=push:{origin_host} xi deploy --local --scope user \
-       {store_path}"
-    ),
-    ProfileKind::NixOS => format!(
-      "XI_APPLIED_ORIGIN=push:{origin_host} xi deploy --local --scope \
-       system --mechanism nixos {store_path}"
-    ),
-    ProfileKind::Darwin => format!(
-      "XI_APPLIED_ORIGIN=push:{origin_host} xi deploy --local --scope \
-       system --mechanism darwin {store_path}"
-    ),
+    ProfileKind::HomeManager => {
+      format!(
+        "XI_APPLIED_ORIGIN=push:{origin_host} xi deploy --local --scope user \
+         {store_path}"
+      )
+    },
+    ProfileKind::NixOS => {
+      format!(
+        "XI_APPLIED_ORIGIN=push:{origin_host} xi deploy --local --scope \
+         system --mechanism nixos {store_path}"
+      )
+    },
+    ProfileKind::Darwin => {
+      format!(
+        "XI_APPLIED_ORIGIN=push:{origin_host} xi deploy --local --scope \
+         system --mechanism darwin {store_path}"
+      )
+    },
     ProfileKind::Custom { activate_command } => {
       activate_command.replace(discover::STORE_PATH_PLACEHOLDER, store_path)
     },
@@ -1547,6 +1559,7 @@ mod tests {
       &root.path().join(".xi.toml"),
       &nix,
       &transport,
+      &Sink::capture(),
     )
     .expect("executes");
 
@@ -1588,6 +1601,7 @@ mod tests {
       &root.path().join(".xi.toml"),
       &nix,
       &transport,
+      &Sink::capture(),
     )
     .expect("executes");
 
@@ -1613,6 +1627,7 @@ mod tests {
       &root.path().join(".xi.toml"),
       &nix,
       &transport,
+      &Sink::capture(),
     )
     .expect("executes");
 
@@ -1650,6 +1665,7 @@ mod tests {
       &root.path().join(".xi.toml"),
       &nix,
       &transport,
+      &Sink::capture(),
     )
     .expect("executes");
 
@@ -1674,9 +1690,8 @@ mod tests {
       "got: {switch_call}"
     );
     assert!(
-      switch_call.ends_with(
-        "xi deploy --local --scope system /etc/xi/sources#web1"
-      ),
+      switch_call
+        .ends_with("xi deploy --local --scope system /etc/xi/sources#web1"),
       "got: {switch_call}"
     );
   }
@@ -1702,6 +1717,7 @@ mod tests {
       &_root.path().join(".xi.toml"),
       &nix,
       &transport,
+      &Sink::capture(),
     )
     .expect("executes");
 
@@ -1744,6 +1760,7 @@ mod tests {
       &_root.path().join(".xi.toml"),
       &nix,
       &transport,
+      &Sink::capture(),
     )
     .expect("executes");
 
@@ -1870,6 +1887,7 @@ mod tests {
       &_root.path().join(".xi.toml"),
       &nix,
       &transport,
+      &Sink::capture(),
     )
     .expect("executes");
 
@@ -1914,6 +1932,7 @@ mod tests {
       &_root.path().join(".xi.toml"),
       &nix,
       &transport,
+      &Sink::capture(),
     )
     .expect("executes");
 
@@ -1962,6 +1981,7 @@ mod tests {
       &_root.path().join(".xi.toml"),
       &nix,
       &transport,
+      &Sink::capture(),
     )
     .expect("executes");
 
@@ -2064,6 +2084,7 @@ mod tests {
       &_root.path().join(".xi.toml"),
       &nix,
       &transport,
+      &Sink::capture(),
     )
     .expect("executes");
     assert!(!report.ok(), "the simulated disconnect must be reported");
@@ -2076,8 +2097,13 @@ mod tests {
     );
     let push_id = receipts[0].push_id.clone();
 
-    reattach::run(&push_id, &context.state_dir, &ReattachSucceedsTransport)
-      .expect("reattaching to a unit that actually succeeded is not an error");
+    reattach::run(
+      &push_id,
+      &context.state_dir,
+      &ReattachSucceedsTransport,
+      &Sink::capture(),
+    )
+    .expect("reattaching to a unit that actually succeeded is not an error");
 
     assert!(
       receipt::read(&context.state_dir, &push_id)
@@ -2110,6 +2136,7 @@ mod tests {
       &root.path().join(".xi.toml"),
       &nix,
       &transport,
+      &Sink::capture(),
     )
     .expect("executes");
 
@@ -2145,6 +2172,7 @@ mod tests {
       &_root.path().join(".xi.toml"),
       &nix,
       &transport,
+      &Sink::capture(),
     )
     .expect("executes");
 
@@ -2178,6 +2206,7 @@ mod tests {
       &_root.path().join(".xi.toml"),
       &nix,
       &transport,
+      &Sink::capture(),
     )
     .expect("execute reports a per-target failure rather than erroring itself");
 
@@ -2246,6 +2275,7 @@ mod tests {
       &_root.path().join(".xi.toml"),
       &nix,
       &transport,
+      &Sink::capture(),
     )
     .expect("executes");
 
@@ -2275,6 +2305,7 @@ mod tests {
       &_root.path().join(".xi.toml"),
       &nix,
       &transport,
+      &Sink::capture(),
     )
     .expect("executes");
 
@@ -2309,6 +2340,7 @@ mod tests {
       &root.path().join(".xi.toml"),
       &nix,
       &transport,
+      &Sink::capture(),
     )
     .expect("executes");
 
@@ -2339,6 +2371,7 @@ mod tests {
       &root.path().join(".xi.toml"),
       &nix,
       &transport,
+      &Sink::capture(),
     )
     .expect("executes");
 
@@ -2373,6 +2406,7 @@ mod tests {
       &root.path().join(".xi.toml"),
       &nix,
       &transport,
+      &Sink::capture(),
     )
     .expect("executes");
 
@@ -2412,6 +2446,7 @@ mod tests {
       &root.path().join(".xi.toml"),
       &nix,
       &transport,
+      &Sink::capture(),
     )
     .expect("executes");
 
@@ -2452,6 +2487,7 @@ mod tests {
       &root.path().join(".xi.toml"),
       &nix,
       &transport,
+      &Sink::capture(),
     )
     .expect("executes");
 
@@ -2556,8 +2592,7 @@ mod tests {
   }
 
   #[test]
-  fn nixos_darwin_and_home_manager_activate_via_the_remote_deploy_entrypoint()
-   {
+  fn nixos_darwin_and_home_manager_activate_via_the_remote_deploy_entrypoint() {
     for (kind, expected_flags) in [
       (ProfileKind::NixOS, "--scope system --mechanism nixos"),
       (ProfileKind::Darwin, "--scope system --mechanism darwin"),
@@ -2921,6 +2956,7 @@ mod tests {
       &root.path().join(".xi.toml"),
       &nix,
       &transport,
+      &Sink::capture(),
     )
     .expect("build-only succeeds");
 
@@ -2972,6 +3008,7 @@ mod tests {
       &root.path().join(".xi.toml"),
       &nix,
       &build_transport,
+      &Sink::capture(),
     )
     .expect("build-only leg succeeds");
     assert!(build_report.ok(), "{:?}", build_report.results);
@@ -2998,6 +3035,7 @@ mod tests {
       &root.path().join(".xi.toml"),
       &nix,
       &ship_transport,
+      &Sink::capture(),
     )
     .expect("from-manifest leg succeeds");
 
@@ -3045,6 +3083,7 @@ mod tests {
       &root.path().join(".xi.toml"),
       &nix,
       &transport,
+      &Sink::capture(),
     )
     .expect_err("manifest missing web1");
     assert!(format!("{err}").contains("web1"), "got: {err}");

@@ -21,7 +21,10 @@ use std::{collections::BTreeMap, process::Command, sync::Mutex};
 
 use color_eyre::Result;
 use tempfile::TempDir;
-use xi_core::sources::{Scope, SourcesContext, SourcesId};
+use xi_core::{
+  sink::Sink,
+  sources::{Scope, SourcesContext, SourcesId},
+};
 use xi_deploy::push::{
   args::{
     BuildStrategy,
@@ -237,6 +240,7 @@ fn xi_push_runs_end_to_end_against_a_real_git_sources_fixture() {
     &xi_toml_path,
     &nix,
     &transport,
+    &Sink::capture(),
   )
   .expect("push executes against the real git fixture");
 
@@ -300,6 +304,7 @@ fn xi_push_mode_sources_activates_via_the_remote_switch_entrypoint_not_the_old_r
     &root.path().join(".xi.toml"),
     &nix,
     &transport,
+    &Sink::capture(),
   )
   .expect("push executes against the real git fixture");
 
@@ -378,8 +383,8 @@ fn omitting_build_strategy_dispatches_identically_to_interleaved_given_explicitl
   assert_eq!(
     omitted.build_strategy,
     BuildStrategy::Interleaved,
-    "the flag omitted must resolve to the same default execute() already \
-     assumes"
+    "the flag omitted must resolve to the same default execute(, \
+     &Sink::capture()) already assumes"
   );
 
   let explicit = PushArgsHarness::try_parse_from([
@@ -412,6 +417,7 @@ fn omitting_build_strategy_dispatches_identically_to_interleaved_given_explicitl
       &root.path().join(".xi.toml"),
       &nix,
       &transport,
+      &Sink::capture(),
     )
     .unwrap_or_else(|e| panic!("{label} push executes: {e}"));
 
@@ -471,6 +477,7 @@ fn an_unknown_target_name_refuses_before_any_mutation() {
     &xi_toml_path,
     &nix,
     &transport,
+    &Sink::capture(),
   )
   .expect_err("no such target");
   assert!(format!("{err}").contains("web1"), "got: {err}");

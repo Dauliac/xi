@@ -1508,27 +1508,18 @@ impl BootstrapPlan {
 
   /// Print the plan and ask, unless prompting is suppressed.
   ///
+  /// The preview goes to [`Stream::Err`] and not stdout: it is about the
+  /// run, not its result. The prompt that follows is
+  /// [`Confirmation::ask`]'s business, and reports
+  /// [`Answer::Unattended`] when there is nothing to ask on.
+  ///
   /// # Errors
   ///
   /// Returns [`BootstrapError::Declined`] when the operator says no, and
   /// the same when there is no terminal to ask on - a bootstrap that
   /// cannot ask must not assume yes. [`NO_CONFIRM_ENV`] is the way
   /// through for scripted runs.
-  pub fn confirm(&self, no_confirm: bool) -> Result<(), BootstrapError> {
-    self.confirm_to(no_confirm, &Sink::stdio())
-  }
-
-  /// [`Self::confirm`], with the sink the plan preview goes to supplied.
-  ///
-  /// The injectable half: a test asserts the preview reaches stderr and
-  /// not stdout, with no terminal. The prompt that follows it is
-  /// [`Confirmation::ask`]'s business, and reports
-  /// [`Answer::Unattended`] when there is nothing to ask on.
-  ///
-  /// # Errors
-  ///
-  /// As [`Self::confirm`].
-  pub fn confirm_to(
+  pub fn confirm(
     &self,
     no_confirm: bool,
     sink: &Sink,
@@ -1589,11 +1580,12 @@ impl BootstrapPlan {
     &self,
     runner: &dyn Runner,
     facts: &HostFacts,
+    sink: &Sink,
   ) -> Result<Receipt, BootstrapError> {
     let intent = format!("xi {} bootstrap", self.scope.as_str());
     let opts = LockOptions::from_env(ActorName::Bootstrap, intent)
       .map_err(BootstrapError::Lock)?;
-    let _lock = SourcesLock::acquire(&self.lock_state_dir, &opts)
+    let _lock = SourcesLock::acquire(&self.lock_state_dir, &opts, sink)
       .map_err(|err| BootstrapError::Lock(err.to_string()))?;
 
     let mut receipt = Receipt::new(self.scope).for_remote(self.remote.clone());
@@ -2432,7 +2424,7 @@ mod tests {
     let runner = RecordingRunner::new().with_program("nix");
 
     let receipt = full_plan(&tmp)
-      .execute(&runner, &facts())
+      .execute(&runner, &facts(), &Sink::capture())
       .expect("the plan must run");
 
     // InstallNix is absent: `nix` was already present, which the spec
@@ -2458,7 +2450,7 @@ mod tests {
     let runner = RecordingRunner::new().with_program("nix");
 
     full_plan(&tmp)
-      .execute(&runner, &facts())
+      .execute(&runner, &facts(), &Sink::capture())
       .expect("the plan must run");
 
     assert!(
@@ -2554,7 +2546,7 @@ mod tests {
     let runner = RecordingRunner::new().with_program("nix");
 
     full_plan(&tmp)
-      .execute(&runner, &facts())
+      .execute(&runner, &facts(), &Sink::capture())
       .expect("the plan must run");
 
     let lock_path = tmp.path().join("state").join(lock::LOCK_FILE);
@@ -2589,11 +2581,12 @@ mod tests {
     let held = SourcesLock::acquire(
       &state_dir,
       &LockOptions::new(ActorName::Daemon, "tick").without_refresh(),
+      &Sink::capture(),
     )
     .expect("the test takes the free lock first");
 
     let err = full_plan(&tmp)
-      .execute(&runner, &facts())
+      .execute(&runner, &facts(), &Sink::capture())
       .expect_err("a held lock must refuse the plan");
     let BootstrapError::Lock(message) = &err else {
       panic!("expected BootstrapError::Lock, got {err:?}");
@@ -2616,7 +2609,7 @@ mod tests {
     f.nix_present = false;
 
     let err = full_plan(&tmp)
-      .execute(&runner, &f)
+      .execute(&runner, &f, &Sink::capture())
       .expect_err("a failing installer must stop the plan");
     assert!(matches!(err, BootstrapError::InstallerFailed { .. }));
 
@@ -2638,7 +2631,7 @@ mod tests {
     f.nix_present = false;
 
     full_plan(&tmp)
-      .execute(&runner, &f)
+      .execute(&runner, &f, &Sink::capture())
       .expect_err("a failing clone must stop the plan");
 
     let receipt = Receipt::load(&tmp.path().join(RECEIPT_FILE))
@@ -2683,7 +2676,9 @@ mod tests {
     .with(Action::WriteReceipt {
       path: receipt_path.clone(),
     });
-    plan.execute(&runner, &facts()).expect("bootstrap");
+    plan
+      .execute(&runner, &facts(), &Sink::capture())
+      .expect("bootstrap");
     assert!(receipt_path.is_file());
 
     let reversed = uninstall(&receipt_path, &runner).expect("uninstall");

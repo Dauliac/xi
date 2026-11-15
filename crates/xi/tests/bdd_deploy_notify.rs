@@ -29,7 +29,10 @@ use std::collections::BTreeMap;
 use clap::Parser;
 use color_eyre::Result;
 use tempfile::TempDir;
-use xi_core::sources::{Scope, SourcesContext, SourcesId};
+use xi_core::{
+  sink::Sink,
+  sources::{Scope, SourcesContext, SourcesId},
+};
 use xi_deploy::{
   push::{
     args::{CopyVia, PushArgs, PushMode, PushScope},
@@ -214,6 +217,7 @@ fn deploy_notify_fires_the_command_exactly_once_per_fleet_host_on_success() {
     &context.state_dir.join(".xi.toml"),
     &nix,
     &transport,
+    &Sink::capture(),
   )
   .expect("executes against the fixture fleet");
 

@@ -81,51 +81,30 @@ impl args::OsArgs {
   /// - Remote operations encounter network or SSH issues
   /// - Nix evaluation or building fails
   /// - File system operations fail
-  pub fn run(self, elevation: ElevationStrategy) -> Result<()> {
-    self.run_to(elevation, &Sink::stdio())
-  }
-
-  /// [`Self::run`], writing operator-facing output into `sink`.
-  ///
-  /// The injectable half of the pair task 14.4 asks for. Only the
-  /// `Info` and `Sources` arms have output of their own today - every
-  /// other arm either delegates to `xi-core`'s command runner (which
-  /// inherits stdio from the child process) or to `xi-diff`, whose own
-  /// entry points still construct [`Sink::stdio`] for themselves. Task
-  /// 15.3 is what threads one sink from the binary's entry point
-  /// through all of them.
-  ///
-  /// # Errors
-  ///
-  /// Returns an error for the same reasons [`Self::run`] does.
-  pub fn run_to(
-    self,
-    elevation: ElevationStrategy,
-    sink: &Sink,
-  ) -> Result<()> {
+  pub fn run(self, elevation: ElevationStrategy, sink: &Sink) -> Result<()> {
     use OsRebuildVariant::{Boot, Build, Switch, Test};
     match self.subcommand {
       OsSubcommand::Boot(args) => {
-        args.rebuild_and_activate(&Boot, None, elevation)
+        args.rebuild_and_activate(&Boot, None, elevation, sink)
       },
       OsSubcommand::Test(args) => {
-        args.rebuild_and_activate(&Test, None, elevation)
+        args.rebuild_and_activate(&Test, None, elevation, sink)
       },
       OsSubcommand::Switch(args) => {
-        args.rebuild_and_activate(&Switch, None, elevation)
+        args.rebuild_and_activate(&Switch, None, elevation, sink)
       },
       OsSubcommand::Build(args) => {
         if args.common.ask || args.common.dry {
           warn!("`--ask` and `--dry` have no effect for `xi os build`");
         }
-        args.build_only(&Build, None, &elevation)
+        args.build_only(&Build, None, &elevation, sink)
       },
-      OsSubcommand::BuildVm(args) => args.build_vm(&elevation),
+      OsSubcommand::BuildVm(args) => args.build_vm(&elevation, sink),
       OsSubcommand::Repl(args) => args.run(),
       OsSubcommand::Info(args) => args.info(sink),
-      OsSubcommand::Rollback(args) => args.rollback(elevation),
-      OsSubcommand::BuildImage(args) => args.build_image(&elevation),
-      OsSubcommand::Sources(proxy) => proxy.run_to(Self::scope(), sink),
+      OsSubcommand::Rollback(args) => args.rollback(elevation, sink),
+      OsSubcommand::BuildImage(args) => args.build_image(&elevation, sink),
+      OsSubcommand::Sources(proxy) => proxy.run(Self::scope(), sink),
     }
   }
 }
@@ -141,7 +120,7 @@ enum OsRebuildVariant {
 }
 
 impl OsBuildVmArgs {
-  fn build_vm(self, elevation: &ElevationStrategy) -> Result<()> {
+  fn build_vm(self, elevation: &ElevationStrategy, sink: &Sink) -> Result<()> {
     // Deprecated per [[xi-vm-lifecycle]]: `xi vm build --dev` is the one
     // implementation now; this command is kept fully functional, with
     // this one-line notice, for the deprecation window (SC-VM-009). Not
@@ -182,6 +161,7 @@ impl OsBuildVmArgs {
       &OsRebuildVariant::BuildVm,
       Some(&[attr]),
       elevation,
+      sink,
     )?;
 
     // If --run flag is set, execute the VM
@@ -200,6 +180,7 @@ impl OsRebuildActivateArgs {
     variant: &OsRebuildVariant,
     final_attrs: Option<&[&str]>,
     elevation: ElevationStrategy,
+    sink: &Sink,
   ) -> Result<()> {
     use OsRebuildVariant::{Build, BuildVm, Switch};
 
@@ -213,7 +194,7 @@ impl OsRebuildActivateArgs {
     // after activation and after the generation has been recorded.
     let (toplevel, sources_lock) = self
       .rebuild
-      .resolve_installable_and_toplevel(&target_hostname, final_attrs)?;
+      .resolve_installable_and_toplevel(&target_hostname, final_attrs, sink)?;
 
     if self.rebuild.update_args.update_all
       || self.rebuild.update_args.update_input.is_some()
@@ -263,8 +244,9 @@ impl OsRebuildActivateArgs {
       local_elevate
     };
 
-    let actual_store_path =
-      self.rebuild.execute_build(toplevel, &out_path, message)?;
+    let actual_store_path = self
+      .rebuild
+      .execute_build(toplevel, &out_path, message, sink)?;
 
     // Push to cache after successful build (best-effort)
     if xi_core::cache::is_push_configured(&self.rebuild.common.cache) {
@@ -282,6 +264,7 @@ impl OsRebuildActivateArgs {
       &target_profile,
       actual_store_path.as_deref(),
       &out_path,
+      sink,
     )?;
 
     if self.rebuild.common.dry || matches!(variant, Build | BuildVm) {
@@ -623,6 +606,7 @@ impl OsRebuildArgs {
     &self,
     target_hostname: &str,
     final_attrs: Option<&[&str]>,
+    sink: &Sink,
   ) -> Result<(Installable, PreparedSwitch)> {
     // Switch pre-steps: installer check, then adopt a config repo if
     // the positional named one. Everything else passes through.
@@ -630,6 +614,7 @@ impl OsRebuildArgs {
       crate::args::OsArgs::scope(),
       self.common.installable.clone(),
       &self.common.sources,
+      sink,
     )?;
     let installable = prepared
       .installable()
@@ -649,6 +634,7 @@ impl OsRebuildArgs {
     toplevel: Installable,
     out_path: &Path,
     message: &str,
+    sink: &Sink,
   ) -> Result<Option<PathBuf>> {
     // Extract flake ref and hostname for suggestions on failure
     let (suggest_ref, suggest_hostname) = toplevel.suggestion_context();
@@ -692,6 +678,7 @@ impl OsRebuildArgs {
           Some(
             xi_core::flake_output::FlakeOutput::NixosConfigurations.as_str(),
           ),
+          sink,
         );
       }
 
@@ -719,6 +706,7 @@ impl OsRebuildArgs {
           Some(
             xi_core::flake_output::FlakeOutput::NixosConfigurations.as_str(),
           ),
+          sink,
         );
       }
 
@@ -783,6 +771,7 @@ impl OsRebuildArgs {
     variant: &OsRebuildVariant,
     final_attrs: Option<&[&str]>,
     elevation: &ElevationStrategy,
+    sink: &Sink,
   ) -> Result<()> {
     use OsRebuildVariant::{Build, BuildIso, BuildVm};
 
@@ -794,8 +783,11 @@ impl OsRebuildArgs {
     // the sources dir, so the lock is held for the build too: a tick
     // that fast-forwarded the clone underneath would make the result
     // describe neither sha.
-    let (toplevel, _sources_lock) =
-      self.resolve_installable_and_toplevel(&target_hostname, final_attrs)?;
+    let (toplevel, _sources_lock) = self.resolve_installable_and_toplevel(
+      &target_hostname,
+      final_attrs,
+      sink,
+    )?;
 
     if self.update_args.update_all || self.update_args.update_input.is_some() {
       update(
@@ -816,7 +808,8 @@ impl OsRebuildArgs {
       _ => "Building NixOS configuration",
     };
 
-    let actual_store_path = self.execute_build(toplevel, &out_path, message)?;
+    let actual_store_path =
+      self.execute_build(toplevel, &out_path, message, sink)?;
 
     // Push to cache after successful build (best-effort)
     if xi_core::cache::is_push_configured(&self.common.cache) {
@@ -833,6 +826,7 @@ impl OsRebuildArgs {
       &target_profile,
       actual_store_path.as_deref(),
       &out_path,
+      sink,
     )?;
 
     // Build, BuildVm and BuildIso subcommands never activate
@@ -844,7 +838,7 @@ impl OsRebuildArgs {
 
 impl OsRollbackArgs {
   #[expect(clippy::too_many_lines)]
-  fn rollback(&self, elevation: ElevationStrategy) -> Result<()> {
+  fn rollback(&self, elevation: ElevationStrategy, sink: &Sink) -> Result<()> {
     let elevate = has_elevation_status(self.bypass_root_check, &elevation)?;
 
     let generations = list_generations()?;
@@ -897,7 +891,8 @@ impl OsRollbackArgs {
         "Comparing with target profile: {}",
         generation_link.display()
       );
-      let _ = print_dix_diff(&PathBuf::from(CURRENT_PROFILE), &generation_link);
+      let _ =
+        print_dix_diff(&PathBuf::from(CURRENT_PROFILE), &generation_link, sink);
     }
 
     if self.dry {
@@ -1000,7 +995,11 @@ impl OsRollbackArgs {
 }
 
 impl OsBuildImageArgs {
-  fn build_image(self, elevation: &ElevationStrategy) -> Result<()> {
+  fn build_image(
+    self,
+    elevation: &ElevationStrategy,
+    sink: &Sink,
+  ) -> Result<()> {
     let (_, target_hostname) = self.common.setup_build_context(elevation)?;
 
     // Show warning if no hostname was explicitly provided for image builds
@@ -1049,6 +1048,7 @@ impl OsBuildImageArgs {
       &OsRebuildVariant::BuildIso,
       Some(&attrs),
       elevation,
+      sink,
     )?;
 
     Ok(())
@@ -1472,7 +1472,7 @@ impl OsGenerationsArgs {
       })
       .collect();
 
-    generations::print_info_to(descriptions, self.fields.as_deref(), sink)?;
+    generations::print_info(descriptions, self.fields.as_deref(), sink)?;
 
     Ok(())
   }

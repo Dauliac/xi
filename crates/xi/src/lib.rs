@@ -120,6 +120,35 @@ pub fn main() -> Result<()> {
   )
   .complete();
 
+  // ---------------------------------------------------------------------
+  // The composition root.
+  //
+  // Task 15.3 of `openspec/changes/xi-output-design-system/tasks.md`:
+  // "exactly one site constructs a renderer". This is that site, and
+  // `crates/xi/tests/bdd_composition_root.rs` fails the build if a
+  // second one appears. Every crate below this line receives the sink;
+  // none of them may build one.
+  //
+  // Where the capability cascade goes: task 4.3, in `xi-tokens`, is what
+  // will resolve the tier, the colour decision and the stream here, and
+  // hand the result to the sink/renderer constructed on this line. It
+  // does not exist yet, so nothing is faked in its place - the sink is
+  // built unconditionally and the cascade will slot in above it.
+  //
+  // Why it sits this high rather than after logging and config load,
+  // which is where the cascade itself will eventually want to be: the
+  // two short-circuit exits below (`--help` at any depth, and a missing
+  // subcommand) print through this same sink and then call
+  // `std::process::exit`, long before logging is set up. One sink above
+  // them is the only arrangement in which they and the dispatch share
+  // it. A `Sink` holds no state, reads no environment and opens no
+  // handle, so constructing it before argument parsing costs nothing and
+  // commits to nothing; when the cascade lands it will need the parsed
+  // global flags, and moving the *decision* below the parse while
+  // leaving the help path with its own early rendering is a trade 4.3
+  // has to make explicitly rather than inherit.
+  let sink = Sink::stdio();
+
   let mut args = match <crate::interface::Main as clap::Parser>::try_parse() {
     Ok(args) => args,
     // `DisplayHelp` fires for ANY `--help`/`-h`, at any depth (e.g. `xi
@@ -132,7 +161,7 @@ pub fn main() -> Result<()> {
       if err.kind() == clap::error::ErrorKind::DisplayHelp
         && !has_known_subcommand_token() =>
     {
-      xi_core::cli_help::print_styled(&crate::interface::grouped_help());
+      xi_core::cli_help::print_styled(&crate::interface::grouped_help(), &sink);
       std::process::exit(0)
     },
     // A required subcommand was missing, at ANY depth (`xi cache`, `xi
@@ -142,7 +171,7 @@ pub fn main() -> Result<()> {
     Err(err) if err.kind() == clap::error::ErrorKind::MissingSubcommand => {
       let help = missing_subcommand_help(&err)
         .unwrap_or_else(crate::interface::grouped_help);
-      xi_core::cli_help::print_styled(&help);
+      xi_core::cli_help::print_styled(&help, &sink);
       std::process::exit(err.exit_code())
     },
     Err(err) => err.exit(),
@@ -186,16 +215,10 @@ pub fn main() -> Result<()> {
   tracing::debug!("{args:#?}");
   tracing::debug!(%XI_VERSION, ?XI_REV);
 
-  // Drain any pending notification from a previous async cache push.
-  //
-  // Constructed here rather than threaded in: `main` reads the process
-  // environment, so there is no caller to inject through and nothing
-  // above it to be the composition root yet. Task 15.3 is what turns
-  // this into the single construction site for the whole binary; until
-  // then it is one `Sink::stdio()` in the one function that already owns
-  // the process.
+  // Drain any pending notification from a previous async cache push,
+  // through the one sink constructed above.
   if let Some(notification) = xi_core::cache::drain_notification() {
-    Sink::stdio().line(Stream::Err, notification);
+    sink.line(Stream::Err, notification);
   }
 
   // The installer pre-check has to run before `verify_nix_environment`,
@@ -259,5 +282,5 @@ pub fn main() -> Result<()> {
         }
       });
 
-  args.command.run(elevation)
+  args.command.run(elevation, &sink)
 }

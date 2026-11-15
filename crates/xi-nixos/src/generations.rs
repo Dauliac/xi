@@ -391,25 +391,6 @@ pub fn describe(
 ///
 /// Returns an error if output or formatting fails.
 pub fn print_info(
-  generations: Vec<GenerationInfo>,
-  fields: Option<&[Field]>,
-) -> Result<()> {
-  print_info_to(generations, fields, &Sink::stdio())
-}
-
-/// [`print_info`], writing into `sink`.
-///
-/// The injectable half of the pair task 14.4 asks for: this is the one
-/// operator-facing output surface in `xi-nixos`, so a test can read the
-/// generation table back out of a [`Sink::capture`] instead of needing a
-/// terminal. [`print_info`] keeps the old signature and constructs
-/// [`Sink::stdio`], so no caller in another crate had to change.
-///
-/// # Errors
-///
-/// Returns an error if output or formatting fails.
-#[expect(clippy::too_many_lines)]
-pub fn print_info_to(
   mut generations: Vec<GenerationInfo>,
   fields: Option<&[Field]>,
   sink: &Sink,
@@ -435,10 +416,7 @@ pub fn print_info_to(
   debug!(?current_generation);
 
   if let Some(current) = current_generation {
-    sink.line(
-      Stream::Out,
-      format_args!("NixOS {}", current.nixos_version),
-    );
+    sink.line(Stream::Out, format_args!("NixOS {}", current.nixos_version));
   } else {
     // Profile out of sync with /run/current-system.
     // This can happen if a previous switch failed during activation

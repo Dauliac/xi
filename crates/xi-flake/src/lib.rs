@@ -198,7 +198,7 @@ impl BuildArgs {
   /// # Errors
   ///
   /// Returns an error if the build fails.
-  pub fn run(self) -> Result<()> {
+  pub fn run(self, sink: &Sink) -> Result<()> {
     if self.all {
       return self.run_build_all();
     }
@@ -247,7 +247,12 @@ impl BuildArgs {
     if result.is_err()
       && let Some(ref attr) = suggest_attr
     {
-      xi_core::suggest::print_suggestions_on_failure(&suggest_ref, attr, None);
+      xi_core::suggest::print_suggestions_on_failure(
+        &suggest_ref,
+        attr,
+        None,
+        sink,
+      );
     }
 
     result?;
@@ -372,7 +377,7 @@ impl CheckArgs {
   /// # Errors
   ///
   /// Returns an error if the check fails.
-  pub fn run(self) -> Result<()> {
+  pub fn run(self, sink: &Sink) -> Result<()> {
     let passthrough_args = self.passthrough.to_nix_args();
 
     let Some(ref target) = self.target else {
@@ -434,6 +439,7 @@ impl CheckArgs {
           &suggest_ref,
           attr_name,
           Some(FlakeOutput::Checks.as_str()),
+          sink,
         );
       }
       result
@@ -487,20 +493,10 @@ impl RunArgs {
   /// # Errors
   ///
   /// Returns an error if all tiers fail.
-  pub fn run(self) -> Result<()> {
-    self.run_to(&Sink::stdio())
-  }
-
-/// [`RunArgs::run`], with the sink supplied.
-///
-/// # Errors
-///
-/// Returns an error if all tiers fail.
-  pub fn run_to(self, sink: &Sink) -> Result<()> {
+  pub fn run(self, sink: &Sink) -> Result<()> {
     // Explicit override: tier 3 only
     if self.locate {
-      return self
-        .run_locate_via(&locate::LocateSource::SystemNixpkgs, sink);
+      return self.run_locate_via(&locate::LocateSource::SystemNixpkgs, sink);
     }
 
     // Explicit flake ref / file / expr / store path: traditional `nix run`
@@ -576,7 +572,7 @@ impl RunArgs {
     if result.is_err()
       && let Some(ref attr) = suggest_attr
     {
-      xi_core::suggest::print_suggestions_on_failure_to(
+      xi_core::suggest::print_suggestions_on_failure(
         &suggest_ref,
         attr,
         None,
@@ -835,16 +831,7 @@ impl ShowArgs {
   /// # Errors
   ///
   /// Returns an error if the command fails.
-  pub fn run(self) -> Result<()> {
-    self.run_to(&Sink::stdio())
-  }
-
-/// [`ShowArgs::run`], with the sink supplied.
-///
-/// # Errors
-///
-/// Returns an error if the nix invocation fails.
-  pub fn run_to(self, sink: &Sink) -> Result<()> {
+  pub fn run(self, sink: &Sink) -> Result<()> {
     ensure_flake_locked(resolve_local_flake_dir(self.flake_ref.as_deref()))?;
 
     // Raw mode: pass through to nix flake show directly

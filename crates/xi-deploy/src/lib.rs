@@ -51,22 +51,7 @@ use crate::{
 /// # Errors
 ///
 /// Returns an error if no backend can be detected or if deployment fails.
-pub fn detect_and_deploy(args: &DeployArgs) -> Result<()> {
-  detect_and_deploy_to(args, &Sink::stdio())
-}
-
-/// [`detect_and_deploy`], with the chosen backend writing into `sink`.
-///
-/// The one-line delegate above keeps [`detect_and_deploy`]'s signature,
-/// so neither `xi deploy` nor `push::orchestrate::delegate` changes
-/// while a test can hand a [`Sink::capture`] to whichever backend
-/// detection resolves. Task 15.3 deletes the delegate and threads the
-/// sink in from the binary's entry point.
-///
-/// # Errors
-///
-/// Exactly [`detect_and_deploy`]'s.
-pub fn detect_and_deploy_to(args: &DeployArgs, sink: &Sink) -> Result<()> {
+pub fn detect_and_deploy(args: &DeployArgs, sink: &Sink) -> Result<()> {
   let flake_ref = args.flake_ref.as_deref().unwrap_or(".");
 
   let backend: Box<dyn DeployBackend> = if let Some(ref name) = args.backend {

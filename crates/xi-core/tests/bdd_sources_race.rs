@@ -28,34 +28,37 @@ use std::{
 };
 
 use tempfile::TempDir;
-use xi_core::sources::{
-  lock::{
-    ALIVE_FILE,
-    ALIVE_STALE_AFTER,
-    ActorName,
-    DEAD_PID_GRACE,
-    DEFAULT_LEASE,
-    LOCK_FILE,
-    LOCK_WAIT_ENV,
-    Liveness,
-    LockError,
-    LockOptions,
-    LockRecord,
-    SourcesLock,
-    WAITERS_DIR,
-    holder_liveness,
-    next_waiter,
-    status,
-    wait_override_from,
-  },
-  pause::{
-    AutoResume,
-    DEFAULT_PAUSE_TIMEOUT,
-    PauseController,
-    PauseReply,
-    PauseRequest,
-    PauseState,
-    TickGate,
+use xi_core::{
+  sink::Sink,
+  sources::{
+    lock::{
+      ALIVE_FILE,
+      ALIVE_STALE_AFTER,
+      ActorName,
+      DEAD_PID_GRACE,
+      DEFAULT_LEASE,
+      LOCK_FILE,
+      LOCK_WAIT_ENV,
+      Liveness,
+      LockError,
+      LockOptions,
+      LockRecord,
+      SourcesLock,
+      WAITERS_DIR,
+      holder_liveness,
+      next_waiter,
+      status,
+      wait_override_from,
+    },
+    pause::{
+      AutoResume,
+      DEFAULT_PAUSE_TIMEOUT,
+      PauseController,
+      PauseReply,
+      PauseRequest,
+      PauseState,
+      TickGate,
+    },
   },
 };
 
@@ -121,12 +124,14 @@ fn sc_e_001_a_daemon_tick_blocks_a_parallel_switch_and_names_it() {
   let tick = SourcesLock::acquire(
     &host.system,
     &impatient(ActorName::Daemon, "fetch and activate"),
+    &Sink::capture(),
   )
   .expect("the daemon takes a free lock");
 
   let err = SourcesLock::acquire(
     &host.system,
     &impatient(ActorName::Switch, "xi system switch"),
+    &Sink::capture(),
   )
   .expect_err("a switch must not take a held lock");
 
@@ -160,6 +165,7 @@ fn sc_e_001_a_daemon_tick_blocks_a_parallel_switch_and_names_it() {
   SourcesLock::acquire(
     &host.system,
     &impatient(ActorName::Switch, "xi system switch"),
+    &Sink::capture(),
   )
   .expect("a released lock is free")
   .release()
@@ -190,9 +196,12 @@ fn writing_the_record_must_not_replace_the_locked_inode() {
   fs::write(&lock_path, b"").expect("create the lock file");
   let before = fs::metadata(&lock_path).expect("stat before").ino();
 
-  let held =
-    SourcesLock::acquire(&host.system, &impatient(ActorName::Daemon, "tick"))
-      .expect("acquire");
+  let held = SourcesLock::acquire(
+    &host.system,
+    &impatient(ActorName::Daemon, "tick"),
+    &Sink::capture(),
+  )
+  .expect("acquire");
 
   assert!(
     !fs::read_to_string(&lock_path)
@@ -222,9 +231,12 @@ fn writing_the_record_must_not_replace_the_locked_inode() {
 fn sc_e_001_contending_actors_serialise_rather_than_overlap() {
   let host = Host::new();
 
-  let held =
-    SourcesLock::acquire(&host.system, &impatient(ActorName::Daemon, "tick"))
-      .expect("first acquisition");
+  let held = SourcesLock::acquire(
+    &host.system,
+    &impatient(ActorName::Daemon, "tick"),
+    &Sink::capture(),
+  )
+  .expect("first acquisition");
 
   // A second acquisition from another thread, patient enough to outlast
   // the release below. The flag is the point: without it this test
@@ -239,6 +251,7 @@ fn sc_e_001_contending_actors_serialise_rather_than_overlap() {
       &LockOptions::new(ActorName::Switch, "xi system switch")
         .wait_for(Duration::from_secs(10))
         .without_refresh(),
+      &Sink::capture(),
     );
     (lock, seen.load(Ordering::SeqCst))
   });
@@ -288,9 +301,12 @@ fn push_and_daemon_contending_for_one_lock_serialise_rather_than_both_succeeding
  {
   let host = Host::new();
 
-  let tick =
-    SourcesLock::acquire(&host.system, &impatient(ActorName::Daemon, "tick"))
-      .expect("the daemon takes a free lock");
+  let tick = SourcesLock::acquire(
+    &host.system,
+    &impatient(ActorName::Daemon, "tick"),
+    &Sink::capture(),
+  )
+  .expect("the daemon takes a free lock");
 
   // A push arriving mid-tick, patient enough to outlast the release below.
   // The flag is the point: without it this test passes even when the lock
@@ -305,6 +321,7 @@ fn push_and_daemon_contending_for_one_lock_serialise_rather_than_both_succeeding
       &LockOptions::new(ActorName::Push, "inbound push")
         .wait_for(Duration::from_secs(10))
         .without_refresh(),
+      &Sink::capture(),
     );
     (lock, seen.load(Ordering::SeqCst))
   });
@@ -508,6 +525,7 @@ fn sc_e_003_a_dead_holders_record_is_stolen_after_the_grace_period() {
       // test, not the constant, which `DEAD_PID_GRACE` pins separately.
       .dead_pid_grace(Duration::from_millis(50))
       .without_refresh(),
+    &Sink::capture(),
   )
   .expect("a ghost record does not hold the kernel lock");
 
@@ -654,12 +672,14 @@ fn sc_e_005_system_and_user_scope_locks_do_not_interact() {
   let system = SourcesLock::acquire(
     &host.system,
     &impatient(ActorName::Switch, "xi system switch"),
+    &Sink::capture(),
   )
   .expect("system scope is free");
 
   let user = SourcesLock::acquire(
     &host.user,
     &impatient(ActorName::Switch, "xi home switch"),
+    &Sink::capture(),
   )
   .expect("a held system lock must not block the user scope");
 
@@ -697,6 +717,7 @@ fn the_status_surface_names_the_holder_and_is_absent_when_free() {
   let held = SourcesLock::acquire(
     &host.system,
     &impatient(ActorName::Push, "inbound push from workstation"),
+    &Sink::capture(),
   )
   .expect("acquire");
 
@@ -816,13 +837,17 @@ fn progress_output_is_off_by_default_and_on_once_requested() {
 #[test]
 fn progress_output_does_not_change_the_acquisition_outcome() {
   let host = Host::new();
-  let holder =
-    SourcesLock::acquire(&host.system, &impatient(ActorName::Daemon, "tick"))
-      .expect("the daemon takes a free lock");
+  let holder = SourcesLock::acquire(
+    &host.system,
+    &impatient(ActorName::Daemon, "tick"),
+    &Sink::capture(),
+  )
+  .expect("the daemon takes a free lock");
 
   let err = SourcesLock::acquire(
     &host.system,
     &impatient(ActorName::Switch, "xi system switch").with_progress(),
+    &Sink::capture(),
   )
   .expect_err("still held");
 

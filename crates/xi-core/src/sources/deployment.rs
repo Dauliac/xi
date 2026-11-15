@@ -488,18 +488,7 @@ impl DeploymentStatusArgs {
   ///
   /// Propagates config-load errors, I/O errors from the state-dir load,
   /// and JSON serialisation errors.
-  pub fn run(self, scope: Scope) -> Result<()> {
-    self.run_to(scope, &Sink::stdio())
-  }
-
-  /// [`DeploymentStatusArgs::run`], with the sink supplied: the
-  /// injectable half, so a test can assert on the overview's bytes with
-  /// no terminal.
-  ///
-  /// # Errors
-  ///
-  /// As [`DeploymentStatusArgs::run`].
-  pub fn run_to(self, scope: Scope, sink: &Sink) -> Result<()> {
+  pub fn run(self, scope: Scope, sink: &Sink) -> Result<()> {
     let paths = ScopePaths::resolve(scope);
     let resolved = resolve_layers(SourcesConfig::default(), &paths)?;
 

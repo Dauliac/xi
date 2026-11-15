@@ -136,9 +136,7 @@ fn the_offline_surface_writes_into_a_sink_a_test_owns() {
   let args = offline_search(Vec::new(), false);
 
   // WHEN the subcommand runs against that sink
-  args
-    .run_to(&sink)
-    .expect("offline search over no databases");
+  args.run(&sink).expect("offline search over no databases");
 
   // THEN the answer is on stdout, line for line
   let out = sink.captured(Stream::Out);
@@ -178,7 +176,7 @@ fn nothing_this_crate_writes_carries_an_escape() {
   // GIVEN the same surface, through a sink the test owns
   let sink = Sink::capture();
   offline_search(Vec::new(), false)
-    .run_to(&sink)
+    .run(&sink)
     .expect("offline search over no databases");
 
   // THEN the captured bytes are monochrome
@@ -201,7 +199,7 @@ fn the_json_answer_is_alone_on_stdout() {
 
   // WHEN it runs
   offline_search(Vec::new(), true)
-    .run_to(&sink)
+    .run(&sink)
     .expect("offline search over no databases");
 
   // THEN stdout holds exactly one JSON document and no prose
@@ -242,7 +240,7 @@ fn a_resolution_failure_writes_to_neither_stream() {
   };
 
   // WHEN it runs
-  let outcome = args.run_to(&sink);
+  let outcome = args.run(&sink);
 
   // THEN it fails, and neither stream was written to
   assert!(outcome.is_err(), "an empty shorthand query cannot resolve");

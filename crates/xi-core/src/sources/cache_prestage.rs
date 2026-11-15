@@ -50,6 +50,7 @@ use super::{
   config::ScopePaths,
   lock::{ActorName, LockOptions, SourcesLock},
 };
+use crate::sink::Sink;
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -1173,11 +1174,12 @@ impl Prestage<'_> {
     flake_ref: &str,
     candidates: &[String],
     opts: &PrestageOptions,
+    sink: &Sink,
   ) -> Result<PrestageReport, PrestageError> {
     let lock_opts =
       LockOptions::from_env(ActorName::CachePrestage, "cache prestage")
         .map_err(PrestageError::Lock)?;
-    let _lock = SourcesLock::acquire(&self.lock_state_dir, &lock_opts)
+    let _lock = SourcesLock::acquire(&self.lock_state_dir, &lock_opts, sink)
       .map_err(|err| PrestageError::Lock(err.to_string()))?;
 
     let found = discover(self.reader, flake_ref, candidates)

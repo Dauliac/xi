@@ -44,6 +44,7 @@ use super::{
 use crate::{
   installable::{Installable, InstallableArgs},
   prompt::{Answer, Confirmation},
+  sink::Sink,
 };
 
 /// A switch that has taken the sources lock, with the installable it
@@ -182,6 +183,7 @@ pub fn prepare(
   scope: Scope,
   installable: InstallableArgs,
   opts: &SwitchSourcesArgs,
+  sink: &Sink,
 ) -> Result<PreparedSwitch> {
   let paths = ScopePaths::resolve(scope);
   // `--branch` is the top rung for that key. It has to be reachable from
@@ -206,7 +208,7 @@ pub fn prepare(
   {
     // Before `adopt`, which fetches into the sources dir: the lock has
     // to be held before the first write, not after it.
-    let lock = take_lock(scope, &paths)?;
+    let lock = take_lock(scope, &paths, sink)?;
     warn_on_dirty_adoption(reference, working_dir.as_deref());
     adopt(scope, reference, &resolved.branch, &paths, opts.force)?;
     return Ok(PreparedSwitch {
@@ -238,7 +240,7 @@ pub fn prepare(
     }
 
     // Before the auto-copy sync, which writes the working dir.
-    let lock = take_lock(scope, &paths)?;
+    let lock = take_lock(scope, &paths, sink)?;
 
     // `auto-copy` reconciles before the main action, by spec, so the
     // evaluation below sees the tree the operator asked xi to maintain.
@@ -391,12 +393,17 @@ fn confirm_working_dir_mismatch(
 /// While it waits, a status line naming the holder repeats every couple
 /// of seconds rather than leaving the terminal silent for the whole
 /// budget.
-fn take_lock(scope: Scope, paths: &ScopePaths) -> Result<SourcesLock> {
+fn take_lock(
+  scope: Scope,
+  paths: &ScopePaths,
+  sink: &Sink,
+) -> Result<SourcesLock> {
   let intent = format!("xi {} switch", scope.as_str());
   let opts = LockOptions::from_env(ActorName::Switch, intent)
     .map_err(|err| eyre!("{err}"))?
     .with_progress();
-  SourcesLock::acquire(&paths.state_dir, &opts).map_err(|err| eyre!("{err}"))
+  SourcesLock::acquire(&paths.state_dir, &opts, sink)
+    .map_err(|err| eyre!("{err}"))
 }
 
 /// Ask the conflict policy which tree to build, and turn it into an

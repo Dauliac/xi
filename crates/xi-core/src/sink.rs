@@ -49,30 +49,41 @@
 //! global is set and no other test running at the same time is affected.
 //! The buffer lives in the value the test owns.
 //!
-//! # The porting pattern, for the crates that follow
+//! # Where a sink comes from, since task 15.3
 //!
-//! Two shapes, in order of preference.
+//! **Exactly one** call to [`Sink::stdio`] exists outside this file, in
+//! `crates/xi/src/lib.rs`'s `main`, and
+//! `crates/xi/tests/bdd_composition_root.rs` fails the build if a second
+//! one appears. Everything below that line *receives* a `&Sink`:
 //!
-//! 1. **Thread it.** Where a function already is the operator-facing entry
-//!    point, give it a `&Sink` and keep the old signature as a one-line
-//!    delegate, so no caller in another crate has to change and a test can
-//!    still inject:
+//! ```ignore
+//! pub fn run(self, scope: Scope, sink: &Sink) -> Result<()> {
+//!   sink.line(Stream::Out, format_args!("the outcome"));
+//!   Ok(())
+//! }
+//! ```
 //!
-//!    ```ignore
-//!    pub fn run(self, scope: Scope) -> Result<()> {
-//!      self.run_to(scope, &Sink::stdio())
-//!    }
+//! Threading it is the only shape. If a function cannot reach the
+//! composition root, that is not a reason to construct a sink in it - it
+//! means a caller in between is missing the parameter, and adding it
+//! there is the fix.
 //!
-//!    pub fn run_to(self, scope: Scope, sink: &Sink) -> Result<()> {
-//!      sink.line(Stream::Out, format_args!("…"));
-//!      Ok(())
-//!    }
-//!    ```
+//! ## The pattern this replaced, and why it existed
 //!
-//! 2. **Construct it at the leaf**, only where threading would change a
-//!    signature that is not an output surface at all. The write still goes
-//!    through the one sink, so it is countable and replaceable; it is just not
-//!    injectable yet. Say so in a comment, because task 15.3 has to find these.
+//! Task 14.4 landed a deliberate intermediate shape: a public entry point
+//! kept its signature as a one-line `Sink::stdio()` delegate and gained a
+//! `*_to(..., sink: &Sink)` sibling holding the body, so no caller in
+//! another crate had to change while 14.4 was in flight and a test could
+//! still inject. Thirty-six of those pairs existed. Task 15.3 collapsed
+//! each pair back into the single sink-taking function above and threaded
+//! the sink from `XiCommand::run`, which receives it from `main`. A
+//! surviving `*_to` suffix with no sibling is a leftover, not a
+//! convention; drop the suffix.
+//!
+//! A unit test inside a `src/` file that wants output constructs a
+//! [`Sink::capture`]. A test that genuinely needs the process's real
+//! streams is an integration test and belongs in `tests/`, which the
+//! construction-site scan does not read.
 //!
 //! Prefer `format_args!` over `format!` at a call site: both work, the
 //! former allocates nothing.

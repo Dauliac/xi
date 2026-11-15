@@ -5,21 +5,20 @@
 //! build rather than merely nudging `xtask`'s ratchet (which can be
 //! blessed):
 //!
-//! * **14.2 - this crate takes no styling decision.** Every `yansi`
-//!   call site in the three deployment backends is gone and `yansi` is
-//!   gone from the manifest, so the manifest no longer claims the crate
-//!   styles. Output is monochrome **on purpose** for the duration: the
-//!   `Plain` renderer is the one the output architecture specifies first,
-//!   so plain text is the baseline the later renderers are measured
-//!   against, not a regression.
+//! * **14.2 - this crate takes no styling decision.** Every `yansi` call site
+//!   in the three deployment backends is gone and `yansi` is gone from the
+//!   manifest, so the manifest no longer claims the crate styles. Output is
+//!   monochrome **on purpose** for the duration: the `Plain` renderer is the
+//!   one the output architecture specifies first, so plain text is the baseline
+//!   the later renderers are measured against, not a regression.
 //! * **14.4 - the sink is the only writer.** All 29 `println!`s are now
-//!   [`xi_core::sink::Sink`] writes. The sink arrives as a parameter in
-//!   every case, including across the [`DeployBackend`] trait boundary,
-//!   so a test owns the buffer the bytes land in.
-//! * **14.5 - the glyph vocabulary is governed.** The arrow and the em
-//!   dash the backends printed are now [`xi_core::glyph::TRANSITION`] and
-//!   [`xi_core::glyph::ASIDE`], resolved from the one table. No constant
-//!   is declared locally: a per-crate constant would recreate exactly the
+//!   [`xi_core::sink::Sink`] writes. The sink arrives as a parameter in every
+//!   case, including across the [`DeployBackend`] trait boundary, so a test
+//!   owns the buffer the bytes land in.
+//! * **14.5 - the glyph vocabulary is governed.** The arrow and the em dash the
+//!   backends printed are now [`xi_core::glyph::TRANSITION`] and
+//!   [`xi_core::glyph::ASIDE`], resolved from the one table. No constant is
+//!   declared locally: a per-crate constant would recreate exactly the
 //!   per-call-site vocabulary task 14.5 exists to end.
 //!
 //! # Why both a behavioural and a source-scan half
@@ -62,7 +61,8 @@ use xi_deploy::{
   push::{
     args::{CopyVia, PushBackend, PushMode},
     engine::{Outcome, RemoteCommand, TargetAddr, Transport},
-    reattach, receipt,
+    reattach,
+    receipt,
   },
   target::DeployTarget,
   unified_args::{DeployArgs, DeployScope},
@@ -146,7 +146,7 @@ fn the_resolved_plan_lands_on_stdout_in_a_sink_a_test_owns() {
   let sink = Sink::capture();
 
   // WHEN the plan is printed
-  plan::print_plan_to(&plan, &sink);
+  plan::print_plan(&plan, &sink);
 
   // THEN the test reads the bytes back off stdout
   let out = sink.captured(Stream::Out);
@@ -182,7 +182,7 @@ fn a_dry_run_prints_the_plan_through_the_sink_and_dispatches_nothing() {
   let mut dispatched = false;
 
   // WHEN the preview runs
-  plan::run_or_preview_to(&args, &plan, &sink, || {
+  plan::run_or_preview(&args, &plan, &sink, || {
     dispatched = true;
     Ok(())
   })
@@ -209,7 +209,7 @@ fn a_reattach_listing_lands_on_stdout_in_a_sink_a_test_owns() {
   let sink = Sink::capture();
 
   // WHEN the no-id reattach path lists them
-  reattach::run_to("", state_dir.path(), &UnreachableTransport, &sink)
+  reattach::run("", state_dir.path(), &UnreachableTransport, &sink)
     .expect("an empty listing is not an error");
 
   // THEN the listing is on stdout, and stderr stayed empty
@@ -240,13 +240,19 @@ fn a_receipted_listing_is_plain_text_on_stdout() {
   let sink = Sink::capture();
 
   // WHEN the listing runs against a transport that answers the probe
-  reattach::run_to("", state_dir.path(), &ReachableTransport, &sink)
+  reattach::run("", state_dir.path(), &ReachableTransport, &sink)
     .expect("listing one receipt is not an error");
 
   // THEN the row names the receipt and carries no escape at all
   let out = sink.captured(Stream::Out);
-  assert!(out.contains("web1-push"), "the row names its push id: {out:?}");
-  assert!(out.contains("reachable"), "the probe's answer is in the row");
+  assert!(
+    out.contains("web1-push"),
+    "the row names its push id: {out:?}"
+  );
+  assert!(
+    out.contains("reachable"),
+    "the probe's answer is in the row"
+  );
   assert!(
     !out.contains('\u{1b}'),
     "output went monochrome in 14.2, but an escape survived: {out:?}"
@@ -392,14 +398,17 @@ fn this_crate_declares_no_glyph_constant_of_its_own() {
     let text = read(&path);
     for (number, line) in text.lines().enumerate() {
       let code = code_of(line);
-      let declares_str_const =
-        code.contains("const ") && code.contains("&str");
+      let declares_str_const = code.contains("const ") && code.contains("&str");
       let names_a_row = glyph::TABLE
         .iter()
         .any(|row| code.contains(&glyph::constant_ident(row.name)));
       if declares_str_const && names_a_row {
-        offenders.push(format!("{}:{} {}", path.display(), number + 1, code
-          .trim()));
+        offenders.push(format!(
+          "{}:{} {}",
+          path.display(),
+          number + 1,
+          code.trim()
+        ));
       }
     }
   }
@@ -467,11 +476,7 @@ fn this_crate_holds_no_raw_stream_handle() {
       let code = code_of(line);
       for handle in RAW_HANDLES {
         if code.contains(handle) {
-          offenders.push(format!(
-            "{}:{} {handle}",
-            path.display(),
-            number + 1
-          ));
+          offenders.push(format!("{}:{} {handle}", path.display(), number + 1));
         }
       }
     }
@@ -479,8 +484,8 @@ fn this_crate_holds_no_raw_stream_handle() {
 
   assert!(
     offenders.is_empty(),
-    "a raw stream handle bypasses the sink and is invisible to the \
-     inventory gate; found:\n  {}",
+    "a raw stream handle bypasses the sink and is invisible to the inventory \
+     gate; found:\n  {}",
     offenders.join("\n  ")
   );
 }
@@ -513,11 +518,7 @@ fn this_crate_takes_no_styling_decision() {
       }
       for import in STYLING_IMPORTS {
         if code.contains(import) {
-          offenders.push(format!(
-            "{}:{} {import}",
-            path.display(),
-            number + 1
-          ));
+          offenders.push(format!("{}:{} {import}", path.display(), number + 1));
         }
       }
     }
@@ -526,8 +527,8 @@ fn this_crate_takes_no_styling_decision() {
   assert!(
     offenders.is_empty(),
     "task 14.2 removes every styling call site from this crate; output is \
-     monochrome on purpose until a renderer owns the decision (task 15.3). \
-     {} site(s) still style:\n  {}",
+     monochrome on purpose until a renderer owns the decision (task 15.3). {} \
+     site(s) still style:\n  {}",
     offenders.len(),
     offenders.join("\n  ")
   );
@@ -564,8 +565,7 @@ fn a_local_plan() -> xi_deploy::plan::DeployPlan {
     scope_adopted: true,
     ..Facts::default()
   };
-  let plan =
-    resolve_plan(&args, &facts, &BTreeSet::new(), DeployScope::System);
+  let plan = resolve_plan(&args, &facts, &BTreeSet::new(), DeployScope::System);
   assert!(
     matches!(plan.decision, Decision::ActivateLocal(_)),
     "this fixture is the local-activation shape; got {:?}",
@@ -816,13 +816,18 @@ fn the_printed_plan_names_its_backend_and_build_mode() {
   let sink = Sink::capture();
 
   // WHEN it is printed
-  plan::print_plan_to(&plan, &sink);
+  plan::print_plan(&plan, &sink);
   let out = sink.captured(Stream::Out);
 
   // THEN every field of the plan is named in the output, so a reader can
   // see the whole resolution rather than the half that changed
-  for field in ["scope:", "mechanism:", "destination:", "backend:", "build strategy:"]
-  {
+  for field in [
+    "scope:",
+    "mechanism:",
+    "destination:",
+    "backend:",
+    "build strategy:",
+  ] {
     assert!(out.contains(field), "the plan names {field}; got {out:?}");
   }
   assert_eq!(

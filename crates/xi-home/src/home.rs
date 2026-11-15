@@ -12,6 +12,7 @@ use xi_core::{
   command::{self, Command, CommandKind, NixCommand},
   installable::{CommandContext, Installable},
   prompt::Confirmation,
+  sink::Sink,
   update::update,
   util::get_hostname,
 };
@@ -55,19 +56,19 @@ impl args::HomeArgs {
   /// - Remote operations encounter network or SSH issues
   /// - Nix evaluation or building fails
   /// - File system operations fail
-  pub fn run(self) -> Result<()> {
+  pub fn run(self, sink: &Sink) -> Result<()> {
     use HomeRebuildVariant::{Build, Switch};
     match self.subcommand {
-      HomeSubcommand::Switch(args) => args.rebuild(&Switch),
+      HomeSubcommand::Switch(args) => args.rebuild(&Switch, sink),
       HomeSubcommand::Build(args) => {
         if args.common.ask || args.common.dry {
           warn!("`--ask` and `--dry` have no effect for `xi home build`");
         }
-        args.rebuild(&Build)
+        args.rebuild(&Build, sink)
       },
       HomeSubcommand::Repl(args) => args.run(),
-      HomeSubcommand::Sources(proxy) => proxy.run(Self::scope()),
-      HomeSubcommand::Status(args) => args.run(Self::scope()),
+      HomeSubcommand::Sources(proxy) => proxy.run(Self::scope(), sink),
+      HomeSubcommand::Status(args) => args.run(Self::scope(), sink),
     }
   }
 }
@@ -79,7 +80,7 @@ enum HomeRebuildVariant {
 }
 
 impl HomeRebuildArgs {
-  fn rebuild(self, variant: &HomeRebuildVariant) -> Result<()> {
+  fn rebuild(self, variant: &HomeRebuildVariant, sink: &Sink) -> Result<()> {
     use HomeRebuildVariant::Build;
 
     let (out_path, _tempdir_guard): (PathBuf, Option<tempfile::TempDir>) =
@@ -103,6 +104,7 @@ impl HomeRebuildArgs {
       crate::args::HomeArgs::scope(),
       self.common.installable.clone(),
       &self.common.sources,
+      sink,
     )?;
     let installable = prepared
       .installable()
@@ -164,6 +166,7 @@ impl HomeRebuildArgs {
           &suggest_ref,
           &suggest_config,
           Some(xi_core::flake_output::FlakeOutput::HomeConfigurations.as_str()),
+          sink,
         );
       }
       result?;
@@ -185,6 +188,7 @@ impl HomeRebuildArgs {
           &suggest_ref,
           &suggest_config,
           Some(xi_core::flake_output::FlakeOutput::HomeConfigurations.as_str()),
+          sink,
         );
       }
       result?;
@@ -251,7 +255,7 @@ impl HomeRebuildArgs {
           debug!("Not running dix as the --diff flag is set to never.");
         },
         _ => {
-          let _ = print_dix_diff(&generation, &target_profile);
+          let _ = print_dix_diff(&generation, &target_profile, sink);
         },
       }
     }

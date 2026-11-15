@@ -88,21 +88,7 @@ impl args::CleanMode {
   ///
   /// Panics if the current user's UID cannot be resolved to a user. For
   /// example, if  `User::from_uid(uid)` returns `None`.
-  pub fn run(&self, elevate: ElevationStrategy) -> Result<()> {
-    self.run_to(elevate, &Sink::stdio())
-  }
-
-  /// [`args::CleanMode::run`], with the sink supplied: the injectable
-  /// half, so a test can assert on the plan this prints with no terminal.
-  ///
-  /// # Errors
-  ///
-  /// As [`args::CleanMode::run`].
-  ///
-  /// # Panics
-  ///
-  /// As [`args::CleanMode::run`].
-  pub fn run_to(&self, elevate: ElevationStrategy, sink: &Sink) -> Result<()> {
+  pub fn run(&self, elevate: ElevationStrategy, sink: &Sink) -> Result<()> {
     let mut profiles = Vec::new();
     let mut gcroots_tagged = Vec::new();
     let now = SystemTime::now();

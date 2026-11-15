@@ -662,16 +662,7 @@ impl TestArgs {
   /// # Errors
   ///
   /// Returns an error if any backend fails critically or if tests fail.
-  pub fn run(self) -> Result<()> {
-    self.run_to(&Sink::stdio())
-  }
-
-/// [`TestArgs::run`], with the sink supplied.
-///
-/// # Errors
-///
-/// Returns an error if any backend fails critically or if tests fail.
-  pub fn run_to(self, sink: &Sink) -> Result<()> {
+  pub fn run(self, sink: &Sink) -> Result<()> {
     let flake_ref_owned =
       self.flake_ref.clone().unwrap_or_else(|| ".".to_string());
     let flake_ref = flake_ref_owned.as_str();
@@ -791,11 +782,7 @@ impl TestArgs {
 // ---------------------------------------------------------------------------
 
 /// List detected tests without running them.
-fn list_tests(
-  flake_ref: &str,
-  backends: &[ResolvedBackend],
-  sink: &Sink,
-) {
+fn list_tests(flake_ref: &str, backends: &[ResolvedBackend], sink: &Sink) {
   let system = current_nix_system();
 
   for backend in backends {

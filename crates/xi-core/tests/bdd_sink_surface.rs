@@ -85,7 +85,7 @@ fn a_consumer_writes_into_a_sink_a_test_owns() {
   let sink = Sink::capture();
 
   // WHEN that surface writes
-  cli_help::print_styled_to("Commands:\n  alpha\n", &sink);
+  cli_help::print_styled("Commands:\n  alpha\n", &sink);
 
   // THEN the test reads the bytes back, with no terminal involved
   assert_eq!(sink.captured(Stream::Out), "Commands:\n  alpha\n");
@@ -109,7 +109,7 @@ fn nothing_the_sink_writes_carries_an_escape() {
   let sink = Sink::capture();
   let mut cmd = clap_command();
   let grouped = cli_help::grouped_help(&mut cmd, &[("Group", &["alpha"])]);
-  cli_help::print_styled_to(&grouped, &sink);
+  cli_help::print_styled(&grouped, &sink);
 
   // THEN the captured bytes are monochrome
   let out = sink.captured(Stream::Out);

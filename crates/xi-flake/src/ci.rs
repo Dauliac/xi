@@ -476,16 +476,7 @@ impl CiArgs {
   /// # Errors
   ///
   /// Returns an error if any step fails (unless `--continue-on-error`).
-  pub fn run(self) -> Result<()> {
-    self.run_to(&Sink::stdio())
-  }
-
-/// [`CiArgs::run`], with the sink supplied.
-///
-/// # Errors
-///
-/// Returns an error if any step fails (unless `--continue-on-error`).
-  pub fn run_to(self, sink: &Sink) -> Result<()> {
+  pub fn run(self, sink: &Sink) -> Result<()> {
     let flake_ref_owned =
       self.flake_ref.clone().unwrap_or_else(|| ".".to_string());
     let flake_ref = flake_ref_owned.as_str();
@@ -879,7 +870,7 @@ impl CiArgs {
         extra_args:          self.extra_args.clone(),
       };
 
-      if let Err(e) = sub_args.run_to(sink) {
+      if let Err(e) = sub_args.run(sink) {
         if !self.continue_on_error {
           return Err(e);
         }

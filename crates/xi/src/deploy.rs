@@ -15,6 +15,7 @@ use color_eyre::{Result, eyre::bail};
 use xi_core::{
   command::ElevationStrategy,
   installable::InstallableArgs,
+  sink::Sink,
   sources::Scope,
 };
 use xi_deploy::{
@@ -37,9 +38,13 @@ use xi_deploy::{
 /// # Errors
 ///
 /// Propagates a scope-resolution, fact-gathering, or dispatch failure.
-pub fn run(args: &DeployArgs, elevation: &ElevationStrategy) -> Result<()> {
+pub fn run(
+  args: &DeployArgs,
+  elevation: &ElevationStrategy,
+  sink: &Sink,
+) -> Result<()> {
   for scope in resolve_scopes(args)? {
-    run_for_scope(args, scope, elevation)?;
+    run_for_scope(args, scope, elevation, sink)?;
   }
   Ok(())
 }
@@ -119,6 +124,7 @@ fn run_for_scope(
   args: &DeployArgs,
   scope: Scope,
   elevation: &ElevationStrategy,
+  sink: &Sink,
 ) -> Result<()> {
   if let Some(id) = &args.reattach {
     // A reattach's receipts live under the scope's state dir regardless
@@ -128,7 +134,12 @@ fn run_for_scope(
     // decision-tree resolution a reattach has no reason to need.
     let state_dir =
       xi_core::sources::config::ScopePaths::resolve(scope).state_dir;
-    return push::reattach::run(id, &state_dir, &push::engine::SshTransport);
+    return push::reattach::run(
+      id,
+      &state_dir,
+      &push::engine::SshTransport,
+      sink,
+    );
   }
 
   let deploy_scope = match scope {
@@ -140,7 +151,7 @@ fn run_for_scope(
   let plan = resolve_plan(args, &facts, &known_targets, deploy_scope);
   let requested = resolve_requested_targets(args, &known_targets);
 
-  run_or_preview(args, &plan, || {
+  run_or_preview(args, &plan, sink, || {
     match &plan.decision {
       Decision::Refuse(RefuseReason::NotAdopted) => {
         bail!(
@@ -155,10 +166,11 @@ fn run_for_scope(
           plan.mechanism,
           &requested,
           elevation.clone(),
+          sink,
         )
       },
       Decision::RolloutFleet { targets, .. } => {
-        push::orchestrate::run(&push_args(args, scope, targets.clone()))
+        push::orchestrate::run(&push_args(args, scope, targets.clone()), sink)
       },
     }
   })
@@ -300,6 +312,7 @@ fn dispatch_local(
   mechanism: Option<DeployMechanism>,
   requested: &[String],
   elevation: ElevationStrategy,
+  sink: &Sink,
 ) -> Result<()> {
   let installable = if requested.is_empty() {
     match args.targets.as_slice() {
@@ -311,17 +324,17 @@ fn dispatch_local(
   };
 
   match scope {
-    Scope::User => home_args(args, installable).run(),
+    Scope::User => home_args(args, installable).run(sink),
     Scope::System => {
       match mechanism {
         Some(DeployMechanism::Nixos) => {
-          os_args(args, installable).run(elevation)
+          os_args(args, installable).run(elevation, sink)
         },
         Some(DeployMechanism::Darwin) => {
-          darwin_args(args, installable).run(elevation)
+          darwin_args(args, installable).run(elevation, sink)
         },
         Some(DeployMechanism::SystemManager) => {
-          system_args(args, installable).run(elevation)
+          system_args(args, installable).run(elevation, sink)
         },
         None => {
           bail!(

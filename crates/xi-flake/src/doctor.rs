@@ -1463,16 +1463,7 @@ impl DoctorArgs {
   /// # Errors
   ///
   /// Returns an error if no flake.lock is found.
-  pub fn run(self) -> Result<()> {
-    self.run_to(&Sink::stdio())
-  }
-
-  /// [`DoctorArgs::run`], with the sink supplied.
-  ///
-  /// # Errors
-  ///
-  /// Returns an error if no flake.lock is found, or if a check fails.
-  pub fn run_to(self, sink: &Sink) -> Result<()> {
+  pub fn run(self, sink: &Sink) -> Result<()> {
     let flake_ref = self.flake_ref.as_deref().unwrap_or(".");
     let local_dir = resolve_local_flake_dir(Some(flake_ref));
 

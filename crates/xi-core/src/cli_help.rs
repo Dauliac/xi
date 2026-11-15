@@ -43,14 +43,7 @@ pub const fn styles() -> Styles {
 /// Monochrome, and through the one sink. `text` is plain already -
 /// [`grouped_help`] produces plain text and [`styles`] is plain - so
 /// there is nothing to detect and nothing to strip.
-pub fn print_styled(text: &str) {
-  print_styled_to(text, &Sink::stdio());
-}
-
-/// [`print_styled`], with the sink supplied.
-///
-/// The injectable half: a test asserts on the bytes with no terminal.
-pub fn print_styled_to(text: &str, sink: &Sink) {
+pub fn print_styled(text: &str, sink: &Sink) {
   sink.fragment(Stream::Out, text);
 }
 
@@ -163,7 +156,7 @@ mod tests {
   #[test]
   fn print_styled_writes_the_text_to_stdout_and_nothing_to_stderr() {
     let sink = Sink::capture();
-    print_styled_to("grouped help\n", &sink);
+    print_styled("grouped help\n", &sink);
 
     assert_eq!(sink.captured(Stream::Out), "grouped help\n");
     assert!(sink.captured(Stream::Err).is_empty());

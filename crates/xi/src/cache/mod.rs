@@ -19,16 +19,7 @@ impl CacheProxy {
   ///
   /// # Errors
   /// Returns an error if the subcommand fails.
-  pub fn run(self) -> Result<()> {
-    self.run_to(&Sink::stdio())
-  }
-
-  /// [`CacheProxy::run`], with the sink supplied: the injectable half, so
-  /// a test can assert on these bytes with no terminal.
-  ///
-  /// # Errors
-  /// As [`CacheProxy::run`].
-  pub fn run_to(self, sink: &Sink) -> Result<()> {
+  pub fn run(self, sink: &Sink) -> Result<()> {
     match self.command {
       CacheCommand::Status => status(sink),
       CacheCommand::Retry(ref args) => retry(args, sink),
@@ -576,8 +567,7 @@ fn posthook_run(sink: &Sink) -> Result<()> {
       sink.line(
         Stream::Err,
         format_args!(
-          "{} required cache target failed to push {path} from \
-           post-build-hook",
+          "{} required cache target failed to push {path} from post-build-hook",
           Icon::Error.glyph()
         ),
       );

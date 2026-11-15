@@ -3,22 +3,23 @@
 //! # Output, after section 14 of `xi-output-design-system`
 //!
 //! * **Task 14.2.** `xi_core::style`'s `bold`/`dim` wrappers are gone from
-//!   here. They had already been emptied to the identity by the time this
-//!   crate was ported, but a call to an emptied wrapper still *states* a
-//!   styling decision at a call site, which is the thing section 14
-//!   removes. The `NAME` header is still padded to twenty columns - that is
-//!   layout, not ink - and the "No VMs declared" notice is still a
-//!   sentence, just not a dim one.
-//! * **Task 14.4.** Every write goes through [`Sink`]. [`run`] keeps its
-//!   signature and constructs [`Sink::stdio`]; [`run_to`] holds the body,
-//!   so a test can read `xi vm list`/`check`/`status` output back out of a
-//!   [`Sink::capture`] with no terminal involved.
-//! * **Task 14.5.** The status glyphs are [`Icon`] variants, and
-//!   `Icon::glyph` resolves each one out of `xi_core::glyph`'s single
-//!   table. No character is typed in this file. `Icon::glyph` is preferred
-//!   over the older `Icon::render` because `render` was the *styled*
-//!   spelling: it is the identity now, but naming it here would suggest
-//!   this file still decides how an icon looks.
+//!   here. They had already been emptied to the identity by the time this crate
+//!   was ported, but a call to an emptied wrapper still *states* a styling
+//!   decision at a call site, which is the thing section 14 removes. The `NAME`
+//!   header is still padded to twenty columns - that is layout, not ink - and
+//!   the "No VMs declared" notice is still a sentence, just not a dim one.
+//! * **Task 14.4, and 15.3 after it.** Every write goes through [`Sink`], and
+//!   [`run`] receives one rather than building it: the 14.4 shape here was a
+//!   `run`/`run_to` pair whose first half called `Sink::stdio`, and 15.3
+//!   collapsed the pair and threaded the binary's one sink in. A test reads `xi
+//!   vm list`/`check`/`status` output back out of a [`Sink::capture`] with no
+//!   terminal involved.
+//! * **Task 14.5.** The status glyphs are [`Icon`] variants, and `Icon::glyph`
+//!   resolves each one out of `xi_core::glyph`'s single table. No character is
+//!   typed in this file. `Icon::glyph` is preferred over the older
+//!   `Icon::render` because `render` was the *styled* spelling: it is the
+//!   identity now, but naming it here would suggest this file still decides how
+//!   an icon looks.
 
 use std::path::PathBuf;
 
@@ -58,22 +59,7 @@ pub fn state_dir() -> PathBuf {
 ///
 /// Returns an error from whichever subcommand ran; see each of
 /// [`build`], [`runtime`] and [`manifest`] for specifics.
-pub fn run(args: VmArgs) -> Result<()> {
-  run_to(args, &Sink::stdio())
-}
-
-/// [`run`], writing operator-facing output into `sink`.
-///
-/// The injectable half of the pair task 14.4 asks for; see this module's
-/// own documentation. `Stop` and `Connect` take it without using it:
-/// `stop` reports through `tracing` and `connect` hands the terminal to a
-/// child process, so neither has a line of its own to place.
-///
-/// # Errors
-///
-/// Returns an error from whichever subcommand ran; see each of
-/// [`build`], [`runtime`] and [`manifest`] for specifics.
-pub fn run_to(args: VmArgs, sink: &Sink) -> Result<()> {
+pub fn run(args: VmArgs, sink: &Sink) -> Result<()> {
   let manifest = manifest::fetch(&args.flake)?;
   let state_dir = state_dir();
 
@@ -282,8 +268,8 @@ fn run_start(
         sink.line(
           Stream::Out,
           format_args!(
-            "{name}: skipped (kind = \"distro\" has no --background \
-             instance to start under --all)"
+            "{name}: skipped (kind = \"distro\" has no --background instance \
+             to start under --all)"
           ),
         );
         continue;

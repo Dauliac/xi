@@ -12,7 +12,10 @@
 
 use std::{path::PathBuf, process::Command};
 
-use xi_core::sources::lock::{ActorName, LockOptions, SourcesLock};
+use xi_core::{
+  sink::Sink,
+  sources::lock::{ActorName, LockOptions, SourcesLock},
+};
 
 /// Path to the binary under test, as cargo built it for this run.
 fn xi() -> PathBuf {
@@ -542,6 +545,7 @@ fn a_contended_switch_reports_the_holder_and_gives_up() {
       // Nothing here runs long enough to need the keeper thread, and not
       // spawning it keeps this test's thread count honest.
       .without_refresh(),
+    &Sink::capture(),
   )
   .expect("the test process takes the free lock first");
 

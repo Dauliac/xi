@@ -45,17 +45,7 @@ use xi_core::{
 /// (`BootstrapError::NoReceipt`), or when a reversal command fails
 /// partway through - the receipt is left in place on that path so a
 /// retry can pick up where it stopped.
-pub fn run(scope: Scope) -> Result<()> {
-  run_to(scope, &Sink::stdio())
-}
-
-/// [`run`], with the sink supplied: the injectable half, so a test can
-/// assert on the reversal summary with no terminal.
-///
-/// # Errors
-///
-/// As [`run`].
-pub fn run_to(scope: Scope, sink: &Sink) -> Result<()> {
+pub fn run(scope: Scope, sink: &Sink) -> Result<()> {
   let paths = ScopePaths::resolve(scope);
   let path = receipt_path(scope, &paths);
   let runner = SystemRunner;

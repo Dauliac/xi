@@ -37,13 +37,16 @@ use std::{collections::BTreeMap, path::PathBuf, sync::Mutex};
 use color_eyre::Result;
 use serial_test::serial;
 use tempfile::TempDir;
-use xi_core::sources::{
-  Scope,
-  SourcesContext,
-  SourcesId,
-  config::ScopePaths,
-  read_state_file,
-  switch::record_activation_at,
+use xi_core::{
+  sink::Sink,
+  sources::{
+    Scope,
+    SourcesContext,
+    SourcesId,
+    config::ScopePaths,
+    read_state_file,
+    switch::record_activation_at,
+  },
 };
 use xi_deploy::push::{
   args::{BuildStrategy, CopyVia, PushArgs, PushBackend, PushMode, PushScope},
@@ -278,6 +281,7 @@ fn a_closure_mode_push_leaves_the_targets_applied_origin_marker_behind() {
     &operator_root.path().join(".xi.toml"),
     &nix,
     &transport,
+    &Sink::capture(),
   )
   .expect("push executes");
 
