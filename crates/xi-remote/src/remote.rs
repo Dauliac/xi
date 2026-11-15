@@ -29,6 +29,7 @@ use xi_core::{
     get_sudo_opts,
   },
   installable::Installable,
+  prompt,
   util::NixVariant,
 };
 
@@ -1201,9 +1202,7 @@ fn activate_nixos_remote(
         Some(cached_password)
       } else {
         let password =
-          inquire::Password::new(&format!("[sudo] password for {host_str}:"))
-            .without_confirmation()
-            .prompt()
+          prompt::secret(&format!("[sudo] password for {host_str}:"))
             .context("Failed to read sudo password")?;
         if password.is_empty() {
           bail!("Password cannot be empty");

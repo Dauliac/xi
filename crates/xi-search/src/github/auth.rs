@@ -11,7 +11,7 @@ use color_eyre::{
   eyre::{Context, bail},
 };
 use secrecy::{ExposeSecret, SecretString};
-use yansi::Paint;
+use xi_core::sink::{Sink, Stream};
 
 const TOKEN_CREATION_URL: &str =
   "https://github.com/settings/personal-access-tokens/new";
@@ -19,7 +19,7 @@ const TOKEN_ENV: &str = "GH_TOKEN";
 const TOKEN_FILE_ENV: &str = "XI_GITHUB_TOKEN_FILE";
 const TOKEN_FILE: &str = "github-token";
 
-pub fn token() -> Result<SecretString> {
+pub fn token(sink: &Sink) -> Result<SecretString> {
   // If GH_TOKEN is set, use that.
   if let Some(token) = env::var(TOKEN_ENV)
     .ok()
@@ -42,20 +42,23 @@ pub fn token() -> Result<SecretString> {
     );
   }
 
-  eprintln!(
-    r"xi needs a GitHub token to access the GitHub API for searching pull requests and issues.
-Please create a GitHub token at {}
+  // A prompt preamble, not the answer to the invocation, so it stays on
+  // stderr where it already was. Monochrome since task 14.2: the URL and
+  // the path used to be underlined/blue and green respectively.
+  sink.line(
+    Stream::Err,
+    format_args!(
+      r"xi needs a GitHub token to access the GitHub API for searching pull requests and issues.
+Please create a GitHub token at {TOKEN_CREATION_URL}
 if you do not already have one, or paste an existing token down below.
 You do not need to set any scopes for your token since xi only uses it to make authenticated requests to GitHub.
 The token will be saved to {} with user-only permissions.
      ",
-    TOKEN_CREATION_URL.underline().blue(),
-    token_path.display().green()
+      token_path.display()
+    ),
   );
 
-  let token = inquire::Password::new("GitHub token:")
-    .without_confirmation()
-    .prompt()
+  let token = xi_core::prompt::secret("GitHub token:")
     .context("failed to read GitHub token")?;
   let token = token.trim();
   if token.is_empty() {
@@ -64,7 +67,10 @@ The token will be saved to {} with user-only permissions.
 
   let token = SecretString::new(token.to_string().into());
   write_token_file(&token_path, &token)?;
-  eprintln!("Saved GitHub token to {}.", token_path.display());
+  sink.line(
+    Stream::Err,
+    format_args!("Saved GitHub token to {}.", token_path.display()),
+  );
   Ok(token)
 }
 
@@ -232,9 +238,14 @@ mod tests {
     let _token = EnvGuard::set(TOKEN_ENV, "  from-env  ");
     let _token_file = EnvGuard::set(TOKEN_FILE_ENV, &path);
 
-    let token = token()?;
+    // A capturing sink, so a scenario that never prints still proves the
+    // preamble has somewhere to go that is not a terminal.
+    let sink = Sink::capture();
+    let token = token(&sink)?;
 
     assert_eq!("from-env", token.expose_secret());
+    assert!(sink.captured(Stream::Out).is_empty());
+    assert!(sink.captured(Stream::Err).is_empty());
     Ok(())
   }
 
@@ -249,9 +260,12 @@ mod tests {
     let _token_file = EnvGuard::set(TOKEN_FILE_ENV, &path);
     let _state = EnvGuard::set("XDG_STATE_HOME", state.path());
 
-    let token = token()?;
+    let sink = Sink::capture();
+    let token = token(&sink)?;
 
     assert_eq!("from-file", token.expose_secret());
+    assert!(sink.captured(Stream::Out).is_empty());
+    assert!(sink.captured(Stream::Err).is_empty());
     Ok(())
   }
 

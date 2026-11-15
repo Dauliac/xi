@@ -39,6 +39,7 @@ use serde::{Deserialize, Serialize};
 use tracing::{debug, info, warn};
 
 use super::{RefLineage, Sha, config::SyncMode};
+use crate::glyph::TRANSITION;
 
 // ---------------------------------------------------------------------------
 // Errors
@@ -1406,7 +1407,7 @@ pub fn three_way_diff(
 ) -> DiffReport {
   let mut sections = vec![diff_section(
     sources_dir,
-    "remote → sources",
+    &format!("remote {TRANSITION} sources"),
     refs.remote_head.as_deref(),
     refs.sources_head.as_deref(),
   )];
@@ -1414,13 +1415,13 @@ pub fn three_way_diff(
   if let Some(working_dir) = working_dir {
     sections.push(diff_section(
       working_dir,
-      "sources → working",
+      &format!("sources {TRANSITION} working"),
       refs.sources_head.as_deref(),
       refs.working_head.as_deref(),
     ));
     sections.push(diff_section(
       working_dir,
-      "remote → working",
+      &format!("remote {TRANSITION} working"),
       refs.remote_head.as_deref(),
       refs.working_head.as_deref(),
     ));

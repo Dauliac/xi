@@ -35,6 +35,10 @@ use super::{
   config::{Installer, ScopePaths},
   lock::{ActorName, LockOptions, SourcesLock},
 };
+use crate::{
+  prompt::{Answer, Confirmation},
+  sink::{Sink, Stream},
+};
 
 // ---------------------------------------------------------------------------
 // Env toggles
@@ -1511,22 +1515,37 @@ impl BootstrapPlan {
   /// cannot ask must not assume yes. [`NO_CONFIRM_ENV`] is the way
   /// through for scripted runs.
   pub fn confirm(&self, no_confirm: bool) -> Result<(), BootstrapError> {
+    self.confirm_to(no_confirm, &Sink::stdio())
+  }
+
+  /// [`Self::confirm`], with the sink the plan preview goes to supplied.
+  ///
+  /// The injectable half: a test asserts the preview reaches stderr and
+  /// not stdout, with no terminal. The prompt that follows it is
+  /// [`Confirmation::ask`]'s business, and reports
+  /// [`Answer::Unattended`] when there is nothing to ask on.
+  ///
+  /// # Errors
+  ///
+  /// As [`Self::confirm`].
+  pub fn confirm_to(
+    &self,
+    no_confirm: bool,
+    sink: &Sink,
+  ) -> Result<(), BootstrapError> {
     if no_confirm || no_confirm_from_env() {
       debug!("plan confirmation suppressed");
       return Ok(());
     }
 
-    eprintln!("{}", self.preview());
-    let answer = inquire::Confirm::new("Proceed?")
-      .with_default(false)
-      .prompt();
+    sink.line(Stream::Err, self.preview());
 
-    match answer {
-      Ok(true) => Ok(()),
-      Ok(false) => Err(BootstrapError::Declined),
-      Err(e) => {
+    match Confirmation::new("Proceed?").ask() {
+      Answer::Yes => Ok(()),
+      Answer::No => Err(BootstrapError::Declined),
+      Answer::Unattended(why) => {
         warn!(
-          "cannot prompt for confirmation ({e}); set {NO_CONFIRM_ENV}=1 to \
+          "cannot prompt for confirmation ({why}); set {NO_CONFIRM_ENV}=1 to \
            run unattended"
         );
         Err(BootstrapError::Declined)

@@ -3,8 +3,7 @@ use std::{path::Path, time::Instant};
 use color_eyre::{Result, eyre::bail};
 use nix_command::{CommandKind, NixCommand};
 use tracing::{debug, info};
-use xi_core::progress;
-use yansi::{Color, Paint};
+use xi_core::sink::{Sink, Stream};
 
 use crate::{
   args::{CiArgs, CiBackend, NixPassthroughArgs},
@@ -478,6 +477,15 @@ impl CiArgs {
   ///
   /// Returns an error if any step fails (unless `--continue-on-error`).
   pub fn run(self) -> Result<()> {
+    self.run_to(&Sink::stdio())
+  }
+
+/// [`CiArgs::run`], with the sink supplied.
+///
+/// # Errors
+///
+/// Returns an error if any step fails (unless `--continue-on-error`).
+  pub fn run_to(self, sink: &Sink) -> Result<()> {
     let flake_ref_owned =
       self.flake_ref.clone().unwrap_or_else(|| ".".to_string());
     let flake_ref = flake_ref_owned.as_str();
@@ -493,16 +501,20 @@ impl CiArgs {
       project_config::load_project_config(local_dir.as_deref());
 
     if self.recursive {
-      return self.run_recursive(flake_ref);
+      return self.run_recursive(flake_ref, sink);
     }
 
-    println!();
-    println!("  {}", Paint::new("Validate").bold());
+    sink.blank(Stream::Out);
+    sink.line(Stream::Out, "  Validate");
 
-    let validate_spinner = progress::spinner(format!(
-      "    {} ...",
-      Paint::new("Running checks").bold()
-    ));
+    // Task 14.3 deleted the `indicatif` spinner that used to animate here.
+    // The phase still has to announce itself, and it announces itself on
+    // the sink this crate already reports progress on - `info!` is what
+    // "Using nix-fast-build backend" and "All N subflake(s) passed CI"
+    // go out through. Re-emitting the spinner's caption as a print macro
+    // would have added an ad-hoc stream write in the middle of the task
+    // that removes them.
+    info!("Running checks");
 
     // Phase 1: validation steps in parallel
     let phase1_results = {
@@ -655,53 +667,49 @@ impl CiArgs {
       lib_result,
     ) = phase1_results;
 
-    // Clear the spinner and print results sequentially
-    validate_spinner.finish_and_clear();
-
+    // Print results sequentially.
     let mut all_results: Vec<StepResult> = Vec::new();
 
     if let Some(r) = lock_result {
-      print_step_result(&r);
+      print_step_result(&r, sink);
       all_results.push(r);
     }
     if let Some(r) = eval_result {
-      print_step_result(&r);
+      print_step_result(&r, sink);
       all_results.push(r);
     }
     if let Some(r) = health_result {
-      print_step_result(&r);
+      print_step_result(&r, sink);
       all_results.push(r);
     }
     if let Some(r) = test_result {
-      print_step_result(&r);
+      print_step_result(&r, sink);
       all_results.push(r);
     }
     if let Some(r) = lib_result {
-      print_step_result(&r);
+      print_step_result(&r, sink);
       all_results.push(r);
     }
 
     // Check for phase 1 failures
     let phase1_failures = all_results.iter().filter(|r| r.is_failure()).count();
     if phase1_failures > 0 && !self.continue_on_error {
-      println!();
-      println!(
-        "  {}",
-        Paint::new(format!(
-          "Validation failed ({phase1_failures} step(s)). Skipping build."
-        ))
-        .fg(Color::Red)
-        .bold()
+      sink.blank(Stream::Out);
+      sink.line(
+        Stream::Out,
+        format_args!(
+          "  Validation failed ({phase1_failures} step(s)). Skipping build."
+        ),
       );
       bail!("{phase1_failures} validation step(s) failed");
     }
 
     // Phase 2: build
-    println!();
+    sink.blank(Stream::Out);
     if self.no_build {
-      println!("  {}", Paint::new("Build skipped (--no-build)").dim());
+      sink.line(Stream::Out, "  Build skipped (--no-build)");
     } else {
-      println!("  {}", Paint::new("Build").bold());
+      sink.line(Stream::Out, "  Build");
 
       let backend = resolve_backend(&self.backend, &project_config.ci.backend);
 
@@ -756,7 +764,7 @@ impl CiArgs {
         },
       };
 
-      print_step_result(&build_step);
+      print_step_result(&build_step, sink);
       let build_failed = build_step.is_failure();
       all_results.push(build_step);
 
@@ -773,7 +781,7 @@ impl CiArgs {
           self.no_nom,
           self.dry,
         );
-        print_step_result(&extra_step);
+        print_step_result(&extra_step, sink);
         let extra_failed = extra_step.is_failure();
         all_results.push(extra_step);
 
@@ -792,35 +800,33 @@ impl CiArgs {
     let total_duration: std::time::Duration =
       all_results.iter().map(|r| r.duration).sum();
 
-    println!();
+    sink.blank(Stream::Out);
     if total_failures == 0 {
-      println!(
-        "  {} {}",
-        Paint::new(format!("All {total_passed} step(s) passed"))
-          .fg(Color::Green)
-          .bold(),
-        Paint::new(format!("({:.1}s)", total_duration.as_secs_f64())).dim(),
+      sink.line(
+        Stream::Out,
+        format_args!(
+          "  All {total_passed} step(s) passed ({:.1}s)",
+          total_duration.as_secs_f64()
+        ),
       );
     } else {
-      println!(
-        "  {} {}",
-        Paint::new(format!(
-          "{total_failures} of {} step(s) failed",
-          all_results.len()
-        ))
-        .fg(Color::Red)
-        .bold(),
-        Paint::new(format!("({:.1}s)", total_duration.as_secs_f64())).dim(),
+      sink.line(
+        Stream::Out,
+        format_args!(
+          "  {total_failures} of {} step(s) failed ({:.1}s)",
+          all_results.len(),
+          total_duration.as_secs_f64()
+        ),
       );
       bail!("{total_failures} CI step(s) failed");
     }
 
-    println!();
+    sink.blank(Stream::Out);
     Ok(())
   }
 
   /// Run CI pipeline recursively on all discovered subflakes.
-  fn run_recursive(self, root_ref: &str) -> Result<()> {
+  fn run_recursive(self, root_ref: &str, sink: &Sink) -> Result<()> {
     let local_dir = resolve_local_flake_dir(Some(root_ref));
     let Some(ref base_dir) = local_dir else {
       bail!(
@@ -851,10 +857,8 @@ impl CiArgs {
         format!("path:{root_ref}?dir={relative}")
       };
 
-      println!(
-        "\n  {}",
-        Paint::new(format!("Subflake: {flake_ref}")).bold()
-      );
+      sink.blank(Stream::Out);
+      sink.line(Stream::Out, format_args!("  Subflake: {flake_ref}"));
 
       let sub_args = Self {
         flake_ref:           Some(flake_ref.clone()),
@@ -875,7 +879,7 @@ impl CiArgs {
         extra_args:          self.extra_args.clone(),
       };
 
-      if let Err(e) = sub_args.run() {
+      if let Err(e) = sub_args.run_to(sink) {
         if !self.continue_on_error {
           return Err(e);
         }
@@ -899,47 +903,33 @@ impl CiArgs {
   }
 }
 
-/// Print a step result directly (for phase 2, no spinner).
-fn print_step_result(result: &StepResult) {
+/// Print a step result.
+///
+/// Monochrome since task 14.2: the verdict was carried by both an ink and
+/// the words `ok` / `warn` / `FAIL` / `skipped`, and only the words
+/// survive a pipe, a log file or a terminal with no colour.
+fn print_step_result(result: &StepResult, sink: &Sink) {
   let duration = format!("({:.1}s)", result.duration.as_secs_f64());
+  let name = result.name;
 
   match &result.status {
     StepStatus::Ok => {
-      println!(
-        "    {} {} {}",
-        Paint::new(result.name).bold(),
-        Paint::new("ok").fg(Color::Green).bold(),
-        Paint::new(&duration).dim(),
-      );
+      sink.line(Stream::Out, format_args!("    {name} ok {duration}"));
     },
     StepStatus::Warn(msg) => {
-      println!(
-        "    {} {} {}",
-        Paint::new(result.name).bold(),
-        Paint::new("warn").fg(Color::Yellow).bold(),
-        Paint::new(&duration).dim(),
-      );
-      println!("      {}", Paint::new(msg).fg(Color::Yellow));
+      sink.line(Stream::Out, format_args!("    {name} warn {duration}"));
+      sink.line(Stream::Out, format_args!("      {msg}"));
     },
     StepStatus::Fail(msg) => {
-      println!(
-        "    {} {} {}",
-        Paint::new(result.name).bold(),
-        Paint::new("FAIL").fg(Color::Red).bold(),
-        Paint::new(&duration).dim(),
-      );
-      println!("      {}", Paint::new(msg).fg(Color::Red));
+      sink.line(Stream::Out, format_args!("    {name} FAIL {duration}"));
+      sink.line(Stream::Out, format_args!("      {msg}"));
     },
     StepStatus::Skipped => {
-      println!(
-        "    {} {}",
-        Paint::new(result.name).bold(),
-        Paint::new("skipped").dim(),
-      );
+      sink.line(Stream::Out, format_args!("    {name} skipped"));
     },
   }
 
   if let Some(ref detail) = result.detail {
-    println!("      {}", Paint::new(detail).dim());
+    sink.line(Stream::Out, format_args!("      {detail}"));
   }
 }

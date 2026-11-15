@@ -39,6 +39,7 @@ use super::{
   lock::{ActorName, LockOptions, SourcesLock},
   log::{self, Level as LogLevelFilter, TailFilter, TailRequest},
 };
+use crate::sink::{Sink, Stream};
 
 /// Inspect and manage the config repo this scope deploys from
 #[derive(Debug, Clone, Args)]
@@ -223,13 +224,22 @@ impl SourcesProxy {
   ///
   /// Propagates config-load, I/O and serialisation errors.
   pub fn run(self, scope: Scope) -> Result<()> {
+    self.run_to(scope, &Sink::stdio())
+  }
+
+  /// [`SourcesProxy::run`], with the sink supplied.
+  ///
+  /// # Errors
+  ///
+  /// As [`SourcesProxy::run`].
+  pub fn run_to(self, scope: Scope, sink: &Sink) -> Result<()> {
     match self.command {
-      SourcesCommand::Status(args) => args.run(scope),
-      SourcesCommand::Diff(args) => args.run(scope),
-      SourcesCommand::Sync(args) => args.run(scope),
-      SourcesCommand::Cache(proxy) => proxy.run(scope),
-      SourcesCommand::Log(args) => args.run(scope),
-      SourcesCommand::Events(args) => args.run(scope),
+      SourcesCommand::Status(args) => args.run_to(scope, sink),
+      SourcesCommand::Diff(args) => args.run_to(scope, sink),
+      SourcesCommand::Sync(args) => args.run_to(scope, sink),
+      SourcesCommand::Cache(proxy) => proxy.run_to(scope, sink),
+      SourcesCommand::Log(args) => args.run_to(scope, sink),
+      SourcesCommand::Events(args) => args.run_to(scope, sink),
     }
   }
 }
@@ -241,10 +251,19 @@ impl CacheProxy {
   ///
   /// Propagates lock, discovery, I/O and serialisation errors.
   pub fn run(self, scope: Scope) -> Result<()> {
+    self.run_to(scope, &Sink::stdio())
+  }
+
+  /// [`CacheProxy::run`], with the sink supplied.
+  ///
+  /// # Errors
+  ///
+  /// As [`CacheProxy::run`].
+  pub fn run_to(self, scope: Scope, sink: &Sink) -> Result<()> {
     match self.command {
-      CacheCommand::Prestage(args) => args.run(scope),
-      CacheCommand::Unstage(args) => args.run(scope),
-      CacheCommand::Status(args) => args.run(scope),
+      CacheCommand::Prestage(args) => args.run_to(scope, sink),
+      CacheCommand::Unstage(args) => args.run_to(scope, sink),
+      CacheCommand::Status(args) => args.run_to(scope, sink),
     }
   }
 }
@@ -256,8 +275,17 @@ impl LogArgs {
   ///
   /// Propagates [`LogTailArgs::run`]'s errors.
   pub fn run(self, scope: Scope) -> Result<()> {
+    self.run_to(scope, &Sink::stdio())
+  }
+
+  /// [`LogArgs::run`], with the sink supplied.
+  ///
+  /// # Errors
+  ///
+  /// As [`LogArgs::run`].
+  pub fn run_to(self, scope: Scope, sink: &Sink) -> Result<()> {
     match self.command {
-      LogCommand::Tail(args) => args.run(scope),
+      LogCommand::Tail(args) => args.run_to(scope, sink),
     }
   }
 }
@@ -289,6 +317,16 @@ impl CachePrestageArgs {
   /// Propagates the lock, the hostname lookup (when no `#<attr>` is
   /// given), the discovery reader, the key guard and the write.
   pub fn run(self, scope: Scope) -> Result<()> {
+    self.run_to(scope, &Sink::stdio())
+  }
+
+  /// As `run`, with the sink supplied: the injectable half, so a
+  /// test can assert on these bytes with no terminal.
+  ///
+  /// # Errors
+  ///
+  /// As `run`.
+  pub fn run_to(self, scope: Scope, sink: &Sink) -> Result<()> {
     let target = self
       .target
       .unwrap_or_else(|| cache_prestage::default_flake_ref(scope));
@@ -304,30 +342,39 @@ impl CachePrestageArgs {
       .map_err(|err| eyre!("{err}"))?;
 
     if self.json {
-      println!("{}", serde_json::to_string_pretty(&report)?);
+      sink.line(Stream::Out, serde_json::to_string_pretty(&report)?);
       return Ok(());
     }
 
     match report.status {
       PrestageStatus::Applied => {
-        println!(
-          "prestaged {} substituter(s) from {} ({}): wrote {}",
-          report.settings.substituters.len(),
-          flake_ref,
-          report.attr_path.as_deref().unwrap_or("?"),
-          report.paths.xi_conf.display()
+        sink.line(
+          Stream::Out,
+          format_args!(
+            "prestaged {} substituter(s) from {} ({}): wrote {}",
+            report.settings.substituters.len(),
+            flake_ref,
+            report.attr_path.as_deref().unwrap_or("?"),
+            report.paths.xi_conf.display()
+          ),
         );
       },
       PrestageStatus::Unchanged => {
-        println!(
-          "cache config from {flake_ref} already matches {}; nothing to do",
-          report.paths.xi_conf.display()
+        sink.line(
+          Stream::Out,
+          format_args!(
+            "cache config from {flake_ref} already matches {}; nothing to do",
+            report.paths.xi_conf.display()
+          ),
         );
       },
       PrestageStatus::Missing => {
-        println!(
-          "{flake_ref} declares no cache settings at any well-known attribute \
-           path; nothing was written"
+        sink.line(
+          Stream::Out,
+          format_args!(
+            "{flake_ref} declares no cache settings at any well-known \
+             attribute path; nothing was written"
+          ),
         );
       },
     }
@@ -343,6 +390,16 @@ impl CacheUnstageArgs {
   /// Propagates the lock and [`cache_prestage::PrestageError`]: no
   /// receipt to reverse, or `nix.conf` was edited since the prestage.
   pub fn run(self, scope: Scope) -> Result<()> {
+    self.run_to(scope, &Sink::stdio())
+  }
+
+  /// As `run`, with the sink supplied: the injectable half, so a
+  /// test can assert on these bytes with no terminal.
+  ///
+  /// # Errors
+  ///
+  /// As `run`.
+  pub fn run_to(self, scope: Scope, sink: &Sink) -> Result<()> {
     let paths = ScopePaths::resolve(scope);
     let _lock = take_cache_lock(
       &paths,
@@ -353,24 +410,30 @@ impl CacheUnstageArgs {
     let report = live.as_prestage().unstage().map_err(|err| eyre!("{err}"))?;
 
     if self.json {
-      println!("{}", serde_json::to_string_pretty(&report)?);
+      sink.line(Stream::Out, serde_json::to_string_pretty(&report)?);
       return Ok(());
     }
 
     if report.include_removed || report.xi_conf_removed {
-      println!(
-        "restored {}; removed {}",
-        report.nix_conf.display(),
-        if report.xi_conf_removed {
-          "xi.conf"
-        } else {
-          "the !include line"
-        }
+      sink.line(
+        Stream::Out,
+        format_args!(
+          "restored {}; removed {}",
+          report.nix_conf.display(),
+          if report.xi_conf_removed {
+            "xi.conf"
+          } else {
+            "the !include line"
+          }
+        ),
       );
     } else {
-      println!(
-        "{} was already clean; nothing to undo",
-        report.nix_conf.display()
+      sink.line(
+        Stream::Out,
+        format_args!(
+          "{} was already clean; nothing to undo",
+          report.nix_conf.display()
+        ),
       );
     }
     Ok(())
@@ -389,22 +452,35 @@ impl CacheStatusArgs {
   ///
   /// Propagates read failures from [`cache_prestage::Prestage::status`].
   pub fn run(self, scope: Scope) -> Result<()> {
+    self.run_to(scope, &Sink::stdio())
+  }
+
+  /// As `run`, with the sink supplied: the injectable half, so a
+  /// test can assert on these bytes with no terminal.
+  ///
+  /// # Errors
+  ///
+  /// As `run`.
+  pub fn run_to(self, scope: Scope, sink: &Sink) -> Result<()> {
     let live = cache_prestage::Prestage::live(scope);
     let report = live.as_prestage().status().map_err(|err| eyre!("{err}"))?;
 
     if self.json {
-      println!("{}", serde_json::to_string_pretty(&report)?);
+      sink.line(Stream::Out, serde_json::to_string_pretty(&report)?);
       return Ok(());
     }
 
     if report.active {
-      println!(
-        "cache prestage active: {} substituter(s) via {}",
-        report.settings.substituters.len(),
-        report.xi_conf.display()
+      sink.line(
+        Stream::Out,
+        format_args!(
+          "cache prestage active: {} substituter(s) via {}",
+          report.settings.substituters.len(),
+          report.xi_conf.display()
+        ),
       );
     } else {
-      println!("cache prestage inactive for this scope");
+      sink.line(Stream::Out, "cache prestage inactive for this scope");
     }
     Ok(())
   }
@@ -420,6 +496,16 @@ impl LogTailArgs {
   /// (most commonly because the daemon has never run, so no log exists
   /// yet), or `journalctl` cannot be spawned at system scope.
   pub fn run(self, scope: Scope) -> Result<()> {
+    self.run_to(scope, &Sink::stdio())
+  }
+
+  /// As `run`, with the sink supplied: the injectable half, so a
+  /// test can assert on these bytes with no terminal.
+  ///
+  /// # Errors
+  ///
+  /// As `run`.
+  pub fn run_to(self, scope: Scope, sink: &Sink) -> Result<()> {
     let since: Option<DateTime<Utc>> = self
       .since
       .as_deref()
@@ -441,13 +527,18 @@ impl LogTailArgs {
       follow: self.follow,
     };
     let paths = ScopePaths::resolve(scope);
-    log::tail(scope, &paths.state_dir, &request, &mut std::io::stdout())
-      .map_err(|e| {
-        eyre!(
-          "reading the {scope} sources log failed: {e}\nHas the gitops daemon \
-           run yet? See [[xi-sources-gitops]]."
-        )
-      })
+    log::tail(
+      scope,
+      &paths.state_dir,
+      &request,
+      &mut sink.writer(Stream::Out),
+    )
+    .map_err(|e| {
+      eyre!(
+        "reading the {scope} sources log failed: {e}\nHas the gitops daemon \
+         run yet? See [[xi-sources-gitops]]."
+      )
+    })
   }
 }
 
@@ -459,6 +550,16 @@ impl EventsArgs {
   /// Returns an error if `--since` or `--kind` fail to parse, if reading
   /// the store fails, or if JSON serialisation fails.
   pub fn run(self, scope: Scope) -> Result<()> {
+    self.run_to(scope, &Sink::stdio())
+  }
+
+  /// As `run`, with the sink supplied: the injectable half, so a
+  /// test can assert on these bytes with no terminal.
+  ///
+  /// # Errors
+  ///
+  /// As `run`.
+  pub fn run_to(self, scope: Scope, sink: &Sink) -> Result<()> {
     let since: Option<DateTime<Utc>> = self
       .since
       .as_deref()
@@ -485,34 +586,43 @@ impl EventsArgs {
       .map_err(|e| eyre!("reading the {scope} sources events failed: {e}"))?;
 
     if self.json {
-      println!("{}", serde_json::to_string_pretty(&response)?);
+      sink.line(Stream::Out, serde_json::to_string_pretty(&response)?);
       return Ok(());
     }
 
     if response.events.is_empty() {
-      println!("no events recorded for {scope} scope yet");
+      sink.line(
+        Stream::Out,
+        format_args!("no events recorded for {scope} scope yet"),
+      );
       return Ok(());
     }
 
-    println!(
-      "{:<24} {:<10} {:<10} {:<8} {:<10}  MESSAGE",
-      "TIMESTAMP", "KIND", "OUTCOME", "MS", "SHA"
+    sink.line(
+      Stream::Out,
+      format_args!(
+        "{:<24} {:<10} {:<10} {:<8} {:<10}  MESSAGE",
+        "TIMESTAMP", "KIND", "OUTCOME", "MS", "SHA"
+      ),
     );
     for event in &response.events {
       let sha = event
         .new_sha
         .as_deref()
         .map_or_else(String::new, |sha| sha.chars().take(10).collect());
-      println!(
-        "{:<24} {:<10} {:<10} {:<8} {:<10}  {}",
-        event.ts,
-        event.kind,
-        event.outcome.as_deref().unwrap_or("-"),
-        event
-          .duration_ms
-          .map_or_else(|| "-".to_owned(), |ms| ms.to_string()),
-        sha,
-        event.message.as_deref().unwrap_or(""),
+      sink.line(
+        Stream::Out,
+        format_args!(
+          "{:<24} {:<10} {:<10} {:<8} {:<10}  {}",
+          event.ts,
+          event.kind,
+          event.outcome.as_deref().unwrap_or("-"),
+          event
+            .duration_ms
+            .map_or_else(|| "-".to_owned(), |ms| ms.to_string()),
+          sha,
+          event.message.as_deref().unwrap_or(""),
+        ),
       );
     }
     Ok(())
@@ -534,6 +644,16 @@ impl DiffArgs {
   /// envelope says so, because one missing object should not hide the
   /// legs that did resolve.
   pub fn run(self, scope: Scope) -> Result<()> {
+    self.run_to(scope, &Sink::stdio())
+  }
+
+  /// As `run`, with the sink supplied: the injectable half, so a
+  /// test can assert on these bytes with no terminal.
+  ///
+  /// # Errors
+  ///
+  /// As `run`.
+  pub fn run_to(self, scope: Scope, sink: &Sink) -> Result<()> {
     let paths = ScopePaths::resolve(scope);
     let resolved = resolve_layers(SourcesConfig::default(), &paths)?;
     let working_dir = working_dir_for(&resolved, &paths);
@@ -562,9 +682,12 @@ impl DiffArgs {
       three_way_diff(&paths.sources_dir, working_dir.as_deref(), &refs);
 
     if self.json {
-      println!(
-        "{}",
-        serde_json::to_string_pretty(&SourcesDiffResponse::new(report))?
+      sink.line(
+        Stream::Out,
+        format_args!(
+          "{}",
+          serde_json::to_string_pretty(&SourcesDiffResponse::new(report))?
+        ),
       );
       return Ok(());
     }
@@ -572,7 +695,7 @@ impl DiffArgs {
     if let Some(reason) = report.degraded_reason() {
       warn!("{reason}");
     }
-    print!("{}", report.render());
+    sink.fragment(Stream::Out, report.render());
     Ok(())
   }
 }
@@ -593,6 +716,16 @@ impl SyncArgs {
   /// working dir is dirty and `--force-dirty` was not given, and on any
   /// git or filesystem failure during the copy.
   pub fn run(self, scope: Scope) -> Result<()> {
+    self.run_to(scope, &Sink::stdio())
+  }
+
+  /// As `run`, with the sink supplied: the injectable half, so a
+  /// test can assert on these bytes with no terminal.
+  ///
+  /// # Errors
+  ///
+  /// As `run`.
+  pub fn run_to(self, scope: Scope, sink: &Sink) -> Result<()> {
     let paths = ScopePaths::resolve(scope);
     let resolved = resolve_layers(SourcesConfig::default(), &paths)?;
     let Some(working_dir) = working_dir_for(&resolved, &paths) else {
@@ -620,18 +753,24 @@ impl SyncArgs {
     .map_err(|e| eyre!(e.to_string()))?;
 
     if self.json {
-      println!(
-        "{}",
-        serde_json::to_string_pretty(&SourcesSyncResponse::new(outcome))?
+      sink.line(
+        Stream::Out,
+        format_args!(
+          "{}",
+          serde_json::to_string_pretty(&SourcesSyncResponse::new(outcome))?
+        ),
       );
       return Ok(());
     }
 
-    println!(
-      "synced {} file(s), deleted {}, HEAD now {}",
-      outcome.written.len(),
-      outcome.deleted.len(),
-      outcome.sources_head
+    sink.line(
+      Stream::Out,
+      format_args!(
+        "synced {} file(s), deleted {}, HEAD now {}",
+        outcome.written.len(),
+        outcome.deleted.len(),
+        outcome.sources_head
+      ),
     );
     Ok(())
   }
@@ -693,6 +832,16 @@ impl StatusArgs {
   /// Propagates config-load errors, I/O errors from the state-dir load,
   /// and JSON serialisation errors.
   pub fn run(self, scope: Scope) -> Result<()> {
+    self.run_to(scope, &Sink::stdio())
+  }
+
+  /// As `run`, with the sink supplied: the injectable half, so a
+  /// test can assert on these bytes with no terminal.
+  ///
+  /// # Errors
+  ///
+  /// As `run`.
+  pub fn run_to(self, scope: Scope, sink: &Sink) -> Result<()> {
     let paths = ScopePaths::resolve(scope);
     let cli = SourcesConfig {
       remote: self.remote,
@@ -740,7 +889,7 @@ impl StatusArgs {
     if self.explain {
       response = response.with_provenance(resolved.provenance);
     }
-    println!("{}", serde_json::to_string_pretty(&response)?);
+    sink.line(Stream::Out, serde_json::to_string_pretty(&response)?);
     Ok(())
   }
 }

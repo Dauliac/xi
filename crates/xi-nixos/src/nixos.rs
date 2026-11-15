@@ -17,6 +17,8 @@ use xi_core::{
     find_real_nix_binary,
   },
   installable::{CommandContext, Installable, resolve_toplevel},
+  prompt::Confirmation,
+  sink::Sink,
   sources::switch::PreparedSwitch,
   update::update,
   util::{
@@ -80,6 +82,27 @@ impl args::OsArgs {
   /// - Nix evaluation or building fails
   /// - File system operations fail
   pub fn run(self, elevation: ElevationStrategy) -> Result<()> {
+    self.run_to(elevation, &Sink::stdio())
+  }
+
+  /// [`Self::run`], writing operator-facing output into `sink`.
+  ///
+  /// The injectable half of the pair task 14.4 asks for. Only the
+  /// `Info` and `Sources` arms have output of their own today - every
+  /// other arm either delegates to `xi-core`'s command runner (which
+  /// inherits stdio from the child process) or to `xi-diff`, whose own
+  /// entry points still construct [`Sink::stdio`] for themselves. Task
+  /// 15.3 is what threads one sink from the binary's entry point
+  /// through all of them.
+  ///
+  /// # Errors
+  ///
+  /// Returns an error for the same reasons [`Self::run`] does.
+  pub fn run_to(
+    self,
+    elevation: ElevationStrategy,
+    sink: &Sink,
+  ) -> Result<()> {
     use OsRebuildVariant::{Boot, Build, Switch, Test};
     match self.subcommand {
       OsSubcommand::Boot(args) => {
@@ -99,10 +122,10 @@ impl args::OsArgs {
       },
       OsSubcommand::BuildVm(args) => args.build_vm(&elevation),
       OsSubcommand::Repl(args) => args.run(),
-      OsSubcommand::Info(args) => args.info(),
+      OsSubcommand::Info(args) => args.info(sink),
       OsSubcommand::Rollback(args) => args.rollback(elevation),
       OsSubcommand::BuildImage(args) => args.build_image(&elevation),
-      OsSubcommand::Sources(proxy) => proxy.run(Self::scope()),
+      OsSubcommand::Sources(proxy) => proxy.run_to(Self::scope(), sink),
     }
   }
 }
@@ -308,15 +331,9 @@ impl OsRebuildActivateArgs {
   ) -> Result<()> {
     use OsRebuildVariant::{Boot, Switch, Test};
 
-    if self.rebuild.common.ask {
-      let confirmation = inquire::Confirm::new("Apply the config?")
-        .with_default(false)
-        .prompt()?;
-
-      if !confirmation {
-        bail!("User rejected the new config");
-      }
-    }
+    Confirmation::new("Apply the config?")
+      .assume_yes_when(!self.rebuild.common.ask)
+      .ask_or_refuse("User rejected the new config")?;
 
     if let Some(target_host) = &self.rebuild.target_host {
       // Only copy if the output path exists locally (i.e., was copied back from
@@ -891,18 +908,12 @@ impl OsRollbackArgs {
       return Ok(());
     }
 
-    if self.ask {
-      let confirmation = inquire::Confirm::new(&format!(
-        "Roll back to generation {}?",
-        target_generation.number
-      ))
-      .with_default(false)
-      .prompt()?;
-
-      if !confirmation {
-        bail!("User rejected the rollback");
-      }
-    }
+    Confirmation::new(format!(
+      "Roll back to generation {}?",
+      target_generation.number
+    ))
+    .assume_yes_when(!self.ask)
+    .ask_or_refuse("User rejected the rollback")?;
 
     // Set the system profile
     info!("Setting system profile...");
@@ -1417,7 +1428,7 @@ impl OsReplArgs {
 }
 
 impl OsGenerationsArgs {
-  fn info(&self) -> Result<()> {
+  fn info(&self, sink: &Sink) -> Result<()> {
     let profile = match self.profile {
       Some(ref p) => PathBuf::from(p),
       None => bail!("Profile path is required"),
@@ -1461,7 +1472,7 @@ impl OsGenerationsArgs {
       })
       .collect();
 
-    generations::print_info(descriptions, self.fields.as_deref())?;
+    generations::print_info_to(descriptions, self.fields.as_deref(), sink)?;
 
     Ok(())
   }

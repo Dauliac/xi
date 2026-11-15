@@ -11,15 +11,12 @@ rust-version.workspace = true
 default-run            = "xi"
 
 [dependencies]
-anstream.workspace              = true
-anstyle.workspace               = true
 clap.workspace                  = true
 clap-verbosity-flag.workspace   = true
 clap_complete.workspace         = true
 clap_complete_nushell.workspace = true
 color-eyre.workspace            = true
 humantime.workspace             = true
-inquire.workspace               = true
 nix.workspace                   = true
 nix-command.workspace           = true
 regex.workspace                 = true
@@ -39,12 +36,21 @@ xi-diff.workspace               = true
 xi-flake.workspace              = true
 xi-home.workspace               = true
 xi-nixos.workspace              = true
-xi-repl.workspace                = true
+xi-repl.workspace               = true
 xi-search.workspace             = true
 xi-vm.workspace                 = true
 yansi.workspace                 = true
 
 [dev-dependencies]
+# Task 14.2 took the ink out of this crate's own output, so `anstream` is
+# no longer a runtime dependency: it survives here only as the test
+# harness's escape stripper, which still has to cope with bytes xi does
+# not author (clap's own error rendering, a `color-eyre` report).
+anstream.workspace = true
+# `filters` redacts the environment-dependent parts of the help baseline
+# (the build's git rev, and the *current* value clap prints for
+# `[env: XI_ELEVATION_STRATEGY=…]`), so the snapshot is about the layout.
+insta                 = { features = [ "filters" ], workspace = true }
 rusqlite.workspace    = true
 serial_test.workspace = true
 tempfile.workspace    = true

@@ -6,7 +6,7 @@ use color_eyre::{
 };
 use spam_db::{FileRecord, OptionRecord, SpamDb};
 use tracing::debug;
-use yansi::{Color, Paint};
+use xi_core::sink::{Sink, Stream};
 
 use crate::types::{
   OfflineJsonOutput,
@@ -20,6 +20,7 @@ pub fn run(
   json: bool,
   databases: &[PathBuf],
   query: &[String],
+  sink: &Sink,
 ) -> Result<()> {
   let query_s = query.join(" ");
   debug!(?query_s);
@@ -105,47 +106,50 @@ pub fn run(
       packages: offline_pkgs,
     };
 
-    println!("{}", serde_json::to_string_pretty(&json_output)?);
+    sink.line(Stream::Out, serde_json::to_string_pretty(&json_output)?);
     return Ok(());
   }
 
-  println!("Searching {} offline database(s)...", databases.len());
-  println!("Took {}ms", elapsed.as_millis());
-  println!();
+  sink.line(
+    Stream::Out,
+    format_args!("Searching {} offline database(s)...", databases.len()),
+  );
+  sink.line(Stream::Out, format_args!("Took {}ms", elapsed.as_millis()));
+  sink.blank(Stream::Out);
 
   if !has_results {
-    println!("No results found.");
+    sink.line(Stream::Out, "No results found.");
     return Ok(());
   }
 
   for (db_path, rec) in &option_results {
-    println!();
-    print!("{}", Paint::new(&rec.name).fg(Color::Blue));
-    println!();
-    println!("  Source: {db_path}");
+    sink.blank(Stream::Out);
+    // Monochrome since task 14.2: the name used to be blue.
+    sink.line(Stream::Out, &rec.name);
+    sink.line(Stream::Out, format_args!("  Source: {db_path}"));
 
     if let Some(ref summary) = rec.summary {
       let summary = summary.replace('\n', " ");
       for line in textwrap::wrap(&summary, textwrap::Options::with_termwidth())
       {
-        println!("  {line}");
+        sink.line(Stream::Out, format_args!("  {line}"));
       }
     }
   }
 
   for (db_path, rec) in &package_results {
-    println!();
-    print!("{}", Paint::new(&rec.path).fg(Color::Blue));
-    println!();
-    println!("  Source: {db_path}");
+    sink.blank(Stream::Out);
+    // Monochrome since task 14.2: the path used to be blue.
+    sink.line(Stream::Out, &rec.path);
+    sink.line(Stream::Out, format_args!("  Source: {db_path}"));
 
     if !rec.packages.is_empty() {
       let pkgs = rec.packages.join(", ");
       let lines = textwrap::wrap(&pkgs, textwrap::Options::with_termwidth());
       if let Some((first, rest)) = lines.split_first() {
-        println!("  Packages: {first}");
+        sink.line(Stream::Out, format_args!("  Packages: {first}"));
         for line in rest {
-          println!("            {line}");
+          sink.line(Stream::Out, format_args!("            {line}"));
         }
       }
     }

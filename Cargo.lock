@@ -422,7 +422,6 @@ checksum = "4fe5f465a4f6fee88fad41b85d990f84c835335e85b5d9e6e63e0d06d28cba7c"
 dependencies = [
  "encode_unicode",
  "libc",
- "unicode-width",
  "windows-sys 0.61.2",
 ]
 
@@ -1276,19 +1275,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "indicatif"
-version = "0.18.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9433806cd6b4ec1aba79c021c7e4c58fb4c3b9977c085062e611ac929998fb0c"
-dependencies = [
- "console",
- "portable-atomic",
- "unicode-width",
- "unit-prefix",
- "web-time",
-]
-
-[[package]]
 name = "inotify"
 version = "0.10.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1329,8 +1315,10 @@ checksum = "86f0f8fee8c926415c58d6ae43a08523a26faccb2323f5e6b644fe7dd4ef6b82"
 dependencies = [
  "console",
  "once_cell",
+ "regex",
  "serde",
  "similar",
+ "strip-ansi-escapes",
  "tempfile",
 ]
 
@@ -3195,12 +3183,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ebc1c04c71510c7f702b52b7c350734c9ff1295c464a03335b00bb84fc54f853"
 
 [[package]]
-name = "unit-prefix"
-version = "0.5.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "81e544489bf3d8ef66c953931f56617f423cd4b5494be343d9b9d3dda037b9a3"
-
-[[package]]
 name = "untrusted"
 version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3657,14 +3639,13 @@ name = "xi"
 version = "4.5.0"
 dependencies = [
  "anstream",
- "anstyle",
  "clap",
  "clap-verbosity-flag",
  "clap_complete",
  "clap_complete_nushell",
  "color-eyre",
  "humantime",
- "inquire",
+ "insta",
  "nix",
  "nix-command",
  "regex",
@@ -3728,14 +3709,11 @@ dependencies = [
 name = "xi-core"
 version = "4.5.0"
 dependencies = [
- "anstream",
- "anstyle",
  "chrono",
  "clap",
  "clap_complete",
  "color-eyre",
  "humantime",
- "indicatif",
  "inquire",
  "nix",
  "nix-command",
@@ -3758,7 +3736,6 @@ dependencies = [
  "toml_edit",
  "tracing",
  "which",
- "yansi",
 ]
 
 [[package]]
@@ -3768,7 +3745,6 @@ dependencies = [
  "clap",
  "clap_complete",
  "color-eyre",
- "inquire",
  "nix",
  "tempfile",
  "tracing",
@@ -3795,7 +3771,6 @@ dependencies = [
  "which",
  "xi-core",
  "xi-sources-daemon",
- "yansi",
 ]
 
 [[package]]
@@ -3825,7 +3800,6 @@ dependencies = [
  "ulid",
  "xi-core",
  "xi-diff",
- "yansi",
 ]
 
 [[package]]
@@ -3837,7 +3811,6 @@ dependencies = [
  "tracing",
  "xi-core",
  "xi-remote",
- "yansi",
 ]
 
 [[package]]
@@ -3848,7 +3821,6 @@ dependencies = [
  "clap_complete",
  "color-eyre",
  "glob",
- "indicatif",
  "nix-command",
  "serde",
  "serde_json",
@@ -3860,7 +3832,6 @@ dependencies = [
  "walkdir",
  "which",
  "xi-core",
- "yansi",
 ]
 
 [[package]]
@@ -3870,7 +3841,6 @@ dependencies = [
  "clap",
  "clap_complete",
  "color-eyre",
- "inquire",
  "tempfile",
  "tracing",
  "xi-core",
@@ -3886,7 +3856,6 @@ dependencies = [
  "clap",
  "clap_complete",
  "color-eyre",
- "inquire",
  "nix",
  "serde_json",
  "tempfile",
@@ -3902,7 +3871,6 @@ version = "4.5.0"
 dependencies = [
  "color-eyre",
  "dix",
- "inquire",
  "nix-command",
  "proptest",
  "secrecy",
@@ -3942,7 +3910,6 @@ dependencies = [
  "clap",
  "color-eyre",
  "elasticsearch-dsl",
- "inquire",
  "regex",
  "reqwest",
  "secrecy",
@@ -3956,7 +3923,6 @@ dependencies = [
  "textwrap",
  "tracing",
  "xi-core",
- "yansi",
 ]
 
 [[package]]
@@ -4006,6 +3972,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "xi-view"
+version = "4.5.0"
+
+[[package]]
 name = "xi-vm"
 version = "4.5.0"
 dependencies = [
@@ -4030,6 +4000,9 @@ dependencies = [
  "clap_complete_nushell",
  "clap_mangen",
  "roff",
+ "serde",
+ "serde_json",
+ "toml_edit",
  "xi",
  "xi-core",
 ]

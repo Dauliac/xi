@@ -34,6 +34,7 @@ use super::{
 use crate::{
   flake_output::FlakeOutput,
   installable::{Installable, resolve_toplevel},
+  sink::{Sink, Stream},
   style::{self, Icon},
 };
 
@@ -488,6 +489,17 @@ impl DeploymentStatusArgs {
   /// Propagates config-load errors, I/O errors from the state-dir load,
   /// and JSON serialisation errors.
   pub fn run(self, scope: Scope) -> Result<()> {
+    self.run_to(scope, &Sink::stdio())
+  }
+
+  /// [`DeploymentStatusArgs::run`], with the sink supplied: the
+  /// injectable half, so a test can assert on the overview's bytes with
+  /// no terminal.
+  ///
+  /// # Errors
+  ///
+  /// As [`DeploymentStatusArgs::run`].
+  pub fn run_to(self, scope: Scope, sink: &Sink) -> Result<()> {
     let paths = ScopePaths::resolve(scope);
     let resolved = resolve_layers(SourcesConfig::default(), &paths)?;
 
@@ -579,11 +591,11 @@ impl DeploymentStatusArgs {
         "closure": closure,
         "sources": status,
       });
-      println!("{}", serde_json::to_string_pretty(&payload)?);
+      sink.line(Stream::Out, serde_json::to_string_pretty(&payload)?);
       return Ok(());
     }
 
-    print_human(PrintHumanArgs {
+    print_human(sink, PrintHumanArgs {
       scope,
       deployment_kind,
       gitops_active,
@@ -619,7 +631,7 @@ struct PrintHumanArgs<'a> {
   status:                &'a SourcesStatus,
 }
 
-fn print_human(args: PrintHumanArgs<'_>) {
+fn print_human(sink: &Sink, args: PrintHumanArgs<'_>) {
   let PrintHumanArgs {
     scope,
     deployment_kind,
@@ -635,130 +647,176 @@ fn print_human(args: PrintHumanArgs<'_>) {
     status,
   } = args;
   let rev = crate::XI_REV.unwrap_or("unknown");
-  println!("{} {} ({rev})", style::bold("xi"), crate::XI_VERSION);
-  println!(
-    "{} {} ({})",
-    style::bold("scope:"),
-    scope.as_str(),
-    if scope == Scope::System {
-      "host-wide"
-    } else {
-      "per-user"
-    }
+  sink.line(
+    Stream::Out,
+    format_args!("{} {} ({rev})", style::bold("xi"), crate::XI_VERSION),
+  );
+  sink.line(
+    Stream::Out,
+    format_args!(
+      "{} {} ({})",
+      style::bold("scope:"),
+      scope.as_str(),
+      if scope == Scope::System {
+        "host-wide"
+      } else {
+        "per-user"
+      }
+    ),
   );
 
-  println!(
-    "{} {}",
-    style::bold("system deployment:"),
-    match deployment_kind {
-      SystemDeploymentKind::None => style::dim(deployment_kind.label()),
-      _ => style::colored(deployment_kind.label(), style::color::BLUE),
-    }
+  sink.line(
+    Stream::Out,
+    format_args!(
+      "{} {}",
+      style::bold("system deployment:"),
+      match deployment_kind {
+        SystemDeploymentKind::None => style::dim(deployment_kind.label()),
+        _ => style::colored(deployment_kind.label(), style::color::BLUE),
+      }
+    ),
   );
   if scope == Scope::User && embedded_home_manager {
-    println!(
-      "  {} {}",
-      Icon::Warn.render(),
-      home_activation_overlap_warning_text(username)
+    sink.line(
+      Stream::Out,
+      format_args!(
+        "  {} {}",
+        Icon::Warn.render(),
+        home_activation_overlap_warning_text(username)
+      ),
     );
   }
 
-  println!("{} {}", style::bold("sync mode:"), match gitops_active {
-    Some(true) =>
-      style::colored("pull (gitops daemon is active)", style::color::GREEN),
-    Some(false) =>
-      style::dim("manual (gitops daemon not running; push or direct switch)"),
-    None => style::dim("manual (no systemd to check a gitops daemon against)"),
-  });
+  sink.line(
+    Stream::Out,
+    format_args!("{} {}", style::bold("sync mode:"), match gitops_active {
+      Some(true) =>
+        style::colored("pull (gitops daemon is active)", style::color::GREEN),
+      Some(false) =>
+        style::dim("manual (gitops daemon not running; push or direct switch)"),
+      None =>
+        style::dim("manual (no systemd to check a gitops daemon against)"),
+    }),
+  );
 
   if let Some(path) = local_path {
-    println!("{} {path}", style::bold("sources origin:"));
+    sink.line(
+      Stream::Out,
+      format_args!("{} {path}", style::bold("sources origin:")),
+    );
   }
   if let Some(dir) = working_dir {
-    println!(
-      "{} {} {}",
-      style::bold("working_dir:"),
-      dir.display(),
-      style::dim("(chezmoi-style reconciliation against this checkout)")
+    sink.line(
+      Stream::Out,
+      format_args!(
+        "{} {} {}",
+        style::bold("working_dir:"),
+        dir.display(),
+        style::dim("(chezmoi-style reconciliation against this checkout)")
+      ),
     );
   }
 
-  println!();
+  sink.blank(Stream::Out);
   match status {
     SourcesStatus::Ready { snapshot }
     | SourcesStatus::Pending { snapshot }
     | SourcesStatus::Degraded { snapshot, .. } => {
       if let SourcesStatus::Degraded { reason, .. } = status {
-        println!(
-          "{}",
-          style::labeled_status(
-            Icon::Warn,
-            "sources",
-            &format!("degraded ({reason})")
-          )
+        sink.line(
+          Stream::Out,
+          format_args!(
+            "{}",
+            style::labeled_status(
+              Icon::Warn,
+              "sources",
+              &format!("degraded ({reason})")
+            )
+          ),
         );
       } else {
-        println!("{}", style::bold("sources:"));
+        sink.line(Stream::Out, style::bold("sources:"));
       }
-      println!("  remote: {}", snapshot.sources_id.canonical_url);
+      sink.line(
+        Stream::Out,
+        format_args!("  remote: {}", snapshot.sources_id.canonical_url),
+      );
       if let Some(head) = &snapshot.refs.sources_head {
-        println!("  sources_head: {head}");
+        sink.line(Stream::Out, format_args!("  sources_head: {head}"));
       }
       match snapshot.refs.active_generation.as_deref() {
         Some(generation) => {
           let (path, dirty) = split_dirty_marker(generation);
-          print!("  active_generation: {path}");
+          sink
+            .fragment(Stream::Out, format_args!("  active_generation: {path}"));
           if dirty {
-            print!(
-              " {}",
-              style::colored("(dirty-source)", style::color::YELLOW)
+            sink.fragment(
+              Stream::Out,
+              format_args!(
+                " {}",
+                style::colored("(dirty-source)", style::color::YELLOW)
+              ),
             );
           }
-          println!();
+          sink.blank(Stream::Out);
 
           if let Some(stats) = closure_stats(path) {
-            println!(
-              "  closure: {} across {} path(s)",
-              stats.human_size(),
-              stats.path_count
+            sink.line(
+              Stream::Out,
+              format_args!(
+                "  closure: {} across {} path(s)",
+                stats.human_size(),
+                stats.path_count
+              ),
             );
           }
         },
-        None => println!("  active_generation: none yet (never switched)"),
+        None => {
+          sink.line(
+            Stream::Out,
+            "  active_generation: none yet (never switched)",
+          );
+        },
       }
       if let Some(via) = applied_via {
-        print!("  applied_via: {via}");
+        sink.fragment(Stream::Out, format_args!("  applied_via: {via}"));
         if let Some(at) = applied_at {
-          print!(" ({at})");
+          sink.fragment(Stream::Out, format_args!(" ({at})"));
         }
-        println!();
+        sink.blank(Stream::Out);
       }
       if let Some(origin) = applied_origin {
-        println!("  applied_origin: {origin}");
+        sink.line(Stream::Out, format_args!("  applied_origin: {origin}"));
       }
       if let Some(role) = inventory_role {
-        println!("  inventory_role: {role}");
+        sink.line(Stream::Out, format_args!("  inventory_role: {role}"));
       }
       if snapshot.sync_available {
-        println!(
-          "  sync: available (sources dir is ahead; `xi {} sources sync` to \
-           apply)",
-          scope.as_str()
+        sink.line(
+          Stream::Out,
+          format_args!(
+            "  sync: available (sources dir is ahead; `xi {} sources sync` to \
+             apply)",
+            scope.as_str()
+          ),
         );
       }
     },
     SourcesStatus::Missing { .. } => {
-      println!(
-        "{}",
-        style::labeled_status(
-          Icon::Info,
-          "sources",
-          &format!(
-            "not configured for this scope (`xi deploy --scope {} --adopt \
-             <remote-url>` to adopt one)",
-            scope.as_str()
+      sink.line(
+        Stream::Out,
+        format_args!(
+          "{}",
+          style::labeled_status(
+            Icon::Info,
+            "sources",
+            &format!(
+              "not configured for this scope (`xi deploy --scope {} --adopt \
+               <remote-url>` to adopt one)",
+              scope.as_str()
+            )
           )
-        )
+        ),
       );
     },
   }

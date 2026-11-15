@@ -79,6 +79,8 @@ use nix::{
 use serde::{Deserialize, Serialize};
 use tracing::{debug, info, warn};
 
+use crate::sink::{Sink, Stream};
+
 // ---------------------------------------------------------------------------
 // On-disk names and the spec's timings
 // ---------------------------------------------------------------------------
@@ -910,6 +912,24 @@ impl SourcesLock {
     state_dir: &Path,
     opts: &LockOptions,
   ) -> Result<Self, LockError> {
+    Self::acquire_to(state_dir, opts, &Sink::stdio())
+  }
+
+  /// [`SourcesLock::acquire`], with the sink the progress line goes to
+  /// supplied.
+  ///
+  /// The progress line is the only thing this writes, so this is the
+  /// injectable half: a test asserts a contended wait reports its holder,
+  /// with no terminal.
+  ///
+  /// # Errors
+  ///
+  /// As [`SourcesLock::acquire`].
+  pub fn acquire_to(
+    state_dir: &Path,
+    opts: &LockOptions,
+    sink: &Sink,
+  ) -> Result<Self, LockError> {
     fs::create_dir_all(state_dir)?;
     super::harden_dir(state_dir)?;
     let waiters_dir = state_dir.join(WAITERS_DIR);
@@ -931,7 +951,7 @@ impl SourcesLock {
         if started.elapsed() >= opts.wait {
           return Err(Self::give_up(state_dir, &lock_path, started, opts));
         }
-        report_wait(opts, &lock_path, started, &mut last_progress);
+        report_wait(opts, &lock_path, started, &mut last_progress, sink);
         thread::sleep(POLL_INTERVAL);
         continue;
       }
@@ -1000,7 +1020,7 @@ impl SourcesLock {
       if started.elapsed() >= opts.wait {
         return Err(Self::give_up(state_dir, &lock_path, started, opts));
       }
-      report_wait(opts, &lock_path, started, &mut last_progress);
+      report_wait(opts, &lock_path, started, &mut last_progress, sink);
       thread::sleep(POLL_INTERVAL);
     }
   }
@@ -1178,6 +1198,7 @@ fn report_wait(
   lock_path: &Path,
   started: Instant,
   last: &mut Option<Instant>,
+  sink: &Sink,
 ) {
   if !opts.progress {
     return;
@@ -1190,14 +1211,20 @@ fn report_wait(
   let elapsed = humantime::format_duration(started.elapsed());
   match read_record(lock_path) {
     Ok(Some(holder)) => {
-      eprintln!(
-        "xi: waiting for the sources lock - held by {} (pid {}) since {}: {} \
-         [{elapsed} elapsed]",
-        holder.actor_name, holder.pid, holder.started_at, holder.intent
+      sink.line(
+        Stream::Err,
+        format_args!(
+          "xi: waiting for the sources lock - held by {} (pid {}) since {}: \
+           {} [{elapsed} elapsed]",
+          holder.actor_name, holder.pid, holder.started_at, holder.intent
+        ),
       );
     },
     Ok(None) | Err(_) => {
-      eprintln!("xi: waiting for the sources lock [{elapsed} elapsed]");
+      sink.line(
+        Stream::Err,
+        format_args!("xi: waiting for the sources lock [{elapsed} elapsed]"),
+      );
     },
   }
 }

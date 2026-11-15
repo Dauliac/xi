@@ -4,8 +4,8 @@ use tracing::debug;
 use xi_core::{
   flake_output::{self, FlakeOutput, FlakeOutputKind},
   nix_value::{self, VersionInfo},
+  sink::{Sink, Stream},
 };
-use yansi::{Color, Paint};
 
 /// A single flake output entry parsed from JSON.
 struct OutputEntry {
@@ -124,18 +124,25 @@ fn is_hidden_category(
   false
 }
 
-/// Render the `nix flake show --json` output in a compact, colored format.
-pub fn render_flake_outputs(json: &serde_json::Value, show_all: bool) {
+/// Render the `nix flake show --json` output in a compact form.
+///
+/// Monochrome since task 14.2. Every ink this used to pick (red for a
+/// parse failure, blue for a leaf name, green for a type, yellow for
+/// `[default]`) was a presentation decision taken at a call site in a
+/// library crate; the structure that carried the meaning - indentation,
+/// the `::` type separator, the `[default]` tag - is all still here.
+pub fn render_flake_outputs(
+  json: &serde_json::Value,
+  show_all: bool,
+  sink: &Sink,
+) {
   let Some(root) = json.as_object() else {
-    println!(
-      "{}",
-      Paint::new("Invalid flake output format").fg(Color::Red)
-    );
+    sink.line(Stream::Out, "Invalid flake output format");
     return;
   };
 
   if root.is_empty() {
-    println!("{}", Paint::new("No outputs found").fg(Color::Yellow));
+    sink.line(Stream::Out, "No outputs found");
     return;
   }
 
@@ -154,6 +161,7 @@ pub fn render_flake_outputs(json: &serde_json::Value, show_all: bool) {
       show_all,
       &mut printed_any,
       &mut hidden_count,
+      sink,
     );
   }
 
@@ -169,22 +177,22 @@ pub fn render_flake_outputs(json: &serde_json::Value, show_all: bool) {
       show_all,
       &mut printed_any,
       &mut hidden_count,
+      sink,
     );
   }
 
   if hidden_count > 0 {
-    println!();
-    println!(
-      "{}",
-      Paint::new(format!(
+    sink.blank(Stream::Out);
+    sink.line(
+      Stream::Out,
+      format_args!(
         "{hidden_count} internal output(s) hidden (use --all to show)"
-      ))
-      .dim()
+      ),
     );
   }
 
   if !printed_any && hidden_count == 0 {
-    println!("{}", Paint::new("No outputs found").fg(Color::Yellow));
+    sink.line(Stream::Out, "No outputs found");
   }
 }
 
@@ -195,6 +203,7 @@ fn render_category(
   show_all: bool,
   printed_any: &mut bool,
   hidden_count: &mut usize,
+  sink: &Sink,
 ) {
   if is_hidden_category(cat_name, cat_value, show_all) {
     *hidden_count += 1;
@@ -203,10 +212,10 @@ fn render_category(
 
   let Some(cat_obj) = cat_value.as_object() else {
     if *printed_any {
-      println!();
+      sink.blank(Stream::Out);
     }
     *printed_any = true;
-    print_opaque_category(cat_name, cat_value);
+    print_opaque_category(cat_name, cat_value, sink);
     return;
   };
 
@@ -217,20 +226,20 @@ fn render_category(
   // Leaf output (e.g. {"type": "unknown"}) — show as opaque label
   if is_leaf_output(cat_obj) {
     if *printed_any {
-      println!();
+      sink.blank(Stream::Out);
     }
     *printed_any = true;
-    print_opaque_category(cat_name, cat_value);
+    print_opaque_category(cat_name, cat_value, sink);
     return;
   }
 
   if *printed_any {
-    println!();
+    sink.blank(Stream::Out);
   }
   *printed_any = true;
 
   if FlakeOutput::from_nix_name(cat_name) == Some(FlakeOutput::Formatter) {
-    render_formatter_inline(cat_obj);
+    render_formatter_inline(cat_obj, sink);
     return;
   }
 
@@ -241,11 +250,9 @@ fn render_category(
     let count = crate::flake_lib::count_lib_attrs(&serde_json::Value::Object(
       cat_obj.clone(),
     ));
-    println!(
-      "{} {} {}",
-      Paint::new(cat_name).bold(),
-      Paint::new(":: lib").fg(Color::Green).dim(),
-      Paint::new(format!("({count} attrs)")).dim(),
+    sink.line(
+      Stream::Out,
+      format_args!("{cat_name} :: lib ({count} attrs)"),
     );
     return;
   }
@@ -260,23 +267,19 @@ fn render_category(
     if !has_any_attr {
       return;
     }
-    println!("{}", Paint::new(cat_name).bold());
-    render_per_system_category(cat_obj, cat_name);
+    sink.line(Stream::Out, cat_name);
+    render_per_system_category(cat_obj, cat_name, sink);
   } else if is_discovered_tree(cat_obj) {
     // If the entire tree is test results, show a compact summary
     if let Some(count) = count_tests_only(cat_obj) {
-      println!(
-        "{} {}",
-        Paint::new(cat_name).bold(),
-        Paint::new(format!("({count} tests)")).dim(),
-      );
+      sink.line(Stream::Out, format_args!("{cat_name} ({count} tests)"));
     } else {
-      println!("{}", Paint::new(cat_name).bold());
-      render_discovered_tree(cat_obj, cat_name, 1);
+      sink.line(Stream::Out, cat_name);
+      render_discovered_tree(cat_obj, cat_name, 1, sink);
     }
   } else {
-    println!("{}", Paint::new(cat_name).bold());
-    render_flat_category(cat_obj, cat_name);
+    sink.line(Stream::Out, cat_name);
+    render_flat_category(cat_obj, cat_name, sink);
   }
 }
 
@@ -319,40 +322,45 @@ fn render_discovered_tree(
   obj: &serde_json::Map<String, serde_json::Value>,
   cat_name: &str,
   indent: usize,
+  sink: &Sink,
 ) {
   for (name, value) in obj {
     let prefix = "  ".repeat(indent);
     if value.is_null() {
-      // Leaf node — show with kind label inferred from category
+      // Leaf node: show with kind label inferred from category
       let kind = FlakeOutputKind::infer_from_category(cat_name);
-      print!("{prefix}{}", Paint::new(name).fg(Color::Blue));
+      sink.fragment(Stream::Out, format_args!("{prefix}{name}"));
       if let Some(k) = kind {
-        print!(" :: {}", Paint::new(k.as_str()).fg(Color::Green).dim());
+        sink.fragment(Stream::Out, format_args!(" :: {}", k.as_str()));
       }
       if name == "default" {
-        print!(" {}", Paint::new("[default]").fg(Color::Yellow));
+        sink.fragment(Stream::Out, " [default]");
       }
-      println!();
+      sink.blank(Stream::Out);
     } else if let Some(child_obj) = value.as_object() {
       if is_test_result_node(child_obj) {
-        // Test case — show name only, don't recurse into expected/expr
-        print!("{prefix}{}", Paint::new(name).fg(Color::Blue));
-        print!(" :: {}", Paint::new("test").fg(Color::Green).dim());
+        // Test case: show name only, don't recurse into expected/expr
+        sink.fragment(Stream::Out, format_args!("{prefix}{name}"));
+        sink.fragment(Stream::Out, " :: test");
         if name == "default" {
-          print!(" {}", Paint::new("[default]").fg(Color::Yellow));
+          sink.fragment(Stream::Out, " [default]");
         }
-        println!();
+        sink.blank(Stream::Out);
       } else {
-        // Nested group — show as sub-header and recurse
-        println!("{prefix}{}", Paint::new(name).fg(Color::Cyan));
-        render_discovered_tree(child_obj, cat_name, indent + 1);
+        // Nested group: show as sub-header and recurse
+        sink.line(Stream::Out, format_args!("{prefix}{name}"));
+        render_discovered_tree(child_obj, cat_name, indent + 1, sink);
       }
     }
   }
 }
 
 /// Print a top-level output that is an opaque value (type=unknown).
-fn print_opaque_category(cat_name: &str, value: &serde_json::Value) {
+fn print_opaque_category(
+  cat_name: &str,
+  value: &serde_json::Value,
+  sink: &Sink,
+) {
   let kind = value
     .as_object()
     .and_then(|o| o.get("type"))
@@ -367,11 +375,7 @@ fn print_opaque_category(cat_name: &str, value: &serde_json::Value) {
     other => other,
   };
 
-  println!(
-    "{} {}",
-    Paint::new(cat_name).bold(),
-    Paint::new(format!(":: {label}")).fg(Color::Green).dim(),
-  );
+  sink.line(Stream::Out, format_args!("{cat_name} :: {label}"));
 }
 
 /// Render the formatter category inline as `formatter :: <name>`.
@@ -380,6 +384,7 @@ fn print_opaque_category(cat_name: &str, value: &serde_json::Value) {
 /// derivation.
 fn render_formatter_inline(
   cat_obj: &serde_json::Map<String, serde_json::Value>,
+  sink: &Sink,
 ) {
   let formatter_name = cat_obj.values().find_map(|system_value| {
     let entry = parse_entry(system_value);
@@ -388,14 +393,9 @@ fn render_formatter_inline(
   });
 
   if let Some(name) = formatter_name {
-    println!(
-      "{} {} {}",
-      Paint::new("formatter").bold(),
-      Paint::new("::").dim(),
-      Paint::new(name).fg(Color::Green),
-    );
+    sink.line(Stream::Out, format_args!("formatter :: {name}"));
   } else {
-    println!("{}", Paint::new("formatter").bold());
+    sink.line(Stream::Out, "formatter");
   }
 }
 
@@ -403,6 +403,7 @@ fn render_formatter_inline(
 fn render_per_system_category(
   cat_obj: &serde_json::Map<String, serde_json::Value>,
   cat_name: &str,
+  sink: &Sink,
 ) {
   let mut attrs: BTreeMap<String, OutputEntry> = BTreeMap::new();
 
@@ -463,7 +464,7 @@ fn render_per_system_category(
           .as_deref()
           .is_some_and(|target| target == attr_name));
 
-    print_entry(attr_name, entry, is_default);
+    print_entry(attr_name, entry, is_default, sink);
   }
 }
 
@@ -471,6 +472,7 @@ fn render_per_system_category(
 fn render_flat_category(
   cat_obj: &serde_json::Map<String, serde_json::Value>,
   cat_name: &str,
+  sink: &Sink,
 ) {
   // Find if "default" is an alias for another entry (by structural equality).
   let default_alias_target = cat_obj.get("default").and_then(|default_value| {
@@ -500,59 +502,69 @@ fn render_flat_category(
     let entry = parse_entry(value);
     let kind = detect_output_kind(cat_name, value);
 
-    print!("  {}", Paint::new(name).fg(Color::Blue));
+    sink.fragment(Stream::Out, format_args!("  {name}"));
 
     // Show type for known structured entries
     if let Some(ref t) = entry.output_type {
-      if t != "unknown" {
-        print!(" :: {}", Paint::new(t).fg(Color::Green));
-      } else if let Some(k) = kind {
-        print!(" :: {}", Paint::new(k).fg(Color::Green).dim());
+      if t == "unknown" {
+        if let Some(k) = kind {
+          sink.fragment(Stream::Out, format_args!(" :: {k}"));
+        }
+      } else {
+        sink.fragment(Stream::Out, format_args!(" :: {t}"));
       }
     } else if let Some(k) = kind {
-      print!(" :: {}", Paint::new(k).fg(Color::Green).dim());
+      sink.fragment(Stream::Out, format_args!(" :: {k}"));
     }
 
     if is_default {
-      print!(" {}", Paint::new("[default]").fg(Color::Yellow));
+      sink.fragment(Stream::Out, " [default]");
     }
 
     if let Some(ref d) = entry.description {
-      print!(" - {}", Paint::new(d).dim());
+      sink.fragment(Stream::Out, format_args!(" - {d}"));
     }
 
-    println!();
+    sink.blank(Stream::Out);
   }
 }
 
 /// Print a single derivation entry on one line.
-fn print_entry(attr_name: &str, entry: &OutputEntry, is_default: bool) {
+fn print_entry(
+  attr_name: &str,
+  entry: &OutputEntry,
+  is_default: bool,
+  sink: &Sink,
+) {
   let (pkg_name, version_info) = entry.split_name_version();
 
   if version_info.is_some() {
-    print!(
-      "  {}",
-      nix_value::render_entry(attr_name, version_info.as_ref(), is_default)
+    sink.fragment(
+      Stream::Out,
+      format_args!(
+        "  {}",
+        nix_value::render_entry(attr_name, version_info.as_ref(), is_default)
+      ),
     );
   } else {
-    print!("  {}", Paint::new(attr_name).fg(Color::Blue));
+    sink.fragment(Stream::Out, format_args!("  {attr_name}"));
 
     if let Some(n) = pkg_name
       && n != attr_name
     {
-      print!(" :: {}", Paint::new(n).fg(Color::Green));
+      sink.fragment(Stream::Out, format_args!(" :: {n}"));
     }
 
     if is_default {
-      print!(" {}", Paint::new("[default]").fg(Color::Yellow));
+      sink.fragment(Stream::Out, " [default]");
     }
   }
 
   if let Some(ref d) = entry.description {
-    print!(" - {}", Paint::new(d).dim());
+    sink.fragment(Stream::Out, format_args!(" - {d}"));
   }
 
-  println!();
+  sink.blank(Stream::Out);
 }
 
 fn parse_entry(value: &serde_json::Value) -> OutputEntry {
@@ -607,14 +619,15 @@ pub const DISCOVER_ATTRS_NIX: &str =
 /// import-from-derivation and would silently force a full build of every
 /// package just to run `xi doctor`, defeating the point of a fast health
 /// check.
-pub const PACKAGE_META_NIX: &str = "pkgs: builtins.mapAttrs (name: pkg: let \
-   meta = pkg.meta or {}; in { hasDescription = (meta.description or null) \
-   != null; hasLicense = (meta.license or null) != null; maintainersCount = \
-   builtins.length (meta.maintainers or []); hasPlatforms = (meta.platforms \
-   or null) != null; version = pkg.version or null; pname = pkg.pname or \
-   null; mainProgram = meta.mainProgram or null; insecure = meta.insecure or \
-   false; knownVulnerabilitiesCount = builtins.length \
-   (meta.knownVulnerabilities or []); }) pkgs";
+pub const PACKAGE_META_NIX: &str =
+  "pkgs: builtins.mapAttrs (name: pkg: let meta = pkg.meta or {}; in { \
+   hasDescription = (meta.description or null) != null; hasLicense = \
+   (meta.license or null) != null; maintainersCount = builtins.length \
+   (meta.maintainers or []); hasPlatforms = (meta.platforms or null) != null; \
+   version = pkg.version or null; pname = pkg.pname or null; mainProgram = \
+   meta.mainProgram or null; insecure = meta.insecure or false; \
+   knownVulnerabilitiesCount = builtins.length (meta.knownVulnerabilities or \
+   []); }) pkgs";
 
 /// Enrich a flake JSON by discovering children of leaf categories.
 ///

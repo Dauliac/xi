@@ -9,9 +9,15 @@ mod types;
 use color_eyre::Result;
 use secrecy::SecretString;
 
+// The type of `Issue::state`, and part of this facade's vocabulary. Task
+// 14.2 left the human renderer going through `IssueState::as_str` instead
+// of matching on the variants to pick an ink, so the name itself is now
+// referenced only from this crate's own tests.
+#[cfg_attr(not(test), allow(unused_imports))]
+pub use self::issues::IssueState;
 use self::transport::GraphqlClient;
 pub use self::{
-  issues::{Issue, IssueState},
+  issues::Issue,
   prs::{PullRequest, PullRequestState, parse_direct_pr_number},
   reachability::{
     BranchReachability,

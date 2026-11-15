@@ -7,6 +7,7 @@
 use std::path::Path;
 
 use color_eyre::Result;
+use xi_core::glyph;
 
 use crate::{args::ExecArgs, daemon::client, dirs, env_file, trust};
 
@@ -79,7 +80,10 @@ fn load_env(flake_root: &Path, target: &str) -> Result<env_file::DevEnv> {
     && let Ok(status) = client::status(&socket_path)
     && status.state == crate::daemon::protocol::DaemonState::Ready
   {
-    tracing::debug!("Daemon ready — nix eval cache should be warm");
+    tracing::debug!(
+      "Daemon ready {} nix eval cache should be warm",
+      glyph::ASIDE
+    );
   }
 
   let fid = dirs::flake_id(flake_root);

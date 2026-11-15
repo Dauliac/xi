@@ -28,6 +28,11 @@ pub fn compute_flake_id(path: &std::path::Path) -> String {
 }
 
 use color_eyre::Result;
+use xi_core::{
+  glyph,
+  sink::{Sink, Stream},
+  style::Icon,
+};
 
 use crate::args::{DaemonAction, DevelopAction, DevelopArgs};
 
@@ -38,28 +43,45 @@ impl DevelopArgs {
   ///
   /// Returns an error if the command fails.
   pub fn run(self) -> Result<()> {
+    self.run_to(&Sink::stdio())
+  }
+
+  /// Run the develop command, writing every operator-facing line to
+  /// `sink`.
+  ///
+  /// [`DevelopArgs::run`] is the one-line delegate that constructs
+  /// [`Sink::stdio`], so `crates/xi` does not change and a test can still
+  /// inject a [`Sink::capture`]. Task 15.3 is where the `run`/`run_to`
+  /// pair collapses back into one function fed from the binary's entry
+  /// point; until then this is the crate's single default-construction
+  /// site, and the only one in it.
+  ///
+  /// # Errors
+  ///
+  /// Returns an error if the command fails.
+  pub fn run_to(self, sink: &Sink) -> Result<()> {
     match self.action {
       Some(DevelopAction::Trust(ref a)) => {
         let flake = self.resolve_flake();
         let target = a.target.as_deref().unwrap_or("default");
-        trust::trust_flake(&flake, target)
+        trust::trust_flake(&flake, target, sink)
       },
       Some(DevelopAction::Untrust(ref a)) => {
         let flake = self.resolve_flake();
         let target = a.target.as_deref().unwrap_or("default");
-        trust::untrust_flake(&flake, target)
+        trust::untrust_flake(&flake, target, sink)
       },
       Some(DevelopAction::Activate(ref a)) => {
-        activate::generate_activation_script(&a.shell)
+        activate::generate_activation_script(&a.shell, sink)
       },
-      Some(DevelopAction::Switch(ref a)) => switch::switch(a),
+      Some(DevelopAction::Switch(ref a)) => switch::switch(a, sink),
       Some(DevelopAction::Exec(ref a)) => exec::exec(a),
-      Some(DevelopAction::List(ref a)) => list(a),
-      Some(DevelopAction::Clean(ref a)) => clean(a),
-      Some(DevelopAction::Daemon(ref a)) => run_daemon(a),
-      Some(DevelopAction::Prompt(ref a)) => prompt::handle_prompt(a),
-      Some(DevelopAction::Status) => status(),
-      None => enter::enter(&self),
+      Some(DevelopAction::List(ref a)) => list(a, sink),
+      Some(DevelopAction::Clean(ref a)) => clean(a, sink),
+      Some(DevelopAction::Daemon(ref a)) => run_daemon(a, sink),
+      Some(DevelopAction::Prompt(ref a)) => prompt::handle_prompt(a, sink),
+      Some(DevelopAction::Status) => status(sink),
+      None => enter::enter(&self, sink),
     }
   }
 
@@ -68,7 +90,7 @@ impl DevelopArgs {
   }
 }
 
-fn run_daemon(args: &args::DaemonArgs) -> Result<()> {
+fn run_daemon(args: &args::DaemonArgs, sink: &Sink) -> Result<()> {
   match &args.action {
     DaemonAction::Start(a) => {
       let flake_root = std::path::Path::new(&a.flake);
@@ -92,7 +114,7 @@ fn run_daemon(args: &args::DaemonArgs) -> Result<()> {
     },
     DaemonAction::Stop(a) => {
       let flake_ref = a.flake.as_deref().unwrap_or(".");
-      daemon::lifecycle::stop(std::path::Path::new(flake_ref))
+      daemon::lifecycle::stop(std::path::Path::new(flake_ref), sink)
     },
     DaemonAction::Status(a) => {
       let flake_ref = a.flake.as_deref().unwrap_or(".");
@@ -102,7 +124,7 @@ fn run_daemon(args: &args::DaemonArgs) -> Result<()> {
 
       match daemon::client::status(&socket_path) {
         Ok(s) => {
-          ui::info(format!(
+          ui::info(sink, format!(
             "daemon {:?} | uptime {}s | target {} | {} packages | {} \
              consumers | v{}",
             s.state,
@@ -114,7 +136,7 @@ fn run_daemon(args: &args::DaemonArgs) -> Result<()> {
           ));
         },
         Err(_) => {
-          ui::warn("daemon not running");
+          ui::warn(sink, "daemon not running");
         },
       }
       Ok(())
@@ -122,17 +144,17 @@ fn run_daemon(args: &args::DaemonArgs) -> Result<()> {
   }
 }
 
-fn clean(args: &args::CleanArgs) -> Result<()> {
+fn clean(args: &args::CleanArgs, sink: &Sink) -> Result<()> {
   if args.all {
     let state_base = dirs::state_base();
     if state_base.exists() {
-      ui::loading(format!(
-        "removing all cached state: {}",
-        state_base.display()
-      ));
+      ui::loading(
+        sink,
+        format!("removing all cached state: {}", state_base.display()),
+      );
       std::fs::remove_dir_all(&state_base)?;
     }
-    ui::success("all devshell caches cleared");
+    ui::success(sink, "all devshell caches cleared");
     return Ok(());
   }
 
@@ -141,7 +163,10 @@ fn clean(args: &args::CleanArgs) -> Result<()> {
   let state_dir = dirs::state_dir(&fid);
 
   if state_dir.exists() {
-    ui::loading(format!("removing cached state: {}", state_dir.display()));
+    ui::loading(
+      sink,
+      format!("removing cached state: {}", state_dir.display()),
+    );
     std::fs::remove_dir_all(&state_dir)?;
 
     // Check if the flake is trusted and the hook is active
@@ -149,30 +174,60 @@ fn clean(args: &args::CleanArgs) -> Result<()> {
     let is_trusted = canonical.as_deref().is_some_and(trust::is_trusted);
     let hook_active = std::env::var_os("__XI_BIN").is_some();
 
+    // The advice after the aside differs by what is already set up; the
+    // aside itself is `glyph::ASIDE` in all three, because a dash setting
+    // one clause off from the one before it is a single meaning with a
+    // single row, not three literals typed three times.
+    let aside = glyph::ASIDE;
     if is_trusted && hook_active {
-      ui::success("devshell cache cleared — will re-evaluate on next prompt");
+      ui::success(
+        sink,
+        format!(
+          "devshell cache cleared {aside} will re-evaluate on next prompt"
+        ),
+      );
     } else if is_trusted {
       ui::success(
-        "devshell cache cleared — run eval \"$(xi develop activate zsh)\" to \
-         enable auto-reload",
+        sink,
+        format!(
+          "devshell cache cleared {aside} run eval \"$(xi develop activate \
+           zsh)\" to enable auto-reload"
+        ),
       );
     } else {
       ui::success(
-        "devshell cache cleared — run \"xi develop trust\" to enable \
-         auto-activation",
+        sink,
+        format!(
+          "devshell cache cleared {aside} run \"xi develop trust\" to \
+           enable auto-activation"
+        ),
       );
     }
   } else {
-    ui::info("no cached state found for this flake");
+    ui::info(sink, "no cached state found for this flake");
   }
 
   Ok(())
 }
 
-fn list(args: &args::ListArgs) -> Result<()> {
-  use xi_core::style::{self, Icon, color};
-  use yansi::Paint;
-
+/// Write the devshell package list to `sink`'s stdout.
+///
+/// # Section 14 in this function
+///
+/// This was the crate's densest styling site: a green glyph, a bold name,
+/// a dim version and a dim store path, nine `yansi` and `style` builder
+/// calls in all. Task 14.2 removed every one of them, so the list is
+/// distinguished by column position alone. Two things survived the strip,
+/// because they are vocabulary rather than ink:
+///
+/// * the leading glyph, `state-stated` out of [`xi_core::glyph`]: a
+///   package is reported, with no verdict attached to it;
+/// * the marker on an over-long name, `elision` out of the same table
+///   rather than a character typed here.
+///
+/// Stdout, because this is the answer the invocation was asked for and a
+/// pipe downstream reads it. `--json` goes there too, for the same reason.
+fn list(args: &args::ListArgs, sink: &Sink) -> Result<()> {
   let flake_ref = args.flake.as_deref().unwrap_or(".");
   let fid = dirs::flake_id_from_ref(flake_ref)?;
   let state_dir = dirs::state_dir(&fid);
@@ -185,14 +240,14 @@ fn list(args: &args::ListArgs) -> Result<()> {
   })?;
 
   if m.packages.is_empty() {
-    ui::info("devshell has no packages");
+    ui::info(sink, "devshell has no packages");
     return Ok(());
   }
 
   // JSON output
   if args.json {
     let json = serde_json::to_string_pretty(&m.packages)?;
-    println!("{json}");
+    sink.line(Stream::Out, json);
     return Ok(());
   }
 
@@ -201,13 +256,16 @@ fn list(args: &args::ListArgs) -> Result<()> {
   pkgs.sort_by(|a, b| a.name.cmp(&b.name));
 
   // Header
-  println!(
-    "{} {} packages in devshell {}",
-    style::colored(Icon::Info.glyph(), color::GREEN),
-    style::bold(&pkgs.len().to_string()),
-    style::dim(&format!("(target: {})", m.target)),
+  sink.line(
+    Stream::Out,
+    format_args!(
+      "{} {} packages in devshell (target: {})",
+      Icon::Info.glyph(),
+      pkgs.len(),
+      m.target
+    ),
   );
-  println!();
+  sink.blank(Stream::Out);
 
   // Column widths
   let max_name = pkgs.iter().map(|p| p.name.len()).max().unwrap_or(20);
@@ -216,27 +274,32 @@ fn list(args: &args::ListArgs) -> Result<()> {
   for pkg in &pkgs {
     let ver = pkg.version.as_deref().unwrap_or("");
     let name_display = if pkg.name.len() > name_width {
-      format!("{}…", &pkg.name[..name_width - 1])
+      format!("{}{}", &pkg.name[..name_width - 1], glyph::ELISION)
     } else {
       pkg.name.clone()
     };
 
     if args.paths {
-      println!(
-        "  {} {:<width$}  {}  {}",
-        Paint::green("●"),
-        Paint::new(&name_display).bold(),
-        Paint::new(ver).dim(),
-        Paint::new(&pkg.store_path).dim(),
-        width = name_width,
+      sink.line(
+        Stream::Out,
+        format_args!(
+          "  {} {:<width$}  {}  {}",
+          glyph::STATE_STATED,
+          name_display,
+          ver,
+          pkg.store_path,
+          width = name_width,
+        ),
       );
     } else {
-      println!(
-        "  {} {:<width$}  {}",
-        Paint::green("●"),
-        Paint::new(&name_display).bold(),
-        Paint::new(ver).dim(),
-        width = name_width,
+      sink.line(
+        Stream::Out,
+        format_args!(
+          "  {} {:<width$}  {ver}",
+          glyph::STATE_STATED,
+          name_display,
+          width = name_width,
+        ),
       );
     }
   }
@@ -244,9 +307,22 @@ fn list(args: &args::ListArgs) -> Result<()> {
   Ok(())
 }
 
-fn status() -> Result<()> {
-  use xi_core::style::{self, Icon, color};
-
+/// Write the devshell status report to `sink`'s stdout.
+///
+/// # Section 14 in this function
+///
+/// This was the second styling site, and it styled through
+/// `xi_core::style` rather than `yansi`: raw SGR constants interpolated
+/// straight into a format string, which is on the inventory gate's own
+/// list of things it cannot see. So the strip here was not driven by a
+/// falling counter at all, it was driven by reading the file. Every
+/// `color::*` interpolation and every `style::bold`/`dim`/`colored` call
+/// is gone; the glyph in front of each daemon state stays, because an
+/// [`Icon`] is vocabulary and resolves out of [`xi_core::glyph`].
+///
+/// Stdout, which is where every line of this report already went: the
+/// report *is* the answer to `xi develop status`.
+fn status(sink: &Sink) -> Result<()> {
   use crate::daemon::protocol::DaemonState;
 
   // Current flake context
@@ -260,17 +336,23 @@ fn status() -> Result<()> {
     let trusted = trust::is_trusted(root);
 
     // Header
-    println!("{}", style::bold(&root.display().to_string()));
-    println!("  flake id: {}", style::dim(&fid));
+    sink.line(Stream::Out, root.display());
+    sink.line(Stream::Out, format_args!("  flake id: {fid}"));
 
     // Trust
     if trusted {
-      println!("  {} trusted", Icon::Success.render());
+      sink.line(
+        Stream::Out,
+        format_args!("  {} trusted", Icon::Success.render()),
+      );
     } else {
-      println!(
-        "  {} untrusted — run {}",
-        Icon::Warn.render(),
-        style::bold("xi develop trust")
+      sink.line(
+        Stream::Out,
+        format_args!(
+          "  {} untrusted {} run xi develop trust",
+          Icon::Warn.render(),
+          glyph::ASIDE
+        ),
       );
     }
 
@@ -278,76 +360,43 @@ fn status() -> Result<()> {
     let in_devshell =
       std::env::var("IN_NIX_SHELL").ok().as_deref() == Some("impure");
     if in_devshell {
-      println!(
-        "  session:  {}",
-        style::colored(
-          &format!("{} active (sync)", Icon::Success.glyph()),
-          color::GREEN,
-        )
+      sink.line(
+        Stream::Out,
+        format_args!("  session:  {} active (sync)", Icon::Success.glyph()),
       );
     }
 
     // Daemon
+    //
+    // Each arm used to interpolate a raw SGR constant from
+    // `xi_core::style::color` on either side of its label. Those are the
+    // escapes the inventory gate explicitly cannot see, so task 14.2 had
+    // to remove them by reading the file rather than by watching a
+    // counter. What is left is the `Icon`, which is vocabulary and comes
+    // out of `xi_core::glyph`, and the label, which is prose.
     if let Ok(s) = daemon::client::status(&socket_path) {
       let state_str = match &s.state {
-        DaemonState::Ready => {
-          format!(
-            "{}{} ready{}",
-            color::GREEN,
-            Icon::Info.glyph(),
-            color::RESET
-          )
-        },
+        DaemonState::Ready => format!("{} ready", Icon::Info.glyph()),
         DaemonState::Evaluating => {
-          format!(
-            "{}{} building{}",
-            color::BLUE,
-            Icon::Loading.glyph(),
-            color::RESET
-          )
+          format!("{} building", Icon::Loading.glyph())
         },
         DaemonState::Starting => {
-          format!(
-            "{}{} starting{}",
-            color::BLUE,
-            Icon::Loading.glyph(),
-            color::RESET
-          )
+          format!("{} starting", Icon::Loading.glyph())
         },
         DaemonState::BuildFailed { .. } => {
-          format!(
-            "{}{} error{}",
-            color::RED,
-            Icon::Error.glyph(),
-            color::RESET
-          )
+          format!("{} error", Icon::Error.glyph())
         },
         DaemonState::WatcherDegraded => {
-          format!(
-            "{}{} degraded (watcher){}",
-            color::YELLOW,
-            Icon::Warn.glyph(),
-            color::RESET
-          )
+          format!("{} degraded (watcher)", Icon::Warn.glyph())
         },
         DaemonState::ConfigError { .. } => {
-          format!(
-            "{}{} config error{}",
-            color::RED,
-            Icon::Error.glyph(),
-            color::RESET
-          )
+          format!("{} config error", Icon::Error.glyph())
         },
         DaemonState::ShuttingDown => {
-          format!(
-            "{}{} shutting down{}",
-            color::YELLOW,
-            Icon::Loading.glyph(),
-            color::RESET
-          )
+          format!("{} shutting down", Icon::Loading.glyph())
         },
-        // v3-only variants (Pending, Missing, Degraded, Stuck, SelfHealing)
-        // — v3 protocol renderer lives in a sibling task. For now render
+        // v3-only variants (Pending, Missing, Degraded, Stuck, SelfHealing):
+        // the v3 protocol renderer lives in a sibling task. For now render
         // via the state catalog so this call site stays uniform.
         other => {
           use crate::daemon::state_meta;
@@ -356,35 +405,35 @@ fn status() -> Result<()> {
           #[allow(clippy::expect_used)]
           let meta =
             state_meta::meta_for_state(other).expect("state_meta parity");
-          format!(
-            "{}{} {}{}",
-            color::YELLOW,
-            Icon::Info.glyph(),
-            meta.display,
-            color::RESET
-          )
+          format!("{} {}", Icon::Info.glyph(), meta.display)
         },
       };
-      println!(
-        "  daemon:   {state_str} (uptime {}s, {} consumers)",
-        s.uptime_secs, s.consumer_count
+      sink.line(
+        Stream::Out,
+        format_args!(
+          "  daemon:   {state_str} (uptime {}s, {} consumers)",
+          s.uptime_secs, s.consumer_count
+        ),
       );
-      println!("  target:   {}", style::bold(&s.current_target));
-      println!("  packages: {}", s.package_count);
+      sink.line(
+        Stream::Out,
+        format_args!("  target:   {}", s.current_target),
+      );
+      sink.line(
+        Stream::Out,
+        format_args!("  packages: {}", s.package_count),
+      );
 
       // Cache push state
       if !s.active_cache_pushes.is_empty() {
         let count = s.active_cache_pushes.len();
-        println!(
-          "  cache:    {}",
-          style::colored(
-            &format!(
-              "{} pushing {count} path{}",
-              Icon::Loading.glyph(),
-              if count == 1 { "" } else { "s" }
-            ),
-            color::BLUE,
-          )
+        sink.line(
+          Stream::Out,
+          format_args!(
+            "  cache:    {} pushing {count} path{}",
+            Icon::Loading.glyph(),
+            if count == 1 { "" } else { "s" }
+          ),
         );
         for path in &s.active_cache_pushes {
           tracing::debug!("  cache push: {path}");
@@ -392,18 +441,19 @@ fn status() -> Result<()> {
       }
     } else {
       let in_devshell = std::env::var_os("__XI_IN_DEVSHELL").is_some();
+      let aside = glyph::ASIDE;
       let msg = if in_devshell {
         format!(
-          "{} stopped (idle) — will restart on next prompt",
+          "{} stopped (idle) {aside} will restart on next prompt",
           Icon::Info.glyph()
         )
       } else {
         format!(
-          "{} not running — will start when entering flake dir",
+          "{} not running {aside} will start when entering flake dir",
           Icon::Info.glyph()
         )
       };
-      println!("  daemon:   {}", style::colored(&msg, color::YELLOW));
+      sink.line(Stream::Out, format_args!("  daemon:   {msg}"));
     }
 
     // Cached env
@@ -418,37 +468,39 @@ fn status() -> Result<()> {
       };
       #[allow(clippy::cast_precision_loss)]
       let eval_secs = m.eval_duration_ms as f64 / 1000.0;
-      println!(
-        "  last eval: {} ({eval_secs:.1}s, {} packages)",
-        age_str,
-        m.packages.len()
+      sink.line(
+        Stream::Out,
+        format_args!(
+          "  last eval: {} ({eval_secs:.1}s, {} packages)",
+          age_str,
+          m.packages.len()
+        ),
       );
 
       // Store path (derivation output)
       if let Some(ref sp) = m.store_path {
-        println!("  drv path: {}", style::dim(sp));
+        sink.line(Stream::Out, format_args!("  drv path: {sp}"));
       }
 
       // Show env file
       let env_link =
         dirs::current_link(&state_dir, &format!("env-{}", m.target), "sh");
       if env_link.exists() || std::fs::read_link(&env_link).is_ok() {
-        println!(
-          "  env file: {}",
-          style::dim(&env_link.display().to_string())
+        sink.line(
+          Stream::Out,
+          format_args!("  env file: {}", env_link.display()),
         );
       }
 
       // Eval cache info
       if let Some(ref ih) = m.input_hash {
-        println!(
-          "  eval cache: {} ({})",
-          style::dim(ih),
-          style::dim("lock mode")
+        sink.line(
+          Stream::Out,
+          format_args!("  eval cache: {ih} (lock mode)"),
         );
       }
     } else {
-      println!("  last eval: {}", style::dim("none"));
+      sink.line(Stream::Out, "  last eval: none");
     }
 
     // Watched files count (only files matching default + extra patterns)
@@ -463,23 +515,24 @@ fn status() -> Result<()> {
           filename == "flake.nix" || filename == "flake.lock"
         })
         .count();
-      println!("  watched:  {count} files (flake.nix + flake.lock)");
+      sink.line(
+        Stream::Out,
+        format_args!("  watched:  {count} files (flake.nix + flake.lock)"),
+      );
     }
 
     // Cache push queue
     let queue_count = xi_core::cache_queue::pending_count();
     if queue_count > 0 {
-      println!(
-        "  queue:    {} — run {} to flush",
-        style::colored(
-          &format!(
-            "{} {queue_count} pending push{}",
-            Icon::Warn.glyph(),
-            if queue_count == 1 { "" } else { "es" }
-          ),
-          color::YELLOW,
+      sink.line(
+        Stream::Out,
+        format_args!(
+          "  queue:    {} {queue_count} pending push{} {} run xi cache \
+           retry to flush",
+          Icon::Warn.glyph(),
+          if queue_count == 1 { "" } else { "es" },
+          glyph::ASIDE,
         ),
-        style::bold("xi cache retry"),
       );
     }
 
@@ -487,8 +540,8 @@ fn status() -> Result<()> {
     if let Ok(s) = daemon::client::status(&socket_path)
       && matches!(s.state, DaemonState::BuildFailed { .. })
     {
-      println!();
-      println!("  {}", style::colored("Last error:", color::RED));
+      sink.blank(Stream::Out);
+      sink.line(Stream::Out, "  Last error:");
       let cwd = root.display().to_string();
       if let Ok(prompt_resp) = daemon::client::prompt(
         &socket_path,
@@ -501,14 +554,14 @@ fn status() -> Result<()> {
         for notif in &prompt_resp.notifications {
           if notif.kind == crate::daemon::protocol::NotifKind::Error {
             for line in notif.message.lines() {
-              println!("    {line}");
+              sink.line(Stream::Out, format_args!("    {line}"));
             }
           }
         }
       }
     }
   } else {
-    println!("{}", style::dim("Not in a flake directory"));
+    sink.line(Stream::Out, "Not in a flake directory");
   }
 
   Ok(())

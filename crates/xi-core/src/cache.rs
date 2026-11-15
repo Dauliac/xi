@@ -13,6 +13,7 @@ use tracing::{debug, info, warn};
 
 use crate::{
   args::{CacheArgs, CacheCredentials, CacheTarget},
+  glyph,
   sources::credentials::Secret,
 };
 
@@ -195,8 +196,8 @@ fn push_to_cache_sync(
         &queue_config,
       );
       warn!(
-        "[cache] queued for retry — run {} to flush",
-        crate::style::bold("xi cache retry")
+        "[cache] queued for retry {} run xi cache retry to flush",
+        glyph::ASIDE
       );
     }
     TargetOutcome {
@@ -465,50 +466,51 @@ pub fn drain_notification() -> Option<String> {
     let _ = std::fs::remove_file(entry.path());
 
     #[allow(clippy::option_if_let_else)]
-    let rendered =
-      if let Ok(notif) = serde_json::from_str::<CacheNotification>(&content) {
-        if notif.success {
-          crate::style::labeled_status(
-            crate::style::Icon::Success,
-            "cache",
-            &format!("push complete ({})", notif.label),
-          )
-        } else {
-          if !notif.stderr.is_empty() {
-            debug!("[cache] push stderr for {}: {}", notif.label, notif.stderr);
-          }
-
-          // Enqueue for retry so async failures aren't silently lost
-          if !notif.store_path.is_empty() {
-            let target = CacheTarget {
-              name: notif.label.clone(),
-              push_url: notif.push_url.clone(),
-              signing_key: notif.signing_key.clone(),
-              push_command: notif.push_command.clone(),
-              ..Default::default()
-            };
-            crate::cache_queue::enqueue(
-              &notif.store_path,
-              &target,
-              &notif.stderr,
-              &queue_config,
-            );
-          }
-
-          crate::style::labeled_status(
-            crate::style::Icon::Error,
-            "cache",
-            &format!(
-              "push failed ({}), queued for retry — run {} to flush",
-              notif.label,
-              crate::style::bold("xi cache retry")
-            ),
-          )
-        }
+    let rendered = if let Ok(notif) =
+      serde_json::from_str::<CacheNotification>(&content)
+    {
+      if notif.success {
+        crate::style::labeled_status(
+          crate::style::Icon::Success,
+          "cache",
+          &format!("push complete ({})", notif.label),
+        )
       } else {
-        // Legacy: raw text from old background processes
-        content.trim().to_string()
-      };
+        if !notif.stderr.is_empty() {
+          debug!("[cache] push stderr for {}: {}", notif.label, notif.stderr);
+        }
+
+        // Enqueue for retry so async failures aren't silently lost
+        if !notif.store_path.is_empty() {
+          let target = CacheTarget {
+            name: notif.label.clone(),
+            push_url: notif.push_url.clone(),
+            signing_key: notif.signing_key.clone(),
+            push_command: notif.push_command.clone(),
+            ..Default::default()
+          };
+          crate::cache_queue::enqueue(
+            &notif.store_path,
+            &target,
+            &notif.stderr,
+            &queue_config,
+          );
+        }
+
+        crate::style::labeled_status(
+          crate::style::Icon::Error,
+          "cache",
+          &format!(
+            "push failed ({}), queued for retry {} run xi cache retry to flush",
+            notif.label,
+            glyph::ASIDE
+          ),
+        )
+      }
+    } else {
+      // Legacy: raw text from old background processes
+      content.trim().to_string()
+    };
 
     lines.push(rendered);
   }
@@ -517,9 +519,9 @@ pub fn drain_notification() -> Option<String> {
     return None;
   }
 
+  let rule = glyph::RULE.repeat(2);
   Some(format!(
-    "{}\n{}",
-    crate::style::dim("── previous session ──"),
+    "{rule} previous session {rule}\n{}",
     lines.join("\n")
   ))
 }
@@ -966,7 +968,6 @@ mod push_url_file_tests {
       "expected a Pending-style message, got: {err}"
     );
   }
-
 }
 
 #[cfg(test)]

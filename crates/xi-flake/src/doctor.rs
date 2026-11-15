@@ -7,8 +7,11 @@ use std::{
 
 use color_eyre::{Result, eyre::bail};
 use tracing::debug;
-use xi_core::flake_output::FlakeOutput;
-use yansi::{Color, Paint};
+use xi_core::{
+  flake_output::FlakeOutput,
+  glyph,
+  sink::{Sink, Stream},
+};
 
 use crate::{
   args::DoctorArgs,
@@ -59,33 +62,29 @@ pub struct CheckResult {
 }
 
 impl CheckResult {
-  fn print(&self) {
-    match &self.status {
-      CheckStatus::Ok(msg) => {
-        println!(
-          "    {} {} [{}]",
-          Paint::new(self.name).bold(),
-          Paint::new(format!("ok — {msg}")).fg(Color::Green),
-          self.code,
-        );
-      },
-      CheckStatus::Warn(msg) => {
-        println!(
-          "    {} {} [{}]",
-          Paint::new(self.name).bold(),
-          Paint::new(format!("warn — {msg}")).fg(Color::Yellow),
-          self.code,
-        );
-      },
-      CheckStatus::Fail(msg) => {
-        println!(
-          "    {} {} [{}]",
-          Paint::new(self.name).bold(),
-          Paint::new(format!("FAIL — {msg}")).fg(Color::Red),
-          self.code,
-        );
-      },
-    }
+  /// Write this check's verdict to `sink`.
+  ///
+  /// Monochrome since task 14.2: the green/yellow/red ink duplicated the
+  /// `ok` / `warn` / `FAIL` word that is still there, and the word is
+  /// what survives a pipe. The separator between the verdict and its
+  /// message is `glyph::ASIDE`, out of the one table, rather than a
+  /// character typed three times here.
+  fn print(&self, sink: &Sink) {
+    let (verdict, msg) = match &self.status {
+      CheckStatus::Ok(msg) => ("ok", msg),
+      CheckStatus::Warn(msg) => ("warn", msg),
+      CheckStatus::Fail(msg) => ("FAIL", msg),
+    };
+
+    sink.line(
+      Stream::Out,
+      format_args!(
+        "    {} {verdict} {} {msg} [{}]",
+        self.name,
+        glyph::ASIDE,
+        self.code,
+      ),
+    );
   }
 
   pub const fn is_warn(&self) -> bool {
@@ -104,13 +103,13 @@ impl CheckResult {
 /// A direct flake input with its locked metadata.
 #[derive(Debug)]
 struct FlakeInput {
-  name:          String,
-  owner:         Option<String>,
-  repo:          Option<String>,
-  git_ref:       Option<String>,
-  last_modified: Option<u64>,
+  name:             String,
+  owner:            Option<String>,
+  repo:             Option<String>,
+  git_ref:          Option<String>,
+  last_modified:    Option<u64>,
   #[allow(dead_code)]
-  source_type:   Option<String>,
+  source_type:      Option<String>,
   /// Whether the input's `original` node in `flake.lock` carried an
   /// explicit `rev` key, i.e. the input was pinned directly to a commit
   /// hash (e.g. `github:owner/repo/abc123...`).
@@ -179,23 +178,23 @@ fn parse_flake_lock(lock_path: &Path) -> Result<Vec<FlakeInput>> {
     let original = node.get("original").and_then(serde_json::Value::as_object);
 
     inputs.push(FlakeInput {
-      name:          input_name.clone(),
-      owner:         locked
+      name:             input_name.clone(),
+      owner:            locked
         .and_then(|l| l.get("owner"))
         .and_then(serde_json::Value::as_str)
         .map(String::from),
-      repo:          locked
+      repo:             locked
         .and_then(|l| l.get("repo"))
         .and_then(serde_json::Value::as_str)
         .map(String::from),
-      git_ref:       original
+      git_ref:          original
         .and_then(|o| o.get("ref"))
         .and_then(serde_json::Value::as_str)
         .map(String::from),
-      last_modified: locked
+      last_modified:    locked
         .and_then(|l| l.get("lastModified"))
         .and_then(serde_json::Value::as_u64),
-      source_type:   locked
+      source_type:      locked
         .and_then(|l| l.get("type"))
         .and_then(serde_json::Value::as_str)
         .map(String::from),
@@ -242,7 +241,7 @@ struct LockGraph {
 }
 
 /// Parse *every* node in `flake.lock` (not just the root's direct
-/// inputs), for checks that need to see transitively-pulled inputs  - 
+/// inputs), for checks that need to see transitively-pulled inputs  -
 /// currently only [`check_duplicate_inputs`].
 fn parse_all_lock_nodes(lock_path: &Path) -> Result<LockGraph> {
   let content = std::fs::read_to_string(lock_path)?;
@@ -264,7 +263,9 @@ fn parse_all_lock_nodes(lock_path: &Path) -> Result<LockGraph> {
   let mut nodes = HashMap::new();
 
   for (node_name, node) in nodes_json {
-    let Some(node) = node.as_object() else { continue };
+    let Some(node) = node.as_object() else {
+      continue;
+    };
     let locked = node.get("locked").and_then(serde_json::Value::as_object);
 
     let mut inputs = Vec::new();
@@ -289,24 +290,21 @@ fn parse_all_lock_nodes(lock_path: &Path) -> Result<LockGraph> {
       }
     }
 
-    nodes.insert(
-      node_name.clone(),
-      LockNodeInfo {
-        owner: locked
-          .and_then(|l| l.get("owner"))
-          .and_then(serde_json::Value::as_str)
-          .map(String::from),
-        repo:  locked
-          .and_then(|l| l.get("repo"))
-          .and_then(serde_json::Value::as_str)
-          .map(String::from),
-        rev:   locked
-          .and_then(|l| l.get("rev"))
-          .and_then(serde_json::Value::as_str)
-          .map(String::from),
-        inputs,
-      },
-    );
+    nodes.insert(node_name.clone(), LockNodeInfo {
+      owner: locked
+        .and_then(|l| l.get("owner"))
+        .and_then(serde_json::Value::as_str)
+        .map(String::from),
+      repo: locked
+        .and_then(|l| l.get("repo"))
+        .and_then(serde_json::Value::as_str)
+        .map(String::from),
+      rev: locked
+        .and_then(|l| l.get("rev"))
+        .and_then(serde_json::Value::as_str)
+        .map(String::from),
+      inputs,
+    });
   }
 
   Ok(LockGraph { nodes, root })
@@ -415,8 +413,11 @@ fn check_input_freshness(
       code:   "input-freshness",
       name:   "Input freshness",
       status: CheckStatus::Ok(format!(
-        "{} — {} days old (threshold: {})",
-        input.name, age_days, max_age_days
+        "{} {} {} days old (threshold: {})",
+        input.name,
+        glyph::ASIDE,
+        age_days,
+        max_age_days
       )),
     })
   } else {
@@ -605,8 +606,8 @@ fn check_duplicate_inputs(graph: &LockGraph) -> Vec<CheckResult> {
         code:   "duplicate-inputs",
         name:   "Duplicate inputs",
         status: CheckStatus::Warn(format!(
-          "multiple inputs resolve to github:{owner}/{repo} at different \
-           revs with no `follows` connecting them: {detail}"
+          "multiple inputs resolve to github:{owner}/{repo} at different revs \
+           with no `follows` connecting them: {detail}"
         )),
       });
     }
@@ -637,7 +638,10 @@ fn fetch_flake_metadata_json(flake_dir: &Path) -> Result<serde_json::Value> {
 
 /// Check whether the flake declares a top-level `description`.
 fn check_flake_description(metadata: &serde_json::Value) -> CheckResult {
-  match metadata.get("description").and_then(serde_json::Value::as_str) {
+  match metadata
+    .get("description")
+    .and_then(serde_json::Value::as_str)
+  {
     Some(desc) if !desc.trim().is_empty() => {
       CheckResult {
         code:   "flake-description",
@@ -710,8 +714,7 @@ fn check_lock_present_and_tracked(flake_dir: &Path) -> CheckResult {
         code:   "lock-tracked",
         name:   "Lock file tracked",
         status: CheckStatus::Fail(
-          "flake.lock is matched by .gitignore and would never be \
-           committed"
+          "flake.lock is matched by .gitignore and would never be committed"
             .to_string(),
         ),
       }
@@ -755,7 +758,7 @@ fn extract_quoted_list(block: &str, key: &str) -> Option<Vec<String>> {
   let close = after_key[open..].find(']')? + open;
   let list_str = &after_key[open + 1..close];
 
-  // Splitting on `"` turns `[ "a" "b" ]` into `["", "a", " ", "b", ""]`  - 
+  // Splitting on `"` turns `[ "a" "b" ]` into `["", "a", " ", "b", ""]`  -
   // the quoted values sit at every odd index.
   Some(
     list_str
@@ -773,7 +776,7 @@ fn extract_quoted_list(block: &str, key: &str) -> Option<Vec<String>> {
 /// `flake.nix` source.
 ///
 /// `nixConfig` is read by the Nix CLI itself before any evaluation
-/// happens, not something `nix eval` can report on as a flake output  - 
+/// happens, not something `nix eval` can report on as a flake output  -
 /// hence the textual extraction rather than an eval-based check.
 fn check_nixconfig_substituter_pairing(flake_nix: &str) -> Vec<CheckResult> {
   let Some(nixconfig_idx) = flake_nix.find("nixConfig") else {
@@ -792,8 +795,7 @@ fn check_nixconfig_substituter_pairing(flake_nix: &str) -> Vec<CheckResult> {
   let substituters =
     extract_quoted_list(block, "extra-substituters").unwrap_or_default();
   let trusted_keys =
-    extract_quoted_list(block, "extra-trusted-public-keys")
-      .unwrap_or_default();
+    extract_quoted_list(block, "extra-trusted-public-keys").unwrap_or_default();
 
   substituters
     .iter()
@@ -804,8 +806,8 @@ fn check_nixconfig_substituter_pairing(flake_nix: &str) -> Vec<CheckResult> {
         code:   "nixconfig-substituter-pairing",
         name:   "Substituter/key pairing",
         status: CheckStatus::Warn(format!(
-          "nixConfig.extra-substituters[{idx}] '{sub}' has no \
-           corresponding extra-trusted-public-keys entry"
+          "nixConfig.extra-substituters[{idx}] '{sub}' has no corresponding \
+           extra-trusted-public-keys entry"
         )),
       }
     })
@@ -1005,8 +1007,9 @@ fn check_per_system_output_gaps(
   let mut results = Vec::new();
 
   for category in PER_SYSTEM_GAP_CATEGORIES {
-    let Some(systems) =
-      show_json.get(category).and_then(serde_json::Value::as_object)
+    let Some(systems) = show_json
+      .get(category)
+      .and_then(serde_json::Value::as_object)
     else {
       continue;
     };
@@ -1017,7 +1020,9 @@ fn check_per_system_output_gaps(
 
     for (system_name, leaves) in systems {
       declared_systems.push(system_name.clone());
-      let Some(leaves) = leaves.as_object() else { continue };
+      let Some(leaves) = leaves.as_object() else {
+        continue;
+      };
       for leaf_name in leaves.keys() {
         leaf_systems
           .entry(leaf_name.clone())
@@ -1044,9 +1049,8 @@ fn check_per_system_output_gaps(
           code:   "per-system-output-gap",
           name:   "Per-system output gap",
           status: CheckStatus::Warn(format!(
-            "{category}.{system}.{leaf_name} is missing, but {leaf_name} \
-             is present under {category} for at least one other declared \
-             system"
+            "{category}.{system}.{leaf_name} is missing, but {leaf_name} is \
+             present under {category} for at least one other declared system"
           )),
         });
       }
@@ -1212,8 +1216,11 @@ pub fn run_health_checks(
       .then(|| scope.spawn(|| crate::fetch_flake_show_json(flake_ref)));
 
     (
-      formatter_handle.join().expect("formatter check thread panicked"),
-      metadata_handle.map(|h| h.join().expect("flake metadata thread panicked")),
+      formatter_handle
+        .join()
+        .expect("formatter check thread panicked"),
+      metadata_handle
+        .map(|h| h.join().expect("flake metadata thread panicked")),
       package_meta_handle
         .map(|h| h.join().expect("package meta thread panicked")),
       app_names_handle.map(|h| h.join().expect("app names thread panicked")),
@@ -1245,7 +1252,9 @@ pub fn run_health_checks(
 
     // Flake description + dirty-tree checks share the one `nix flake
     // metadata --json` call fetched concurrently above.
-    match metadata_result.expect("structure group is enabled, so the metadata thread was spawned") {
+    match metadata_result
+      .expect("structure group is enabled, so the metadata thread was spawned")
+    {
       Ok(metadata) => {
         results.push(check_flake_description(&metadata));
         results.push(check_dirty_tree(&metadata));
@@ -1267,7 +1276,9 @@ pub fn run_health_checks(
   if config.disable_metadata_checks {
     debug!("metadata check group disabled via .xi.toml [doctor]");
   } else {
-    match package_meta_result.expect("metadata group is enabled, so the package-meta thread was spawned") {
+    match package_meta_result.expect(
+      "metadata group is enabled, so the package-meta thread was spawned",
+    ) {
       Ok(package_meta) => {
         for (name, info) in &package_meta {
           results.extend(check_package_meta_completeness(name, info));
@@ -1282,7 +1293,9 @@ pub fn run_health_checks(
         // apps.<system>.<name> matched to packages.<system>.<name> by
         // identical attribute name -- see check_app_main_program's doc
         // comment for the heuristic limitation this carries.
-        match app_names_result.expect("metadata group is enabled, so the app-names thread was spawned") {
+        match app_names_result.expect(
+          "metadata group is enabled, so the app-names thread was spawned",
+        ) {
           Ok(app_names) => {
             for app_name in &app_names {
               if let Some(info) = package_meta.get(app_name)
@@ -1305,7 +1318,9 @@ pub fn run_health_checks(
   if config.disable_output_checks {
     debug!("output check group disabled via .xi.toml [doctor]");
   } else {
-    match show_result.expect("output group is enabled, so the flake-show thread was spawned") {
+    match show_result
+      .expect("output group is enabled, so the flake-show thread was spawned")
+    {
       Ok(show_json) => {
         results.extend(check_per_system_output_gaps(&show_json));
         results.push(check_checks_output_present(&show_json));
@@ -1340,21 +1355,23 @@ fn apply_rule_overrides(
 ) -> Vec<CheckResult> {
   results
     .into_iter()
-    .filter_map(|mut result| match config.rules.get(result.code) {
-      None => Some(result),
-      Some(crate::project_config::RuleSetting::Off) => None,
-      Some(crate::project_config::RuleSetting::Warn) => {
-        if let CheckStatus::Fail(msg) = result.status {
-          result.status = CheckStatus::Warn(msg);
-        }
-        Some(result)
-      },
-      Some(crate::project_config::RuleSetting::Fail) => {
-        if let CheckStatus::Warn(msg) = result.status {
-          result.status = CheckStatus::Fail(msg);
-        }
-        Some(result)
-      },
+    .filter_map(|mut result| {
+      match config.rules.get(result.code) {
+        None => Some(result),
+        Some(crate::project_config::RuleSetting::Off) => None,
+        Some(crate::project_config::RuleSetting::Warn) => {
+          if let CheckStatus::Fail(msg) = result.status {
+            result.status = CheckStatus::Warn(msg);
+          }
+          Some(result)
+        },
+        Some(crate::project_config::RuleSetting::Fail) => {
+          if let CheckStatus::Warn(msg) = result.status {
+            result.status = CheckStatus::Fail(msg);
+          }
+          Some(result)
+        },
+      }
     })
     .collect()
 }
@@ -1447,6 +1464,15 @@ impl DoctorArgs {
   ///
   /// Returns an error if no flake.lock is found.
   pub fn run(self) -> Result<()> {
+    self.run_to(&Sink::stdio())
+  }
+
+  /// [`DoctorArgs::run`], with the sink supplied.
+  ///
+  /// # Errors
+  ///
+  /// Returns an error if no flake.lock is found, or if a check fails.
+  pub fn run_to(self, sink: &Sink) -> Result<()> {
     let flake_ref = self.flake_ref.as_deref().unwrap_or(".");
     let local_dir = resolve_local_flake_dir(Some(flake_ref));
 
@@ -1456,47 +1482,34 @@ impl DoctorArgs {
 
     let config = crate::project_config::load_project_config(Some(flake_dir));
 
-    println!();
-    println!(
-      "  {}",
-      Paint::new(format!("Flake health ({flake_ref})")).bold()
-    );
-    println!();
+    sink.blank(Stream::Out);
+    sink.line(Stream::Out, format_args!("  Flake health ({flake_ref})"));
+    sink.blank(Stream::Out);
 
     let results = run_health_checks(flake_dir, flake_ref, &config.doctor)?;
 
     for result in &results {
-      result.print();
+      result.print(sink);
     }
 
     let warnings = results.iter().filter(|r| r.is_warn()).count();
     let failures = results.iter().filter(|r| r.is_fail()).count();
 
-    println!();
+    sink.blank(Stream::Out);
 
     if failures > 0 {
-      println!(
-        "  {}",
-        Paint::new(format!("{failures} issue(s), {warnings} warning(s)"))
-          .fg(Color::Red)
-          .bold()
+      sink.line(
+        Stream::Out,
+        format_args!("  {failures} issue(s), {warnings} warning(s)"),
       );
       bail!("{failures} health check(s) failed");
     } else if warnings > 0 {
-      println!(
-        "  {}",
-        Paint::new(format!("{warnings} warning(s)"))
-          .fg(Color::Yellow)
-          .bold()
-      );
+      sink.line(Stream::Out, format_args!("  {warnings} warning(s)"));
     } else {
-      println!(
-        "  {}",
-        Paint::new("All checks passed").fg(Color::Green).bold()
-      );
+      sink.line(Stream::Out, "  All checks passed");
     }
 
-    println!();
+    sink.blank(Stream::Out);
     Ok(())
   }
 }
@@ -1520,12 +1533,12 @@ mod tests {
       .as_secs();
 
     FlakeInput {
-      name:          "nixpkgs".to_string(),
-      owner:         Some(owner.to_string()),
-      repo:          Some("nixpkgs".to_string()),
-      git_ref:       Some(branch.to_string()),
-      last_modified: Some(now - (age_days * SECONDS_PER_DAY)),
-      source_type:   Some("github".to_string()),
+      name:             "nixpkgs".to_string(),
+      owner:            Some(owner.to_string()),
+      repo:             Some("nixpkgs".to_string()),
+      git_ref:          Some(branch.to_string()),
+      last_modified:    Some(now - (age_days * SECONDS_PER_DAY)),
+      source_type:      Some("github".to_string()),
       has_explicit_rev: false,
     }
   }
@@ -1595,12 +1608,12 @@ mod tests {
   #[test]
   fn non_nixpkgs_skips_branch_check() {
     let input = FlakeInput {
-      name:          "crane".to_string(),
-      owner:         Some("ipetkov".to_string()),
-      repo:          Some("crane".to_string()),
-      git_ref:       Some("master".to_string()),
-      last_modified: Some(0),
-      source_type:   Some("github".to_string()),
+      name:             "crane".to_string(),
+      owner:            Some("ipetkov".to_string()),
+      repo:             Some("crane".to_string()),
+      git_ref:          Some("master".to_string()),
+      last_modified:    Some(0),
+      source_type:      Some("github".to_string()),
       has_explicit_rev: false,
     };
     let supported: Vec<String> = DEFAULT_SUPPORTED_BRANCHES
@@ -1864,7 +1877,10 @@ mod tests {
 
   // -- 2.4 check_duplicate_inputs -------------------------------------------
 
-  fn write_duplicate_lock(dir: &std::path::Path, follows: bool) -> std::path::PathBuf {
+  fn write_duplicate_lock(
+    dir: &std::path::Path,
+    follows: bool,
+  ) -> std::path::PathBuf {
     let dep_nixpkgs_input = if follows {
       r#""nixpkgs": ["nixpkgs"]"#
     } else {
@@ -1932,7 +1948,11 @@ mod tests {
     let graph = parse_all_lock_nodes(&lock_path).expect("parse graph");
     let results = check_duplicate_inputs(&graph);
 
-    assert_eq!(results.len(), 1, "expected exactly one warning, got {results:?}");
+    assert_eq!(
+      results.len(),
+      1,
+      "expected exactly one warning, got {results:?}"
+    );
     assert!(matches!(results[0].status, CheckStatus::Warn(_)));
   }
 
@@ -2054,12 +2074,19 @@ mod tests {
     let mut info = complete_package_meta();
     info.has_description = false;
     let results = check_package_meta_completeness("foo", &info);
-    assert_eq!(results.len(), 1, "expected exactly one warning, got {results:?}");
+    assert_eq!(
+      results.len(),
+      1,
+      "expected exactly one warning, got {results:?}"
+    );
     assert!(matches!(results[0].status, CheckStatus::Warn(_)));
     let CheckStatus::Warn(ref msg) = results[0].status else {
       unreachable!()
     };
-    assert!(msg.contains("foo"), "message should name the package: {msg}");
+    assert!(
+      msg.contains("foo"),
+      "message should name the package: {msg}"
+    );
     assert!(
       msg.contains("meta.description"),
       "message should name the specific attribute: {msg}"
@@ -2071,7 +2098,11 @@ mod tests {
     let mut info = complete_package_meta();
     info.has_license = false;
     let results = check_package_meta_completeness("foo", &info);
-    assert_eq!(results.len(), 1, "expected exactly one warning, got {results:?}");
+    assert_eq!(
+      results.len(),
+      1,
+      "expected exactly one warning, got {results:?}"
+    );
     let CheckStatus::Warn(ref msg) = results[0].status else {
       unreachable!()
     };
@@ -2083,7 +2114,11 @@ mod tests {
     let mut info = complete_package_meta();
     info.maintainers_count = 0;
     let results = check_package_meta_completeness("foo", &info);
-    assert_eq!(results.len(), 1, "expected exactly one warning, got {results:?}");
+    assert_eq!(
+      results.len(),
+      1,
+      "expected exactly one warning, got {results:?}"
+    );
     let CheckStatus::Warn(ref msg) = results[0].status else {
       unreachable!()
     };
@@ -2095,7 +2130,11 @@ mod tests {
     let mut info = complete_package_meta();
     info.has_platforms = false;
     let results = check_package_meta_completeness("foo", &info);
-    assert_eq!(results.len(), 1, "expected exactly one warning, got {results:?}");
+    assert_eq!(
+      results.len(),
+      1,
+      "expected exactly one warning, got {results:?}"
+    );
     let CheckStatus::Warn(ref msg) = results[0].status else {
       unreachable!()
     };
@@ -2113,8 +2152,7 @@ mod tests {
     assert_eq!(
       results.len(),
       4,
-      "expected one independent warning per missing attribute, got \
-       {results:?}"
+      "expected one independent warning per missing attribute, got {results:?}"
     );
   }
 
@@ -2160,7 +2198,8 @@ mod tests {
     );
   }
 
-  // -- 3.4 check_app_main_program ----------------------------------------------
+  // -- 3.4 check_app_main_program
+  // ----------------------------------------------
 
   #[test]
   fn app_with_main_program_does_not_warn() {
@@ -2180,7 +2219,8 @@ mod tests {
     ));
   }
 
-  // -- 3.5 check_package_insecure ----------------------------------------------
+  // -- 3.5 check_package_insecure
+  // ----------------------------------------------
 
   #[test]
   fn secure_package_does_not_warn() {
@@ -2379,7 +2419,11 @@ mod tests {
     });
 
     let results = check_nonstandard_output_keys(&show_json);
-    assert_eq!(results.len(), 2, "expected one warning per key, got {results:?}");
+    assert_eq!(
+      results.len(),
+      2,
+      "expected one warning per key, got {results:?}"
+    );
   }
 
   // -- 5.1/5.2 group gating (SC-FD-013) --------------------------------------
@@ -2390,8 +2434,8 @@ mod tests {
   /// - no top-level `description`, which triggers the structure group's
   ///   `check_flake_description` warning via `nix flake metadata --json`.
   /// - an empty `outputs` set, which triggers the output group's
-  ///   `check_checks_output_present` warning via `nix flake show --json`
-  ///   (no `checks` output exists at all).
+  ///   `check_checks_output_present` warning via `nix flake show --json` (no
+  ///   `checks` output exists at all).
   fn write_group_gating_fixture(dir: &std::path::Path) {
     std::fs::write(
       dir.join("flake.nix"),
@@ -2431,20 +2475,17 @@ mod tests {
 
     assert!(
       !results.iter().any(|r| r.name == "Flake description"),
-      "structure group's description check must not run at all when the \
-       group is disabled: {results:?}"
+      "structure group's description check must not run at all when the group \
+       is disabled: {results:?}"
     );
-    let checks_output = results
-      .iter()
-      .find(|r| r.name == "Checks output")
-      .expect(
+    let checks_output =
+      results.iter().find(|r| r.name == "Checks output").expect(
         "output group's checks-output check must still run when only the \
          structure group is disabled",
       );
     assert!(
       matches!(checks_output.status, CheckStatus::Warn(_)),
-      "expected a warning for the missing `checks` output: \
-       {checks_output:?}"
+      "expected a warning for the missing `checks` output: {checks_output:?}"
     );
   }
 
@@ -2465,8 +2506,8 @@ mod tests {
       .iter()
       .find(|r| r.name == "Flake description")
       .expect(
-        "structure group's description check must still run when only \
-         the output group is disabled",
+        "structure group's description check must still run when only the \
+         output group is disabled",
       );
     assert!(
       matches!(description.status, CheckStatus::Warn(_)),
@@ -2475,8 +2516,8 @@ mod tests {
     );
     assert!(
       !results.iter().any(|r| r.name == "Checks output"),
-      "output group's checks-output check must not run at all when the \
-       group is disabled: {results:?}"
+      "output group's checks-output check must not run at all when the group \
+       is disabled: {results:?}"
     );
   }
 
@@ -2530,14 +2571,16 @@ mod tests {
     // fixture's undocumented 'foo' package must actually trigger a
     // Package meta warning  -  otherwise the "suppressed" assertion below
     // would be vacuously true.
-    let enabled_results =
-      run_health_checks(dir.path(), &flake_ref, &ProjectDoctorConfig::default())
-        .expect("run health checks (metadata enabled)");
+    let enabled_results = run_health_checks(
+      dir.path(),
+      &flake_ref,
+      &ProjectDoctorConfig::default(),
+    )
+    .expect("run health checks (metadata enabled)");
     assert!(
       enabled_results.iter().any(|r| r.name == "Package meta"),
-      "expected the fixture's undocumented 'foo' package to produce a \
-       Package meta warning when the metadata group is enabled: \
-       {enabled_results:?}"
+      "expected the fixture's undocumented 'foo' package to produce a Package \
+       meta warning when the metadata group is enabled: {enabled_results:?}"
     );
 
     let config = ProjectDoctorConfig {
@@ -2549,15 +2592,15 @@ mod tests {
 
     assert!(
       !results.iter().any(|r| r.name == "Package meta"),
-      "metadata group's package-meta check must not run at all when the \
-       group is disabled: {results:?}"
+      "metadata group's package-meta check must not run at all when the group \
+       is disabled: {results:?}"
     );
     let description = results
       .iter()
       .find(|r| r.name == "Flake description")
       .expect(
-        "structure group's description check must still run when only \
-         the metadata group is disabled",
+        "structure group's description check must still run when only the \
+         metadata group is disabled",
       );
     assert!(
       matches!(description.status, CheckStatus::Warn(_)),
@@ -2574,7 +2617,9 @@ mod tests {
   // ever looks at `code` and `status`.
 
   fn rules_with(
-    pairs: impl IntoIterator<Item = (&'static str, crate::project_config::RuleSetting)>,
+    pairs: impl IntoIterator<
+      Item = (&'static str, crate::project_config::RuleSetting),
+    >,
   ) -> ProjectDoctorConfig {
     ProjectDoctorConfig {
       rules: pairs.into_iter().map(|(k, v)| (k.to_string(), v)).collect(),
@@ -2605,7 +2650,9 @@ mod tests {
 
     let overridden = apply_rule_overrides(&config, results);
     assert_eq!(overridden.len(), 1);
-    assert!(matches!(overridden[0].status, CheckStatus::Fail(ref m) if m == "message"));
+    assert!(
+      matches!(overridden[0].status, CheckStatus::Fail(ref m) if m == "message")
+    );
   }
 
   #[test]
@@ -2619,7 +2666,9 @@ mod tests {
 
     let overridden = apply_rule_overrides(&config, results);
     assert_eq!(overridden.len(), 1);
-    assert!(matches!(overridden[0].status, CheckStatus::Warn(ref m) if m == "message"));
+    assert!(
+      matches!(overridden[0].status, CheckStatus::Warn(ref m) if m == "message")
+    );
   }
 
   #[test]

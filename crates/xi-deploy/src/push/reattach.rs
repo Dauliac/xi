@@ -37,6 +37,7 @@ use color_eyre::{
   eyre::{bail, eyre},
 };
 use tracing::warn;
+use xi_core::sink::{Sink, Stream};
 
 use super::{
   engine::{RemoteCommand, TargetAddr, Transport, shell_quote},
@@ -444,9 +445,33 @@ pub fn run(
   state_dir: &Path,
   transport: &dyn Transport,
 ) -> Result<()> {
+  run_to(id, state_dir, transport, &Sink::stdio())
+}
+
+/// [`run`], writing every operator-facing line into `sink`.
+///
+/// A one-line delegate keeps [`run`]'s signature, so neither `xi`'s own
+/// dispatch nor `push::orchestrate::run` changes while a test can pass a
+/// [`Sink::capture`] and read the listing back. Task 15.3 deletes the
+/// delegate and threads the sink in from the binary's entry point.
+///
+/// Every line here stays on [`Stream::Out`], which is where the
+/// `println!`s this replaced put them: the recovered outcome of a push
+/// is the answer `--reattach` was asked for, not a diagnostic about the
+/// run.
+///
+/// # Errors
+///
+/// Exactly [`run`]'s.
+pub fn run_to(
+  id: &str,
+  state_dir: &Path,
+  transport: &dyn Transport,
+  sink: &Sink,
+) -> Result<()> {
   if id.is_empty() {
     let rows = list(state_dir, transport)?;
-    println!("{}", format_rows(&rows));
+    sink.line(Stream::Out, format_rows(&rows));
     return Ok(());
   }
 
@@ -462,14 +487,23 @@ pub fn run(
 
   match query_unit(transport, &addr, &receipt.unit_name)? {
     ReattachOutcome::Running => {
-      println!(
-        "{} is still running on {}; streaming its journal until it finishes \
-         (Ctrl-C to stop watching without affecting the unit)",
-        receipt.unit_name, receipt.target
+      sink.line(
+        Stream::Out,
+        format_args!(
+          "{} is still running on {}; streaming its journal until it \
+           finishes (Ctrl-C to stop watching without affecting the unit)",
+          receipt.unit_name, receipt.target
+        ),
       );
       if stream_unit(transport, &addr, &receipt.unit_name, &receipt.started_at)?
       {
-        println!("{} succeeded on {}", receipt.unit_name, receipt.target);
+        sink.line(
+          Stream::Out,
+          format_args!(
+            "{} succeeded on {}",
+            receipt.unit_name, receipt.target
+          ),
+        );
         receipt::remove_and_notify(state_dir, id, &receipt)
       } else {
         notify_failure(state_dir, id, &receipt);
@@ -481,7 +515,10 @@ pub fn run(
       }
     },
     ReattachOutcome::Succeeded => {
-      println!("{} succeeded on {}", receipt.unit_name, receipt.target);
+      sink.line(
+        Stream::Out,
+        format_args!("{} succeeded on {}", receipt.unit_name, receipt.target),
+      );
       receipt::remove_and_notify(state_dir, id, &receipt)
     },
     ReattachOutcome::Failed {
@@ -503,10 +540,13 @@ pub fn run(
         &receipt.started_at,
       )? {
         JournalOutcome::Succeeded => {
-          println!(
-            "{} succeeded on {} (recovered from journalctl - the unit was \
-             already `--collect`ed)",
-            receipt.unit_name, receipt.target
+          sink.line(
+            Stream::Out,
+            format_args!(
+              "{} succeeded on {} (recovered from journalctl - the unit was \
+               already `--collect`ed)",
+              receipt.unit_name, receipt.target
+            ),
           );
           receipt::remove_and_notify(state_dir, id, &receipt)
         },

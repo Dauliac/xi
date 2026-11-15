@@ -8,6 +8,7 @@ pub mod colmena;
 pub mod deploy_rs;
 
 use color_eyre::Result;
+use xi_core::sink::Sink;
 
 use crate::{args::DeployArgs, target::DeployTarget};
 
@@ -30,8 +31,19 @@ pub trait DeployBackend {
 
   /// Deploy to the specified targets (or all if `args.targets` is empty).
   ///
+  /// `sink` is where every operator-facing line goes. It is a required
+  /// parameter rather than something a backend constructs for itself:
+  /// the three backends print the same five-line shape (banner, plan,
+  /// per-target outcome, summary) and a test that wants to assert on
+  /// that shape has to be able to own the buffer it lands in.
+  ///
   /// # Errors
   ///
   /// Returns an error if deployment fails.
-  fn deploy(&self, flake_ref: &str, args: &DeployArgs) -> Result<()>;
+  fn deploy(
+    &self,
+    flake_ref: &str,
+    args: &DeployArgs,
+    sink: &Sink,
+  ) -> Result<()>;
 }

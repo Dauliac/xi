@@ -57,8 +57,9 @@ pub struct Main {
   pub command: XiCommand,
 }
 
+// SC-ODS-019: clap's built-in `help` subcommand stays enabled, so `xi help`
+// and `xi help <cmd>` work and agree with `xi --help` / `xi <cmd> --help`.
 #[derive(Subcommand, Debug)]
-#[command(disable_help_subcommand = true)]
 pub enum XiCommand {
   // -- Config mgmt --
   // `nixos` is the spelling the xi-sources-model scope table uses;
@@ -192,23 +193,31 @@ impl XiCommand {
   #[must_use]
   pub fn sources_scope(&self) -> Option<xi_core::sources::Scope> {
     match self {
-      Self::Os(args) => match &args.subcommand {
-        xi_nixos::args::OsSubcommand::Sources(_) => None,
-        _ => Some(xi_nixos::args::OsArgs::scope()),
+      Self::Os(args) => {
+        match &args.subcommand {
+          xi_nixos::args::OsSubcommand::Sources(_) => None,
+          _ => Some(xi_nixos::args::OsArgs::scope()),
+        }
       },
-      Self::Home(args) => match &args.subcommand {
-        xi_home::args::HomeSubcommand::Sources(_)
-        | xi_home::args::HomeSubcommand::Status(_) => None,
-        _ => Some(xi_home::args::HomeArgs::scope()),
+      Self::Home(args) => {
+        match &args.subcommand {
+          xi_home::args::HomeSubcommand::Sources(_)
+          | xi_home::args::HomeSubcommand::Status(_) => None,
+          _ => Some(xi_home::args::HomeArgs::scope()),
+        }
       },
-      Self::Darwin(args) => match &args.subcommand {
-        xi_darwin::args::DarwinSubcommand::Sources(_) => None,
-        _ => Some(xi_darwin::args::DarwinArgs::scope()),
+      Self::Darwin(args) => {
+        match &args.subcommand {
+          xi_darwin::args::DarwinSubcommand::Sources(_) => None,
+          _ => Some(xi_darwin::args::DarwinArgs::scope()),
+        }
       },
-      Self::System(args) => match &args.subcommand {
-        crate::system::args::SystemSubcommand::Sources(_)
-        | crate::system::args::SystemSubcommand::Status(_) => None,
-        _ => Some(crate::system::args::SystemArgs::scope()),
+      Self::System(args) => {
+        match &args.subcommand {
+          crate::system::args::SystemSubcommand::Sources(_)
+          | crate::system::args::SystemSubcommand::Status(_) => None,
+          _ => Some(crate::system::args::SystemArgs::scope()),
+        }
       },
       Self::Deploy(args) => {
         Some(match args.scope {
@@ -238,20 +247,26 @@ impl XiCommand {
       Self::Os(args) => {
         !matches!(args.subcommand, xi_nixos::args::OsSubcommand::Sources(_))
       },
-      Self::Home(args) => !matches!(
-        args.subcommand,
-        xi_home::args::HomeSubcommand::Sources(_)
-          | xi_home::args::HomeSubcommand::Status(_)
-      ),
-      Self::Darwin(args) => !matches!(
-        args.subcommand,
-        xi_darwin::args::DarwinSubcommand::Sources(_)
-      ),
-      Self::System(args) => !matches!(
-        args.subcommand,
-        crate::system::args::SystemSubcommand::Sources(_)
-          | crate::system::args::SystemSubcommand::Status(_)
-      ),
+      Self::Home(args) => {
+        !matches!(
+          args.subcommand,
+          xi_home::args::HomeSubcommand::Sources(_)
+            | xi_home::args::HomeSubcommand::Status(_)
+        )
+      },
+      Self::Darwin(args) => {
+        !matches!(
+          args.subcommand,
+          xi_darwin::args::DarwinSubcommand::Sources(_)
+        )
+      },
+      Self::System(args) => {
+        !matches!(
+          args.subcommand,
+          crate::system::args::SystemSubcommand::Sources(_)
+            | crate::system::args::SystemSubcommand::Status(_)
+        )
+      },
       Self::Completions(..) => false,
       _ => true,
     }

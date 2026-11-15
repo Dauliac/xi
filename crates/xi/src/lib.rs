@@ -1,7 +1,10 @@
 use std::str::FromStr;
 
 use color_eyre::Result;
-use xi_core::command::{ElevationStrategy, ElevationStrategyArg};
+use xi_core::{
+  command::{ElevationStrategy, ElevationStrategyArg},
+  sink::{Sink, Stream},
+};
 
 pub mod bootstrap;
 pub mod cache;
@@ -96,9 +99,11 @@ fn missing_subcommand_help(err: &clap::Error) -> Option<String> {
   // the usage line would show just "cache" instead of "xi cache". Use
   // the path clap's own error already resolved.
   cmd.set_bin_name(path);
-  // `.ansi()`, not the plain `Display`/`to_string()`: see
-  // `interface::grouped_help`'s doc comment for why.
-  Some(cmd.render_long_help().ansi().to_string())
+  // The plain `Display`, not `StyledStr::ansi()`: task 14.2 took the ink
+  // out of `xi_core::cli_help::styles()`, so `.ansi()` would only wrap
+  // the same bytes in a reset sequence nothing asked for. Matches
+  // `xi_core::cli_help::grouped_help`, which this falls back to.
+  Some(cmd.render_long_help().to_string())
 }
 
 /// Run xi with arguments parsed from the process environment.
@@ -181,9 +186,16 @@ pub fn main() -> Result<()> {
   tracing::debug!("{args:#?}");
   tracing::debug!(%XI_VERSION, ?XI_REV);
 
-  // Drain any pending notification from a previous async cache push
+  // Drain any pending notification from a previous async cache push.
+  //
+  // Constructed here rather than threaded in: `main` reads the process
+  // environment, so there is no caller to inject through and nothing
+  // above it to be the composition root yet. Task 15.3 is what turns
+  // this into the single construction site for the whole binary; until
+  // then it is one `Sink::stdio()` in the one function that already owns
+  // the process.
   if let Some(notification) = xi_core::cache::drain_notification() {
-    eprintln!("{notification}");
+    Sink::stdio().line(Stream::Err, notification);
   }
 
   // The installer pre-check has to run before `verify_nix_environment`,

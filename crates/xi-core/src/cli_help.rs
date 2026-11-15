@@ -1,43 +1,57 @@
 //! Single source of truth for clap `--help` styling and for printing
 //! manually-assembled (non-clap-native) help text.
 //!
-//! clap's own help/error renderer (triggered when clap itself handles
-//! `--help`/`-h`/usage errors via `err.exit()`) colorizes through
-//! `anstream` internally, so it honors tty detection, `NO_COLOR`, and
-//! `CLICOLOR_FORCE` automatically. Any help text that is instead
-//! hand-assembled outside that path (e.g. a grouped command listing
-//! spliced together from clap's rendered help) must go through the same
-//! styling definition and the same tty/env-aware stream, or it drifts
-//! from - and looks inconsistent with - clap's native rendering. This
-//! module exists so there is exactly one place that happens.
-
-use std::io::Write as _;
+//! Any help text that is hand-assembled outside clap's own renderer
+//! (e.g. a grouped command listing spliced together from clap's rendered
+//! help) must go through the same styling definition and the same stream,
+//! or it drifts from - and looks inconsistent with - clap's native
+//! rendering. This module exists so there is exactly one place that
+//! happens.
+//!
+//! # 14.2: the styling definition is now the empty one
+//!
+//! [`styles`] used to give clap bold headers and bold-yellow literals.
+//! Task 14.2 takes every styling decision outside the UI definition away,
+//! so it returns [`Styles::plain`] and the help renders monochrome. The
+//! function stays, and stays the single definition, because that is what
+//! makes the colour decision re-landable at one site once the capability
+//! cascade in `xi-tokens` exists to make it.
+//!
+//! Two consequences, stated rather than discovered:
+//!
+//! * [`grouped_help`] renders clap's help as plain text instead of through
+//!   `StyledStr::ansi`, so there are no escapes to strip and no auto-detecting
+//!   stream in the path.
+//! * [`print_styled`] writes through [`crate::sink`], like every other
+//!   operator-facing line in this crate.
 
 use clap::builder::Styles;
 
+use crate::sink::{Sink, Stream};
+
 /// The [`Styles`] applied to every xi `clap::Command` tree.
 ///
-/// Bold headers, bold-yellow literals (command/flag names), everything
-/// else left unstyled.
+/// Plain: no header style, no literal style, no ink anywhere. See this
+/// module's own documentation for why the function outlived its contents.
 #[must_use]
 pub const fn styles() -> Styles {
-  Styles::plain().header(anstyle::Style::new().bold()).literal(
-    anstyle::Style::new()
-      .bold()
-      .fg_color(Some(anstyle::Color::Ansi(anstyle::AnsiColor::Yellow))),
-  )
+  Styles::plain()
 }
 
-/// Print `text` to stdout through an `anstream` auto-detecting stream.
+/// Print `text` to stdout.
 ///
-/// Embedded ANSI escapes in `text` are kept when stdout is a tty (and
-/// `NO_COLOR`/`CLICOLOR_FORCE` allow it) and stripped otherwise - the
-/// same behavior clap's own help printer already applies, so manually
-/// assembled help text looks exactly as "colored or not" as clap-native
-/// help does in the same environment.
+/// Monochrome, and through the one sink. `text` is plain already -
+/// [`grouped_help`] produces plain text and [`styles`] is plain - so
+/// there is nothing to detect and nothing to strip.
 pub fn print_styled(text: &str) {
-  let mut out = anstream::AutoStream::auto(std::io::stdout());
-  let _ = write!(out, "{text}");
+  print_styled_to(text, &Sink::stdio());
+}
+
+/// [`print_styled`], with the sink supplied.
+///
+/// The injectable half: a test asserts on the bytes with no terminal.
+pub fn print_styled_to(text: &str, sink: &Sink) {
+  sink.fragment(Stream::Out, text);
 }
 
 /// Render `cmd`'s long help with its `Commands:` section grouped into
@@ -45,22 +59,23 @@ pub fn print_styled(text: &str) {
 ///
 /// clap has no native concept of subcommand groups (only a single
 /// app-wide `subcommand_help_heading`), so this renders clap's own long
-/// help, keeps clap's own ANSI styling via
-/// [`clap::builder::StyledStr::ansi`], and splices group headings into
-/// the `Commands:` block by matching each line's leading command name
-/// against `groups`. `groups` is an ordered list of `(heading,
-/// command_names)`; a heading is inserted right before the first line
-/// whose leading token matches that group's first-listed command name.
+/// help and splices group headings into the `Commands:` block by matching
+/// each line's leading command name against `groups`. `groups` is an
+/// ordered list of `(heading, command_names)`; a heading is inserted right
+/// before the first line whose leading token matches that group's
+/// first-listed command name.
 ///
-/// The heading itself is styled with this module's own [`styles`]'s
-/// header style, so it can never visually drift from clap's native
-/// header styling (e.g. for `Usage:`, `Commands:`, `Options:`).
+/// Rendered plain rather than through [`clap::builder::StyledStr::ansi`]:
+/// output is monochrome for the duration of task 14.2, and rendering plain
+/// is what makes that true even for a `Command` that never got this
+/// module's [`styles`] applied to it. It also removes the escape-stripping
+/// the leading-token match used to need.
 #[must_use]
 pub fn grouped_help(
   cmd: &mut clap::Command,
   groups: &[(&str, &[&str])],
 ) -> String {
-  let rendered = cmd.render_long_help().ansi().to_string();
+  let rendered = cmd.render_long_help().to_string();
   splice_command_groups(&rendered, groups)
 }
 
@@ -84,28 +99,19 @@ fn splice_command_groups(help: &str, groups: &[(&str, &[&str])]) -> String {
     }
   }
 
-  let header_style = *styles().get_header();
-
   let mut body = String::new();
   for line in help[section_start..options_start].lines() {
-    // The base help was rendered with `.ansi()`, so command names carry
-    // their native bold styling (e.g. `\x1b[1malpha\x1b[0m`) - strip
-    // those codes before matching the leading token against `groups`,
-    // but keep styling it the original, still-styled `line` below.
-    let plain = strip_ansi(line);
-    if plain.trim().is_empty() {
+    // The base help is rendered plain, so the leading token is already
+    // the command name: there are no SGR codes around it to strip.
+    if line.trim().is_empty() {
       continue;
     }
-    let name = plain.split_whitespace().next().unwrap_or("");
+    let name = line.split_whitespace().next().unwrap_or("");
     if let Some(group) = heading_before.get(name) {
       if !body.is_empty() {
         body.push('\n');
       }
-      let _ = writeln!(
-        body,
-        "  {header_style}[{group}]{}",
-        header_style.render_reset()
-      );
+      let _ = writeln!(body, "  [{group}]");
     }
     body.push_str("  ");
     body.push_str(line);
@@ -119,50 +125,48 @@ fn splice_command_groups(help: &str, groups: &[(&str, &[&str])]) -> String {
   )
 }
 
-/// Strip ANSI CSI (`\x1b[...<letter>`) sequences from `s`, leaving any
-/// other characters untouched.
-///
-/// Used only to recover a line's plain leading token for group matching;
-/// the original, still-styled line is what actually gets written to the
-/// output.
-fn strip_ansi(s: &str) -> String {
-  let mut out = String::with_capacity(s.len());
-  let mut chars = s.chars().peekable();
-  while let Some(c) = chars.next() {
-    if c == '\u{1b}' && chars.peek() == Some(&'[') {
-      chars.next(); // consume '['
-      for c2 in chars.by_ref() {
-        if c2.is_ascii_alphabetic() {
-          break;
-        }
-      }
-    } else {
-      out.push(c);
-    }
-  }
-  out
-}
-
 #[cfg(test)]
 mod tests {
   use super::*;
 
+  /// 14.2's assertion, inverted from what it used to be: the styling
+  /// definition now decides nothing.
   #[test]
-  fn styles_header_is_bold() {
+  fn styles_are_plain() {
+    use clap::builder::styling::Style;
+
     let s = styles();
-    let header = s.get_header();
-    assert!(header.get_effects().contains(anstyle::Effects::BOLD));
+    // Compared against the empty style rather than probed effect by
+    // effect: "plain" is the whole of it, not an absence of three
+    // particular decisions.
+    assert_eq!(*s.get_header(), Style::new());
+    assert_eq!(*s.get_literal(), Style::new());
+    assert_eq!(*s.get_placeholder(), Style::new());
+    assert_eq!(*s.get_usage(), Style::new());
   }
 
   #[test]
-  fn styles_literal_is_bold_yellow() {
-    let s = styles();
-    let literal = s.get_literal();
-    assert!(literal.get_effects().contains(anstyle::Effects::BOLD));
-    assert_eq!(
-      literal.get_fg_color(),
-      Some(anstyle::Color::Ansi(anstyle::AnsiColor::Yellow))
+  fn grouped_help_carries_no_escape() {
+    let mut cmd = clap::Command::new("fakeapp")
+      .styles(styles())
+      .subcommand(clap::Command::new("alpha").about("First command"));
+    let groups: &[(&str, &[&str])] = &[("My Group", &["alpha"])];
+
+    let rendered = grouped_help(&mut cmd, groups);
+
+    assert!(
+      !rendered.contains('\u{1b}'),
+      "help went monochrome in 14.2, but an escape survived: {rendered:?}"
     );
+  }
+
+  #[test]
+  fn print_styled_writes_the_text_to_stdout_and_nothing_to_stderr() {
+    let sink = Sink::capture();
+    print_styled_to("grouped help\n", &sink);
+
+    assert_eq!(sink.captured(Stream::Out), "grouped help\n");
+    assert!(sink.captured(Stream::Err).is_empty());
   }
 
   #[test]
@@ -171,8 +175,7 @@ mod tests {
       .subcommand(clap::Command::new("alpha").about("First command"))
       .subcommand(clap::Command::new("beta").about("Second command"));
 
-    let groups: &[(&str, &[&str])] =
-      &[("My Group", &["alpha", "beta"])];
+    let groups: &[(&str, &[&str])] = &[("My Group", &["alpha", "beta"])];
 
     let rendered = grouped_help(&mut cmd, groups);
 

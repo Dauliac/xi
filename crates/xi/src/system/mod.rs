@@ -12,6 +12,7 @@ use xi_core::{
   args::DiffType,
   command::{Command, ElevationStrategy, find_real_nix_binary},
   installable::{CommandContext, resolve_toplevel},
+  prompt::Confirmation,
   update::update,
   util::get_hostname,
 };
@@ -151,15 +152,11 @@ impl SystemRebuildArgs {
       let _ = print_dix_diff(&PathBuf::from(SYSTEM_PROFILE), &target_profile);
     }
 
-    if self.common.ask && !self.common.dry && !matches!(variant, Build) {
-      let confirmation = inquire::Confirm::new("Apply the config?")
-        .with_default(false)
-        .prompt()?;
-
-      if !confirmation {
-        bail!("User rejected the new config");
-      }
-    }
+    let asked =
+      self.common.ask && !self.common.dry && !matches!(variant, Build);
+    Confirmation::new("Apply the config?")
+      .assume_yes_when(!asked)
+      .ask_or_refuse("User rejected the new config")?;
 
     if matches!(variant, Switch) {
       // Register: set the system-manager nix profile to the new build

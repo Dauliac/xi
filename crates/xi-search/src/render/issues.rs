@@ -1,22 +1,21 @@
-use yansi::{Color, Paint};
+use xi_core::sink::{Sink, Stream};
 
 use super::common;
-use crate::github::{Issue, IssueState};
+use crate::github::Issue;
 
-pub fn print(issues: &[Issue]) {
+pub fn print(issues: &[Issue], sink: &Sink) {
   for issue in issues {
-    println!(
-      "{} ({}) {}",
-      Paint::new(&issue.title).fg(Color::Blue),
-      colored_status(issue.state),
-      common::hyperlink(&format!("#{}", issue.number), &issue.url),
+    // Monochrome since task 14.2: the title used to be blue and the state
+    // blue-or-red. The state's own `as_str` is now the whole rendering,
+    // which also means the human and JSON surfaces cannot drift apart.
+    sink.line(
+      Stream::Out,
+      format_args!(
+        "{} ({}) {}",
+        issue.title,
+        issue.state.as_str(),
+        common::hyperlink(&format!("#{}", issue.number), &issue.url),
+      ),
     );
-  }
-}
-
-fn colored_status(state: IssueState) -> String {
-  match state {
-    IssueState::Open => format!("{}", Paint::new("open").fg(Color::Blue)),
-    IssueState::Closed => format!("{}", Paint::new("closed").fg(Color::Red)),
   }
 }

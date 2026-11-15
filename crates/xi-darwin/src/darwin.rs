@@ -18,6 +18,7 @@ use xi_core::{
     find_real_nix_binary,
   },
   installable::{CommandContext, Installable, resolve_toplevel},
+  prompt::Confirmation,
   update::update,
   util::get_hostname,
 };
@@ -218,15 +219,11 @@ impl DarwinRebuildArgs {
       let _ = print_dix_diff(&PathBuf::from(CURRENT_PROFILE), &target_profile);
     }
 
-    if self.common.ask && !self.common.dry && !matches!(variant, Build) {
-      let confirmation = inquire::Confirm::new("Apply the config?")
-        .with_default(false)
-        .prompt()?;
-
-      if !confirmation {
-        bail!("User rejected the new config");
-      }
-    }
+    let asked =
+      self.common.ask && !self.common.dry && !matches!(variant, Build);
+    Confirmation::new("Apply the config?")
+      .assume_yes_when(!asked)
+      .ask_or_refuse("User rejected the new config")?;
 
     if matches!(variant, Switch) {
       let set_profile = Command::new(find_real_nix_binary())
@@ -262,7 +259,9 @@ impl DarwinRebuildArgs {
         Command::run_elevated_batch(&[set_profile, activate])
           .wrap_err("Darwin activation failed")?;
       } else {
-        set_profile.run().wrap_err("Failed to set Darwin system profile")?;
+        set_profile
+          .run()
+          .wrap_err("Failed to set Darwin system profile")?;
         activate.run().wrap_err("Darwin activation failed")?;
       }
 

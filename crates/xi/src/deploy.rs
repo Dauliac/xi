@@ -277,9 +277,7 @@ fn resolve_host_is_fleet_member(
     .hosts
     .iter()
     .any(|host| host.name == hostname || host.ssh == hostname)
-    || discovered
-      .iter()
-      .any(|target| target.addr.name == hostname)
+    || discovered.iter().any(|target| target.addr.name == hostname)
 }
 
 /// Dispatch a local activation for `scope`: resolve the installable

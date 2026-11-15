@@ -464,7 +464,8 @@ pub fn write_state_file(
 #[cfg(unix)]
 fn is_ownership_denied(err: &io::Error) -> bool {
   const EPERM: i32 = 1;
-  err.kind() == io::ErrorKind::PermissionDenied || err.raw_os_error() == Some(EPERM)
+  err.kind() == io::ErrorKind::PermissionDenied
+    || err.raw_os_error() == Some(EPERM)
 }
 
 /// Best-effort: tighten `dir` to owner-only when this process owns it.

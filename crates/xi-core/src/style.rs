@@ -1,115 +1,154 @@
-//! Unified terminal styling — icons, colors, and formatted output.
+//! Status icons, and the compatibility shell left where the ink used to
+//! be.
 //!
-//! All user-visible formatting goes through this module to ensure
-//! consistent appearance across all xi crates.
+//! # What changed here, and why it looks half-demolished
+//!
+//! Task 14.2 strips every styling decision taken outside the UI
+//! definition: "output goes deliberately monochrome for the duration;
+//! `Plain` is the renderer specified first anyway, so this is the baseline
+//! it will be measured against, not a regression."
+//!
+//! This module was the workspace's second styling vocabulary, built out of
+//! raw SGR escapes rather than out of `yansi`. The inventory gate cannot
+//! see it - "a raw SGR escape typed into a format string" is on its own
+//! list of blind spots - which makes it exactly the kind of thing that
+//! survives a demolition measured only by a counter. So the ink is gone
+//! from here too:
+//!
+//! * [`color`]'s constants are now empty strings. The names stay because six
+//!   crates still pass them to [`colored`]; the escapes do not.
+//! * [`bold`], [`dim`] and [`colored`] return their input unchanged.
+//! * [`Icon::render`] returns the glyph and nothing else.
+//!
+//! They are kept as identity functions rather than deleted so that the
+//! six consuming crates keep compiling while their own owners remove the
+//! call sites. Nothing here decides anything any more; when the last call
+//! site is gone, so is the file.
+//!
+//! # What did not get demolished
+//!
+//! [`Icon`] itself. A status glyph is vocabulary, not styling, and task
+//! 14.5 gives it one governed home: every variant now resolves through
+//! [`crate::glyph`], so the character is chosen by the table rather than
+//! by whoever typed it. `xi-tokens` (task 4.4) is where the icon-to-ink
+//! pairing eventually lands, with the ink attached again on the far side
+//! of the capability cascade.
 
-/// ANSI color codes.
+use crate::glyph;
+
+/// Where the ANSI colour codes used to be.
+///
+/// Every constant is the empty string. The module is retained only so the
+/// sibling crates that still write `style::colored(text,
+/// style::color::GREEN)` keep compiling until their owners delete the call
+/// site; see this module's own documentation.
 pub mod color {
-  pub const RED: &str = "\x1b[31m";
-  pub const GREEN: &str = "\x1b[32m";
-  pub const YELLOW: &str = "\x1b[33m";
-  pub const BLUE: &str = "\x1b[34m";
-  pub const WHITE: &str = "\x1b[37m";
-  pub const BOLD: &str = "\x1b[1m";
-  pub const DIM: &str = "\x1b[2m";
-  pub const RESET: &str = "\x1b[0m";
+  /// Formerly red. Now nothing.
+  pub const RED: &str = "";
+  /// Formerly green. Now nothing.
+  pub const GREEN: &str = "";
+  /// Formerly yellow. Now nothing.
+  pub const YELLOW: &str = "";
+  /// Formerly blue. Now nothing.
+  pub const BLUE: &str = "";
+  /// Formerly white. Now nothing.
+  pub const WHITE: &str = "";
+  /// Formerly bold. Now nothing.
+  pub const BOLD: &str = "";
+  /// Formerly dim. Now nothing.
+  pub const DIM: &str = "";
+  /// Formerly a reset. Now nothing, because there is nothing to reset.
+  pub const RESET: &str = "";
 }
 
-/// Standard icons for consistent status display.
+/// Status icons: one meaning each, resolved from [`crate::glyph`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Icon {
-  /// ✓ — success, complete, trusted
+  /// The step finished as asked. See [`glyph::OUTCOME_OK`].
   Success,
-  /// ✗ — error, failure
+  /// The step did not finish. See [`glyph::OUTCOME_FAILED`].
   Error,
-  /// ⟳ — loading, in-progress, building
+  /// Work is still running. See [`glyph::OUTCOME_IN_FLIGHT`].
   Loading,
-  /// ▲ — warning, pending, attention
+  /// The operator has to look at this. See [`glyph::NEEDS_ATTENTION`].
   Warn,
-  /// ● — info, neutral status
+  /// A state with no verdict attached. See [`glyph::STATE_STATED`].
   Info,
-  /// + — added (diff)
+  /// Present here, absent there. See [`glyph::DELTA_ADDED`].
   Added,
-  /// - — removed (diff)
+  /// Absent here, present there. See [`glyph::DELTA_REMOVED`].
   Removed,
-  /// ~ — changed (diff)
+  /// Present on both sides, and different. See [`glyph::DELTA_CHANGED`].
   Changed,
 }
 
 impl Icon {
-  /// The icon character.
+  /// The glyph this icon means, out of the one table.
+  ///
+  /// No character is typed here. `crates/xi-core/tests/bdd_glyph_table.rs`
+  /// is what stops one from being.
   #[must_use]
   pub const fn glyph(self) -> &'static str {
     match self {
-      Self::Success => "✓",
-      Self::Error => "✗",
-      Self::Loading => "⟳",
-      Self::Warn => "▲",
-      Self::Info => "●",
-      Self::Added => "+",
-      Self::Removed => "-",
-      Self::Changed => "~",
+      Self::Success => glyph::OUTCOME_OK,
+      Self::Error => glyph::OUTCOME_FAILED,
+      Self::Loading => glyph::OUTCOME_IN_FLIGHT,
+      Self::Warn => glyph::NEEDS_ATTENTION,
+      Self::Info => glyph::STATE_STATED,
+      Self::Added => glyph::DELTA_ADDED,
+      Self::Removed => glyph::DELTA_REMOVED,
+      Self::Changed => glyph::DELTA_CHANGED,
     }
   }
 
-  /// The ANSI color for this icon.
+  /// Formerly this icon's ANSI colour. Now the empty string.
+  ///
+  /// Retained for the call sites in other crates that still ask; see this
+  /// module's own documentation.
   #[must_use]
   pub const fn color(self) -> &'static str {
-    match self {
-      Self::Success | Self::Added => color::GREEN,
-      Self::Error | Self::Removed => color::RED,
-      Self::Loading => color::BLUE,
-      Self::Warn | Self::Changed => color::YELLOW,
-      Self::Info => color::WHITE,
-    }
+    ""
   }
 
-  /// Render the icon with its color: e.g. `"\x1b[32m✓\x1b[0m"`.
+  /// The icon, monochrome: just [`Icon::glyph`].
   #[must_use]
   pub fn render(self) -> String {
-    format!("{}{}{}", self.color(), self.glyph(), color::RESET)
+    self.glyph().to_owned()
   }
 
-  /// Render the icon with color and a bracketed label:
-  /// e.g. `"\x1b[32m✓ [xi]\x1b[0m"`.
+  /// The icon followed by a bracketed label: `"✓ [xi]"`.
   #[must_use]
   pub fn render_with_label(self, label: &str) -> String {
-    format!(
-      "{}{} [{}]{}",
-      self.color(),
-      self.glyph(),
-      label,
-      color::RESET
-    )
+    format!("{} [{label}]", self.glyph())
   }
 }
 
-/// Wrap text in bold: `"\x1b[1m{text}\x1b[0m"`.
+/// Formerly bold. Now `text`, unchanged.
 #[must_use]
 pub fn bold(text: &str) -> String {
-  format!("{}{text}{}", color::BOLD, color::RESET)
+  text.to_owned()
 }
 
-/// Wrap text in dim: `"\x1b[2m{text}\x1b[0m"`.
+/// Formerly dim. Now `text`, unchanged.
 #[must_use]
 pub fn dim(text: &str) -> String {
-  format!("{}{text}{}", color::DIM, color::RESET)
+  text.to_owned()
 }
 
-/// Wrap text in a specific color.
+/// Formerly `text` in `ansi_color`. Now `text`, unchanged; the colour
+/// argument is ignored.
 #[must_use]
-pub fn colored(text: &str, ansi_color: &str) -> String {
-  format!("{ansi_color}{text}{}", color::RESET)
+pub fn colored(text: &str, _ansi_color: &str) -> String {
+  text.to_owned()
 }
 
-/// Format a status line: `"  {icon} {message}"`.
+/// Format a status line: `"{icon} {message}"`.
 #[must_use]
 pub fn status_line(icon: Icon, message: &str) -> String {
   format!("{} {message}", icon.render())
 }
 
-/// Format a labeled status line with prefix:
-/// `"  {icon} [{label}] {message}"`.
+/// Format a labelled status line: `"{icon} [{label}] {message}"`.
 #[must_use]
 pub fn labeled_status(icon: Icon, label: &str, message: &str) -> String {
   format!("{} {message}", icon.render_with_label(label))
@@ -120,42 +159,54 @@ mod tests {
   use super::*;
 
   #[test]
-  fn icon_glyph() {
-    assert_eq!(Icon::Success.glyph(), "✓");
-    assert_eq!(Icon::Error.glyph(), "✗");
-    assert_eq!(Icon::Loading.glyph(), "⟳");
-    assert_eq!(Icon::Warn.glyph(), "▲");
-    assert_eq!(Icon::Info.glyph(), "●");
+  fn every_icon_resolves_through_the_glyph_table() {
+    const ICONS: &[Icon] = &[
+      Icon::Success,
+      Icon::Error,
+      Icon::Loading,
+      Icon::Warn,
+      Icon::Info,
+      Icon::Added,
+      Icon::Removed,
+      Icon::Changed,
+    ];
+    for icon in ICONS {
+      assert!(
+        glyph::row_for_text(icon.glyph()).is_some(),
+        "{icon:?} prints a glyph with no row in glyph::TABLE"
+      );
+    }
   }
 
   #[test]
-  fn icon_render_contains_glyph_and_reset() {
-    let rendered = Icon::Success.render();
-    assert!(rendered.contains("✓"));
-    assert!(rendered.contains(color::RESET));
-    assert!(rendered.starts_with(color::GREEN));
+  fn render_carries_no_escape() {
+    for rendered in [
+      Icon::Success.render(),
+      Icon::Error.render_with_label("cache"),
+      bold("hello"),
+      dim("path"),
+      colored("text", color::GREEN),
+      status_line(Icon::Warn, "look here"),
+      labeled_status(Icon::Info, "sources", "stated"),
+    ] {
+      assert!(
+        !rendered.contains('\u{1b}'),
+        "output went monochrome in 14.2; {rendered:?} still carries an escape"
+      );
+    }
   }
 
   #[test]
-  fn icon_render_with_label() {
+  fn the_identity_wrappers_are_the_identity() {
+    assert_eq!(bold("hello"), "hello");
+    assert_eq!(dim("path"), "path");
+    assert_eq!(colored("text", color::RED), "text");
+  }
+
+  #[test]
+  fn a_labelled_icon_keeps_its_label() {
     let rendered = Icon::Error.render_with_label("cache");
-    assert!(rendered.contains("✗"));
     assert!(rendered.contains("[cache]"));
-    assert!(rendered.starts_with(color::RED));
-  }
-
-  #[test]
-  fn bold_wraps_text() {
-    let s = bold("hello");
-    assert!(s.starts_with(color::BOLD));
-    assert!(s.contains("hello"));
-    assert!(s.ends_with(color::RESET));
-  }
-
-  #[test]
-  fn dim_wraps_text() {
-    let s = dim("path");
-    assert!(s.starts_with(color::DIM));
-    assert!(s.contains("path"));
+    assert!(rendered.starts_with(Icon::Error.glyph()));
   }
 }

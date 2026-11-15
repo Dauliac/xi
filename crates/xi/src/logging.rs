@@ -73,6 +73,19 @@ where
   }
 }
 
+/// xi's error reporter, re-exported from the crate that defines it.
+///
+/// The reporter itself lives in [`xi_core::failure`], because `xi` is not
+/// the only binary this workspace ships: `xi-sources-daemon` is a systemd
+/// unit, and a reporter defined in one binary is a reporter the other
+/// cannot install. Re-exported rather than re-declared so that the name
+/// `logging::FailureReport` keeps meaning what it meant, and so that there
+/// is exactly one type to assert against.
+///
+/// See that module for why the reporter is *replaced* rather than
+/// configured, and for what the replacement gives up.
+pub use xi_core::failure::FailureReport;
+
 /// Configure error reporting and tracing output.
 ///
 /// # Errors
@@ -82,13 +95,15 @@ where
 pub fn setup_logging(
   verbosity: clap_verbosity_flag::Verbosity<InfoLevel>,
 ) -> Result<()> {
-  color_eyre::config::HookBuilder::default()
-    .display_location_section(true)
-    .panic_section(
-      "Please report the bug at https://github.com/Dauliac/xi/issues",
-    )
-    .display_env_section(false)
-    .install()?;
+  // SC-ODS-015: a handled failure must never print a path into xi's own
+  // crates. That footer is for xi's developers, not its operators: it
+  // displaces the location the operator can act on. See
+  // `xi_core::failure` for why the reporter is replaced rather than
+  // configured, and why it is installed from there rather than here.
+  //
+  // This is the whole installation. It takes no formatting argument, and
+  // the handler it installs has no field that could hold one.
+  xi_core::failure::install()?;
 
   let fallback_level =
     verbosity.log_level().map_or(LevelFilter::WARN, |level| {

@@ -8,7 +8,6 @@ use clap::{Arg, ArgAction, Args, FromArgMatches, error::ErrorKind};
 use clap_complete::engine::ArgValueCompleter;
 use color_eyre::eyre::{Result, bail};
 use tracing::{debug, info};
-use yansi::{Color, Paint};
 
 // Reference: https://nix.dev/manual/nix/2.18/command-ref/new-cli/nix
 
@@ -240,12 +239,12 @@ Nix accepts various kinds of installables:
             env::var("XI_HOME_FLAKE").unwrap_or_default(),
             env::var("XI_DARWIN_FLAKE").unwrap_or_default(),
             env::var("XI_SYSTEM_FLAKE").unwrap_or_default(),
-            Paint::new("-f").fg(Color::Yellow),
-            Paint::new("--file").fg(Color::Yellow),
+            "-f",
+            "--file",
             env::var("XI_FILE").unwrap_or_default(),
             env::var("XI_ATTRP").unwrap_or_default(),
-            Paint::new("-e").fg(Color::Yellow),
-            Paint::new("--expr").fg(Color::Yellow),
+            "-e",
+            "--expr",
           )),
       )
   }

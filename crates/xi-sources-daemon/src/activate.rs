@@ -127,19 +127,35 @@ impl SwitchVerb {
   pub const fn deploy_args(self) -> &'static [&'static str] {
     match self {
       Self::Nixos => {
-        &["deploy", "--local", "--scope", "system", "--mechanism", "nixos"]
+        &[
+          "deploy",
+          "--local",
+          "--scope",
+          "system",
+          "--mechanism",
+          "nixos",
+        ]
       },
-      Self::Darwin => &[
-        "deploy", "--local", "--scope", "system", "--mechanism", "darwin",
-      ],
-      Self::System => &[
-        "deploy",
-        "--local",
-        "--scope",
-        "system",
-        "--mechanism",
-        "system-manager",
-      ],
+      Self::Darwin => {
+        &[
+          "deploy",
+          "--local",
+          "--scope",
+          "system",
+          "--mechanism",
+          "darwin",
+        ]
+      },
+      Self::System => {
+        &[
+          "deploy",
+          "--local",
+          "--scope",
+          "system",
+          "--mechanism",
+          "system-manager",
+        ]
+      },
       Self::Home => &["deploy", "--local", "--scope", "user"],
     }
   }

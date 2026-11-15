@@ -8,14 +8,11 @@ rust-version.workspace = true
 publish                = true
 
 [dependencies]
-anstream.workspace      = true
-anstyle.workspace       = true
 chrono                  = { features = [ "serde" ], workspace = true }
 clap.workspace          = true
 clap_complete.workspace = true
 color-eyre.workspace    = true
 humantime.workspace     = true
-indicatif.workspace     = true
 inquire.workspace       = true
 nix.workspace           = true
 nix-command.workspace   = true
@@ -34,7 +31,6 @@ thiserror.workspace     = true
 toml_edit.workspace     = true
 tracing.workspace       = true
 which.workspace         = true
-yansi.workspace         = true
 
 [dev-dependencies]
 proptest.workspace    = true

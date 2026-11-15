@@ -7,7 +7,10 @@
 use color_eyre::{Result, eyre::bail};
 use nix_command::{CommandKind, NixCommand};
 use tracing::{debug, info};
-use yansi::{Color, Paint};
+use xi_core::{
+  glyph,
+  sink::{Sink, Stream},
+};
 
 use super::DeployBackend;
 use crate::{
@@ -49,7 +52,12 @@ impl DeployBackend for DeployRsBackend {
     Ok(config.into_targets())
   }
 
-  fn deploy(&self, flake_ref: &str, args: &DeployArgs) -> Result<()> {
+  fn deploy(
+    &self,
+    flake_ref: &str,
+    args: &DeployArgs,
+    sink: &Sink,
+  ) -> Result<()> {
     let all_targets = self.discover_targets(flake_ref)?;
 
     if all_targets.is_empty() {
@@ -79,45 +87,45 @@ impl DeployBackend for DeployRsBackend {
       filtered
     };
 
-    println!();
-    println!(
-      "  {} {} node(s) via {}",
-      Paint::new("Deploying").bold(),
-      targets.len(),
-      Paint::new("deploy-rs").fg(Color::Cyan),
+    sink.blank(Stream::Out);
+    sink.line(
+      Stream::Out,
+      format_args!("  Deploying {} node(s) via deploy-rs", targets.len()),
     );
-    println!();
+    sink.blank(Stream::Out);
 
     // Print deployment plan
     for target in &targets {
       let profiles: Vec<&str> =
         target.profiles.iter().map(|p| p.name.as_str()).collect();
-      println!(
-        "    {} → {} ({})",
-        Paint::new(&target.name).bold(),
-        Paint::new(&target.hostname).fg(Color::Blue),
-        profiles.join(", "),
+      sink.line(
+        Stream::Out,
+        format_args!(
+          "    {} {} {} ({})",
+          target.name,
+          glyph::TRANSITION,
+          target.hostname,
+          profiles.join(", "),
+        ),
       );
     }
-    println!();
+    sink.blank(Stream::Out);
 
     if args.dry {
-      println!("  {}", Paint::new("Dry run — nothing deployed").dim());
+      sink.line(
+        Stream::Out,
+        format_args!("  Dry run {} nothing deployed", glyph::ASIDE),
+      );
       return Ok(());
     }
 
     // Deploy each target sequentially
     for target in &targets {
-      deploy_target(flake_ref, target, args)?;
+      deploy_target(flake_ref, target, args, sink)?;
     }
 
-    println!(
-      "  {}",
-      Paint::new("All nodes deployed successfully")
-        .fg(Color::Green)
-        .bold()
-    );
-    println!();
+    sink.line(Stream::Out, "  All nodes deployed successfully");
+    sink.blank(Stream::Out);
 
     Ok(())
   }
@@ -155,11 +163,12 @@ fn deploy_target(
   flake_ref: &str,
   target: &DeployTarget,
   args: &DeployArgs,
+  sink: &Sink,
 ) -> Result<()> {
   info!("Deploying to {} ({})", target.name, target.hostname);
 
   for profile in &target.profiles {
-    deploy_profile(flake_ref, target, profile, args)?;
+    deploy_profile(flake_ref, target, profile, args, sink)?;
   }
 
   Ok(())
@@ -171,6 +180,7 @@ fn deploy_profile(
   target: &DeployTarget,
   profile: &crate::target::DeployProfile,
   args: &DeployArgs,
+  sink: &Sink,
 ) -> Result<()> {
   let profile_display = format!("{}.{}", target.name, profile.name);
   info!("Building profile {profile_display}");
@@ -254,11 +264,7 @@ fn deploy_profile(
     bail!("Activation failed for {profile_display}");
   }
 
-  println!(
-    "    {} {}",
-    Paint::new(&profile_display).bold(),
-    Paint::new("ok").fg(Color::Green),
-  );
+  sink.line(Stream::Out, format_args!("    {profile_display} ok"));
 
   Ok(())
 }

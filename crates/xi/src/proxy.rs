@@ -8,6 +8,7 @@ use std::process::Stdio;
 
 use color_eyre::Result;
 use tracing::{debug, info};
+use xi_core::glyph::TRANSITION;
 
 /// Raw arguments captured from `xi nix <args...>`.
 #[derive(Debug, clap::Args)]
@@ -64,37 +65,42 @@ impl NixProxyArgs {
 
     let route = analyze_args(&self.args);
 
+    // Every arm below says "the left-hand side became the right-hand
+    // side", which is `glyph::TRANSITION`'s meaning and the reason the
+    // character is named rather than typed (task 14.5). These are
+    // `tracing` events rather than stream writes, so the gate's glyph
+    // class counts them while its stream class does not.
     match route {
       Route::Build { args } => {
-        info!("nix build → xi build");
+        info!("nix build {TRANSITION} xi build");
         run_xi_command("build", &args)
       },
       Route::Check { args } => {
-        info!("nix flake check → xi check");
+        info!("nix flake check {TRANSITION} xi check");
         run_xi_command("check", &args)
       },
       Route::Fmt { args } => {
-        info!("nix fmt → xi fmt");
+        info!("nix fmt {TRANSITION} xi fmt");
         run_xi_command("fmt", &args)
       },
       Route::Show { args } => {
-        info!("nix flake show → xi show");
+        info!("nix flake show {TRANSITION} xi show");
         run_xi_command("show", &args)
       },
       Route::Develop { args } => {
-        info!("nix develop → xi develop");
+        info!("nix develop {TRANSITION} xi develop");
         run_xi_command("develop", &args)
       },
       Route::Run { args } => {
-        info!("nix run → xi run");
+        info!("nix run {TRANSITION} xi run");
         run_xi_command("run", &args)
       },
       Route::Init { args } => {
-        info!("nix flake init → xi init");
+        info!("nix flake init {TRANSITION} xi init");
         run_xi_command("init", &args)
       },
       Route::Update { args } => {
-        info!("nix flake update → xi update");
+        info!("nix flake update {TRANSITION} xi update");
         run_xi_command("update", &args)
       },
       Route::Passthrough { args } => {

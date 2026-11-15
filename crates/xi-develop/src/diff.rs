@@ -1,4 +1,31 @@
+//! The package delta between two devshell evaluations, and the two ways
+//! it gets shown.
+//!
+//! # Section 14 in this file
+//!
+//! [`PackageDiff::print_full`] was the crate's only `yansi` consumer: it
+//! painted its three delta markers green, yellow and red. Task 14.2
+//! removed the ink, and the markers that were left behind as bare `"+"`,
+//! `"~"` and `"-"` literals were exactly the per-call-site vocabulary task
+//! 14.5 exists to end, so they now resolve out of [`xi_core::glyph`] like
+//! every other character this crate prints. A delta marker chosen at a
+//! call site is the same defect as an ink chosen at a call site, whichever
+//! code point it lands on.
+//!
+//! The two renderings stay separate on purpose and are not worth merging
+//! here: [`PackageDiff::to_notification_raw`] returns a string the daemon
+//! sends over a socket for a *consumer* to print, while
+//! [`PackageDiff::print_full`] writes to this process's stderr through the
+//! sink it is handed. They differ in column width and in how many entries
+//! they elide, and reconciling that is a rendering decision for `xi-ui`,
+//! not for a diff.
+
 use std::{collections::HashMap, time::Duration};
+
+use xi_core::{
+  glyph,
+  sink::{Sink, Stream},
+};
 
 use crate::store_path::PackageInfo;
 
@@ -94,9 +121,10 @@ impl PackageDiff {
       let old_v = old.version.as_deref().unwrap_or("?");
       let new_v = new.version.as_deref().unwrap_or("?");
       lines.push(format!(
-        "  {} {:<24} {old_v} → {new_v}",
+        "  {} {:<24} {old_v} {} {new_v}",
         xi_core::style::Icon::Changed.render(),
-        new.name
+        new.name,
+        glyph::TRANSITION,
       ));
       count += 1;
     }
@@ -118,35 +146,62 @@ impl PackageDiff {
     lines.join("\n")
   }
 
-  /// Format for sync entry (full `dix`-style with yansi).
-  pub fn print_full(&self) {
-    use yansi::Paint;
-
+  /// Write the full `dix`-style delta to `sink`'s stderr.
+  ///
+  /// Monochrome since task 14.2: the three markers used to be painted
+  /// green, yellow and red, and they are now distinguished only by which
+  /// glyph row they come from. That is the whole point of keeping the
+  /// delta markers in [`xi_core::glyph`] even though all three are ASCII:
+  /// when the ink comes back on the far side of the capability cascade, it
+  /// attaches to the row rather than to this call site.
+  ///
+  /// Stderr, because a devshell delta is a statement about the run.
+  /// Something downstream is reading stdout (`xi develop prompt` emits
+  /// shell code there), so this must not land on it.
+  pub fn print_full(&self, sink: &Sink) {
     if self.is_empty() {
       return;
     }
 
     let total = self.added.len() + self.removed.len() + self.updated.len();
-    crate::ui::info(format!("devshell changed ({total} packages)"));
+    crate::ui::info(sink, format!("devshell changed ({total} packages)"));
 
     for pkg in &self.added {
       let ver = pkg.version.as_deref().unwrap_or("");
-      eprintln!("         {} {:<28} {ver}", Paint::green("+"), pkg.name);
+      sink.line(
+        Stream::Err,
+        format_args!(
+          "         {} {:<28} {ver}",
+          glyph::DELTA_ADDED,
+          pkg.name
+        ),
+      );
     }
 
     for (old, new) in &self.updated {
       let old_v = old.version.as_deref().unwrap_or("?");
       let new_v = new.version.as_deref().unwrap_or("?");
-      eprintln!(
-        "         {} {:<28} {old_v} → {new_v}",
-        Paint::yellow("~"),
-        new.name
+      sink.line(
+        Stream::Err,
+        format_args!(
+          "         {} {:<28} {old_v} {} {new_v}",
+          glyph::DELTA_CHANGED,
+          new.name,
+          glyph::TRANSITION,
+        ),
       );
     }
 
     for pkg in &self.removed {
       let ver = pkg.version.as_deref().unwrap_or("");
-      eprintln!("         {} {:<28} {ver}", Paint::red("-"), pkg.name);
+      sink.line(
+        Stream::Err,
+        format_args!(
+          "         {} {:<28} {ver}",
+          glyph::DELTA_REMOVED,
+          pkg.name
+        ),
+      );
     }
   }
 }
@@ -201,6 +256,58 @@ mod tests {
     assert_eq!(diff.updated.len(), 1);
     assert_eq!(diff.updated[0].0.version.as_deref(), Some("1.94.0"));
     assert_eq!(diff.updated[0].1.version.as_deref(), Some("1.95.0"));
+  }
+
+  #[test]
+  fn print_full_writes_table_governed_markers_to_stderr() {
+    let old = vec![pkg("cargo", "1.94.0"), pkg("gcc", "13.3")];
+    let new = vec![pkg("cargo", "1.95.0"), pkg("python", "3.12")];
+    let diff = PackageDiff::compute(&old, &new);
+
+    let sink = Sink::capture();
+    diff.print_full(&sink);
+    let written = sink.captured(Stream::Err);
+
+    // The three delta markers, each resolved from the one table.
+    assert!(written.contains(&format!("{} python", glyph::DELTA_ADDED)));
+    assert!(written.contains(&format!("{} cargo", glyph::DELTA_CHANGED)));
+    assert!(written.contains(&format!("{} gcc", glyph::DELTA_REMOVED)));
+    // And the transition between the two versions.
+    assert!(written.contains(&format!("1.94.0 {} 1.95.0", glyph::TRANSITION)));
+
+    assert!(
+      sink.captured(Stream::Out).is_empty(),
+      "a devshell delta is a statement about the run; `xi develop prompt` is \
+       what owns stdout"
+    );
+  }
+
+  #[test]
+  fn print_full_is_monochrome() {
+    let old = vec![pkg("cargo", "1.94.0")];
+    let new = vec![pkg("cargo", "1.95.0")];
+    let diff = PackageDiff::compute(&old, &new);
+
+    let sink = Sink::capture();
+    diff.print_full(&sink);
+
+    assert!(
+      !sink.captured(Stream::Err).contains('\u{1b}'),
+      "task 14.2 removed the green/yellow/red ink from these markers; an \
+       escape here means it came back"
+    );
+  }
+
+  #[test]
+  fn an_empty_diff_writes_nothing_at_all() {
+    let pkgs = vec![pkg("cargo", "1.95.0")];
+    let diff = PackageDiff::compute(&pkgs, &pkgs);
+
+    let sink = Sink::capture();
+    diff.print_full(&sink);
+
+    assert!(sink.captured(Stream::Err).is_empty());
+    assert!(sink.captured(Stream::Out).is_empty());
   }
 
   #[test]

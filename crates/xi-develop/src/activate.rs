@@ -1,4 +1,5 @@
 use color_eyre::Result;
+use xi_core::sink::{Sink, Stream};
 
 use crate::shell::ShellType;
 
@@ -12,14 +13,20 @@ use crate::shell::ShellType;
 /// # Errors
 ///
 /// Returns an error if the shell type is not recognized.
-pub fn generate_activation_script(shell_str: &str) -> Result<()> {
+pub fn generate_activation_script(
+  shell_str: &str,
+  sink: &Sink,
+) -> Result<()> {
   let shell = ShellType::parse(shell_str)?;
   let script = match shell {
     ShellType::Bash => BASH_ACTIVATION,
     ShellType::Zsh => ZSH_ACTIVATION,
     ShellType::Fish => FISH_ACTIVATION,
   };
-  print!("{script}");
+  // `fragment`, not `line`: every script constant already ends with a
+  // newline, and `eval "$(xi develop activate zsh)"` is what consumes
+  // this, so stdout carries nothing but the script.
+  sink.fragment(Stream::Out, script);
   Ok(())
 }
 

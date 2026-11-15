@@ -4,6 +4,7 @@ use color_eyre::{Result, eyre::bail};
 use nix_command::{CommandKind, NixCommand};
 use subprocess::{Exec, Redirection};
 use tracing::debug;
+use xi_core::sink::Sink;
 
 use crate::{
   args::DevelopArgs,
@@ -25,16 +26,16 @@ use crate::{
 /// # Errors
 ///
 /// Returns an error if the build or shell entry fails.
-pub fn enter(args: &DevelopArgs) -> Result<()> {
+pub fn enter(args: &DevelopArgs, sink: &Sink) -> Result<()> {
   let flake_ref = args.flake.as_deref().unwrap_or(".");
   let target = args.target.as_deref().unwrap_or("default");
   let installable = format_installable(flake_ref, target);
 
-  ensure_flake_locked(flake_ref)?;
+  ensure_flake_locked(flake_ref, sink)?;
 
   // Build with nom (shows build tree)
   if !args.no_nom {
-    ui::loading(format!("building devshell \"{installable}\""));
+    ui::loading(sink, format!("building devshell \"{installable}\""));
     let build_cmd = NixCommand::new(CommandKind::Build)
       .print_build_logs(false)
       .arg(&installable);
@@ -51,7 +52,7 @@ pub fn enter(args: &DevelopArgs) -> Result<()> {
   }
 
   // Eval and show diff, write env files
-  let eval_result = eval_and_update(flake_ref, target);
+  let eval_result = eval_and_update(flake_ref, target, sink);
   if eval_result.is_err() {
     xi_core::suggest::print_suggestions_on_failure(
       flake_ref,
@@ -71,7 +72,7 @@ pub fn enter(args: &DevelopArgs) -> Result<()> {
 
   // Apply nix env vars to the current process, then exec user's shell.
   // The shell inherits all env vars including the prepended PATH.
-  ui::success("entering devshell");
+  ui::success(sink, "entering devshell");
   exec_with_env(&dev_env, shell_type)?;
 
   Ok(())
@@ -164,6 +165,7 @@ fn run_command_in_env(
 fn eval_and_update(
   flake_ref: &str,
   target: &str,
+  sink: &Sink,
 ) -> Result<(env_file::DevEnv, std::path::PathBuf)> {
   let Ok(fid) = dirs::flake_id_from_ref(flake_ref) else {
     let dev_env = eval_devshell(flake_ref, target, None)?;
@@ -183,7 +185,7 @@ fn eval_and_update(
 
   let diff = PackageDiff::compute(&old_packages, &new_env.packages);
   if !diff.is_empty() {
-    diff.print_full();
+    diff.print_full(sink);
   }
 
   meta::save(&state_dir, &meta::DevShellMeta {
@@ -259,7 +261,7 @@ fn current_nix_system() -> String {
   format!("{arch}-{os}")
 }
 
-fn ensure_flake_locked(flake_ref: &str) -> Result<()> {
+fn ensure_flake_locked(flake_ref: &str, sink: &Sink) -> Result<()> {
   let dir = std::path::Path::new(flake_ref);
   let lock_path = dir.join("flake.lock");
   let flake_path = dir.join("flake.nix");
@@ -268,10 +270,13 @@ fn ensure_flake_locked(flake_ref: &str) -> Result<()> {
     return Ok(());
   }
 
-  ui::loading(format!(
-    "flake.lock not found in {}, running nix flake lock",
-    dir.display()
-  ));
+  ui::loading(
+    sink,
+    format!(
+      "flake.lock not found in {}, running nix flake lock",
+      dir.display()
+    ),
+  );
 
   let cmd = NixCommand::new(CommandKind::Flake)
     .arg("lock")

@@ -11,6 +11,7 @@ use std::{
 
 use color_eyre::Result;
 use tracing::debug;
+use xi_core::sink::{Sink, Stream};
 
 use super::client;
 use crate::dirs;
@@ -114,17 +115,17 @@ fn start(flake_root: &Path, flake_id: &str) -> Result<()> {
 ///
 /// # Errors
 /// Returns an error if shutdown fails.
-pub fn stop(flake_root: &Path) -> Result<()> {
+pub fn stop(flake_root: &Path, sink: &Sink) -> Result<()> {
   let fid = dirs::flake_id(&fs::canonicalize(flake_root)?);
   let socket_path = dirs::daemon_socket_path(&fid);
 
   if client::is_alive(&socket_path) {
-    eprintln!(
-      "{}",
+    sink.line(
+      Stream::Err,
       crate::daemon::protocol::Notification::info(
         "devshell daemon stopping..."
       )
-      .render()
+      .render(),
     );
     client::shutdown(&socket_path)?;
     // Wait for socket to disappear
@@ -138,10 +139,10 @@ pub fn stop(flake_root: &Path) -> Result<()> {
 
   // Force cleanup
   cleanup_stale(&fid);
-  eprintln!(
-    "{}",
+  sink.line(
+    Stream::Err,
     crate::daemon::protocol::Notification::success("devshell daemon stopped")
-      .render()
+      .render(),
   );
   Ok(())
 }

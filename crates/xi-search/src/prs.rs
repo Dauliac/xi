@@ -2,6 +2,7 @@ use std::time::Instant;
 
 use color_eyre::Result;
 use serde::Serialize;
+use xi_core::sink::{Sink, Stream};
 
 use crate::{
   args,
@@ -17,47 +18,32 @@ use crate::{
     parse_direct_pr_number,
   },
   render,
-  terminal::SearchProgress,
 };
 
 const DEFAULT_DAYS: u32 = 15;
 
-pub fn run(json: bool, args: &args::PrsArgs) -> Result<()> {
+pub fn run(json: bool, args: &args::PrsArgs, sink: &Sink) -> Result<()> {
   let query = args.query.join(" ");
   let direct_pr_number = parse_direct_pr_number(&query);
   let days = args.days.value.unwrap_or(DEFAULT_DAYS);
-  let token = github::auth::token()?;
+  let token = github::auth::token(sink)?;
   let client = GitHubClient::new(token)?;
   let then = Instant::now();
 
-  let progress = SearchProgress::start(
-    json,
-    direct_pr_number.map_or_else(
-      || format!("Searching NixOS/nixpkgs PRs for {query}..."),
-      |number| format!("Fetching NixOS/nixpkgs PR #{number}..."),
-    ),
-  );
-
+  // Task 14.3 deleted the `indicatif` spinner that used to cover these
+  // calls. It had no measured denominator, so it is removed rather than
+  // ported.
   let prs = if let Some(number) = direct_pr_number {
     client.pull_request(number)?.into_iter().collect::<Vec<_>>()
   } else {
     client.search_prs(&query, days)?
   };
 
-  if prs.iter().any(|pr| {
-    matches!(pr.state, PullRequestState::Merged)
-      && pr.merge_commit_sha.is_some()
-  }) {
-    progress.set_message("Checking branch reachability...");
-  }
-
   let plans = prs
     .iter()
     .map(|pr| BranchPlan::from_base_branch(&pr.base_branch))
     .collect::<Vec<_>>();
   let reachability_by_pr = probe_reachability_by_pr(&client, &prs, &plans);
-
-  progress.finish();
 
   if json {
     return print_json(
@@ -67,23 +53,32 @@ pub fn run(json: bool, args: &args::PrsArgs) -> Result<()> {
       then.elapsed().as_millis(),
       &prs,
       &reachability_by_pr,
+      sink,
     );
   }
 
   if let Some(number) = direct_pr_number {
     if args.days.value.is_some() {
-      eprintln!("Ignoring --days for direct PR lookup.");
+      // A note about the invocation rather than its answer, so it stays
+      // on stderr where it already was.
+      sink.line(Stream::Err, "Ignoring --days for direct PR lookup.");
     }
     if prs.is_empty() {
-      println!("No NixOS/nixpkgs PR found for #{number}.");
+      sink.line(
+        Stream::Out,
+        format_args!("No NixOS/nixpkgs PR found for #{number}."),
+      );
       return Ok(());
     }
   } else if prs.is_empty() {
-    println!("No PRs found for '{query}' in the last {days} days.");
+    sink.line(
+      Stream::Out,
+      format_args!("No PRs found for '{query}' in the last {days} days."),
+    );
     return Ok(());
   }
 
-  render::prs::print(&prs, &plans, &reachability_by_pr);
+  render::prs::print(&prs, &plans, &reachability_by_pr, sink);
   Ok(())
 }
 
@@ -154,6 +149,7 @@ fn print_json(
   elapsed_ms: u128,
   prs: &[PullRequest],
   reachability_by_pr: &[Vec<BranchReachability>],
+  sink: &Sink,
 ) -> Result<()> {
   let results = prs
     .iter()
@@ -196,7 +192,7 @@ fn print_json(
     results,
   };
 
-  println!("{}", serde_json::to_string_pretty(&output)?);
+  sink.line(Stream::Out, serde_json::to_string_pretty(&output)?);
   Ok(())
 }
 

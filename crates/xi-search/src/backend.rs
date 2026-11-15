@@ -7,6 +7,7 @@ use color_eyre::{
 use elasticsearch_dsl::{Search, SearchResponse};
 use serde::de::DeserializeOwned;
 use tracing::{debug, trace};
+use xi_core::sink::{Sink, Stream};
 
 const XI_VERSION: &str = env!("CARGO_PKG_VERSION");
 const BACKEND_VERSION: &str = include_str!("../BACKEND_VERSION");
@@ -22,6 +23,7 @@ pub fn search_documents<T>(
   query: &Search,
   channel: &str,
   contexts: SearchContexts,
+  sink: &Sink,
 ) -> Result<(Vec<T>, Duration)>
 where
   T: DeserializeOwned,
@@ -50,11 +52,16 @@ where
   trace!(?response);
 
   if !response.status().is_success() {
-    eprintln!(
-      "Error: search.nixos.org returned HTTP {} for channel '{channel}'. This \
-       usually means the channel does not exist, is not indexed, or the \
-       request was malformed.",
-      response.status(),
+    // A diagnostic about the run, so it stays on stderr exactly where it
+    // already was: stdout is whatever the invocation was asked for.
+    sink.line(
+      Stream::Err,
+      format_args!(
+        "Error: search.nixos.org returned HTTP {} for channel '{channel}'. \
+         This usually means the channel does not exist, is not indexed, or \
+         the request was malformed.",
+        response.status(),
+      ),
     );
     bail!(
       "search.nixos.org returned HTTP {} for channel '{channel}'",

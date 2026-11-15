@@ -12,7 +12,10 @@ use color_eyre::Result;
 use serde::{Deserialize, Serialize};
 use tracing::{debug, info, warn};
 
-use crate::args::{CacheCredentials, CacheProvider, CacheTarget};
+use crate::{
+  args::{CacheCredentials, CacheProvider, CacheTarget},
+  glyph::TRANSITION,
+};
 
 /// Configuration for the cache push queue.
 #[derive(Debug, Clone)]
@@ -59,20 +62,20 @@ pub struct QueueEntry {
 /// degrade to a no-op on retry.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct SerializableTarget {
-  pub name:         String,
-  pub push_url:     Option<String>,
+  pub name:          String,
+  pub push_url:      Option<String>,
   #[serde(default)]
   pub push_url_file: Option<String>,
-  pub signing_key:  Option<String>,
-  pub push_command: Vec<String>,
+  pub signing_key:   Option<String>,
+  pub push_command:  Vec<String>,
   #[serde(default)]
-  pub provider:     Option<CacheProvider>,
+  pub provider:      Option<CacheProvider>,
   #[serde(default)]
-  pub bucket:       Option<String>,
+  pub bucket:        Option<String>,
   #[serde(default)]
-  pub credentials:  Option<CacheCredentials>,
+  pub credentials:   Option<CacheCredentials>,
   #[serde(default)]
-  pub required:     bool,
+  pub required:      bool,
 }
 
 impl From<&CacheTarget> for SerializableTarget {
@@ -252,14 +255,14 @@ pub fn drain(
     match push_fn(&target, store_path) {
       Ok(()) => {
         info!(
-          "[cache] queued push succeeded: {} → {}",
+          "[cache] queued push succeeded: {} {TRANSITION} {}",
           entry.store_path, entry.target.name
         );
         result.succeeded += 1;
       },
       Err(e) => {
         debug!(
-          "[cache] queued push still failing: {} → {}: {e}",
+          "[cache] queued push still failing: {} {TRANSITION} {}: {e}",
           entry.store_path, entry.target.name
         );
         entry.retry_count += 1;
@@ -338,14 +341,14 @@ pub fn drain_bounded(
     match outcome {
       Ok(()) => {
         info!(
-          "[cache] queued push succeeded: {} → {}",
+          "[cache] queued push succeeded: {} {TRANSITION} {}",
           entry.store_path, entry.target.name
         );
         result.succeeded += 1;
       },
       Err(e) => {
         debug!(
-          "[cache] queued push still failing: {} → {}: {e}",
+          "[cache] queued push still failing: {} {TRANSITION} {}: {e}",
           entry.store_path, entry.target.name
         );
         entry.retry_count += 1;

@@ -21,10 +21,13 @@
 
 use color_eyre::{Result, eyre::eyre};
 use tracing::info;
-use xi_core::sources::{
-  Scope,
-  bootstrap::{SystemRunner, receipt_path, uninstall},
-  config::ScopePaths,
+use xi_core::{
+  sink::{Sink, Stream},
+  sources::{
+    Scope,
+    bootstrap::{SystemRunner, receipt_path, uninstall},
+    config::ScopePaths,
+  },
 };
 
 /// Run `xi <scope> uninstall`: reverse a prior bootstrap's receipt.
@@ -43,6 +46,16 @@ use xi_core::sources::{
 /// partway through - the receipt is left in place on that path so a
 /// retry can pick up where it stopped.
 pub fn run(scope: Scope) -> Result<()> {
+  run_to(scope, &Sink::stdio())
+}
+
+/// [`run`], with the sink supplied: the injectable half, so a test can
+/// assert on the reversal summary with no terminal.
+///
+/// # Errors
+///
+/// As [`run`].
+pub fn run_to(scope: Scope, sink: &Sink) -> Result<()> {
   let paths = ScopePaths::resolve(scope);
   let path = receipt_path(scope, &paths);
   let runner = SystemRunner;
@@ -52,10 +65,13 @@ pub fn run(scope: Scope) -> Result<()> {
   for action in &reversed {
     info!("reversed {action}");
   }
-  println!(
-    "xi: reversed {} bootstrap action(s) that were recorded in {}",
-    reversed.len(),
-    path.display()
+  sink.line(
+    Stream::Out,
+    format_args!(
+      "xi: reversed {} bootstrap action(s) that were recorded in {}",
+      reversed.len(),
+      path.display()
+    ),
   );
 
   Ok(())

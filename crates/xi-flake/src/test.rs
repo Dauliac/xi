@@ -6,7 +6,10 @@ use std::{
 use color_eyre::{Result, eyre::bail};
 use nix_command::{CommandKind, NixCommand};
 use tracing::{debug, info};
-use yansi::{Color, Paint};
+use xi_core::{
+  glyph,
+  sink::{Sink, Stream},
+};
 
 use crate::{
   args::{TestArgs, TestBackend, TestFormat},
@@ -449,53 +452,59 @@ fn run_command_backend(
 // Rendering
 // ---------------------------------------------------------------------------
 
-fn render_backend_results(results: &BackendResults) {
-  println!();
-  println!(
-    "  {} {}",
-    Paint::new(&results.backend_name).bold(),
-    Paint::new(format!("({:.1}s)", results.duration.as_secs_f64())).dim(),
+/// Render one backend's test results.
+///
+/// Monochrome since task 14.2, and glyph-governed since 14.5: the pass
+/// and fail markers come out of `xi_core::glyph`'s one table, so the
+/// characters are chosen by the vocabulary rather than typed here.
+fn render_backend_results(results: &BackendResults, sink: &Sink) {
+  sink.blank(Stream::Out);
+  sink.line(
+    Stream::Out,
+    format_args!(
+      "  {} ({:.1}s)",
+      results.backend_name,
+      results.duration.as_secs_f64()
+    ),
   );
 
   for result in &results.results {
     match &result.status {
       TestStatus::Pass => {
-        println!("    {} {}", Paint::new("✓").fg(Color::Green), result.name);
+        sink.line(
+          Stream::Out,
+          format_args!("    {} {}", glyph::OUTCOME_OK, result.name),
+        );
       },
       TestStatus::Fail { expected, got } => {
-        println!(
-          "    {} {}",
-          Paint::new("✗").fg(Color::Red),
-          Paint::new(&result.name).fg(Color::Red),
+        sink.line(
+          Stream::Out,
+          format_args!("    {} {}", glyph::OUTCOME_FAILED, result.name),
         );
         if let Some(exp) = expected {
-          println!(
-            "        {}: {}",
-            Paint::new("expected").dim(),
-            Paint::new(truncate_value(exp, 80)).fg(Color::Green),
+          sink.line(
+            Stream::Out,
+            format_args!("        expected: {}", truncate_value(exp, 80)),
           );
         }
         if let Some(g) = got {
-          println!(
-            "        {}:      {}",
-            Paint::new("got").dim(),
-            Paint::new(truncate_value(g, 80)).fg(Color::Red),
+          sink.line(
+            Stream::Out,
+            format_args!("        got:      {}", truncate_value(g, 80)),
           );
         }
       },
       TestStatus::Error(msg) => {
-        println!(
-          "    {} {} — {}",
-          Paint::new("!").fg(Color::Yellow),
-          Paint::new(&result.name).fg(Color::Yellow),
-          Paint::new(msg).dim(),
+        sink.line(
+          Stream::Out,
+          format_args!("    ! {} {} {msg}", result.name, glyph::ASIDE),
         );
       },
     }
   }
 }
 
-fn render_summary(all_results: &[BackendResults]) {
+fn render_summary(all_results: &[BackendResults], sink: &Sink) {
   let mut passed = 0usize;
   let mut failed = 0usize;
   let mut errors = 0usize;
@@ -512,7 +521,7 @@ fn render_summary(all_results: &[BackendResults]) {
     }
   }
 
-  println!();
+  sink.blank(Stream::Out);
 
   let total = passed + failed + errors;
 
@@ -529,14 +538,14 @@ fn render_summary(all_results: &[BackendResults]) {
     )
   };
 
-  if failed > 0 || errors > 0 {
-    println!("  {}", Paint::new(summary).fg(Color::Red).bold());
-  } else {
-    println!("  {}", Paint::new(summary).fg(Color::Green).bold());
-  }
+  // The verdict is in the counts the summary already spells out; the
+  // red/green ink that used to carry it is gone with task 14.2, so both
+  // arms now write the same line and the branch is the sink's stream
+  // choice only.
+  sink.line(Stream::Out, format_args!("  {summary}"));
 }
 
-fn render_json(all_results: &[BackendResults]) {
+fn render_json(all_results: &[BackendResults], sink: &Sink) {
   let mut passed = 0usize;
   let mut failed = 0usize;
   let mut errors = 0usize;
@@ -596,9 +605,9 @@ fn render_json(all_results: &[BackendResults]) {
     "backends": backends
   });
 
-  println!(
-    "{}",
-    serde_json::to_string_pretty(&output).unwrap_or_default()
+  sink.line(
+    Stream::Out,
+    serde_json::to_string_pretty(&output).unwrap_or_default(),
   );
 }
 
@@ -654,6 +663,15 @@ impl TestArgs {
   ///
   /// Returns an error if any backend fails critically or if tests fail.
   pub fn run(self) -> Result<()> {
+    self.run_to(&Sink::stdio())
+  }
+
+/// [`TestArgs::run`], with the sink supplied.
+///
+/// # Errors
+///
+/// Returns an error if any backend fails critically or if tests fail.
+  pub fn run_to(self, sink: &Sink) -> Result<()> {
     let flake_ref_owned =
       self.flake_ref.clone().unwrap_or_else(|| ".".to_string());
     let flake_ref = flake_ref_owned.as_str();
@@ -674,10 +692,9 @@ impl TestArgs {
     );
 
     if backends.is_empty() {
-      println!(
-        "{}",
-        Paint::new("No test backends detected. Configure via .xi.toml [test].")
-          .fg(Color::Yellow)
+      sink.line(
+        Stream::Out,
+        "No test backends detected. Configure via .xi.toml [test].",
       );
       return Ok(());
     }
@@ -688,7 +705,7 @@ impl TestArgs {
     );
 
     if self.list {
-      list_tests(flake_ref, &backends);
+      list_tests(flake_ref, &backends, sink);
       return Ok(());
     }
 
@@ -743,22 +760,22 @@ impl TestArgs {
         }
 
         if !json_mode {
-          render_backend_results(&results);
+          render_backend_results(&results, sink);
         }
         all_results.push(results);
       }
 
       if json_mode {
-        render_json(&all_results);
+        render_json(&all_results, sink);
       } else {
-        render_summary(&all_results);
+        render_summary(&all_results, sink);
       }
 
       Ok(any_failed)
     };
 
     if watch_mode {
-      run_watch_loop(&backends, &run_once, local_dir.as_deref())?;
+      run_watch_loop(&backends, &run_once, local_dir.as_deref(), sink)?;
     } else {
       let any_failed = run_once(&backends)?;
       if any_failed {
@@ -774,7 +791,11 @@ impl TestArgs {
 // ---------------------------------------------------------------------------
 
 /// List detected tests without running them.
-fn list_tests(flake_ref: &str, backends: &[ResolvedBackend]) {
+fn list_tests(
+  flake_ref: &str,
+  backends: &[ResolvedBackend],
+  sink: &Sink,
+) {
   let system = current_nix_system();
 
   for backend in backends {
@@ -801,13 +822,15 @@ fn list_tests(flake_ref: &str, backends: &[ResolvedBackend]) {
           && o.status.success()
           && let Ok(names) = serde_json::from_slice::<Vec<String>>(&o.stdout)
         {
-          println!(
-            "{} {}",
-            Paint::new("runTests").bold(),
-            Paint::new(format!("({} tests)", names.len())).dim(),
+          sink.line(
+            Stream::Out,
+            format_args!("runTests ({} tests)", names.len()),
           );
           for name in &names {
-            println!("  {} {}", Paint::new("·").fg(Color::Green), name);
+            sink.line(
+              Stream::Out,
+              format_args!("  {} {name}", glyph::FIELD_SEPARATOR),
+            );
           }
         }
       },
@@ -816,20 +839,25 @@ fn list_tests(flake_ref: &str, backends: &[ResolvedBackend]) {
         if !filter.is_empty() {
           check_names.retain(|n| glob_match(filter, n));
         }
-        println!(
-          "{} {}",
-          Paint::new("checks").bold(),
-          Paint::new(format!("({} checks)", check_names.len())).dim(),
+        sink.line(
+          Stream::Out,
+          format_args!("checks ({} checks)", check_names.len()),
         );
         for name in &check_names {
-          println!("  {} {}", Paint::new("·").fg(Color::Green), name);
+          sink.line(
+            Stream::Out,
+            format_args!("  {} {name}", glyph::FIELD_SEPARATOR),
+          );
         }
       },
       _ => {
-        println!(
-          "{} {}",
-          Paint::new(backend.name()).bold(),
-          Paint::new("(external tool — run to discover tests)").dim(),
+        sink.line(
+          Stream::Out,
+          format_args!(
+            "{} (external tool {} run to discover tests)",
+            backend.name(),
+            glyph::ASIDE
+          ),
         );
       },
     }
@@ -883,14 +911,13 @@ fn run_watch_loop(
   backends: &[ResolvedBackend],
   run_once: &dyn Fn(&[ResolvedBackend]) -> Result<bool>,
   flake_dir: Option<&Path>,
+  sink: &Sink,
 ) -> Result<()> {
   let dir = flake_dir.unwrap_or_else(|| Path::new("."));
 
-  println!(
-    "{}",
-    Paint::new("Watching for .nix file changes... (Ctrl+C to stop)")
-      .fg(Color::Cyan)
-      .bold()
+  sink.line(
+    Stream::Out,
+    "Watching for .nix file changes... (Ctrl+C to stop)",
   );
 
   let mut last_mtime = scan_nix_mtime(dir);
@@ -906,16 +933,13 @@ fn run_watch_loop(
     if current_mtime != last_mtime {
       last_mtime = current_mtime;
 
-      // Clear screen
-      print!("\x1b[2J\x1b[H");
+      // Clear screen. Cursor control rather than ink, so task 14.2
+      // leaves it alone; it goes through the sink like every other write
+      // so task 15.x can find it when a renderer owns the screen.
+      sink.fragment(Stream::Out, "\x1b[2J\x1b[H");
 
-      println!(
-        "{}",
-        Paint::new("File change detected, re-running tests...")
-          .fg(Color::Cyan)
-          .bold()
-      );
-      println!();
+      sink.line(Stream::Out, "File change detected, re-running tests...");
+      sink.blank(Stream::Out);
 
       let _ = run_once(backends);
     }

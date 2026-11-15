@@ -36,6 +36,7 @@ use xi_core::{
   command::ExitError,
   flake_output::FlakeOutput,
   installable::Installable,
+  sink::{Sink, Stream},
 };
 
 use crate::args::{
@@ -487,14 +488,24 @@ impl RunArgs {
   ///
   /// Returns an error if all tiers fail.
   pub fn run(self) -> Result<()> {
-    // Explicit override → tier 3 only
+    self.run_to(&Sink::stdio())
+  }
+
+/// [`RunArgs::run`], with the sink supplied.
+///
+/// # Errors
+///
+/// Returns an error if all tiers fail.
+  pub fn run_to(self, sink: &Sink) -> Result<()> {
+    // Explicit override: tier 3 only
     if self.locate {
-      return self.run_locate_via(&locate::LocateSource::SystemNixpkgs);
+      return self
+        .run_locate_via(&locate::LocateSource::SystemNixpkgs, sink);
     }
 
-    // Explicit flake ref / file / expr / store path → traditional `nix run`
+    // Explicit flake ref / file / expr / store path: traditional `nix run`
     let Some(name) = extract_bare_name(&self.installable) else {
-      return self.run_traditional();
+      return self.run_traditional(sink);
     };
 
     // Locate a flake root (if any) and make sure it's locked.
@@ -513,7 +524,7 @@ impl RunArgs {
         || attr_exists_in_flake(dir, "packages", &system, &name))
     {
       debug!("[run] tier 1 hit: flake apps/packages");
-      return self.run_traditional();
+      return self.run_traditional(sink);
     }
 
     // ---------------------------------------------------------------------
@@ -523,21 +534,23 @@ impl RunArgs {
       && let Some(flakeref) = flake_nixpkgs_flakeref(dir)
     {
       debug!("[run] tier 2: flake's nixpkgs input ({flakeref})");
-      return self
-        .run_locate_via(&locate::LocateSource::FlakeNixpkgs { flakeref });
+      return self.run_locate_via(
+        &locate::LocateSource::FlakeNixpkgs { flakeref },
+        sink,
+      );
     }
 
     // ---------------------------------------------------------------------
     // Tier 3: system nixpkgs
     // ---------------------------------------------------------------------
     debug!("[run] tier 3: system nixpkgs");
-    self.run_locate_via(&locate::LocateSource::SystemNixpkgs)
+    self.run_locate_via(&locate::LocateSource::SystemNixpkgs, sink)
   }
 
   /// Delegate to `nix run` with the installable as-given. Used when the
   /// argument is an explicit flake ref, or when tier 1 has already
   /// confirmed the attribute exists in the local flake.
-  fn run_traditional(self) -> Result<()> {
+  fn run_traditional(self, sink: &Sink) -> Result<()> {
     let suggest_ref = suggestion_flake_ref(&self.installable);
     let suggest_attr = suggestion_attr(&self.installable);
 
@@ -563,14 +576,23 @@ impl RunArgs {
     if result.is_err()
       && let Some(ref attr) = suggest_attr
     {
-      xi_core::suggest::print_suggestions_on_failure(&suggest_ref, attr, None);
+      xi_core::suggest::print_suggestions_on_failure_to(
+        &suggest_ref,
+        attr,
+        None,
+        sink,
+      );
     }
     result
   }
 
   /// Run via the locate machinery against a specific source (nixpkgs
   /// registry or a locked flake input).
-  fn run_locate_via(self, source: &locate::LocateSource) -> Result<()> {
+  fn run_locate_via(
+    self,
+    source: &locate::LocateSource,
+    sink: &Sink,
+  ) -> Result<()> {
     let command = match &self.installable {
       xi_core::installable::InstallableArgs::Specified(inst) => {
         match inst {
@@ -613,6 +635,7 @@ impl RunArgs {
       cache_level,
       self.shell,
       self.install,
+      sink,
     )
   }
 }
@@ -813,6 +836,15 @@ impl ShowArgs {
   ///
   /// Returns an error if the command fails.
   pub fn run(self) -> Result<()> {
+    self.run_to(&Sink::stdio())
+  }
+
+/// [`ShowArgs::run`], with the sink supplied.
+///
+/// # Errors
+///
+/// Returns an error if the nix invocation fails.
+  pub fn run_to(self, sink: &Sink) -> Result<()> {
     ensure_flake_locked(resolve_local_flake_dir(self.flake_ref.as_deref()))?;
 
     // Raw mode: pass through to nix flake show directly
@@ -869,7 +901,10 @@ impl ShowArgs {
     }
 
     if self.json {
-      print!("{}", String::from_utf8_lossy(&output.stdout));
+      // `--json` is the answer the invocation was asked for, so it stays
+      // on stdout and stays unmodified: no trailing newline is added,
+      // exactly as the `print!` it replaces.
+      sink.fragment(Stream::Out, String::from_utf8_lossy(&output.stdout));
       return Ok(());
     }
 
@@ -886,7 +921,7 @@ impl ShowArgs {
       show::enrich_flake_json(&mut json, &discovered);
     }
 
-    show::render_flake_outputs(&json, self.all);
+    show::render_flake_outputs(&json, self.all, sink);
     Ok(())
   }
 }
@@ -1308,7 +1343,9 @@ pub(crate) fn run_exec_streaming(base_command: Exec) -> Result<()> {
 ///
 /// Returns an error if `nix flake show --json` fails to start, exits
 /// non-zero, or its stdout doesn't parse as JSON.
-pub(crate) fn fetch_flake_show_json(flake_ref: &str) -> Result<serde_json::Value> {
+pub(crate) fn fetch_flake_show_json(
+  flake_ref: &str,
+) -> Result<serde_json::Value> {
   let cmd = NixCommand::new(CommandKind::Flake)
     .arg("show")
     .arg("--json")
@@ -1396,14 +1433,14 @@ fn discover_single_category(
 #[derive(Debug, Clone, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PackageMetaInfo {
-  pub has_description:            bool,
-  pub has_license:                bool,
-  pub maintainers_count:          u64,
-  pub has_platforms:              bool,
-  pub version:                    Option<String>,
-  pub pname:                      Option<String>,
-  pub main_program:               Option<String>,
-  pub insecure:                   bool,
+  pub has_description:             bool,
+  pub has_license:                 bool,
+  pub maintainers_count:           u64,
+  pub has_platforms:               bool,
+  pub version:                     Option<String>,
+  pub pname:                       Option<String>,
+  pub main_program:                Option<String>,
+  pub insecure:                    bool,
   pub known_vulnerabilities_count: u64,
 }
 

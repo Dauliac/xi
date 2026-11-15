@@ -13,8 +13,6 @@
 
 use std::fmt::Write as _;
 
-use yansi::{Color, Paint};
-
 /// Parsed version info extracted from a derivation's full name.
 pub struct VersionInfo<'a> {
   pub version: &'a str,
@@ -70,25 +68,27 @@ pub fn parse_name_version(
   (Some(pkg), Some(VersionInfo { version, dirty }))
 }
 
-/// Render `name`, optionally followed by `" (version)"`, with the shared
-/// color convention: name in blue, version in green.
+/// Render `name`, optionally followed by `" (version)"`.
 ///
-/// Returns a colored string  -  never prints. Callers that need leading
-/// indentation or trailing annotations (description, `[default]`, …)
-/// compose around this.
+/// Monochrome since task 14.2: the name used to be blue and the version
+/// green, and a call site is no longer where that gets decided.
+///
+/// Returns a string - never prints. Callers that need leading indentation
+/// or trailing annotations (description, `[default]`, and so on) compose
+/// around this.
 #[must_use]
 pub fn render_name_version(name: &str, version: Option<&str>) -> String {
-  let mut rendered = format!("{}", Paint::new(name).fg(Color::Blue));
+  let mut rendered = name.to_owned();
   if let Some(v) = version
     && !v.is_empty()
   {
-    let _ = write!(rendered, " ({})", Paint::new(v).fg(Color::Green));
+    let _ = write!(rendered, " ({v})");
   }
   rendered
 }
 
 /// Render a full entry line segment: name, optional version, and optional
-/// `[default]` / `[dirty]` tags  -  in that order, matching `xi flake show`'s
+/// `[default]` / `[dirty]` tags, in that order, matching `xi flake show`'s
 /// convention.
 ///
 /// Description rendering is intentionally excluded: callers format
@@ -104,11 +104,11 @@ pub fn render_entry(
     render_name_version(name, version_info.map(|vi| vi.version));
 
   if is_default {
-    let _ = write!(rendered, " {}", Paint::new("[default]").fg(Color::Yellow));
+    let _ = write!(rendered, " [default]");
   }
 
   if version_info.is_some_and(|vi| vi.dirty) {
-    let _ = write!(rendered, " {}", Paint::new("[dirty]").fg(Color::Red));
+    let _ = write!(rendered, " [dirty]");
   }
 
   rendered

@@ -8,7 +8,6 @@
 //! unchanged. See `openspec/changes/xi-sources-config/design.md`.
 
 use std::{
-  io::{self, IsTerminal},
   path::{Path, PathBuf},
   process::Command,
 };
@@ -42,7 +41,10 @@ use super::{
   transaction::Transaction,
   write_state_file,
 };
-use crate::installable::{Installable, InstallableArgs};
+use crate::{
+  installable::{Installable, InstallableArgs},
+  prompt::{Answer, Confirmation},
+};
 
 /// A switch that has taken the sources lock, with the installable it
 /// resolved.
@@ -128,7 +130,7 @@ pub struct SwitchSourcesArgs {
   /// configured `working_dir`, without the interactive prompt.
   ///
   /// Without this, a case-3 [`WorkingDirMismatch`] warns and asks
-  /// (`inquire::Confirm`, the same shape `--ask` already uses) before
+  /// (`prompt::Confirmation`, the same shape `--ask` already uses) before
   /// building from the positional; with no TTY attached, it refuses
   /// rather than guessing which tree the operator meant.
   #[arg(long)]
@@ -352,28 +354,30 @@ fn confirm_working_dir_mismatch(
      {working_dir}"
   );
 
-  if !io::stdin().is_terminal() {
-    return Err(eyre!(
-      "{positional} does not match the {scope} scope's configured working_dir \
-       {working_dir}; rerun with --force-working-dir to build from \
-       {positional} anyway, or with no positional to build from {working_dir}"
-    ));
-  }
-
-  let proceed = inquire::Confirm::new(&format!(
+  match Confirmation::new(format!(
     "Build and activate from {positional} anyway?"
   ))
-  .with_default(false)
-  .prompt()?;
-
-  if !proceed {
-    return Err(eyre!(
-      "switch cancelled: {positional} does not match the {scope} scope's \
-       configured working_dir {working_dir}"
-    ));
+  .ask()
+  {
+    Answer::Yes => Ok(()),
+    Answer::No => {
+      Err(eyre!(
+        "switch cancelled: {positional} does not match the {scope} scope's \
+         configured working_dir {working_dir}"
+      ))
+    },
+    // Nobody to ask: refuse rather than guess which tree the operator
+    // meant. This is the same answer the explicit `is_terminal` check
+    // gave before the prompt moved behind `prompt::Confirmation`.
+    Answer::Unattended(_) => {
+      Err(eyre!(
+        "{positional} does not match the {scope} scope's configured \
+         working_dir {working_dir}; rerun with --force-working-dir to build \
+         from {positional} anyway, or with no positional to build from \
+         {working_dir}"
+      ))
+    },
   }
-
-  Ok(())
 }
 
 /// Take the sources lock for the whole switch, or say who has it.

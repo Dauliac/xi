@@ -2,40 +2,40 @@ use std::time::Instant;
 
 use color_eyre::Result;
 use serde::Serialize;
+use xi_core::sink::{Sink, Stream};
 
 use crate::{
   args,
   github::{self, GitHubClient, Issue},
   render,
-  terminal::SearchProgress,
 };
 
 const DEFAULT_DAYS: u32 = 15;
 
-pub fn run(json: bool, args: &args::IssuesArgs) -> Result<()> {
+pub fn run(json: bool, args: &args::IssuesArgs, sink: &Sink) -> Result<()> {
   let query = args.query.join(" ");
   let days = args.days.value.unwrap_or(DEFAULT_DAYS);
-  let token = github::auth::token()?;
+  let token = github::auth::token(sink)?;
   let client = GitHubClient::new(token)?;
   let then = Instant::now();
 
-  let progress = SearchProgress::start(
-    json,
-    format!("Searching NixOS/nixpkgs issues for {query}..."),
-  );
+  // Task 14.3 deleted the `indicatif` spinner that used to cover this call.
+  // It had no measured denominator, so it is removed rather than ported.
   let issues = client.search_issues(&query, days)?;
-  progress.finish();
 
   if json {
-    return print_json(query, days, then.elapsed().as_millis(), &issues);
+    return print_json(query, days, then.elapsed().as_millis(), &issues, sink);
   }
 
   if issues.is_empty() {
-    println!("No issues found for '{query}' in the last {days} days.");
+    sink.line(
+      Stream::Out,
+      format_args!("No issues found for '{query}' in the last {days} days."),
+    );
     return Ok(());
   }
 
-  render::issues::print(&issues);
+  render::issues::print(&issues, sink);
   Ok(())
 }
 
@@ -60,6 +60,7 @@ fn print_json(
   days: u32,
   elapsed_ms: u128,
   issues: &[Issue],
+  sink: &Sink,
 ) -> Result<()> {
   let results = issues
     .iter()
@@ -80,7 +81,7 @@ fn print_json(
     results,
   };
 
-  println!("{}", serde_json::to_string_pretty(&output)?);
+  sink.line(Stream::Out, serde_json::to_string_pretty(&output)?);
   Ok(())
 }
 

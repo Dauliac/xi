@@ -11,6 +11,7 @@ use tracing::{debug, info, warn};
 use xi_core::{
   command::{self, Command, CommandKind, NixCommand},
   installable::{CommandContext, Installable},
+  prompt::Confirmation,
   update::update,
   util::get_hostname,
 };
@@ -262,15 +263,9 @@ impl HomeRebuildArgs {
       return Ok(());
     }
 
-    if self.common.ask {
-      let confirmation = inquire::Confirm::new("Apply the config?")
-        .with_default(false)
-        .prompt()?;
-
-      if !confirmation {
-        bail!("User rejected the new config");
-      }
-    }
+    Confirmation::new("Apply the config?")
+      .assume_yes_when(!self.common.ask)
+      .ask_or_refuse("User rejected the new config")?;
 
     if let Some(ext) = &self.backup_extension {
       info!("Using {} as the backup extension", ext);

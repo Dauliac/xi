@@ -450,7 +450,12 @@ const fn span_outcome_for(outcome: &TickOutcome) -> Outcome {
 fn setup_logging(verbosity: Verbosity<InfoLevel>) -> Result<()> {
   use tracing_subscriber::{EnvFilter, fmt, prelude::*};
 
-  color_eyre::install()?;
+  // Not color-eyre's own installer: that installs color-eyre's reporter,
+  // whose location section prints `crates/<name>/src/...` into the
+  // journal on every handled failure - the leak SC-ODS-015 forbids, in
+  // the one binary task 14.7 first missed. `xi` and this daemon install
+  // the same reporter from the same function.
+  xi_core::failure::install()?;
 
   let fallback_level = verbosity.tracing_level_filter();
 

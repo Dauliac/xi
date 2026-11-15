@@ -5,7 +5,7 @@
 
 use color_eyre::{Result, eyre::bail};
 use tracing::{debug, info};
-use yansi::{Color, Paint};
+use xi_core::sink::{Sink, Stream};
 
 use super::DeployBackend;
 use crate::{args::DeployArgs, target::DeployTarget};
@@ -43,14 +43,15 @@ impl DeployBackend for ColmenaBackend {
     Ok(Vec::new())
   }
 
-  fn deploy(&self, flake_ref: &str, args: &DeployArgs) -> Result<()> {
-    println!();
-    println!(
-      "  {} via {}",
-      Paint::new("Deploying").bold(),
-      Paint::new("colmena").fg(Color::Cyan),
-    );
-    println!();
+  fn deploy(
+    &self,
+    flake_ref: &str,
+    args: &DeployArgs,
+    sink: &Sink,
+  ) -> Result<()> {
+    sink.blank(Stream::Out);
+    sink.line(Stream::Out, "  Deploying via colmena");
+    sink.blank(Stream::Out);
 
     let mut cmd = std::process::Command::new("colmena");
     cmd.arg("apply");
@@ -100,7 +101,7 @@ impl DeployBackend for ColmenaBackend {
       bail!("colmena apply failed with status {status}");
     }
 
-    println!();
+    sink.blank(Stream::Out);
     Ok(())
   }
 }

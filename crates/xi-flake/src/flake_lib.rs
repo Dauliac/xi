@@ -3,7 +3,7 @@ use std::time::Instant;
 use color_eyre::{Result, eyre::bail};
 use nix_command::{CommandKind, NixCommand};
 use tracing::{debug, info};
-use yansi::{Color, Paint};
+use xi_core::sink::{Sink, Stream};
 
 use crate::{
   args::LibArgs,
@@ -67,17 +67,22 @@ pub fn discover_lib(flake_ref: &str) -> Option<serde_json::Value> {
 // ---------------------------------------------------------------------------
 
 /// Render a discovered lib tree recursively.
+///
+/// Monochrome since task 14.2: the blue-for-leaf / cyan-for-branch
+/// distinction was an ink chosen here rather than in a UI definition,
+/// and the indent already carries the nesting.
 fn render_lib_tree(
   obj: &serde_json::Map<String, serde_json::Value>,
   indent: usize,
+  sink: &Sink,
 ) {
   for (name, value) in obj {
     let prefix = "  ".repeat(indent);
     if value.is_null() {
-      println!("{prefix}{}", Paint::new(name).fg(Color::Blue));
+      sink.line(Stream::Out, format_args!("{prefix}{name}"));
     } else if let Some(child_obj) = value.as_object() {
-      println!("{prefix}{}", Paint::new(name).fg(Color::Cyan));
-      render_lib_tree(child_obj, indent + 1);
+      sink.line(Stream::Out, format_args!("{prefix}{name}"));
+      render_lib_tree(child_obj, indent + 1, sink);
     }
   }
 }
@@ -157,28 +162,38 @@ impl LibArgs {
   ///
   /// Returns an error if nix evaluation fails.
   pub fn run(self) -> Result<()> {
+    self.run_to(&Sink::stdio())
+  }
+
+  /// [`LibArgs::run`], with the sink supplied.
+  ///
+  /// The injectable half of the pair documented in [`xi_core::sink`]:
+  /// `run` keeps its signature for the binary, and a test asserts on
+  /// these bytes with no terminal attached.
+  ///
+  /// # Errors
+  ///
+  /// Returns an error if nix evaluation fails.
+  pub fn run_to(self, sink: &Sink) -> Result<()> {
     let flake_ref = self.flake_ref.as_deref().unwrap_or(".");
     ensure_flake_locked(resolve_local_flake_dir(Some(flake_ref)))?;
 
     if self.eval {
       info!("Evaluating lib outputs");
-      print!("  {} ...", Paint::new("Evaluating lib (deepSeq)").bold());
+      sink.fragment(Stream::Out, "  Evaluating lib (deepSeq) ...");
 
       match eval_lib(flake_ref, self.show_trace) {
         Ok(duration) => {
-          println!(
-            "\r  {} {} {}",
-            Paint::new("Evaluating lib (deepSeq)").bold(),
-            Paint::new("ok").fg(Color::Green).bold(),
-            Paint::new(format!("({:.1}s)", duration.as_secs_f64())).dim(),
+          sink.line(
+            Stream::Out,
+            format_args!(
+              "\r  Evaluating lib (deepSeq) ok ({:.1}s)",
+              duration.as_secs_f64()
+            ),
           );
         },
         Err(e) => {
-          println!(
-            "\r  {} {}",
-            Paint::new("Evaluating lib (deepSeq)").bold(),
-            Paint::new("FAIL").fg(Color::Red).bold(),
-          );
+          sink.line(Stream::Out, "\r  Evaluating lib (deepSeq) FAIL");
           bail!("lib evaluation failed: {e}");
         },
       }
@@ -193,20 +208,13 @@ impl LibArgs {
 
     match tree {
       None => {
-        println!(
-          "{}",
-          Paint::new("No lib output found in this flake").fg(Color::Yellow)
-        );
+        sink.line(Stream::Out, "No lib output found in this flake");
       },
       Some(ref value) => {
         let count = count_lib_attrs(value);
-        println!(
-          "{} {}",
-          Paint::new("lib").bold(),
-          Paint::new(format!("({count} attrs)")).dim(),
-        );
+        sink.line(Stream::Out, format_args!("lib ({count} attrs)"));
         if let Some(obj) = value.as_object() {
-          render_lib_tree(obj, 1);
+          render_lib_tree(obj, 1, sink);
         }
       },
     }

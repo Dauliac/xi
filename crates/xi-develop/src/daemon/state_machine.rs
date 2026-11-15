@@ -302,6 +302,19 @@ impl Default for StateMachine {
 /// Best-effort static reason string for logging a rejection.
 ///
 /// Kept as a free function so it stays pure and testable.
+///
+/// # Why these are punctuated with semicolons
+///
+/// Every arm returns a `&'static str`, which is what lets this be a
+/// `const fn` and what keeps a rejection free of an allocation on a path
+/// that may be hit per prompt. Task 14.5 governs the glyph vocabulary
+/// through `xi_core::glyph`, whose rows are `&'static str` values that
+/// cannot be concatenated into a literal at compile time without a macro
+/// this crate does not have. One arm used to set its second clause off
+/// with an em dash; the other six already used a semicolon, so the dash
+/// was the outlier rather than the convention, and it is now a semicolon
+/// too. No sentence was shortened. See the task notes for the gap this
+/// exposes in the table.
 const fn reason_for(
   current: &DaemonState,
   event: &TransitionEvent,
@@ -322,7 +335,7 @@ const fn reason_for(
       "no eval in flight from BuildFailed"
     },
     (_, E::Stuck { .. }) => {
-      "no target state for Stuck yet — sibling task adds the variant"
+      "no target state for Stuck yet; sibling task adds the variant"
     },
     (S::ConfigError { .. }, _) => {
       "config must be fixed and daemon restarted before other events apply"

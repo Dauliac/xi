@@ -1,6 +1,9 @@
 use std::collections::HashMap;
 
-use yansi::{Color, Paint};
+use xi_core::{
+  glyph,
+  sink::{Sink, Stream},
+};
 
 use super::common;
 use crate::{
@@ -17,40 +20,46 @@ pub fn print(
   prs: &[PullRequest],
   plans: &[BranchPlan],
   reachability_by_pr: &[Vec<BranchReachability>],
+  sink: &Sink,
 ) {
   for ((pr, plan), reachability) in
     prs.iter().zip(plans).zip(reachability_by_pr)
   {
-    println!(
-      "{} ({}) {}",
-      Paint::new(&pr.title).fg(Color::Blue),
-      colored_status(pr.state),
-      common::hyperlink(&format!("#{}", pr.number), &pr.url),
+    // Monochrome since task 14.2: the title used to be blue and the state
+    // blue/red/green. The state's own `as_str` is now the whole rendering,
+    // so the human and JSON surfaces cannot drift apart.
+    sink.line(
+      Stream::Out,
+      format_args!(
+        "{} ({}) {}",
+        pr.title,
+        pr.state.as_str(),
+        common::hyperlink(&format!("#{}", pr.number), &pr.url),
+      ),
     );
 
     if matches!(pr.state, PullRequestState::Merged)
       && pr.merge_commit_sha.is_some()
     {
-      print_branch_reachability(reachability, plan.summary_targets());
+      print_branch_reachability(reachability, plan.summary_targets(), sink);
     }
   }
 }
 
-fn colored_status(state: PullRequestState) -> String {
-  match state {
-    PullRequestState::Open => format!("{}", Paint::new("open").fg(Color::Blue)),
-    PullRequestState::Closed => {
-      format!("{}", Paint::new("closed").fg(Color::Red))
-    },
-    PullRequestState::Merged => {
-      format!("{}", Paint::new("merged").fg(Color::Green))
-    },
-  }
+/// The `   <last-child><rule> ` stem every reachability line hangs off.
+///
+/// Composed out of [`glyph`]'s rows rather than typed, so the two
+/// characters are the vocabulary the table governs; task 14.5 forbids a
+/// crate choosing its own. It is one place rather than four because the
+/// four lines are one shape, not because the shape is private vocabulary.
+fn branch_stem() -> String {
+  format!("   {}{} ", glyph::TREE_LAST_CHILD, glyph::RULE)
 }
 
 fn print_branch_reachability(
   reachability: &[BranchReachability],
   summary_targets: &[String],
+  sink: &Sink,
 ) {
   let reachability_by_branch = reachability
     .iter()
@@ -76,24 +85,15 @@ fn print_branch_reachability(
     .copied()
     .collect::<Vec<_>>();
 
-  if reached.is_empty() && !unknown.is_empty() {
-    println!(
-      "   └─ Reachable in: {}",
-      Paint::new("Unknown").fg(Color::Yellow)
-    );
-  } else if reached.is_empty() {
-    println!(
-      "   └─ Reachable in: {}",
-      Paint::new("None").fg(Color::Yellow)
-    );
-  } else {
-    let branches = reached
-      .iter()
-      .map(|branch| format!("{}", Paint::new(branch).fg(Color::Green)))
-      .collect::<Vec<_>>()
-      .join(", ");
+  let stem = branch_stem();
 
-    println!("   └─ Reachable in: {branches}");
+  if reached.is_empty() && !unknown.is_empty() {
+    sink.line(Stream::Out, format_args!("{stem}Reachable in: Unknown"));
+  } else if reached.is_empty() {
+    sink.line(Stream::Out, format_args!("{stem}Reachable in: None"));
+  } else {
+    let branches = reached.join(", ");
+    sink.line(Stream::Out, format_args!("{stem}Reachable in: {branches}"));
   }
 
   if !unknown.is_empty() {
@@ -103,7 +103,10 @@ fn print_branch_reachability(
       .collect::<Vec<_>>()
       .join(", ");
 
-    println!("   └─ Unknown checks: {branches}");
+    sink.line(
+      Stream::Out,
+      format_args!("{stem}Unknown checks: {branches}"),
+    );
   }
 }
 
@@ -111,7 +114,7 @@ fn format_unknown_check(branch: &BranchReachability) -> String {
   let error = match &branch.status {
     BranchReachabilityStatus::Unknown(error) => error,
     BranchReachabilityStatus::Contains | BranchReachabilityStatus::Missing => {
-      return format!("{}", Paint::new(&branch.branch).fg(Color::Yellow));
+      return branch.branch.clone();
     },
   };
   let error = error.lines().next().unwrap_or("unknown error");
@@ -123,5 +126,5 @@ fn format_unknown_check(branch: &BranchReachability) -> String {
     truncated
   };
 
-  format!("{} ({error})", Paint::new(&branch.branch).fg(Color::Yellow))
+  format!("{} ({error})", branch.branch)
 }

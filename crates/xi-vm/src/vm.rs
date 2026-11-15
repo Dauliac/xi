@@ -1,10 +1,33 @@
 //! Top-level `xi vm` dispatch, wired from `crates/xi/src/interface.rs`.
+//!
+//! # Output, after section 14 of `xi-output-design-system`
+//!
+//! * **Task 14.2.** `xi_core::style`'s `bold`/`dim` wrappers are gone from
+//!   here. They had already been emptied to the identity by the time this
+//!   crate was ported, but a call to an emptied wrapper still *states* a
+//!   styling decision at a call site, which is the thing section 14
+//!   removes. The `NAME` header is still padded to twenty columns - that is
+//!   layout, not ink - and the "No VMs declared" notice is still a
+//!   sentence, just not a dim one.
+//! * **Task 14.4.** Every write goes through [`Sink`]. [`run`] keeps its
+//!   signature and constructs [`Sink::stdio`]; [`run_to`] holds the body,
+//!   so a test can read `xi vm list`/`check`/`status` output back out of a
+//!   [`Sink::capture`] with no terminal involved.
+//! * **Task 14.5.** The status glyphs are [`Icon`] variants, and
+//!   `Icon::glyph` resolves each one out of `xi_core::glyph`'s single
+//!   table. No character is typed in this file. `Icon::glyph` is preferred
+//!   over the older `Icon::render` because `render` was the *styled*
+//!   spelling: it is the identity now, but naming it here would suggest
+//!   this file still decides how an icon looks.
 
 use std::path::PathBuf;
 
 use color_eyre::Result;
 use serde::Serialize;
-use xi_core::style::{self, Icon};
+use xi_core::{
+  sink::{Sink, Stream},
+  style::Icon,
+};
 
 use crate::{
   args::{
@@ -36,19 +59,34 @@ pub fn state_dir() -> PathBuf {
 /// Returns an error from whichever subcommand ran; see each of
 /// [`build`], [`runtime`] and [`manifest`] for specifics.
 pub fn run(args: VmArgs) -> Result<()> {
+  run_to(args, &Sink::stdio())
+}
+
+/// [`run`], writing operator-facing output into `sink`.
+///
+/// The injectable half of the pair task 14.4 asks for; see this module's
+/// own documentation. `Stop` and `Connect` take it without using it:
+/// `stop` reports through `tracing` and `connect` hands the terminal to a
+/// child process, so neither has a line of its own to place.
+///
+/// # Errors
+///
+/// Returns an error from whichever subcommand ran; see each of
+/// [`build`], [`runtime`] and [`manifest`] for specifics.
+pub fn run_to(args: VmArgs, sink: &Sink) -> Result<()> {
   let manifest = manifest::fetch(&args.flake)?;
   let state_dir = state_dir();
 
   match args.subcommand {
-    VmSubcommand::List => list(&manifest, &state_dir),
-    VmSubcommand::Build(sub) => run_build(&args.flake, &manifest, &sub),
-    VmSubcommand::Check(sub) => run_check(&args.flake, &manifest, sub),
+    VmSubcommand::List => list(&manifest, &state_dir, sink),
+    VmSubcommand::Build(sub) => run_build(&args.flake, &manifest, &sub, sink),
+    VmSubcommand::Check(sub) => run_check(&args.flake, &manifest, sub, sink),
     VmSubcommand::Start(sub) => {
-      run_start(&args.flake, &manifest, &state_dir, sub)
+      run_start(&args.flake, &manifest, &state_dir, sub, sink)
     },
     VmSubcommand::Stop(sub) => run_stop(&manifest, &state_dir, &sub),
     VmSubcommand::Connect(sub) => run_connect(&manifest, &state_dir, &sub),
-    VmSubcommand::Status(sub) => run_status(&manifest, &state_dir, &sub),
+    VmSubcommand::Status(sub) => run_status(&manifest, &state_dir, &sub, sink),
   }
 }
 
@@ -59,7 +97,11 @@ struct ListEntry {
   running: &'static str,
 }
 
-fn list(manifest: &Manifest, state_dir: &std::path::Path) -> Result<()> {
+fn list(
+  manifest: &Manifest,
+  state_dir: &std::path::Path,
+  sink: &Sink,
+) -> Result<()> {
   let mut rows = Vec::with_capacity(manifest.len());
   for (name, entry) in manifest {
     let kind = match entry.kind {
@@ -83,18 +125,16 @@ fn list(manifest: &Manifest, state_dir: &std::path::Path) -> Result<()> {
   }
 
   if rows.is_empty() {
-    println!(
-      "{}",
-      style::dim("No VMs declared. See `xi.vm.<name>` in docs/guides/vm.md.")
+    sink.line(
+      Stream::Out,
+      "No VMs declared. See `xi.vm.<name>` in docs/guides/vm.md.",
     );
     return Ok(());
   }
 
-  println!(
-    "{} {:<10} {:<10}",
-    style::bold(&format!("{:<20}", "NAME")),
-    "KIND",
-    "STATUS"
+  sink.line(
+    Stream::Out,
+    format_args!("{:<20} {:<10} {:<10}", "NAME", "KIND", "STATUS"),
   );
   for row in rows {
     let status_icon = match row.running {
@@ -102,12 +142,15 @@ fn list(manifest: &Manifest, state_dir: &std::path::Path) -> Result<()> {
       "stopped" => Icon::Info,
       _ => Icon::Warn,
     };
-    println!(
-      "{:<20} {:<10} {} {}",
-      row.name,
-      row.kind,
-      status_icon.render(),
-      row.running
+    sink.line(
+      Stream::Out,
+      format_args!(
+        "{:<20} {:<10} {} {}",
+        row.name,
+        row.kind,
+        status_icon.glyph(),
+        row.running
+      ),
     );
   }
   Ok(())
@@ -135,6 +178,7 @@ fn run_build(
   flakeref: &str,
   manifest: &Manifest,
   args: &VmBuildArgs,
+  sink: &Sink,
 ) -> Result<()> {
   let names = require_name(manifest, args.name.as_deref(), args.all)?;
   let variant = if args.test {
@@ -158,7 +202,7 @@ fn run_build(
         )?
       },
     };
-    println!("{}", path.display());
+    sink.line(Stream::Out, path.display());
   }
   Ok(())
 }
@@ -167,6 +211,7 @@ fn run_check(
   flakeref: &str,
   manifest: &Manifest,
   args: VmCheckArgs,
+  sink: &Sink,
 ) -> Result<()> {
   let outcomes = if args.all {
     build::check_all(flakeref, manifest, args.build_only)?
@@ -188,24 +233,30 @@ fn run_check(
       "status": if outcomes.iter().all(|o| o.status == "ok") { "ok" } else { "failed" },
       "results": outcomes,
     });
-    println!("{}", serde_json::to_string_pretty(&envelope)?);
+    sink.line(Stream::Out, serde_json::to_string_pretty(&envelope)?);
   } else {
     for outcome in &outcomes {
       match outcome.reason.as_deref() {
         None => {
-          println!("{} {}: ok", Icon::Success.render(), outcome.name);
+          sink.line(
+            Stream::Out,
+            format_args!("{} {}: ok", Icon::Success.glyph(), outcome.name),
+          );
         },
         Some(reason) => {
-          println!(
-            "{} {}: failed ({reason}){}",
-            Icon::Error.render(),
-            outcome.name,
-            outcome
-              .detail
-              .as_deref()
-              .map(|d| format!("\n  {}", style::dim(d)))
-              .unwrap_or_default()
-          )
+          sink.line(
+            Stream::Out,
+            format_args!(
+              "{} {}: failed ({reason}){}",
+              Icon::Error.glyph(),
+              outcome.name,
+              outcome
+                .detail
+                .as_deref()
+                .map(|d| format!("\n  {d}"))
+                .unwrap_or_default()
+            ),
+          );
         },
       }
     }
@@ -222,14 +273,18 @@ fn run_start(
   manifest: &Manifest,
   state_dir: &std::path::Path,
   args: VmStartArgs,
+  sink: &Sink,
 ) -> Result<()> {
   if args.all {
     let headless_default_for_all = !args.graphical;
     for (name, entry) in manifest {
       if entry.kind != manifest::VmKind::Nixos {
-        println!(
-          "{name}: skipped (kind = \"distro\" has no --background instance to \
-           start under --all)"
+        sink.line(
+          Stream::Out,
+          format_args!(
+            "{name}: skipped (kind = \"distro\" has no --background \
+             instance to start under --all)"
+          ),
         );
         continue;
       }
@@ -288,6 +343,7 @@ fn run_status(
   manifest: &Manifest,
   state_dir: &std::path::Path,
   args: &VmStatusArgs,
+  sink: &Sink,
 ) -> Result<()> {
   let names = require_name(manifest, args.name.as_deref(), args.all)?;
   let statuses: Vec<_> = names
@@ -297,7 +353,7 @@ fn run_status(
 
   if args.json {
     let envelope = serde_json::json!({ "schema_version": 1, "vms": statuses });
-    println!("{}", serde_json::to_string_pretty(&envelope)?);
+    sink.line(Stream::Out, serde_json::to_string_pretty(&envelope)?);
   } else {
     for status in &statuses {
       let (icon, running) = if status.running {
@@ -305,7 +361,10 @@ fn run_status(
       } else {
         (Icon::Info, "stopped")
       };
-      println!("{} {}: {running}", icon.render(), status.name);
+      sink.line(
+        Stream::Out,
+        format_args!("{} {}: {running}", icon.glyph(), status.name),
+      );
     }
   }
   Ok(())

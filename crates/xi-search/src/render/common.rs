@@ -5,39 +5,56 @@ use subprocess::Redirection;
 use tracing::warn;
 use xi_core::{
   command::{CommandKind, NixCommand},
-  style::color,
+  sink::{Sink, Stream},
 };
 
 static HYPERLINKS_SUPPORTED: OnceLock<bool> = OnceLock::new();
 
+/// `text`, wrapped in an OSC-8 hyperlink to `link` where the terminal
+/// supports one.
+///
+/// Monochrome since task 14.2: the label used to be wrapped in a dim/reset
+/// SGR pair taken from `xi_core::style::color`, which was the workspace's
+/// second styling vocabulary and the one the inventory gate cannot see. The
+/// OSC-8 sequence itself is not styling - it carries the link target, not
+/// an ink - so it stays until the capability cascade of task 15.3 owns the
+/// decision.
 pub(super) fn hyperlink(text: &str, link: &str) -> String {
   let hyperlinks =
     *HYPERLINKS_SUPPORTED.get_or_init(supports_hyperlinks::supports_hyperlinks);
-  let text = format!("{}{text}{}", color::DIM, color::RESET);
 
   if hyperlinks {
     format!("\x1b]8;;{link}\x1b\\{text}\x1b]8;;\x1b\\")
   } else {
-    text
+    text.to_owned()
   }
 }
 
-pub(super) fn print_field_link(label: &str, url: &str) {
-  print_field_hyperlink(label, url, url);
+pub(super) fn print_field_link(label: &str, url: &str, sink: &Sink) {
+  print_field_hyperlink(label, url, url, sink);
 }
 
-pub(super) fn print_field_hyperlink(label: &str, text: &str, link: &str) {
-  print!("  {label}: ");
-  println!("{}", hyperlink(text, link));
+pub(super) fn print_field_hyperlink(
+  label: &str,
+  text: &str,
+  link: &str,
+  sink: &Sink,
+) {
+  // One write where there used to be two: the pair assembled a single
+  // line between them, and the bytes are unchanged.
+  sink.line(
+    Stream::Out,
+    format_args!("  {label}: {}", hyperlink(text, link)),
+  );
 }
 
-pub(super) fn print_wrapped(text: &str) {
+pub(super) fn print_wrapped(text: &str, sink: &Sink) {
   for line in textwrap::wrap(text, textwrap::Options::with_termwidth()) {
-    println!("  {line}");
+    sink.line(Stream::Out, format_args!("  {line}"));
   }
 }
 
-pub(super) fn print_wrapped_field(label: &str, value: &str) {
+pub(super) fn print_wrapped_field(label: &str, value: &str, sink: &Sink) {
   let prefix = format!("  {label}: ");
   let indent = " ".repeat(prefix.chars().count());
 
@@ -47,9 +64,9 @@ pub(super) fn print_wrapped_field(label: &str, value: &str) {
       .enumerate()
   {
     if index == 0 {
-      println!("{prefix}{line}");
+      sink.line(Stream::Out, format_args!("{prefix}{line}"));
     } else {
-      println!("{indent}{line}");
+      sink.line(Stream::Out, format_args!("{indent}{line}"));
     }
   }
 }

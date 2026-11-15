@@ -9,7 +9,10 @@ use chrono::{DateTime, Local, TimeZone, Utc};
 use clap::ValueEnum;
 use color_eyre::eyre::Result;
 use tracing::{debug, warn};
-use xi_core::command::{CommandKind, NixCommand};
+use xi_core::{
+  command::{CommandKind, NixCommand},
+  sink::{Sink, Stream},
+};
 
 #[derive(Debug, Clone)]
 pub struct GenerationInfo {
@@ -387,10 +390,29 @@ pub fn describe(
 /// # Errors
 ///
 /// Returns an error if output or formatting fails.
-#[expect(clippy::too_many_lines)]
 pub fn print_info(
+  generations: Vec<GenerationInfo>,
+  fields: Option<&[Field]>,
+) -> Result<()> {
+  print_info_to(generations, fields, &Sink::stdio())
+}
+
+/// [`print_info`], writing into `sink`.
+///
+/// The injectable half of the pair task 14.4 asks for: this is the one
+/// operator-facing output surface in `xi-nixos`, so a test can read the
+/// generation table back out of a [`Sink::capture`] instead of needing a
+/// terminal. [`print_info`] keeps the old signature and constructs
+/// [`Sink::stdio`], so no caller in another crate had to change.
+///
+/// # Errors
+///
+/// Returns an error if output or formatting fails.
+#[expect(clippy::too_many_lines)]
+pub fn print_info_to(
   mut generations: Vec<GenerationInfo>,
   fields: Option<&[Field]>,
+  sink: &Sink,
 ) -> Result<()> {
   // Parse all dates at once and cache them
   let mut parsed_dates = HashMap::with_capacity(generations.len());
@@ -413,7 +435,10 @@ pub fn print_info(
   debug!(?current_generation);
 
   if let Some(current) = current_generation {
-    println!("NixOS {}", current.nixos_version);
+    sink.line(
+      Stream::Out,
+      format_args!("NixOS {}", current.nixos_version),
+    );
   } else {
     // Profile out of sync with /run/current-system.
     // This can happen if a previous switch failed during activation
@@ -424,7 +449,10 @@ pub fn print_info(
       "Profile is out of sync with /run/current-system. This may happen if a \
        previous switch failed during activation."
     );
-    println!("NixOS {fallback_version} (profile may need sync)");
+    sink.line(
+      Stream::Out,
+      format_args!("NixOS {fallback_version} (profile may need sync)"),
+    );
   }
 
   // Conditionally hide columns if they are empty for all generations
@@ -489,7 +517,7 @@ pub fn print_info(
     })
     .collect::<Vec<String>>()
     .join(" ");
-  println!("{header}");
+  sink.line(Stream::Out, &header);
 
   // Print generations in descending order
   for generation in generations.iter().rev() {
@@ -534,7 +562,7 @@ pub fn print_info(
       })
       .collect::<Vec<String>>()
       .join(" ");
-    println!("{row}");
+    sink.line(Stream::Out, &row);
   }
 
   Ok(())
