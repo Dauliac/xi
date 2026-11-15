@@ -1,63 +1,191 @@
-//! `xtask arch` - the architecture gate, starting with the edge rule.
+//! `xtask arch` - the architecture gate.
 //!
 //! Section 15 of `openspec/changes/xi-output-design-system/tasks.md` inverts
 //! the workspace's dependency graph at `xi-view`. This subcommand is the part
-//! of that which a machine can hold: it reads `Cargo.toml`, not prose, and
-//! fails the build when an edge runs the wrong way.
+//! of that which a machine can hold, and it is the whole of the requirement
+//! "The boundary is enforced by a gate, not by convention":
 //!
-//! Task **15.2** (the edge rule) is implemented here, in [`edges`]. Task
-//! **15.5** (presentation dependencies above the facade, and direct stream
-//! writes outside the composition root) extends the same report with further
-//! [`edges::Class`] variants; it does not need a second command, a second
-//! walk of the tree or a second notion of what a consumer is.
+//! > **THEN** it reports zero consumer-to-renderer edges, zero presentation
+//! > dependencies above the facade, and zero direct stream writes outside the
+//! > composition root
+//! > **AND** it fails the build on any of them
 //!
-//! Why it is a command and not only a test: the requirement asks that the
-//! architecture "be verified mechanically, in the same build that runs the
-//! tests". `crates/xtask/tests/bdd_architecture_edges.rs` drives this code
-//! against synthetic workspaces with known answers *and* against the live
-//! tree; `nix/checks.nix`'s `xi-arch` runs the command itself, the way
+//! Three classes, in three modules, because the three are established three
+//! different ways and a module that claimed otherwise would be lying in its
+//! signature:
+//!
+//! | class | module | method |
+//! | ----- | ------ | ------ |
+//! | consumer-to-renderer edges | [`edges`] (task 15.2) | manifest |
+//! | presentation above the facade | [`presentation`] (15.5) | manifest |
+//! | stream writes outside the root | [`streams`] (15.5) | source scan |
+//!
+//! Each class states its own method in the report, and each carries its own
+//! blind-spot list, which the report prints. That is the scenario "The gate
+//! reports what it cannot see" - the limit of the check is documented here
+//! rather than discovered later.
+//!
+//! # Why `arch` is a command and not only a test
+//!
+//! The requirement asks that the architecture "be verified mechanically, in
+//! the same build that runs the tests". `crates/xtask/tests/` drives this
+//! code against synthetic workspaces with known answers *and* against the
+//! live tree; `nix/checks.nix`'s `xi-arch` runs the command itself, the way
 //! `xi-inventory` runs the inventory gate. One is the rule's unit test, the
 //! other is the rule applied to this repository.
+//!
+//! # Why there is an allowlist
+//!
+//! Two of the three classes are red in this tree today, by several beads'
+//! worth of unfinished demolition. A gate that fails on the day it lands is
+//! a gate that gets ignored, and then the day a *new* violation arrives
+//! nothing happens - which is the only day the rule was ever for. So the
+//! known violations are written down, each with the bead that removes it,
+//! and the gate fails on anything that is **not** written down. See
+//! [`allowlist`] for the ratchet's exact semantics and for why `--bless`
+//! can only ever remove.
 
+pub mod allowlist;
 pub mod edges;
 pub mod graph;
+pub mod presentation;
+pub mod streams;
 
 use std::path::Path;
 
-use edges::{Class, Report};
+use allowlist::Allowlist;
 use graph::{FACADE, Role};
+use serde::Serialize;
+
+use crate::inventory::rules::Method;
+
+/// One thing a rule matched, whichever rule matched it.
+///
+/// A *finding* is not yet a verdict. It becomes a violation when the
+/// allowlist does not cover it, and a disclosed-and-owned exception when it
+/// does; the difference is [`Finding::bead`], which the allowlist fills in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Finding {
+  /// Class key, as the class module defines it.
+  pub class:  &'static str,
+  /// Identity within the class, stable under edits that are not the fix.
+  /// Each class module documents the shape of its own keys.
+  pub key:    String,
+  /// Where to look: a manifest, or a workspace-relative source path.
+  pub origin: String,
+  /// What is wrong, phrased so it can be fixed without re-deriving it.
+  pub detail: String,
+  /// Occurrences at this key. One for the manifest classes; for the stream
+  /// class, a key is a file and this is how many writes it holds.
+  pub count:  usize,
+  /// The bead that owns removing it, when the allowlist names one.
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub bead:   Option<String>,
+}
+
+/// One class's line in the report.
+#[derive(Debug, Clone, Serialize)]
+pub struct ClassReport {
+  /// Stable key, also the allowlist key.
+  pub key:        &'static str,
+  /// One line naming what the class forbids.
+  pub title:      &'static str,
+  /// Manifest or source scan. Stated, never inferred.
+  pub method:     Method,
+  /// Everything the rule matched.
+  pub findings:   usize,
+  /// How many of those an allowlist entry covers.
+  pub allowed:    usize,
+  /// How many of those fail the build.
+  pub violations: usize,
+}
 
 /// Run the subcommand against the workspace at `root`.
 ///
-/// Returns `true` when the edge rule holds.
+/// Returns `true` when every class holds, counting an allowlisted finding
+/// as holding.
 ///
 /// # Errors
 ///
-/// Fails if the workspace manifests cannot be read or parsed, or if the JSON
-/// payload cannot be rendered.
-pub fn run(root: &Path, json: bool) -> Result<bool, String> {
+/// Fails if the workspace manifests or sources cannot be read, if the
+/// allowlist cannot be read or written, or if the JSON payload cannot be
+/// rendered.
+pub fn run(root: &Path, json: bool, bless: bool) -> Result<bool, String> {
   let graph = graph::read(root)?;
-  let report = edges::check(&graph);
+  let edges = edges::check(&graph);
+  let presentation = presentation::check(&graph);
+  let streams = streams::check(root, &graph)?;
+
+  let mut findings: Vec<Finding> = Vec::new();
+  for broken in &edges.violations {
+    findings.push(Finding {
+      class:  broken.class.key(),
+      // The edge class has no allowlist entry today and is not expected to
+      // acquire one: it is the class this whole section exists to make
+      // true, and it is already true. The detail text is in the key so two
+      // broken edges out of one manifest cannot collide; it is stable
+      // because the text is a constant in `edges.rs`.
+      key:    format!("{} | {}", broken.origin, broken.detail),
+      origin: broken.origin.clone(),
+      detail: broken.detail.clone(),
+      count:  1,
+      bead:   None,
+    });
+  }
+  findings.extend(presentation.findings.iter().cloned());
+  findings.extend(streams.findings.iter().cloned());
+
+  let path = allowlist::path(root);
+  let known = Allowlist::read(&path)?;
+  let rises = known.rises(&findings);
+  let beadless = known.beadless();
+  for found in &mut findings {
+    found.bead = known
+      .entry(found.class, &found.key)
+      .map(|entry| entry.bead.clone());
+  }
+
+  if bless {
+    return bless_it(root, &path, &known, &findings, &rises, json);
+  }
+
+  let classes = classes(&edges, &findings, &known);
+  let violations: Vec<&Finding> = findings
+    .iter()
+    .filter(|found| {
+      rises
+        .iter()
+        .any(|rise| rise.class == found.class && rise.key == found.key)
+    })
+    .collect();
+  let passes = violations.is_empty() && beadless.is_empty();
 
   if json {
     let payload = serde_json::json!({
-      "schema": "xi.arch/v1",
-      "task": "15.2",
-      "classes": Class::ALL
-        .iter()
-        .map(|class| serde_json::json!({
-          "key": class,
-          "title": class.title(),
-          "method": "manifest",
-          "violations": report.of_class(*class).len(),
-        }))
-        .collect::<Vec<_>>(),
-      "violations": &report.violations,
-      "renderers_present": &report.renderers_present,
-      "renderers_absent": &report.renderers_absent,
-      "facade_present": report.facade_present,
-      "reported_not_gated": { "facade_adoption": &report.adoption },
-      "pass": report.passes(),
+      "schema": "xi.arch/v2",
+      "tasks": ["15.2", "15.5"],
+      "classes": &classes,
+      "findings": &findings,
+      "violations": &violations,
+      "allowlist": {
+        "path": allowlist::RELATIVE_PATH,
+        "entries": known.entries.len(),
+        "beadless": beadless.iter().map(|e| &e.key).collect::<Vec<_>>(),
+        "stale": known
+          .stale(&findings)
+          .iter()
+          .map(|e| format!("{} {}", e.class, e.key))
+          .collect::<Vec<_>>(),
+      },
+      "renderers_present": &edges.renderers_present,
+      "renderers_absent": &edges.renderers_absent,
+      "facade_present": edges.facade_present,
+      "reported_not_gated": {
+        "facade_adoption": &edges.adoption,
+        "presentation_dev_only": &presentation.dev_only,
+        "stream_exemptions": &streams.exempt,
+      },
+      "pass": passes,
     });
     println!(
       "{}",
@@ -65,31 +193,188 @@ pub fn run(root: &Path, json: bool) -> Result<bool, String> {
         .map_err(|e| format!("render JSON: {e}"))?
     );
   } else {
-    print_report(&graph, &report);
+    print_report(
+      &graph,
+      &edges,
+      &presentation,
+      &streams,
+      &classes,
+      &findings,
+      &known,
+      &violations,
+    );
   }
 
-  Ok(report.passes())
+  Ok(passes)
 }
 
-/// The human table. One line per class, then the detail of anything broken.
-fn print_report(graph: &graph::Graph, report: &Report) {
-  println!("xi architecture: the edge rule (task 15.2)\n");
-  println!("  {:<42} {:<10} result", "rule", "method");
-  for class in Class::ALL {
-    let broken = report.of_class(*class).len();
-    let result = if broken == 0 {
-      "ok".to_owned()
-    } else {
-      format!("{broken} broken")
-    };
-    println!("  {:<42} {:<10} {result}", class.title(), "manifest");
+/// `--bless`: prune what the tree no longer needs, and refuse a rise.
+fn bless_it(
+  root: &Path,
+  path: &Path,
+  known: &Allowlist,
+  findings: &[Finding],
+  rises: &[allowlist::Rise],
+  json: bool,
+) -> Result<bool, String> {
+  if !rises.is_empty() {
+    return Err(refusal(rises, &display(root, path)));
+  }
+  let next = known.pruned(findings);
+  let dropped = known.entries.len() - next.entries.len();
+  next.write(path)?;
+  if json {
+    println!(
+      "{}",
+      serde_json::to_string_pretty(&serde_json::json!({
+        "schema": "xi.arch/v2",
+        "blessed": display(root, path),
+        "entries": next.entries.len(),
+        "dropped": dropped,
+      }))
+      .map_err(|e| format!("render JSON: {e}"))?
+    );
+  } else {
+    println!(
+      "Blessed {}: {dropped} entry(ies) dropped, {} left.",
+      display(root, path),
+      next.entries.len()
+    );
+    println!(
+      "Nothing was added. A new violation is a hand edit of that file, with \
+       its bead and its reason."
+    );
+  }
+  Ok(true)
+}
+
+/// Why a `--bless` was refused, naming every finding that is not covered.
+fn refusal(rises: &[allowlist::Rise], path: &str) -> String {
+  let mut out = format!(
+    "refusing to bless {path}: {} finding(s) the allowlist does not cover. \
+     `--bless` only ever REMOVES - it prunes entries the tree no longer needs \
+     and lowers counts that fell. Adding one is a hand edit, with the bead \
+     that owns removing it and the reason it is still here, because that is \
+     what makes a new exception visible in review:",
+    rises.len()
+  );
+  for rise in rises {
+    out.push_str(&format!(
+      "\n  {} {}: {} > {} ({}) at {}",
+      rise.class,
+      rise.key,
+      rise.live,
+      rise.allowed,
+      if rise.is_entry {
+        "over its entry"
+      } else {
+        "no entry"
+      },
+      rise.origin
+    ));
+  }
+  out
+}
+
+/// Build the per-class lines, in report order.
+fn classes(
+  edges: &edges::Report,
+  findings: &[Finding],
+  known: &Allowlist,
+) -> Vec<ClassReport> {
+  let mut out: Vec<ClassReport> = edges::Class::ALL
+    .iter()
+    .map(|class| {
+      ClassReport {
+        key:        class.key(),
+        title:      class.title(),
+        method:     Method::Manifest,
+        findings:   edges.of_class(*class).len(),
+        allowed:    0,
+        violations: edges.of_class(*class).len(),
+      }
+    })
+    .collect();
+  out.push(class_line(
+    presentation::CLASS,
+    presentation::TITLE,
+    Method::Manifest,
+    findings,
+    known,
+  ));
+  out.push(class_line(
+    streams::CLASS,
+    streams::TITLE,
+    Method::SourceScan,
+    findings,
+    known,
+  ));
+  out
+}
+
+/// One class line, counting its findings against the allowlist.
+fn class_line(
+  key: &'static str,
+  title: &'static str,
+  method: Method,
+  findings: &[Finding],
+  known: &Allowlist,
+) -> ClassReport {
+  let mine: Vec<&Finding> =
+    findings.iter().filter(|found| found.class == key).collect();
+  let violations = mine
+    .iter()
+    .filter(|found| {
+      found.count > known.entry(key, &found.key).map_or(0, |e| e.count)
+    })
+    .count();
+  ClassReport {
+    key,
+    title,
+    method,
+    findings: mine.len(),
+    allowed: mine.len() - violations,
+    violations,
+  }
+}
+
+/// The human report: one line per class, then the detail of anything broken.
+#[expect(
+  clippy::too_many_arguments,
+  reason = "One printer over three classes, which is the point of having one \
+            report rather than three gates"
+)]
+fn print_report(
+  graph: &graph::Graph,
+  edges: &edges::Report,
+  presentation: &presentation::Found,
+  streams: &streams::Found,
+  classes: &[ClassReport],
+  findings: &[Finding],
+  known: &Allowlist,
+  violations: &[&Finding],
+) {
+  println!("xi architecture gate (tasks 15.2 and 15.5)\n");
+  println!(
+    "  {:<44} {:<12} {:>5} {:>5} {:>5}",
+    "rule", "checked by", "found", "known", "new"
+  );
+  for class in classes {
+    println!(
+      "  {:<44} {:<12} {:>5} {:>5} {:>5}",
+      class.title,
+      class.method.label(),
+      class.findings,
+      class.allowed,
+      class.violations
+    );
   }
 
   println!("\nroles, by name rather than by detection:");
   println!(
     "  {:<10} {FACADE} ({})",
     format!("{}:", Role::Facade.label()),
-    if report.facade_present {
+    if edges.facade_present {
       "in the tree"
     } else {
       "not in the tree"
@@ -98,13 +383,13 @@ fn print_report(graph: &graph::Graph, report: &Report) {
   println!(
     "  {:<10} in the tree {}; named and not yet in the tree {}",
     format!("{}:", Role::Renderer.label()),
-    list(&report.renderers_present),
-    list(&report.renderers_absent)
+    list(&edges.renderers_present),
+    list(&edges.renderers_absent)
   );
   println!(
     "  {:<10} {} ({})",
     format!("{}:", Role::Consumer.label()),
-    report.adoption.consumers,
+    edges.adoption.consumers,
     list(
       &graph
         .with_role(Role::Consumer)
@@ -113,52 +398,140 @@ fn print_report(graph: &graph::Graph, report: &Report) {
         .collect::<Vec<_>>()
     )
   );
+  println!(
+    "  presentation may live in: {}",
+    presentation::PRESENTATION_HOMES.join(", ")
+  );
+  println!(
+    "  the composition root is: {}",
+    streams::COMPOSITION_ROOT.join(", ")
+  );
+  println!(
+    "  stream writes outside it: {} in {} file(s)",
+    streams.writes(),
+    streams.findings.len()
+  );
 
-  if !report.violations.is_empty() {
-    println!("\nbroken edges:");
-    for found in &report.violations {
-      println!("  {}: {}", found.origin, found.detail);
+  if !violations.is_empty() {
+    println!("\nNEW - not in the allowlist, and these fail the build:");
+    for found in violations {
+      println!("  [{}] {}: {}", found.class, found.origin, found.detail);
+    }
+  }
+
+  let beadless = known.beadless();
+  if !beadless.is_empty() {
+    println!(
+      "\nallowlist entries that name no bead ({} is a failure on its own, \
+       because an allowlisted violation that owns nobody is a forgotten one):",
+      allowlist::RELATIVE_PATH
+    );
+    for entry in &beadless {
+      println!("  {} {}", entry.class, entry.key);
+    }
+  }
+
+  let owned: Vec<&Finding> = findings
+    .iter()
+    .filter(|found| found.bead.is_some())
+    .collect();
+  if !owned.is_empty() {
+    println!(
+      "\nknown, allowlisted in {}, each owned by a bead:",
+      allowlist::RELATIVE_PATH
+    );
+    for found in owned {
+      println!(
+        "  {:<10} {:<42} {}",
+        found.bead.as_deref().unwrap_or("-"),
+        found.origin,
+        found.detail
+      );
+    }
+  }
+
+  let stale = known.stale(findings);
+  let lowered = known.lowered(findings);
+  if !stale.is_empty() || !lowered.is_empty() {
+    println!(
+      "\nratchet down available - `cargo run -p xtask -- arch --bless`:"
+    );
+    for entry in &stale {
+      println!("  gone:  {} {} ({})", entry.class, entry.key, entry.bead);
+    }
+    for (entry, live) in &lowered {
+      println!(
+        "  fell:  {} {}: {} -> {live}",
+        entry.class, entry.key, entry.count
+      );
     }
   }
 
   println!("\nreported, never gated:");
   println!(
     "  consumers naming the facade: {} of {}{}",
-    report.adoption.naming.len(),
-    report.adoption.consumers,
-    if report.adoption.naming.is_empty() {
+    edges.adoption.naming.len(),
+    edges.adoption.consumers,
+    if edges.adoption.naming.is_empty() {
       String::new()
     } else {
-      format!(" ({})", list(&report.adoption.naming))
+      format!(" ({})", list(&edges.adoption.naming))
     }
   );
   for line in WHY_ADOPTION_IS_NOT_GATED {
     println!("  {line}");
   }
+  println!(
+    "  presentation crates named only in [dev-dependencies]: {}",
+    list(&presentation.dev_only)
+  );
+  println!("  stream writes behind an exemption, sized:");
+  for exempt in &streams.exempt {
+    println!(
+      "    {:>5}  {:<46} {}",
+      exempt.writes, exempt.what, exempt.reason
+    );
+  }
 
-  println!("\nnot visible to this rule (stated, not discovered later):");
-  for line in BLIND_SPOTS {
+  println!("\nnot visible to this gate (stated, not discovered later):");
+  println!("  the edge class, checked by manifest:");
+  for line in edges::BLIND_SPOTS {
+    println!("  {line}");
+  }
+  println!("  the presentation class, checked by manifest:");
+  for line in presentation::BLIND_SPOTS {
+    println!("  {line}");
+  }
+  println!("  the stream class, checked by source scan:");
+  for line in streams::BLIND_SPOTS {
     println!("  {line}");
   }
 
-  if report.passes() {
-    println!("\nPASS: no edge runs from a consumer to a renderer, or back.");
+  if violations.is_empty() && beadless.is_empty() {
+    println!(
+      "\nPASS: no edge runs from a consumer to a renderer, no presentation \
+       crate sits\nabove the facade and no stream is written outside the \
+       composition root, except\nthe {} finding(s) the allowlist names, each \
+       owned by a bead.",
+      findings.len()
+    );
   } else {
     println!(
-      "\nFAIL: {} broken edge(s). The facade is the only UI crate a consumer \
-       may name.",
-      report.violations.len()
+      "\nFAIL: {} finding(s) the allowlist does not cover, {} entry(ies) \
+       naming no bead.",
+      violations.len(),
+      beadless.len()
     );
   }
 }
 
-/// Why the positive half of the rule is counted rather than gated.
+/// Why the positive half of the edge rule is counted rather than gated.
 ///
 /// Printed rather than left to a reader of this file, because the reason a
 /// number is zero is the part that goes missing first.
 const WHY_ADOPTION_IS_NOT_GATED: &[&str] = &[
   "The spec sentence has two halves. \"No edge runs from a consumer to a",
-  "renderer or back\" is a negative, and every rule above gates it.",
+  "renderer or back\" is a negative, and every edge rule gates it.",
   "\"Consumers depend on xi-view\" is a positive, and the view models a",
   "consumer would emit are the porting work of sections 2 and 10 and of",
   "task 15.6. Gating it today could only be satisfied by a dependency no",
@@ -168,23 +541,14 @@ const WHY_ADOPTION_IS_NOT_GATED: &[&str] = &[
   "decision taken at a call site.",
 ];
 
-/// What a manifest cannot reveal. "The gate reports what it cannot see."
-const BLIND_SPOTS: &[&str] = &[
-  "- a manifest edge is all this reads. Whether a crate USES what it names",
-  "  is a source fact; an unused dependency passes here, and is caught by",
-  "  clippy and by review rather than by this.",
-  "- a [patch] table or a .cargo/config.toml redirect that makes one",
-  "  package name resolve to a different crate is not read. A `package =`",
-  "  rename inside a dependency entry IS resolved.",
-  "- a renderer reached through a re-export of some third crate is an edge",
-  "  to that third crate, which this cannot tell from any other edge. The",
-  "  renderers exist to be named, so the hole only opens if someone builds",
-  "  a crate whose purpose is to launder one.",
-  "- presentation dependencies above the facade, and direct stream writes",
-  "  outside the composition root, are the other two classes of this same",
-  "  requirement. They are task 15.5 and are not checked here yet; until",
-  "  then `cargo run -p xtask -- inventory` is the measure of the first.",
-];
+/// Path relative to `root` when possible, for a readable message.
+fn display(root: &Path, path: &Path) -> String {
+  path
+    .strip_prefix(root)
+    .unwrap_or(path)
+    .to_string_lossy()
+    .replace('\\', "/")
+}
 
 /// `a, b, c`, or `none` for an empty list.
 fn list(names: &[String]) -> String {

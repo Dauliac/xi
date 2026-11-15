@@ -58,19 +58,25 @@ enum Command {
     #[arg(long)]
     list:  bool,
   },
-  /// Assert the dependency graph is inverted at the facade: `xi-view` is
-  /// the only UI crate a consumer may name
+  /// Assert the three architecture rules: no consumer-to-renderer edge, no
+  /// presentation dependency above the facade, no stream write outside the
+  /// composition root
   ///
-  /// Reads the workspace manifests and fails when an edge runs from a
-  /// consumer to a renderer, or back. Task 15.2 of
-  /// `openspec/changes/xi-output-design-system`; task 15.5 extends the same
-  /// report with presentation dependencies above the facade and direct
-  /// stream writes outside the composition root.
+  /// Tasks 15.2 and 15.5 of `openspec/changes/xi-output-design-system`. The
+  /// first two classes are checked by manifest and the third by source
+  /// scan; the report states which is which, and prints what each cannot
+  /// see. Known violations live in `crates/xtask/arch-allowlist.json`, each
+  /// naming the bead that removes it; anything not in there fails.
   Arch {
-    /// Emit the classes, the violations and the ungated adoption count as
-    /// `xi.arch/v1` JSON instead of the table
+    /// Emit the classes, the findings, the violations and the ungated
+    /// counts as `xi.arch/v2` JSON instead of the table
     #[arg(long)]
-    json: bool,
+    json:  bool,
+    /// Ratchet the allowlist down: drop entries the tree no longer needs
+    /// and lower counts that fell. Never adds one, and refuses outright
+    /// while any finding is unallowed
+    #[arg(long)]
+    bless: bool,
   },
 }
 
@@ -90,8 +96,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         std::process::exit(1);
       }
     },
-    Command::Arch { json } => {
-      if arch::run(&root, json)? {
+    Command::Arch { json, bless } => {
+      if arch::run(&root, json, bless)? {
         Ok(())
       } else {
         // Same contract as the inventory gate: a broken edge is a failed

@@ -181,11 +181,22 @@ fn the_dependency_graph_is_inverted_at_the_facade() {
 
   // THEN no edge runs from a consumer to a renderer, nor from a renderer to
   // a consumer, so neither can reach the other's internals.
-  assert_eq!(
-    payload["violations"].as_array().map(Vec::len),
-    Some(0),
-    "{payload:#}"
-  );
+  //
+  // Asserted class by class rather than over the whole report. Since task
+  // 15.5 the same report carries two further classes - presentation above
+  // the facade, and stream writes outside the composition root - and both
+  // are red in this tree behind an allowlist. A blanket assertion on
+  // `violations` would still pass today and would, the day one of those
+  // regressed, fail under a test named after the edge rule.
+  for class in [
+    "consumer-names-renderer",
+    "renderer-names-consumer",
+    "renderer-skips-facade",
+    "facade-names-renderer",
+    "facade-not-nameable",
+  ] {
+    assert_eq!(broken(&payload, class), 0, "{class}: {payload:#}");
+  }
   assert_eq!(payload["pass"], Value::Bool(true), "{payload:#}");
   assert_eq!(code, 0, "{payload:#}");
 }
@@ -260,20 +271,28 @@ fn facade_adoption_is_reported_and_never_gated() {
 
 #[test]
 fn the_renderer_crates_are_known_by_name_before_they_exist() {
-  // GIVEN that xi-ui, xi-tokens and xi-live are sections 4, 5 and 6 and are
-  // not in the tree
+  // GIVEN that xi-ui, xi-tokens, xi-live and xi-nixlog are sections 3 to 6
+  // of the plan, and that they land one at a time
   let (_, payload) = run_json(&workspace_root());
-  let absent = payload["renderers_absent"]
+  let known: Vec<&Value> = payload["renderers_present"]
     .as_array()
-    .expect("renderers_absent")
-    .clone();
+    .expect("renderers_present")
+    .iter()
+    .chain(payload["renderers_absent"].as_array().expect("absent"))
+    .collect();
 
   // WHEN the rule is asked which renderers it knows
-  // THEN it names them anyway, so each class fires on the day its crate
-  // lands rather than being retrofitted after the edge is in the manifest.
-  for renderer in ["xi-ui", "xi-tokens", "xi-live"] {
+  // THEN it names every one, whether or not the crate exists today, so each
+  // class fires on the day its crate lands rather than being retrofitted
+  // after the edge is already in the manifest.
+  //
+  // Asserted over present-plus-absent rather than over absent alone. The
+  // rule's claim is that it knows the name; which of the two lists a name
+  // is in is a fact about what has shipped, and asserting on that would
+  // make this test fail for the good reason instead of the bad one.
+  for renderer in RENDERERS {
     assert!(
-      absent.iter().any(|name| name == renderer),
+      known.iter().any(|name| *name == renderer),
       "the rule does not know `{renderer}`: {payload:#}"
     );
   }
@@ -530,7 +549,24 @@ fn the_gate_states_which_class_it_checks_how() {
   // THEN every class names the method that established it, and the report
   // states what it cannot see, so the limit of the check is documented
   // rather than discovered later.
+  assert!(text.contains("checked by"), "{text}");
   assert!(text.contains("manifest"), "{text}");
-  assert!(text.contains("not visible to this rule"), "{text}");
-  assert!(text.contains("task 15.5"), "{text}");
+  assert!(text.contains("not visible to this gate"), "{text}");
+  assert!(
+    text.contains("the edge class, checked by manifest:"),
+    "{text}"
+  );
+
+  // AND the two classes this report used to list as task 15.5's unfinished
+  // business are now checked, not deferred. Until 15.5 landed, the blind
+  // spot list ended with "presentation dependencies above the facade, and
+  // direct stream writes outside the composition root ... are task 15.5 and
+  // are not checked here yet". They are checked here now, so the promise
+  // has to be gone from the text as well as kept in the code - a gate that
+  // still disclaims a class it checks is a gate nobody can read.
+  assert!(
+    !text.contains("are not checked here yet"),
+    "the report still defers a class it now checks: {text}"
+  );
+  assert!(text.contains("source scan"), "{text}");
 }

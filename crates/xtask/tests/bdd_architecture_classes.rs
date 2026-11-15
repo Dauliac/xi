@@ -1,0 +1,787 @@
+//! BDD: the architecture gate's other two classes, and its ratchet.
+//!
+//! Task 15.5 of `openspec/changes/xi-output-design-system/tasks.md`. The
+//! edge class (15.2) has its own suite in `bdd_architecture_edges.rs`; this
+//! one covers the two classes 15.5 adds and the allowlist both share:
+//!
+//! * **presentation above the facade**, checked by manifest - the scenario "The
+//!   banned set is explicit and checked";
+//! * **stream writes outside the composition root**, checked by source scan
+//!   - the scenario "A consumer cannot write to a stream";
+//! * **the method is stated** - the scenario "The gate reports what it cannot
+//!   see", whose THEN clause is that the gate "states that this class is
+//!   checked by source scan rather than by manifest, and reports the count it
+//!   found". That is a regression test here rather than prose in a module doc.
+//!
+//! Every rule gets three scenarios, in this order, because a check that
+//! cannot fail is not a check and a check that cannot pass is a nuisance:
+//!
+//! 1. it **fires** on a synthetic workspace built to break it;
+//! 2. it does **not** fire on the legitimate case - the UI definition naming a
+//!    colour crate, the composition root writing to a stream;
+//! 3. the **live** tree is where it says it is.
+
+#![expect(clippy::expect_used, reason = "Fine in tests")]
+
+use std::{
+  fs,
+  path::{Path, PathBuf},
+  process::Command,
+};
+
+use serde_json::Value;
+
+/// Run `xtask arch ...` with `cwd` as the working directory.
+fn run(cwd: &Path, args: &[&str]) -> (i32, String) {
+  let out = Command::new(env!("CARGO_BIN_EXE_xtask"))
+    .arg("arch")
+    .args(args)
+    .current_dir(cwd)
+    .output()
+    .expect("spawn xtask");
+  let merged = format!(
+    "{}{}",
+    String::from_utf8_lossy(&out.stdout),
+    String::from_utf8_lossy(&out.stderr)
+  );
+  (out.status.code().unwrap_or(-1), merged)
+}
+
+/// Run against `cwd` and parse the `xi.arch/v2` payload.
+fn run_json(cwd: &Path) -> (i32, Value) {
+  let (code, text) = run(cwd, &["--json"]);
+  let parsed =
+    serde_json::from_str(&text).unwrap_or_else(|e| panic!("{e}: {text}"));
+  (code, parsed)
+}
+
+/// This workspace's root, found the way the binary finds it.
+fn workspace_root() -> PathBuf {
+  Path::new(env!("CARGO_MANIFEST_DIR"))
+    .ancestors()
+    .nth(2)
+    .expect("workspace root")
+    .to_path_buf()
+}
+
+/// The entry for `class` in the payload's `classes` array.
+fn class_of<'a>(payload: &'a Value, class: &str) -> &'a Value {
+  payload["classes"]
+    .as_array()
+    .expect("classes array")
+    .iter()
+    .find(|entry| entry["key"] == class)
+    .unwrap_or_else(|| panic!("class {class} is reported"))
+}
+
+/// How many findings of `class` fail the build.
+fn broken(payload: &Value, class: &str) -> u64 {
+  class_of(payload, class)["violations"]
+    .as_u64()
+    .expect("a count")
+}
+
+/// How many findings of `class` the rule matched at all.
+fn found(payload: &Value, class: &str) -> u64 {
+  class_of(payload, class)["findings"]
+    .as_u64()
+    .expect("a count")
+}
+
+const PRESENTATION: &str = "presentation-above-facade";
+const STREAMS: &str = "stream-write-outside-root";
+
+/// A synthetic workspace, built one file at a time.
+struct Fixture {
+  root: PathBuf,
+}
+
+impl Fixture {
+  /// A workspace whose root declares `xi-view` as a workspace dependency,
+  /// so the edge classes pass and a scenario only has to arrange its own.
+  fn new(name: &str) -> Self {
+    let root = std::env::temp_dir()
+      .join(format!("xi-arch-class-{}-{name}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(root.join("crates")).expect("fixture dirs");
+    write(
+      &root.join("Cargo.toml"),
+      concat!(
+        "[workspace]\n",
+        "members = [ \"crates/*\" ]\n",
+        "resolver = \"3\"\n",
+        "\n",
+        "[workspace.dependencies]\n",
+        "xi-view = { path = \"crates/xi-view\", version = \"0.1.0\" }\n",
+      ),
+    );
+    let fixture = Self { root };
+    fixture.krate("xi-view", "");
+    fixture
+  }
+
+  /// Add `crates/<name>/Cargo.toml` with `body` after the package table.
+  fn krate(&self, name: &str, body: &str) -> &Self {
+    let dir = self.root.join("crates").join(name);
+    fs::create_dir_all(&dir).expect("fixture crate dir");
+    write(
+      &dir.join("Cargo.toml"),
+      &format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\n\n{body}"),
+    );
+    self
+  }
+
+  /// Add `crates/<name>/src/<file>` with `body`.
+  fn source(&self, name: &str, file: &str, body: &str) -> &Self {
+    let path = self.root.join("crates").join(name).join("src").join(file);
+    fs::create_dir_all(path.parent().expect("a parent")).expect("src dir");
+    write(&path, body);
+    self
+  }
+
+  /// Write `entries` as the fixture's `arch-allowlist.json`.
+  fn allowlist(&self, entries: &str) -> &Self {
+    let dir = self.root.join("crates").join("xtask");
+    fs::create_dir_all(&dir).expect("xtask dir");
+    write(
+      &dir.join("arch-allowlist.json"),
+      &format!("{{ \"note\": [], \"entries\": [{entries}] }}\n"),
+    );
+    self
+  }
+
+  /// The allowlist as the gate last wrote it.
+  fn allowlist_text(&self) -> String {
+    fs::read_to_string(self.root.join("crates/xtask/arch-allowlist.json"))
+      .expect("an allowlist")
+  }
+}
+
+impl Drop for Fixture {
+  fn drop(&mut self) {
+    let _ = fs::remove_dir_all(&self.root);
+  }
+}
+
+/// Write `body` to `path`.
+fn write(path: &Path, body: &str) {
+  fs::write(path, body).expect("fixture write");
+}
+
+// ---------------------------------------------------------------------------
+// Presentation dependencies live below the facade only
+// ---------------------------------------------------------------------------
+
+#[test]
+fn a_consumer_naming_a_banned_crate_fails_the_gate() {
+  // GIVEN a consumer that names one of the banned set
+  let fixture = Fixture::new("banned-in-consumer");
+  fixture.krate("xi-core", "[dependencies]\nratatui = \"0.29\"\n");
+
+  // WHEN the workspace manifests are read
+  let (code, payload) = run_json(&fixture.root);
+
+  // THEN the build fails, and the message names the manifest and the table.
+  assert_eq!(broken(&payload, PRESENTATION), 1, "{payload:#}");
+  assert_eq!(code, 1, "{payload:#}");
+  let (_, text) = run(&fixture.root, &[]);
+  assert!(text.contains("crates/xi-core/Cargo.toml"), "{text}");
+  assert!(text.contains("ratatui"), "{text}");
+  assert!(text.contains("[dependencies]"), "{text}");
+}
+
+#[test]
+fn the_ui_definition_may_name_a_presentation_crate() {
+  // GIVEN the three crates the spec names as the places a presentation
+  // crate may live, each naming one
+  let fixture = Fixture::new("banned-in-ui");
+  for (krate, dep) in [
+    ("xi-tokens", "yansi"),
+    ("xi-ui", "ratatui"),
+    ("xi-live", "indicatif"),
+  ] {
+    fixture.krate(
+      krate,
+      &format!("[dependencies]\nxi-view = \"0.1.0\"\n{dep} = \"1\"\n"),
+    );
+  }
+
+  // WHEN the gate runs
+  let (code, payload) = run_json(&fixture.root);
+
+  // THEN nothing is found at all: this is where presentation belongs, and a
+  // rule that fired here would forbid the UI definition from being a UI.
+  assert_eq!(found(&payload, PRESENTATION), 0, "{payload:#}");
+  assert_eq!(code, 0, "{payload:#}");
+}
+
+#[test]
+fn the_facade_itself_may_not_name_a_presentation_crate() {
+  // GIVEN xi-view naming a colour crate. The facade is deliberately NOT in
+  // the list of places presentation may live: "a facade that depends on a
+  // renderer is not a facade, it is a re-export".
+  let fixture = Fixture::new("banned-in-facade");
+  fixture.krate("xi-view", "[dependencies]\nyansi = \"1\"\n");
+
+  // WHEN the gate runs
+  let (code, payload) = run_json(&fixture.root);
+
+  // THEN it fails, so the scenario "The facade carries no presentation
+  // dependency of its own" cannot be repealed by widening a list.
+  assert_eq!(broken(&payload, PRESENTATION), 1, "{payload:#}");
+  assert_eq!(code, 1, "{payload:#}");
+}
+
+#[test]
+fn a_banned_crate_in_the_dev_table_is_reported_and_never_gated() {
+  // GIVEN a consumer naming a presentation crate only for its tests. The
+  // inventory gate makes the same call: a crate that lists yansi for its
+  // tests is not a presentation consumer.
+  let fixture = Fixture::new("banned-in-dev");
+  fixture.krate("xi-core", "[dev-dependencies]\nyansi = \"1\"\n");
+
+  // WHEN the gate runs
+  let (code, payload) = run_json(&fixture.root);
+
+  // THEN it passes, and the fact is disclosed rather than dropped.
+  assert_eq!(found(&payload, PRESENTATION), 0, "{payload:#}");
+  assert_eq!(code, 0, "{payload:#}");
+  assert_eq!(
+    payload["reported_not_gated"]["presentation_dev_only"],
+    serde_json::json!(["xi-core -> yansi"]),
+    "{payload:#}"
+  );
+}
+
+#[test]
+fn nu_ansi_term_is_in_the_banned_set() {
+  // GIVEN nu-ansi-term, which bead xi-56va recorded as a colour crate that
+  // appeared in NO banned list anywhere in this workspace, so every gate
+  // reported green over a second colour vocabulary in xi-repl.
+  let fixture = Fixture::new("nu-ansi-term");
+  fixture.krate("xi-repl", "[dependencies]\nnu-ansi-term = \"0.50\"\n");
+
+  // WHEN the gate runs
+  let (code, payload) = run_json(&fixture.root);
+
+  // THEN it fires, which is the scenario's last line - "a new crate added
+  // to that list fails the check until it is placed" - working in the one
+  // direction that matters: the gate stops being blind before the
+  // placement work starts.
+  assert_eq!(broken(&payload, PRESENTATION), 1, "{payload:#}");
+  assert_eq!(code, 1, "{payload:#}");
+}
+
+// ---------------------------------------------------------------------------
+// A consumer cannot write to a stream
+// ---------------------------------------------------------------------------
+
+#[test]
+fn a_print_macro_outside_the_root_fails_the_gate() {
+  // GIVEN a consumer crate whose source prints
+  let fixture = Fixture::new("print-in-consumer");
+  fixture.krate("xi-core", "");
+  fixture.source("xi-core", "lib.rs", "pub fn go() { println!(\"hi\"); }\n");
+
+  // WHEN its source is searched for println!
+  let (code, payload) = run_json(&fixture.root);
+
+  // THEN the build fails, and the file is named.
+  assert_eq!(broken(&payload, STREAMS), 1, "{payload:#}");
+  assert_eq!(code, 1, "{payload:#}");
+  let (_, text) = run(&fixture.root, &[]);
+  assert!(text.contains("crates/xi-core/src/lib.rs"), "{text}");
+}
+
+#[test]
+fn a_direct_stream_handle_outside_the_root_fails_the_gate() {
+  // GIVEN a consumer that takes a handle rather than calling a macro. This
+  // is the half the inventory gate explicitly does NOT count and names in
+  // its own blind-spot list as task 15.5's to own.
+  let fixture = Fixture::new("handle-in-consumer");
+  fixture.krate("xi-core", "");
+  fixture.source(
+    "xi-core",
+    "lib.rs",
+    "pub fn go() { let _ = std::io::stdout(); }\n",
+  );
+
+  // WHEN the gate runs
+  let (code, payload) = run_json(&fixture.root);
+
+  // THEN it fires, so the hole the inventory gate documented is closed.
+  assert_eq!(broken(&payload, STREAMS), 1, "{payload:#}");
+  assert_eq!(code, 1, "{payload:#}");
+}
+
+#[test]
+fn a_stream_reference_handed_to_a_writer_fails_the_gate() {
+  // GIVEN `std::io::stderr` passed as a function rather than called, which
+  // is how tracing is pointed at a stream. It acquires the stream exactly
+  // as much as calling it would.
+  let fixture = Fixture::new("handle-reference");
+  fixture.krate("xi-core", "");
+  fixture.source(
+    "xi-core",
+    "lib.rs",
+    "pub fn go(f: fn() -> std::io::Stderr) { let _ = f; }\npub fn set() { \
+     go(std::io::stderr); }\n",
+  );
+
+  // WHEN the gate runs
+  // THEN it fires: the needle carries no `(` on purpose.
+  let (code, payload) = run_json(&fixture.root);
+  assert_eq!(broken(&payload, STREAMS), 1, "{payload:#}");
+  assert_eq!(code, 1, "{payload:#}");
+}
+
+#[test]
+fn the_composition_root_may_write() {
+  // GIVEN the binary's entry point, which is where the capability cascade
+  // has already resolved the tier, the colour decision and the stream, and
+  // the sink it constructs
+  let fixture = Fixture::new("root-may-write");
+  fixture.krate("xi", "");
+  fixture.source("xi", "lib.rs", "pub fn main() { println!(\"hi\"); }\n");
+  fixture.krate("xi-core", "");
+  fixture.source(
+    "xi-core",
+    "sink.rs",
+    "pub fn emit() { let _ = std::io::stdout(); }\n",
+  );
+
+  // WHEN the gate runs
+  let (code, payload) = run_json(&fixture.root);
+
+  // THEN nothing is found. A gate that forbade the one place bytes are
+  // allowed to leave the process would forbid the mechanism that makes the
+  // rule satisfiable.
+  assert_eq!(found(&payload, STREAMS), 0, "{payload:#}");
+  assert_eq!(code, 0, "{payload:#}");
+}
+
+#[test]
+fn a_sibling_of_the_composition_root_is_not_the_composition_root() {
+  // GIVEN xi-core/src/sink.rs exempt, and a file beside it that is not
+  let fixture = Fixture::new("root-prefix");
+  fixture.krate("xi-core", "");
+  fixture.source("xi-core", "sink.rs", "pub fn a() { println!(\"a\"); }\n");
+  fixture.source("xi-core", "sinker.rs", "pub fn b() { println!(\"b\"); }\n");
+
+  // WHEN the gate runs
+  let (code, payload) = run_json(&fixture.root);
+
+  // THEN only the second is found: the exemption is a path, not a prefix
+  // of a name, so `sinker.rs` cannot claim it by spelling.
+  assert_eq!(found(&payload, STREAMS), 1, "{payload:#}");
+  assert_eq!(code, 1, "{payload:#}");
+  let (_, text) = run(&fixture.root, &[]);
+  assert!(text.contains("sinker.rs"), "{text}");
+}
+
+#[test]
+fn a_print_macro_in_a_comment_or_a_string_is_not_a_write() {
+  // GIVEN the three places a `println!` can appear without being one
+  let fixture = Fixture::new("lexer");
+  fixture.krate("xi-core", "");
+  fixture.source(
+    "xi-core",
+    "lib.rs",
+    "//! Do not use println! here.\n/* nested /* println! */ still a comment \
+     */\npub const NAME: &str = \"println!\";\npub const RAW: &str = \
+     r#\"io::stdout()\"#;\n#[cfg(test)]\nmod tests {\n  #[test]\n  fn t() { \
+     println!(\"in a test\"); }\n}\n",
+  );
+
+  // WHEN the gate runs
+  let (code, payload) = run_json(&fixture.root);
+
+  // THEN none of them counts. This is the whole reason the class reuses
+  // `crate::inventory::lex` instead of matching raw bytes: the claim "a
+  // println! in a comment does not count" is true rather than asserted.
+  assert_eq!(found(&payload, STREAMS), 0, "{payload:#}");
+  assert_eq!(code, 0, "{payload:#}");
+}
+
+#[test]
+fn a_command_builder_is_not_a_stream_write() {
+  // GIVEN `Command::stdout`, which is spelled `.stdout(` and is process
+  // plumbing rather than operator-facing output
+  let fixture = Fixture::new("command-builder");
+  fixture.krate("xi-core", "");
+  fixture.source(
+    "xi-core",
+    "lib.rs",
+    "pub fn go(c: &mut std::process::Command) {\n  \
+     c.stdout(std::process::Stdio::piped());\n}\n",
+  );
+
+  // WHEN the gate runs
+  // THEN nothing is found. A needle that matched this would report 19
+  // files of plumbing and the gate would be ignored within a week.
+  let (code, payload) = run_json(&fixture.root);
+  assert_eq!(found(&payload, STREAMS), 0, "{payload:#}");
+  assert_eq!(code, 0, "{payload:#}");
+}
+
+// ---------------------------------------------------------------------------
+// The gate reports what it cannot see
+// ---------------------------------------------------------------------------
+
+#[test]
+fn each_class_states_the_method_that_establishes_it() {
+  // GIVEN the live workspace
+  let root = workspace_root();
+
+  // WHEN the gate runs
+  let (_, payload) = run_json(&root);
+  let (_, text) = run(&root, &[]);
+
+  // THEN every class states whether it is checked by manifest or by source
+  // scan, in both renderings, and reports the count it found.
+  for (class, method) in [
+    ("consumer-names-renderer", "manifest"),
+    ("presentation-above-facade", "manifest"),
+    ("stream-write-outside-root", "source-scan"),
+  ] {
+    let entry = class_of(&payload, class);
+    assert_eq!(entry["method"], method, "{class}: {payload:#}");
+    assert!(entry["findings"].is_u64(), "{class}: {payload:#}");
+  }
+  assert!(text.contains("checked by"), "{text}");
+  assert!(text.contains("source scan"), "{text}");
+  assert!(
+    text.contains("not visible to this gate"),
+    "the blind spots are printed, not left in a module doc: {text}"
+  );
+  for marker in [
+    "the edge class, checked by manifest:",
+    "the presentation class, checked by manifest:",
+    "the stream class, checked by source scan:",
+  ] {
+    assert!(text.contains(marker), "{marker} missing from:\n{text}");
+  }
+}
+
+#[test]
+fn every_exemption_is_printed_with_the_count_behind_it() {
+  // GIVEN that this class exempts the UI definition, xtask and the
+  // composition root
+  let (_, payload) = run_json(&workspace_root());
+
+  // WHEN the exemptions are read
+  let sized = payload["reported_not_gated"]["stream_exemptions"]
+    .as_array()
+    .expect("stream_exemptions");
+
+  // THEN each carries the number of writes behind it, because naming an
+  // exemption without sizing it leaves a reader unable to tell a two-site
+  // exemption from a ninety-site one - and xtask, this gate's own
+  // reporter, is the larger of those two.
+  assert!(!sized.is_empty(), "{payload:#}");
+  for entry in sized {
+    assert!(entry["writes"].is_u64(), "{entry}");
+    assert!(
+      entry["reason"].as_str().is_some_and(|r| !r.is_empty()),
+      "{entry}"
+    );
+  }
+  let xtask = sized
+    .iter()
+    .find(|entry| entry["what"] == "xtask")
+    .expect("xtask is exempt and sized");
+  assert!(
+    xtask["writes"].as_u64().is_some_and(|n| n > 0),
+    "the gate's own reporter writes, and says how much: {xtask}"
+  );
+}
+
+// ---------------------------------------------------------------------------
+// The allowlist, and the ratchet over it
+// ---------------------------------------------------------------------------
+
+#[test]
+fn an_allowlisted_finding_passes_and_names_its_bead() {
+  // GIVEN a known violation, written down with the bead that removes it
+  let fixture = Fixture::new("allowed");
+  fixture.krate("xi-repl", "[dependencies]\nyansi = \"1\"\n");
+  fixture.allowlist(
+    r#"{ "class": "presentation-above-facade", "key": "xi-repl -> yansi",
+         "count": 1, "bead": "xi-bi97", "why": "the theme port" }"#,
+  );
+
+  // WHEN the gate runs
+  let (code, payload) = run_json(&fixture.root);
+
+  // THEN it passes, the finding is still counted, and the bead is on it.
+  assert_eq!(found(&payload, PRESENTATION), 1, "{payload:#}");
+  assert_eq!(broken(&payload, PRESENTATION), 0, "{payload:#}");
+  assert_eq!(code, 0, "{payload:#}");
+  assert_eq!(payload["findings"][0]["bead"], "xi-bi97", "{payload:#}");
+  let (_, text) = run(&fixture.root, &[]);
+  assert!(text.contains("xi-bi97"), "{text}");
+}
+
+#[test]
+fn a_new_violation_beside_an_allowlisted_one_fails_the_gate() {
+  // GIVEN one known violation and one nobody wrote down
+  let fixture = Fixture::new("new-violation");
+  fixture.krate("xi-repl", "[dependencies]\nyansi = \"1\"\n");
+  fixture.krate("xi-core", "[dependencies]\nratatui = \"0.29\"\n");
+  fixture.allowlist(
+    r#"{ "class": "presentation-above-facade", "key": "xi-repl -> yansi",
+         "count": 1, "bead": "xi-bi97", "why": "the theme port" }"#,
+  );
+
+  // WHEN the gate runs
+  let (code, payload) = run_json(&fixture.root);
+
+  // THEN only the new one fails. This is the day the gate exists for.
+  assert_eq!(found(&payload, PRESENTATION), 2, "{payload:#}");
+  assert_eq!(broken(&payload, PRESENTATION), 1, "{payload:#}");
+  assert_eq!(code, 1, "{payload:#}");
+  let (_, text) = run(&fixture.root, &[]);
+  assert!(text.contains("NEW - not in the allowlist"), "{text}");
+  assert!(text.contains("ratatui"), "{text}");
+}
+
+#[test]
+fn a_rise_above_an_entrys_count_fails_the_gate() {
+  // GIVEN a file allowed two writes, holding three
+  let fixture = Fixture::new("rise");
+  fixture.krate("xi-core", "");
+  fixture.source(
+    "xi-core",
+    "lib.rs",
+    "pub fn go() {\n  println!(\"a\");\n  println!(\"b\");\n  \
+     println!(\"c\");\n}\n",
+  );
+  fixture.allowlist(
+    r#"{ "class": "stream-write-outside-root",
+         "key": "crates/xi-core/src/lib.rs", "count": 2,
+         "bead": "xi-rs49", "why": "the sink port" }"#,
+  );
+
+  // WHEN the gate runs
+  // THEN it fails: an entry is a ceiling, not a licence for the file.
+  let (code, payload) = run_json(&fixture.root);
+  assert_eq!(broken(&payload, STREAMS), 1, "{payload:#}");
+  assert_eq!(code, 1, "{payload:#}");
+}
+
+#[test]
+fn blessing_a_rise_is_refused() {
+  // GIVEN the same tree, and an operator reaching for --bless
+  let fixture = Fixture::new("bless-refused");
+  fixture.krate("xi-core", "[dependencies]\nratatui = \"0.29\"\n");
+
+  // WHEN the bless is attempted
+  let (code, text) = run(&fixture.root, &["--bless"]);
+
+  // THEN it is refused, and the refusal names what is not covered and says
+  // what to do instead. There is no single command that absorbs a new
+  // violation: adding an entry is a hand edit, with a bead, so it is
+  // visible in review.
+  assert_eq!(code, 1, "{text}");
+  assert!(text.contains("refusing to bless"), "{text}");
+  assert!(text.contains("only ever REMOVES"), "{text}");
+  assert!(text.contains("xi-core -> ratatui"), "{text}");
+}
+
+#[test]
+fn blessing_prunes_what_the_tree_no_longer_needs() {
+  // GIVEN an allowlist carrying an entry for a violation that is gone, and
+  // one whose count has fallen
+  let fixture = Fixture::new("bless-prunes");
+  fixture.krate("xi-core", "");
+  fixture.source("xi-core", "lib.rs", "pub fn go() { println!(\"a\"); }\n");
+  fixture.allowlist(
+    r#"{ "class": "presentation-above-facade", "key": "xi-core -> yansi",
+         "count": 1, "bead": "xi-u2d4", "why": "already removed" },
+       { "class": "stream-write-outside-root",
+         "key": "crates/xi-core/src/lib.rs", "count": 4,
+         "bead": "xi-rs49", "why": "three of the four are gone" }"#,
+  );
+
+  // WHEN the ratchet is turned
+  let (before_code, before) = run(&fixture.root, &[]);
+  assert_eq!(before_code, 0, "{before}");
+  assert!(before.contains("ratchet down available"), "{before}");
+  let (code, text) = run(&fixture.root, &["--bless"]);
+
+  // THEN the stale entry is dropped and the fallen count is lowered - and
+  // the bead and the reason of the entry that survives are preserved,
+  // because they are the hand-written part of the file.
+  assert_eq!(code, 0, "{text}");
+  assert!(text.contains("1 entry(ies) dropped"), "{text}");
+  let after = fixture.allowlist_text();
+  assert!(!after.contains("xi-core -> yansi"), "{after}");
+  assert!(after.contains("\"count\": 1"), "{after}");
+  assert!(after.contains("xi-rs49"), "{after}");
+  assert!(after.contains("three of the four are gone"), "{after}");
+}
+
+#[test]
+fn an_entry_that_names_no_bead_fails_the_gate() {
+  // GIVEN an allowlist entry with nobody on the hook for removing it
+  let fixture = Fixture::new("beadless");
+  fixture.krate("xi-repl", "[dependencies]\nyansi = \"1\"\n");
+  fixture.allowlist(
+    r#"{ "class": "presentation-above-facade", "key": "xi-repl -> yansi",
+         "count": 1, "bead": "", "why": "someone will get to it" }"#,
+  );
+
+  // WHEN the gate runs
+  let (code, payload) = run_json(&fixture.root);
+
+  // THEN it fails anyway, so an allowlisted violation can never decay into
+  // a forgotten one.
+  assert_eq!(code, 1, "{payload:#}");
+  assert_eq!(
+    payload["allowlist"]["beadless"],
+    serde_json::json!(["xi-repl -> yansi"]),
+    "{payload:#}"
+  );
+}
+
+#[test]
+fn a_missing_allowlist_makes_the_gate_stricter_never_looser() {
+  // GIVEN a workspace with a violation and no allowlist file at all. The
+  // inventory gate errors on a missing baseline; this one deliberately
+  // does not, because an empty allowlist can only ever fail more.
+  let fixture = Fixture::new("no-allowlist");
+  fixture.krate("xi-core", "[dependencies]\nratatui = \"0.29\"\n");
+
+  // WHEN the gate runs
+  let (code, payload) = run_json(&fixture.root);
+
+  // THEN it fails, rather than refusing to run. A missing file can never
+  // be the reason something passed.
+  assert_eq!(code, 1, "{payload:#}");
+  assert_eq!(payload["allowlist"]["entries"], 0, "{payload:#}");
+  assert_eq!(broken(&payload, PRESENTATION), 1, "{payload:#}");
+}
+
+// ---------------------------------------------------------------------------
+// The live workspace
+// ---------------------------------------------------------------------------
+
+#[test]
+fn the_live_tree_has_no_unallowed_violation() {
+  // GIVEN this workspace
+  let root = workspace_root();
+
+  // WHEN the architecture gate runs
+  let (code, payload) = run_json(&root);
+
+  // THEN it passes: every finding is written down with the bead that
+  // removes it, and anything that is not is a failed build.
+  assert_eq!(
+    payload["violations"].as_array().map(Vec::len),
+    Some(0),
+    "{payload:#}"
+  );
+  assert_eq!(payload["pass"], Value::Bool(true), "{payload:#}");
+  assert_eq!(code, 0, "{payload:#}");
+}
+
+#[test]
+fn every_live_finding_names_a_bead() {
+  // GIVEN the findings this tree still carries
+  let (_, payload) = run_json(&workspace_root());
+  let findings = payload["findings"].as_array().expect("findings");
+
+  // WHEN each is read
+  // THEN every one names the bead that removes it, so the allowlist is a
+  // worklist rather than a drawer.
+  assert!(!findings.is_empty(), "{payload:#}");
+  for finding in findings {
+    assert!(
+      finding["bead"]
+        .as_str()
+        .is_some_and(|b| b.starts_with("xi-")),
+      "a live finding with no bead: {finding}"
+    );
+  }
+  assert_eq!(
+    payload["allowlist"]["beadless"],
+    serde_json::json!([]),
+    "{payload:#}"
+  );
+}
+
+#[test]
+fn the_live_tree_still_carries_the_nu_ansi_term_finding() {
+  // GIVEN bead xi-56va: nu-ansi-term is declared at
+  // crates/xi-repl/Cargo.toml, forced by reedline's Highlighter trait, and
+  // was in no banned list anywhere
+  let (_, payload) = run_json(&workspace_root());
+
+  // WHEN the presentation class runs over this tree
+  let found = payload["findings"]
+    .as_array()
+    .expect("findings")
+    .iter()
+    .find(|f| f["key"] == "xi-repl -> nu-ansi-term");
+
+  // THEN the gate sees it. It is allowlisted, not silenced: the day the
+  // dependency goes, the entry becomes stale and --bless removes it.
+  let found = found.expect("the nu-ansi-term finding is visible");
+  assert_eq!(found["bead"], "xi-56va", "{found}");
+  assert_eq!(found["origin"], "crates/xi-repl/Cargo.toml", "{found}");
+}
+
+#[test]
+fn the_two_gates_agree_about_which_crates_write() {
+  // GIVEN that the inventory gate counts the four print macros over
+  // crates/*/src with `crate::inventory::lex`, and that this class counts
+  // the same macros PLUS the direct handles over the same roots with the
+  // same lexer
+  let root = workspace_root();
+  let out = Command::new(env!("CARGO_BIN_EXE_xtask"))
+    .args(["inventory", "--json"])
+    .current_dir(&root)
+    .output()
+    .expect("spawn xtask");
+  let inventory: Value =
+    serde_json::from_slice(&out.stdout).expect("inventory JSON");
+  let macro_crates: Vec<String> = inventory["crates"]["stream-writes"]
+    .as_array()
+    .expect("the inventory names the crates that print")
+    .iter()
+    .filter_map(|name| name.as_str().map(ToOwned::to_owned))
+    .collect();
+
+  // WHEN both are read
+  let (_, payload) = run_json(&root);
+  let writing: Vec<String> = payload["findings"]
+    .as_array()
+    .expect("findings")
+    .iter()
+    .filter(|found| found["class"] == STREAMS)
+    .filter_map(|found| found["origin"].as_str())
+    .filter_map(|origin| origin.split('/').nth(1).map(ToOwned::to_owned))
+    .collect();
+
+  // THEN every crate the inventory says prints is a crate this gate says
+  // writes. Two gates reading the same roots with the same lexer have no
+  // excuse to disagree, and if they ever do, one of them has a bug.
+  assert!(!macro_crates.is_empty(), "{inventory:#}");
+  for krate in &macro_crates {
+    assert!(
+      writing.contains(krate),
+      "the inventory counts print macros in {krate}; this gate does not        see them: {payload:#}"
+    );
+  }
+
+  // AND this gate sees strictly more, because it also counts the direct
+  // handles the inventory names in its own blind-spot list as task 15.5's
+  // to own. If this ever stops being true, either the handle needles have
+  // stopped matching or every handle outside the composition root is gone
+  // - and the second of those is worth noticing, not asserting past.
+  assert!(
+    writing.iter().any(|krate| !macro_crates.contains(krate)),
+    "no crate writes a stream without also printing, so the handle half of \
+     this class matched nothing: {payload:#}"
+  );
+}

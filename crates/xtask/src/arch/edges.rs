@@ -43,12 +43,14 @@
 //!
 //! # Where this stops
 //!
-//! This module owns *edges* and nothing else. Task 15.5's architecture gate
-//! owns the other two classes of the same requirement - presentation
-//! dependencies above the facade, and direct stream writes outside the
-//! composition root. Both are different questions about the same manifests,
-//! so they belong beside this as further [`Class`] variants in the same
-//! report, not as a second gate that reads the tree again.
+//! This module owns *edges* and nothing else. Task 15.5's other two classes
+//! of the same requirement live beside it, in [`super::presentation`] and
+//! [`super::streams`], and [`super::run`] prints all three as one report.
+//! They are not [`Class`] variants: an edge is a relational fact about which
+//! side of the facade two crates sit on, decided by [`Role`]; a banned
+//! dependency is one manifest against a fixed list; and a stream write is
+//! not a manifest fact at all. Only the first can be answered from
+//! [`check`]'s argument, so only the first lives behind its signature.
 
 use std::collections::BTreeSet;
 
@@ -58,10 +60,9 @@ use super::graph::{FACADE, Graph, Role, Table, renderers};
 
 /// A way the edge rule can be broken.
 ///
-/// Task 15.5 extends this enum rather than replacing it: a new class adds a
-/// variant, a [`Class::title`] arm and a `check_*` function, and is picked up
-/// by [`check`], the report and the JSON payload without any of them
-/// changing shape.
+/// Every variant needs a [`Class::title`] arm and a [`Class::key`] arm;
+/// [`Class::ALL`] then drives the report table, the JSON `classes` array and
+/// the exit code with no further change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Class {
@@ -103,7 +104,39 @@ impl Class {
       Self::FacadeNotNameable => "the facade is a workspace dependency",
     }
   }
+
+  /// The stable key: the report column, the JSON `key` and the allowlist
+  /// key are all this string.
+  ///
+  /// Spelled out rather than derived from the `Serialize` rename, because
+  /// a key that two code paths compute two ways is a key that can drift.
+  /// `keys_match_the_serialized_form` below pins the two together.
+  #[must_use]
+  pub const fn key(self) -> &'static str {
+    match self {
+      Self::ConsumerNamesRenderer => "consumer-names-renderer",
+      Self::RendererNamesConsumer => "renderer-names-consumer",
+      Self::RendererSkipsFacade => "renderer-skips-facade",
+      Self::FacadeNamesRenderer => "facade-names-renderer",
+      Self::FacadeNotNameable => "facade-not-nameable",
+    }
+  }
 }
+
+/// What a manifest cannot reveal about an edge. "The gate reports what it
+/// cannot see."
+pub const BLIND_SPOTS: &[&str] = &[
+  "- a manifest edge is all this reads. Whether a crate USES what it names",
+  "  is a source fact; an unused dependency passes here, and is caught by",
+  "  clippy and by review rather than by this.",
+  "- a [patch] table or a .cargo/config.toml redirect that makes one",
+  "  package name resolve to a different crate is not read. A `package =`",
+  "  rename inside a dependency entry IS resolved.",
+  "- a renderer reached through a re-export of some third crate is an edge",
+  "  to that third crate, which this cannot tell from any other edge. The",
+  "  renderers exist to be named, so the hole only opens if someone builds",
+  "  a crate whose purpose is to launder one.",
+];
 
 /// One broken edge, named precisely enough to fix without re-deriving it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -143,12 +176,6 @@ pub struct Report {
 }
 
 impl Report {
-  /// Does the edge rule hold?
-  #[must_use]
-  pub fn passes(&self) -> bool {
-    self.violations.is_empty()
-  }
-
   /// The violations of one class, in order.
   #[must_use]
   pub fn of_class(&self, class: Class) -> Vec<&Violation> {
@@ -274,4 +301,22 @@ pub fn check(graph: &Graph) -> Report {
 /// Workspace-relative path of a crate's manifest.
 fn manifest_of(name: &str) -> String {
   format!("crates/{name}/Cargo.toml")
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  /// Scenario: the key a report prints and the key `serde` emits are the
+  /// same string, so the allowlist and the JSON payload can never disagree
+  /// about what to call a class.
+  #[test]
+  fn keys_match_the_serialized_form() {
+    for class in Class::ALL {
+      let serialized = serde_json::to_value(class)
+        .ok()
+        .and_then(|value| value.as_str().map(ToOwned::to_owned));
+      assert_eq!(serialized.as_deref(), Some(class.key()));
+    }
+  }
 }

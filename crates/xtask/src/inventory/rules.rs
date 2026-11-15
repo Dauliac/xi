@@ -545,7 +545,15 @@ pub fn scan(root: &Path) -> Result<Inventory, String> {
 }
 
 /// Every `.rs` file under `dir`, recursively, sorted.
-fn rust_sources(dir: &Path) -> Result<Vec<PathBuf>, String> {
+///
+/// Public because `crate::arch::streams` scans the same roots with the same
+/// symlink rule; two walkers that were supposed to agree about what a source
+/// file is would eventually stop agreeing.
+///
+/// # Errors
+///
+/// Fails if a directory under `dir` cannot be read or an entry stat'd.
+pub fn rust_sources(dir: &Path) -> Result<Vec<PathBuf>, String> {
   let mut out = Vec::new();
   if !dir.is_dir() {
     return Ok(out);
@@ -777,7 +785,12 @@ fn count_method(code: &str, name: &str) -> usize {
 }
 
 /// Occurrences of `needle` not preceded by an identifier character.
-fn count_token(code: &str, needle: &str) -> usize {
+///
+/// Public because `crate::arch::streams` counts its stream-handle needles
+/// with the same boundary rule; a second copy would be a second definition
+/// of what "a token" means.
+#[must_use]
+pub fn count_token(code: &str, needle: &str) -> usize {
   let bytes = code.as_bytes();
   let mut n = 0;
   let mut from = 0;

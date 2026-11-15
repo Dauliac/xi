@@ -1,0 +1,124 @@
+{
+  "note": [
+    "Known violations of `xtask arch`, the architecture gate of openspec/changes/xi-output-design-system task 15.5.",
+    "Every entry is a violation that EXISTS TODAY and that some bead is going to remove. It is not a permanent exception and it is not an exemption: an exemption is a statement that a rule does not apply, and those live in the source, named, in each class module.",
+    "A finding with no entry here fails the build. So does a finding whose count exceeds its entry's. There is no command that adds an entry: a new one is a hand edit, with its bead and its reason, which is exactly what makes it visible in review.",
+    "`cargo run -p xtask -- arch --bless` only ever REMOVES. It drops entries the tree no longer needs and lowers counts that fell, and it refuses outright while any finding is unallowed.",
+    "`bead` is required. An entry without one is a failure in its own right, so an allowlisted violation can never decay into a forgotten one.",
+    "What each class checks, by what method, and what it cannot see: crates/xtask/src/arch/{edges,presentation,streams}.rs."
+  ],
+  "entries": [
+    {
+      "class": "presentation-above-facade",
+      "key": "xi -> yansi",
+      "count": 1,
+      "bead": "xi-u2d4",
+      "why": "Task 14.2 has stripped the yansi call sites from six of the eight crates that had them; xi and xi-repl are what is left, and the manifest edge goes when the last call site does."
+    },
+    {
+      "class": "presentation-above-facade",
+      "key": "xi-core -> inquire",
+      "count": 1,
+      "bead": "xi-m89v",
+      "why": "Task 14.6 lifted the prompts of seven crates behind one confirmation function and put that function in xi-core, not in the UI definition. That bead is CLOSED, so this entry is not waiting on work: it is waiting on a spec decision. The scenario 'A prompt is a UI surface like any other' says the consumer asks the FACADE for a decision, which would put the prompt in xi-view/xi-ui and leave xi-core naming nothing. Until the spec says which, this line is what keeps the question visible instead of settled by silence."
+    },
+    {
+      "class": "presentation-above-facade",
+      "key": "xi-repl -> nu-ansi-term",
+      "count": 1,
+      "bead": "xi-56va",
+      "why": "reedline's Highlighter trait requires nu_ansi_term::Style/Color for its StyledText buffer, so xi-repl carries a second colour vocabulary. It was in no banned list anywhere in this workspace until task 15.5 added it, which is why the gate reported green over it. Adding it is the point of the scenario's last line, 'a new crate added to that list fails the check until it is placed'."
+    },
+    {
+      "class": "presentation-above-facade",
+      "key": "xi-repl -> yansi",
+      "count": 1,
+      "bead": "xi-bi97",
+      "why": "xi-repl's palette is a OnceLock<Palette> of its own, which is also the 15.4 global-style problem. Porting it onto xi-tokens removes the global and the yansi edge in one move; 14.2 alone would leave the global."
+    },
+    {
+      "class": "presentation-above-facade",
+      "key": "xi-search -> textwrap",
+      "count": 1,
+      "bead": "xi-8zsl",
+      "why": "NO TASK NAMES THIS ONE. The spec requirement's prose counts 'textwrap in 1' crate, but section 14 has tasks for yansi, indicatif, stream writes, glyphs, inquire and color-eyre and none for textwrap, so no bead owns it. xi-8zsl is section 14's epic and is the nearest owner, not the right one: a 14.x task for wrapping belongs under it. Wrapping is a measure decision and belongs in the token layer beside width."
+    },
+    {
+      "class": "stream-write-outside-root",
+      "key": "crates/nix-command/src/lib.rs",
+      "count": 2,
+      "bead": "xi-rs49",
+      "why": "io::stdout()/io::stderr() write_all on the child-process relay path. Task 14.4 routes it through the Sink the composition root hands down."
+    },
+    {
+      "class": "stream-write-outside-root",
+      "key": "crates/xi-agent/src/schema.rs",
+      "count": 1,
+      "bead": "xi-rs49",
+      "why": "A locked std::io::stdout() for the schema dump. Task 14.4 routes it through the Sink."
+    },
+    {
+      "class": "stream-write-outside-root",
+      "key": "crates/xi-core/src/command.rs",
+      "count": 4,
+      "bead": "xi-rs49",
+      "why": "Four handles on the streaming-command path, which copies a child's stdout and stderr as they arrive. Sink::writer(stream) exists for exactly this shape - log::tail already uses it - so this is a port, not a design question."
+    },
+    {
+      "class": "stream-write-outside-root",
+      "key": "crates/xi-core/src/failure.rs",
+      "count": 1,
+      "bead": "xi-rs49",
+      "why": "A locked std::io::stderr() in the failure reporter. It is also the subject of 14.7, which takes the reporter's formatting opinions away; whichever lands first, the handle goes."
+    },
+    {
+      "class": "stream-write-outside-root",
+      "key": "crates/xi-flake/src/lib.rs",
+      "count": 1,
+      "bead": "xi-rs49",
+      "why": "A writeln! onto std::io::stderr(). Task 14.4 routes it through the Sink."
+    },
+    {
+      "class": "stream-write-outside-root",
+      "key": "crates/xi-remote/src/copy.rs",
+      "count": 1,
+      "bead": "xi-rs49",
+      "why": "A locked std::io::stderr() for progress output on the copy path. Task 14.4 routes it through the Sink."
+    },
+    {
+      "class": "stream-write-outside-root",
+      "key": "crates/xi-remote/src/remote.rs",
+      "count": 1,
+      "bead": "xi-rs49",
+      "why": "The last print macro in xi-remote. Task 14.4 routes it through the Sink."
+    },
+    {
+      "class": "stream-write-outside-root",
+      "key": "crates/xi-repl/src/doc.rs",
+      "count": 4,
+      "bead": "xi-rs49",
+      "why": "Print macros rendering the REPL's :doc output. The REPL is interactive and writes as it goes, so it is the hardest of the stream-write sites to port and the last 14.4 should reach."
+    },
+    {
+      "class": "stream-write-outside-root",
+      "key": "crates/xi-repl/src/raw.rs",
+      "count": 1,
+      "bead": "xi-rs49",
+      "why": "A print macro on the REPL's raw-escape path. Task 14.4 routes it through the Sink."
+    },
+    {
+      "class": "stream-write-outside-root",
+      "key": "crates/xi-repl/src/session.rs",
+      "count": 7,
+      "bead": "xi-rs49",
+      "why": "Seven print macros in the REPL session loop, the largest single remaining cluster. Task 14.4 routes them through the Sink."
+    },
+    {
+      "class": "stream-write-outside-root",
+      "key": "crates/xi-sources-daemon/src/main.rs",
+      "count": 2,
+      "bead": "xi-rs49",
+      "why": "A PLACEMENT QUESTION, not only a port. xi-sources-daemon is a SECOND binary with its own main(), and these two sites are its own stdio relay and its own tracing writer - the exact two things crates/xi/src/{lib,logging}.rs do inside the composition root. Task 15.3 enforced exactly one Sink::stdio() construction site, in crates/xi, so widening streams::COMPOSITION_ROOT to a second main() would weaken that claim and was deliberately not done here. Whether a second binary gets a second root is for the spec to say; until it does, the question is written down rather than answered by a gate."
+    }
+  ]
+}

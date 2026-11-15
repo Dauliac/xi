@@ -1,0 +1,269 @@
+//! The committed allowlist, and the ratchet over it.
+//!
+//! # Why a gate that fails on the day it lands needs one
+//!
+//! Two of this gate's three classes are red today, and not by accident:
+//! task 14.2 has stripped `yansi` from six of eight crates and not yet from
+//! `xi` or `xi-repl`; task 14.6 settled `inquire` at `xi-core` rather than
+//! inside the UI definition; `nu-ansi-term` was never in any banned list;
+//! task 14.4's sink has absorbed most of the direct writes and not all. A
+//! gate that goes red on the day it lands is a gate everyone learns to run
+//! with `|| true`, and then the day a *new* violation arrives nothing
+//! happens. The whole value of the rule is in that day.
+//!
+//! The inventory gate solved exactly this with a committed baseline plus a
+//! `--bless` that refuses a rise (see
+//! [`crate::inventory::baseline`]). This is the same shape, with two
+//! deliberate differences, both of which make it stricter:
+//!
+//! * **An entry names the bead that owns it.** The baseline records numbers;
+//!   this records *which piece of work removes this line*. An entry with an
+//!   empty [`Entry::bead`] is itself a failure, so "allowlisted" can never
+//!   decay into "forgotten".
+//! * **`--bless` can only ever remove.** The inventory's `--bless` records
+//!   today's counts when they are at or below the ceiling. Here, a *new*
+//!   violation can never be blessed at all: it has to be hand-written into the
+//!   file, with its bead and its reason, which is what makes it visible in
+//!   review. `--bless` prunes entries the tree no longer needs and lowers
+//!   counts that fell. It is the ratchet handle and nothing else.
+//!
+//! # The four states of a finding
+//!
+//! | live | allowlisted | verdict |
+//! | ---- | ----------- | ------- |
+//! | yes  | no          | **FAIL** - a new violation |
+//! | yes  | over the entry's count | **FAIL** - a rise |
+//! | yes  | at or under | pass, disclosed with its bead |
+//! | no   | yes         | pass, reported as stale: `--bless` removes it |
+
+use std::{
+  fs,
+  path::{Path, PathBuf},
+};
+
+use serde::{Deserialize, Serialize};
+
+use super::Finding;
+
+/// Where the allowlist lives, relative to the workspace root.
+pub const RELATIVE_PATH: &str = "crates/xtask/arch-allowlist.json";
+
+/// Absolute path of the allowlist for a workspace at `root`.
+#[must_use]
+pub fn path(root: &Path) -> PathBuf {
+  root.join(RELATIVE_PATH)
+}
+
+/// One known violation, and the work that removes it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Entry {
+  /// Class key: which rule this is an exception to.
+  pub class: String,
+  /// The finding key this covers. See each class module for its shape.
+  pub key:   String,
+  /// How many occurrences are allowed at this key. One, except for the
+  /// stream class, where a key is a file and this is its write count.
+  pub count: usize,
+  /// The bead that owns removing it. Required: an entry without one is a
+  /// violation of this gate in its own right.
+  pub bead:  String,
+  /// Why it is still here, in one sentence, for a reader of the diff.
+  pub why:   String,
+}
+
+/// The committed exceptions.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Allowlist {
+  /// Human-readable preamble, carried in the file so a reader who opens it
+  /// without this module to hand still knows what the entries mean.
+  pub note:    Vec<String>,
+  /// The exceptions, in `(class, key)` order.
+  pub entries: Vec<Entry>,
+}
+
+/// One finding the allowlist does not cover, or does not cover enough of.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Rise {
+  /// Class key.
+  pub class:    String,
+  /// Finding key.
+  pub key:      String,
+  /// What the tree has today.
+  pub live:     usize,
+  /// What the allowlist permits; zero when there is no entry at all.
+  pub allowed:  usize,
+  /// Where to look.
+  pub origin:   String,
+  /// Is there an entry for this key at all?
+  pub is_entry: bool,
+}
+
+impl Allowlist {
+  /// An allowlist with no entries, and the preamble a fresh file carries.
+  #[must_use]
+  pub fn empty() -> Self {
+    Self {
+      note:    NOTE.iter().map(|line| (*line).to_owned()).collect(),
+      entries: Vec::new(),
+    }
+  }
+
+  /// Read the allowlist at `path`, or an empty one when there is no file.
+  ///
+  /// A missing file is **not** an error, which is the opposite of the
+  /// inventory gate's missing baseline. The asymmetry is deliberate: an
+  /// empty baseline would set every ceiling to zero and fail everything,
+  /// so the inventory has to insist on one. An empty allowlist can only
+  /// make this gate *stricter*, so a missing file can never be the reason
+  /// something passed.
+  ///
+  /// # Errors
+  ///
+  /// Fails if the file exists but cannot be read or is not valid JSON.
+  pub fn read(path: &Path) -> Result<Self, String> {
+    if !path.is_file() {
+      return Ok(Self::empty());
+    }
+    let text = fs::read_to_string(path)
+      .map_err(|e| format!("read {}: {e}", path.display()))?;
+    serde_json::from_str(&text)
+      .map_err(|e| format!("parse {}: {e}", path.display()))
+  }
+
+  /// Write the allowlist to `path`, with a trailing newline.
+  ///
+  /// # Errors
+  ///
+  /// Fails if the file cannot be written.
+  pub fn write(&self, path: &Path) -> Result<(), String> {
+    let mut text = serde_json::to_string_pretty(self)
+      .map_err(|e| format!("render allowlist: {e}"))?;
+    text.push('\n');
+    fs::write(path, text).map_err(|e| format!("write {}: {e}", path.display()))
+  }
+
+  /// The entry covering `(class, key)`, when there is one.
+  #[must_use]
+  pub fn entry(&self, class: &str, key: &str) -> Option<&Entry> {
+    self
+      .entries
+      .iter()
+      .find(|entry| entry.class == class && entry.key == key)
+  }
+
+  /// Entries that name no bead. Each is a failure in its own right.
+  #[must_use]
+  pub fn beadless(&self) -> Vec<&Entry> {
+    self
+      .entries
+      .iter()
+      .filter(|entry| entry.bead.trim().is_empty())
+      .collect()
+  }
+
+  /// Findings the allowlist does not cover, or covers too little of.
+  ///
+  /// These are the ones that fail the build.
+  #[must_use]
+  pub fn rises(&self, findings: &[Finding]) -> Vec<Rise> {
+    findings
+      .iter()
+      .filter_map(|found| {
+        let entry = self.entry(found.class, &found.key);
+        let allowed = entry.map_or(0, |entry| entry.count);
+        (found.count > allowed).then(|| {
+          Rise {
+            class: found.class.to_owned(),
+            key: found.key.clone(),
+            live: found.count,
+            allowed,
+            origin: found.origin.clone(),
+            is_entry: entry.is_some(),
+          }
+        })
+      })
+      .collect()
+  }
+
+  /// Entries the tree no longer needs, in file order.
+  #[must_use]
+  pub fn stale(&self, findings: &[Finding]) -> Vec<&Entry> {
+    self
+      .entries
+      .iter()
+      .filter(|entry| {
+        !findings
+          .iter()
+          .any(|found| found.class == entry.class && found.key == entry.key)
+      })
+      .collect()
+  }
+
+  /// Entries whose count the tree has fallen below, as `(entry, live)`.
+  #[must_use]
+  pub fn lowered(&self, findings: &[Finding]) -> Vec<(&Entry, usize)> {
+    self
+      .entries
+      .iter()
+      .filter_map(|entry| {
+        findings
+          .iter()
+          .find(|found| found.class == entry.class && found.key == entry.key)
+          .filter(|found| found.count < entry.count)
+          .map(|found| (entry, found.count))
+      })
+      .collect()
+  }
+
+  /// The allowlist this tree would carry after a `--bless`: stale entries
+  /// dropped, fallen counts lowered, every `bead` and `why` preserved.
+  ///
+  /// Nothing is ever *added* here. A finding with no entry is a rise, and
+  /// [`Self::rises`] has already refused the bless by the time this runs.
+  #[must_use]
+  pub fn pruned(&self, findings: &[Finding]) -> Self {
+    let entries = self
+      .entries
+      .iter()
+      .filter_map(|entry| {
+        let live = findings
+          .iter()
+          .find(|found| found.class == entry.class && found.key == entry.key)?;
+        Some(Entry {
+          count: live.count.min(entry.count),
+          ..entry.clone()
+        })
+      })
+      .collect();
+    Self {
+      // Regenerated rather than carried over. The note is the gate's own
+      // explanation of its file and belongs to this module; the entries,
+      // with their beads and their reasons, are the hand-written part. A
+      // note that could be hand-edited would drift away from the code that
+      // decides what the entries mean.
+      note: NOTE.iter().map(|line| (*line).to_owned()).collect(),
+      entries,
+    }
+  }
+}
+
+/// The preamble a fresh allowlist carries.
+const NOTE: &[&str] = &[
+  "Known violations of `xtask arch`, the architecture gate of \
+   openspec/changes/xi-output-design-system task 15.5.",
+  "Every entry is a violation that EXISTS TODAY and that some bead is going \
+   to remove. It is not a permanent exception and it is not an exemption: an \
+   exemption is a statement that a rule does not apply, and those live in the \
+   source, named, in each class module.",
+  "A finding with no entry here fails the build. So does a finding whose \
+   count exceeds its entry's. There is no command that adds an entry: a new \
+   one is a hand edit, with its bead and its reason, which is exactly what \
+   makes it visible in review.",
+  "`cargo run -p xtask -- arch --bless` only ever REMOVES. It drops entries \
+   the tree no longer needs and lowers counts that fell, and it refuses \
+   outright while any finding is unallowed.",
+  "`bead` is required. An entry without one is a failure in its own right, so \
+   an allowlisted violation can never decay into a forgotten one.",
+  "What each class checks, by what method, and what it cannot see: \
+   crates/xtask/src/arch/{edges,presentation,streams}.rs.",
+];
