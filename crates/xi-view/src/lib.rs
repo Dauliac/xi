@@ -1,0 +1,246 @@
+//! `xi-view` is the facade between code that knows *what happened* and
+//! code that knows *how it looks*.
+//!
+//! # The one rule
+//!
+//! **A consumer emits a view model and never formatted bytes.**
+//!
+//! Every other rule in this crate is that one made structural. A consumer
+//! cannot name a colour, because the type it returns has no field a
+//! colour could go in: there is no `Color`, no `Style`, no `Glyph` and no
+//! `&'static str` of box-drawing characters anywhere in this crate's
+//! public surface. Severity and intention are *semantic*
+//! ([`Outcome`], [`RowState`], [`SkipCause`], [`Origin`]); a renderer maps
+//! semantics to ink, and owns both the glyph and the hue so the two
+//! cannot disagree.
+//!
+//! # The inverted edge
+//!
+//! ```text
+//!   consumers:  xi-core  xi-deploy  xi-flake  xi-nixos  xi-home  ...
+//!                   |
+//!                   | depend on, and on nothing else in the UI
+//!                   v
+//!            +----------------------+
+//!            |  xi-view  (facade)   |   view models + the Renderer trait
+//!            |  no colour crate     |   no terminal, width or prompt crate
+//!            +----------------------+
+//!                   ^
+//!                   | implement it
+//!         xi-ui   xi-tokens   xi-live
+//! ```
+//!
+//! Both sides point at the middle. That is the whole of the inversion,
+//! and it is why a facade that re-exported a renderer would not be a
+//! facade: a consumer's test would drag a terminal in through the back
+//! door.
+//!
+//! # What belongs here, and what belongs in `xi-ui`
+//!
+//! | here (`xi-view`)                              | there (`xi-ui`, `xi-tokens`, `xi-live`)       |
+//! | --------------------------------------------- | --------------------------------------------- |
+//! | what happened, as data                         | what it looks like                            |
+//! | [`Outcome`], [`RowState`], [`SkipCause`]       | the hue and the glyph each one resolves to    |
+//! | [`Bar`] and its measured total                 | how many cells it is wide and what fills them |
+//! | [`KeyVal`] and its rows                        | the padding, the separator, the ink           |
+//! | [`Elision`] and its count                      | the spelling of "and 3 more"                  |
+//! | the [`Renderer`] trait                         | `Line`, `Tui` and `Json`, which implement it  |
+//! | [`Plain`], which needs nothing at all          | everything that needs a terminal              |
+//!
+//! `yansi`, `owo-colors`, `colored`, `console`, `crossterm`, `ratatui`,
+//! `indicatif`, `comfy-table`, `tabled`, `textwrap`, `unicode-width`,
+//! `terminal_size`, `dialoguer`, `inquire` and `color-eyre` MUST NOT
+//! appear in this crate's manifest. `tests/bdd_manifest_discipline.rs`
+//! asserts it, so the rule is a regression rather than a review opinion.
+//!
+//! # What is unrepresentable on purpose
+//!
+//! - **A fabricated bar.** [`Bar::measured`] takes a
+//!   [`NonZeroU64`](core::num::NonZeroU64); there is no constructor taking a
+//!   percentage, and no field a fraction could be written into. A total that
+//!   has not arrived is [`Bar::Indeterminate`], never zero.
+//!
+//!   ```compile_fail
+//!   use xi_view::{Bar, Unit};
+//!   // There is no percentage constructor, and never will be.
+//!   let _ = Bar::from_percent(Unit::StoreBytes, 50.0);
+//!   ```
+//!
+//!   ```compile_fail
+//!   use xi_view::{Bar, Unit};
+//!   // A total of zero cannot be passed: `measured` takes a NonZeroU64.
+//!   let _ = Bar::measured(Unit::StoreBytes, 512, 0_u64);
+//!   ```
+//!
+//! - **A silent skip.** [`RowState::Skipped`] carries a [`SkipCause`], every
+//!   variant of which names a cause. There is no empty variant and no `Option`
+//!   to leave `None`.
+//!
+//!   ```compile_fail
+//!   use xi_view::RowState;
+//!   // `Skipped` is not a unit variant: there is no cause-free skip.
+//!   let state: RowState = RowState::Skipped;
+//!   ```
+//!
+//! - **A silent cap.** [`Listing::capped`] computes the [`Elision`] itself, and
+//!   [`Elision`] holds a [`NonZeroUsize`](core::num::NonZeroUsize) plus a
+//!   non-optional reason. The *threshold* lives on the component too -
+//!   [`HealthCheck::FOLD_LIMIT`], [`InventoryGroup::MEMBER_LIMIT`],
+//!   [`StatusList::ROW_LIMIT`] - so none of the collapsing constructors takes a
+//!   limit from its caller and six surfaces cannot become six behaviours.
+//!
+//! - **A refusal that exits zero.** [`Verdict`]'s fields are private and its
+//!   only constructors are [`Verdict::would_run`] and
+//!   [`Verdict::would_refuse`], so the severity and the sentence cannot
+//!   disagree.
+//!
+//!   ```compile_fail
+//!   use xi_view::{Outcome, Verdict};
+//!   // A refusal spelled as a warning is not a value that can be built.
+//!   let _ = Verdict { outcome: Outcome::Warn, statement: "refuse".into() };
+//!   ```
+//!
+//! - **Cross-block alignment.** [`KeyVal`] owns its rows and exposes
+//!   [`KeyVal::key_width`] as a *method over its own rows*. There is no
+//!   settable width field and no handle on a sibling block, so "pad these two
+//!   blocks to a common column" has nothing to say it with.
+//!
+//!   ```compile_fail
+//!   use xi_view::KeyVal;
+//!   let mut block = KeyVal::new();
+//!   // There is no shared-width field to set.
+//!   block.key_width = 24;
+//!   ```
+//!
+//! - **A `Debug`-spelled value in a plan.** [`PlanRow`] takes a [`Spelling`],
+//!   whose constructor rejects a bare `UpperCamel` identifier - a variant name
+//!   carries no separator and an operator-typed value almost always does. That
+//!   is how `mechanism: SystemManager` stops being reachable without
+//!   `github:NixOS/nixpkgs` going with it.
+//!
+//! # Rendering, with no terminal
+//!
+//! The reference renderer sits behind the default-on `plain` feature, so
+//! this example is written to compile either way. With the feature off
+//! the facade still carries the view models and the [`Renderer`] trait,
+//! which is the whole of what a consumer may name.
+//!
+//! ```
+//! # #[cfg(feature = "plain")] {
+//! use xi_view::{
+//!   Block,
+//!   KeyVal,
+//!   Outcome,
+//!   Plain,
+//!   Renderer,
+//!   Report,
+//!   Subject,
+//!   SubjectKind,
+//!   Value,
+//!   View,
+//!   ViewName,
+//! };
+//!
+//! let report = Report::new()
+//!   .about(Subject::new(SubjectKind::Flake, "."))
+//!   .with(Block::KeyVal(
+//!     KeyVal::new()
+//!       .with("session", Value::State {
+//!         outcome: Outcome::Warn,
+//!         text:    "not active".to_owned(),
+//!       })
+//!       .with("watched", Value::Count {
+//!         n:    7,
+//!         unit: "files".to_owned(),
+//!       }),
+//!   ));
+//!
+//! let view = View::report(ViewName::StatusReport, report);
+//! let bytes = Plain::new().render_to_string(&view);
+//!
+//! assert_eq!(
+//!   bytes,
+//!   "\
+//! view: status.report
+//! subject: flake .
+//!   session: not active (warn)
+//!   watched: 7 files
+//! "
+//! );
+//! # }
+//! ```
+
+pub mod components;
+pub mod json;
+pub mod primitives;
+pub mod renderers;
+pub mod semantics;
+pub mod views;
+
+pub use components::{
+  ConfigLocation,
+  Envelope,
+  Example,
+  Finding,
+  FlagEntry,
+  FlagGroup,
+  HealthCheck,
+  Inventory,
+  InventoryGroup,
+  InventoryItem,
+  Observation,
+  PlanRow,
+  ReplTurn,
+  ResolvedPlan,
+  Step,
+  StepBoard,
+  StepProgress,
+  TurnResult,
+  UsageBlock,
+  Verdict,
+};
+pub use json::Json;
+pub use primitives::{
+  Bar,
+  DeterminateBar,
+  Frame,
+  IndeterminateBar,
+  KeyVal,
+  KeyValRow,
+  Location,
+  SourceLine,
+  Span,
+  StatusList,
+  StatusRow,
+  Summary,
+  Tally,
+  Tree,
+  TreeNode,
+};
+#[cfg(feature = "plain")] pub use renderers::Plain;
+pub use renderers::Renderer;
+pub use semantics::{
+  Absence,
+  Applicability,
+  Elision,
+  ElisionReason,
+  Listing,
+  NotASpelling,
+  Note,
+  Origin,
+  Outcome,
+  PathKind,
+  PathRef,
+  Remedies,
+  Remedy,
+  RowState,
+  Rung,
+  SkipCause,
+  Spelling,
+  Subject,
+  SubjectKind,
+  Timing,
+  Unit,
+  Value,
+};
+pub use views::{Band, Block, Board, Body, Report, View, ViewName};

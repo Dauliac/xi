@@ -1,0 +1,693 @@
+//! The `Renderer` trait, and `Plain`, its reference implementation.
+//!
+//! # The trait, and why it is shaped this way
+//!
+//! There is exactly one required method. A renderer receives a [`View`]
+//! and writes into a [`core::fmt::Write`], so rendering needs no terminal,
+//! no stream, no environment variable and no global. A unit test anywhere
+//! in the workspace can build a model and assert on bytes.
+//!
+//! The trait is object-safe on purpose: the composition root picks one
+//! implementation at run time, after the capability cascade has resolved
+//! the tier, the colour decision and the stream, and hands it down as a
+//! `&dyn Renderer`.
+
+use core::fmt;
+
+use crate::views::View;
+
+/// Turns a view model into bytes.
+///
+/// Four implementations are expected: `Line` and `Tui` in `xi-ui`, `Json`
+/// in `xi-ui`, and [`Plain`] here. Adding a fifth touches no consumer.
+pub trait Renderer {
+  /// Render `view` into `out`.
+  ///
+  /// # Errors
+  ///
+  /// Propagates whatever `out` returns. Writing into a [`String`] cannot
+  /// fail, which is what makes [`Renderer::render_to_string`] infallible.
+  fn render(&self, view: &View, out: &mut dyn fmt::Write) -> fmt::Result;
+
+  /// Render `view` into a fresh [`String`].
+  ///
+  /// Provided rather than required, so an implementation only ever writes
+  /// the one method.
+  fn render_to_string(&self, view: &View) -> String {
+    let mut out = String::new();
+    let _ = self.render(view, &mut out);
+    out
+  }
+}
+
+#[cfg(feature = "plain")]
+mod reference {
+  use core::fmt;
+
+  use super::Renderer;
+  use crate::{
+    components::{
+      ConfigLocation,
+      Envelope,
+      FlagGroup,
+      HealthCheck,
+      Inventory,
+      ReplTurn,
+      ResolvedPlan,
+      StepBoard,
+      TurnResult,
+      UsageBlock,
+    },
+    primitives::{
+      Bar,
+      Frame,
+      KeyVal,
+      Location,
+      StatusList,
+      Summary,
+      Tree,
+      TreeNode,
+    },
+    semantics::{
+      Elision,
+      Note,
+      Origin,
+      PathKind,
+      PathRef,
+      Remedies,
+      Rung,
+      Timing,
+      Value,
+    },
+    views::{Block, Board, Body, Report, View},
+  };
+
+  /// The reference, or conformance, renderer.
+  ///
+  /// **Zero dependencies, pure [`core::fmt`], ASCII only, byte-identical
+  /// for fixed input.** It exists so the [`Renderer`] trait has a
+  /// conformance implementation, and so any consumer anywhere in the
+  /// workspace can unit-test its output without a terminal. It consults
+  /// nothing: not `isatty`, not `TERM`, not `NO_COLOR`, not a width.
+  ///
+  /// The *styled* renderers (`Line`, `Tui`) and the machine target
+  /// (`Json`) live in `xi-ui`, below the facade, where a colour crate is
+  /// allowed. `Plain` lives here only because it needs nothing, which is
+  /// the condition the facade's manifest rule actually checks. It sits
+  /// behind the default-on `plain` feature so moving it later is a
+  /// feature flip rather than a refactor.
+  #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+  pub struct Plain {
+    header: bool,
+  }
+
+  impl Plain {
+    /// A renderer that prefixes each view with its name.
+    ///
+    /// The header is what makes a snapshot self-identifying, and it is
+    /// also the assertion that views are named rather than described.
+    #[must_use]
+    pub const fn new() -> Self {
+      Self { header: true }
+    }
+
+    /// A renderer that emits the body alone.
+    ///
+    /// Use this where the bytes are the product rather than the
+    /// evidence, as `machine.json` is.
+    #[must_use]
+    pub const fn bare() -> Self {
+      Self { header: false }
+    }
+  }
+
+  impl Renderer for Plain {
+    fn render(&self, view: &View, out: &mut dyn fmt::Write) -> fmt::Result {
+      if self.header {
+        match &view.variant {
+          Some(variant) => writeln!(out, "view: {} ({variant})", view.name)?,
+          None => writeln!(out, "view: {}", view.name)?,
+        }
+      }
+      match &view.body {
+        Body::Report(report) => write_report(out, report),
+        Body::Board(board) => write_board(out, board),
+      }
+    }
+  }
+
+  fn write_report(out: &mut dyn fmt::Write, report: &Report) -> fmt::Result {
+    if let Some(subject) = &report.subject {
+      writeln!(out, "subject: {} {}", subject.kind.word(), subject.name)?;
+    }
+    for block in &report.blocks {
+      write_block(out, block, 2)?;
+    }
+    write_notes(out, &report.notes, 0)?;
+    write_remedies(out, &report.all_remedies(), 0)
+  }
+
+  fn write_board(out: &mut dyn fmt::Write, board: &Board) -> fmt::Result {
+    for band in &board.bands {
+      writeln!(out, "band: {}", band.label)?;
+      for block in &band.blocks {
+        write_block(out, block, 2)?;
+      }
+    }
+    Ok(())
+  }
+
+  fn write_notes(
+    out: &mut dyn fmt::Write,
+    notes: &[Note],
+    indent: usize,
+  ) -> fmt::Result {
+    for note in notes {
+      writeln!(out, "{:indent$}{}: {}", "", note.outcome.word(), note.text)?;
+    }
+    Ok(())
+  }
+
+  fn write_remedies(
+    out: &mut dyn fmt::Write,
+    remedies: &Remedies,
+    indent: usize,
+  ) -> fmt::Result {
+    for remedy in remedies.entries() {
+      write!(
+        out,
+        "{:indent$}remedy: `{}` -- {}",
+        "", remedy.command, remedy.what
+      )?;
+      match &remedy.applicability {
+        crate::semantics::Applicability::Always => writeln!(out)?,
+        crate::semantics::Applicability::When(cond) => {
+          writeln!(out, " (when {cond})")?;
+        },
+      }
+    }
+    Ok(())
+  }
+
+  fn write_block(
+    out: &mut dyn fmt::Write,
+    block: &Block,
+    indent: usize,
+  ) -> fmt::Result {
+    match block {
+      Block::Frame(frame) => write_frame(out, frame, indent),
+      Block::Tree(tree) => write_tree(out, tree, indent),
+      Block::StatusList(list) => write_status_list(out, list, indent),
+      Block::Bar(bar) => write_bar(out, bar, indent),
+      Block::KeyVal(kv) => write_keyval(out, kv, indent),
+      Block::Summary(summary) => write_summary(out, summary, indent),
+      Block::HealthCheck(hc) => write_health(out, hc, indent),
+      Block::Inventory(inv) => write_inventory(out, inv, indent),
+      Block::ResolvedPlan(plan) => write_plan(out, plan, indent),
+      Block::ConfigLocation(loc) => write_config_location(out, loc, indent),
+      Block::StepBoard(board) => write_step_board(out, board, indent),
+      Block::Usage(usage) => write_usage(out, usage, indent),
+      Block::ReplTurn(turn) => write_repl_turn(out, turn, indent),
+      Block::Envelope(envelope) => write_envelope(out, envelope, indent),
+    }
+  }
+
+  fn write_elision(
+    out: &mut dyn fmt::Write,
+    elision: &Elision,
+    indent: usize,
+  ) -> fmt::Result {
+    writeln!(
+      out,
+      "{:indent$}... {} more ({})",
+      "",
+      elision.omitted(),
+      elision.reason().describe()
+    )
+  }
+
+  fn show_path(path: &PathRef) -> String {
+    match &path.kind {
+      PathKind::Worktree => format!("./{}", path.path.trim_start_matches("./")),
+      PathKind::Input { input } => format!("{input}:{}", path.path),
+      PathKind::Store => path.path.clone(),
+      PathKind::Argv => format!("argv:{}", path.path),
+    }
+  }
+
+  fn show_location(location: &Location) -> String {
+    let base = show_path(&location.path);
+    location.column.map_or_else(
+      || format!("{base}:{}", location.line),
+      |column| format!("{base}:{}:{column}", location.line),
+    )
+  }
+
+  fn show_duration(timing: Timing) -> String {
+    let d = timing.duration();
+    let tilde = if timing.is_predicted() { "~" } else { "" };
+    format!("{tilde}{}.{:03}s", d.as_secs(), d.subsec_millis())
+  }
+
+  fn show_origin(origin: &Origin) -> String {
+    match origin {
+      Origin::Local => "local".to_owned(),
+      Origin::Remote(machine) => format!("@{machine}"),
+    }
+  }
+
+  fn show_rung(rung: &Rung) -> String {
+    rung.source.as_ref().map_or_else(
+      || rung.name.clone(),
+      |source| format!("{} ({source})", rung.name),
+    )
+  }
+
+  fn show_value(value: &Value) -> String {
+    match value {
+      Value::Text(text) => text.clone(),
+      Value::Count { n, unit } => format!("{n} {unit}"),
+      Value::Absent(absence) => format!("absent -- {}", absence.because),
+      Value::State { outcome, text } => format!("{text} ({})", outcome.word()),
+      Value::Path(path) => show_path(path),
+      Value::Origin(origin) => show_origin(origin),
+    }
+  }
+
+  fn write_frame(
+    out: &mut dyn fmt::Write,
+    frame: &Frame,
+    indent: usize,
+  ) -> fmt::Result {
+    writeln!(out, "{:indent$}--> {}", "", show_location(&frame.location))?;
+    if let Some(store) = &frame.location.store {
+      writeln!(out, "{:indent$}::: {}", "", show_path(store))?;
+    }
+    for line in frame.lines.shown() {
+      writeln!(out, "{:indent$}{:>4} | {}", "", line.number, line.text)?;
+    }
+    if let Some(elision) = frame.lines.elided() {
+      write_elision(out, elision, indent)?;
+    }
+    if let Some(span) = &frame.span {
+      let caret = "^".repeat(span.width.max(1));
+      writeln!(
+        out,
+        "{:indent$}     | {:>start$}{caret} {}",
+        "",
+        "",
+        span.message,
+        start = span.start
+      )?;
+    }
+    for note in &frame.notes {
+      writeln!(out, "{:indent$}= {note}", "")?;
+    }
+    Ok(())
+  }
+
+  fn write_tree(
+    out: &mut dyn fmt::Write,
+    tree: &Tree,
+    indent: usize,
+  ) -> fmt::Result {
+    writeln!(out, "{:indent$}tree:", "")?;
+    write_tree_node(out, &tree.root, indent + 2)
+  }
+
+  fn write_tree_node(
+    out: &mut dyn fmt::Write,
+    node: &TreeNode,
+    indent: usize,
+  ) -> fmt::Result {
+    write!(out, "{:indent$}{} {}", "", node.state.word(), node.label)?;
+    if let Some(origin) = &node.origin {
+      write!(out, " [{}]", show_origin(origin))?;
+    }
+    if let Some(timing) = node.timing {
+      write!(out, " {}", show_duration(timing))?;
+    }
+    writeln!(out)?;
+    for child in node.children.shown() {
+      write_tree_node(out, child, indent + 2)?;
+    }
+    if let Some(elision) = node.children.elided() {
+      write_elision(out, elision, indent + 2)?;
+    }
+    Ok(())
+  }
+
+  fn write_status_list(
+    out: &mut dyn fmt::Write,
+    list: &StatusList,
+    indent: usize,
+  ) -> fmt::Result {
+    writeln!(out, "{:indent$}status:", "")?;
+    for row in list.rows() {
+      write!(
+        out,
+        "{:w$}{} {}",
+        "",
+        row.state.word(),
+        row.name,
+        w = indent + 2
+      )?;
+      if let Some(timing) = row.timing {
+        write!(out, " {}", show_duration(timing))?;
+      }
+      if let Some(note) = &row.note {
+        write!(out, " -- {note}")?;
+      }
+      writeln!(out)?;
+    }
+    if let Some(elision) = list.elided() {
+      write_elision(out, elision, indent + 2)?;
+    }
+    Ok(())
+  }
+
+  const BAR_CELLS: usize = 10;
+
+  fn write_bar(
+    out: &mut dyn fmt::Write,
+    bar: &Bar,
+    indent: usize,
+  ) -> fmt::Result {
+    match bar {
+      Bar::Determinate(b) => {
+        let filled = b.filled_cells(BAR_CELLS);
+        let fill = "#".repeat(filled);
+        let rest = ".".repeat(BAR_CELLS - filled);
+        writeln!(
+          out,
+          "{:indent$}bar: {}/{} {} [{fill}{rest}]",
+          "",
+          b.done(),
+          b.total(),
+          b.unit().word()
+        )
+      },
+      Bar::Indeterminate(b) => {
+        writeln!(
+          out,
+          "{:indent$}bar: {} {}, total not reported [indeterminate]",
+          "",
+          b.done(),
+          b.unit().word()
+        )
+      },
+    }
+  }
+
+  fn write_keyval(
+    out: &mut dyn fmt::Write,
+    kv: &KeyVal,
+    indent: usize,
+  ) -> fmt::Result {
+    let width = kv.key_width();
+    for row in kv.rows() {
+      let key_len = row.key.chars().count();
+      let pad = width.saturating_sub(key_len) + 1;
+      writeln!(
+        out,
+        "{:indent$}{}:{:pad$}{}",
+        "",
+        row.key,
+        "",
+        show_value(&row.value)
+      )?;
+    }
+    Ok(())
+  }
+
+  fn write_summary(
+    out: &mut dyn fmt::Write,
+    summary: &Summary,
+    indent: usize,
+  ) -> fmt::Result {
+    let line = summary
+      .tallies()
+      .iter()
+      .map(|t| format!("{} {}", t.n, t.label))
+      .collect::<Vec<_>>()
+      .join(", ");
+    writeln!(out, "{:indent$}summary: {line}", "")
+  }
+
+  fn write_health(
+    out: &mut dyn fmt::Write,
+    health: &HealthCheck,
+    indent: usize,
+  ) -> fmt::Result {
+    writeln!(out, "{:indent$}health:", "")?;
+    for finding in health.findings() {
+      writeln!(
+        out,
+        "{:w$}{} {}: {}",
+        "",
+        finding.outcome.word(),
+        finding.check,
+        finding.title,
+        w = indent + 2
+      )?;
+      for instance in finding.instances.shown() {
+        writeln!(out, "{:w$}- {instance}", "", w = indent + 4)?;
+      }
+      if let Some(elision) = finding.instances.elided() {
+        write_elision(out, elision, indent + 4)?;
+      }
+      // The finding owns its remedy; the *report* prints it, once, worst
+      // finding first, via `Report::all_remedies`. Printing it here as
+      // well is how the capture ended up with `xi update` seven times.
+    }
+    write_summary(out, health.summary(), indent)
+  }
+
+  fn write_inventory(
+    out: &mut dyn fmt::Write,
+    inventory: &Inventory,
+    indent: usize,
+  ) -> fmt::Result {
+    writeln!(out, "{:indent$}inventory:", "")?;
+    if inventory.groups.is_empty() {
+      writeln!(out, "{:w$}(no groups declared)", "", w = indent + 2)?;
+    }
+    for group in &inventory.groups {
+      write!(
+        out,
+        "{:w$}{} ({} {})",
+        "",
+        group.name,
+        group.count(),
+        group.noun,
+        w = indent + 2
+      )?;
+      if group.count() == 0 {
+        write!(out, " -- empty")?;
+      }
+      writeln!(out)?;
+      for item in group.members.shown() {
+        match &item.description {
+          Some(description) => {
+            writeln!(
+              out,
+              "{:w$}- {} -- {description}",
+              "",
+              item.name,
+              w = indent + 4
+            )?;
+          },
+          None => writeln!(out, "{:w$}- {}", "", item.name, w = indent + 4)?,
+        }
+      }
+      if let Some(elision) = group.members.elided() {
+        write_elision(out, elision, indent + 4)?;
+      }
+    }
+    if let Some(hidden) = &inventory.hidden {
+      writeln!(
+        out,
+        "{:w$}... {} group(s) hidden ({})",
+        "",
+        hidden.omitted(),
+        hidden.reason().describe(),
+        w = indent + 2
+      )?;
+    }
+    Ok(())
+  }
+
+  fn write_plan(
+    out: &mut dyn fmt::Write,
+    plan: &ResolvedPlan,
+    indent: usize,
+  ) -> fmt::Result {
+    writeln!(
+      out,
+      "{:indent$}verdict: {} ({})",
+      "",
+      plan.verdict.statement(),
+      plan.verdict.outcome().word()
+    )?;
+    let width = plan
+      .rows
+      .iter()
+      .map(|r| r.key.chars().count())
+      .max()
+      .unwrap_or(0);
+    for row in &plan.rows {
+      let pad = width.saturating_sub(row.key.chars().count()) + 1;
+      writeln!(
+        out,
+        "{:w$}{}:{:pad$}{} [from {}]",
+        "",
+        row.key,
+        "",
+        row.value.as_str(),
+        show_rung(&row.rung),
+        w = indent + 2
+      )?;
+    }
+    Ok(())
+  }
+
+  fn write_config_location(
+    out: &mut dyn fmt::Write,
+    location: &ConfigLocation,
+    indent: usize,
+  ) -> fmt::Result {
+    writeln!(
+      out,
+      "{:indent$}{} = {} [from {}]",
+      "",
+      location.key,
+      location.value,
+      show_rung(&location.rung)
+    )?;
+    if let Some(shadowed) = &location.shadowed {
+      writeln!(
+        out,
+        "{:w$}shadowing: {}",
+        "",
+        show_rung(shadowed),
+        w = indent + 2
+      )?;
+    }
+    Ok(())
+  }
+
+  fn write_step_board(
+    out: &mut dyn fmt::Write,
+    board: &StepBoard,
+    indent: usize,
+  ) -> fmt::Result {
+    let progress = board.progress();
+    writeln!(
+      out,
+      "{:indent$}steps: {} of {}",
+      "", progress.done, progress.total
+    )?;
+    for step in &board.steps {
+      writeln!(
+        out,
+        "{:w$}{} {}",
+        "",
+        step.state.word(),
+        step.name,
+        w = indent + 2
+      )?;
+      if let Some(tree) = &step.expands {
+        write_tree(out, tree, indent + 4)?;
+      }
+    }
+    Ok(())
+  }
+
+  fn write_flag_group(
+    out: &mut dyn fmt::Write,
+    group: &FlagGroup,
+    indent: usize,
+  ) -> fmt::Result {
+    writeln!(out, "{:indent$}{}:", "", group.label)?;
+    let width = group
+      .flags
+      .shown()
+      .iter()
+      .map(|f| f.spelling.chars().count())
+      .max()
+      .unwrap_or(0);
+    for flag in group.flags.shown() {
+      let pad = width.saturating_sub(flag.spelling.chars().count()) + 2;
+      writeln!(
+        out,
+        "{:w$}{}{:pad$}{}",
+        "",
+        flag.spelling,
+        "",
+        flag.what,
+        w = indent + 2
+      )?;
+    }
+    if let Some(elision) = group.flags.elided() {
+      write_elision(out, elision, indent + 2)?;
+    }
+    Ok(())
+  }
+
+  fn write_usage(
+    out: &mut dyn fmt::Write,
+    usage: &UsageBlock,
+    indent: usize,
+  ) -> fmt::Result {
+    writeln!(out, "{:indent$}usage: {}", "", usage.synopsis)?;
+    writeln!(out, "{:indent$}about: {}", "", usage.about)?;
+    if !usage.examples.is_empty() {
+      writeln!(out, "{:indent$}examples:", "")?;
+      for example in &usage.examples {
+        writeln!(
+          out,
+          "{:w$}{} -- {}",
+          "",
+          example.command,
+          example.what,
+          w = indent + 2
+        )?;
+      }
+    }
+    for group in &usage.groups {
+      write_flag_group(out, group, indent)?;
+    }
+    if let Some(hidden) = &usage.hidden {
+      write_elision(out, hidden, indent)?;
+    }
+    Ok(())
+  }
+
+  fn write_repl_turn(
+    out: &mut dyn fmt::Write,
+    turn: &ReplTurn,
+    indent: usize,
+  ) -> fmt::Result {
+    writeln!(out, "{:indent$}> {}", "", turn.input)?;
+    match &turn.result {
+      TurnResult::Value {
+        type_name,
+        rendered,
+      } => writeln!(out, "{:w$}{type_name}: {rendered}", "", w = indent + 2),
+      TurnResult::Failed { summary } => {
+        writeln!(out, "{:w$}failed: {summary}", "", w = indent + 2)
+      },
+    }
+  }
+
+  fn write_envelope(
+    out: &mut dyn fmt::Write,
+    envelope: &Envelope,
+    indent: usize,
+  ) -> fmt::Result {
+    writeln!(out, "{:indent$}schema: {}", "", envelope.schema)?;
+    writeln!(out, "{:indent$}{}", "", envelope.payload)
+  }
+}
+
+#[cfg(feature = "plain")] pub use reference::Plain;
