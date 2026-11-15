@@ -751,7 +751,19 @@ in
           name = "xi-sources-nixos-sources-module";
 
           nodes.machine = {
-            imports = [ self.nixosModules.sources ];
+            # `nixosModules.sources` deliberately does *not* import a
+            # nix-lib module class itself (see `nix/modules.nix`): it is the
+            # narrow head for a consumer whose own evaluation already
+            # provides one. A bare `runNixOSTest` node provides none, so
+            # without this line `modules/shared/lib/*.nix` write into an
+            # undeclared `nix-lib` option and the node fails to evaluate
+            # with "The option `nodes.machine.nix-lib' does not exist".
+            # Importing it here is what makes this fixture a *consumer*
+            # rather than a module tree floating free of its precondition.
+            imports = [
+              inputs.nix-lib.nixosModules.default
+              self.nixosModules.sources
+            ];
 
             programs.xi = {
               enable = true;
