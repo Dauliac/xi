@@ -1,0 +1,277 @@
+//! The edge rule: `xi-view` is the only UI crate a consumer may name.
+//!
+//! This is task 15.2 of `openspec/changes/xi-output-design-system/tasks.md`,
+//! and the scenario "The dependency graph is inverted at the facade" in
+//! `specs/xi-output-architecture/spec.md`:
+//!
+//! > consumers depend on `xi-view`, and `xi-ui`, `xi-tokens` and `xi-live`
+//! > also depend on `xi-view`
+//! > **AND** no edge runs from a consumer to a renderer, nor from a renderer
+//! > to a consumer, so neither can reach the other's internals
+//!
+//! # Why this is written before the renderers exist
+//!
+//! `xi-ui`, `xi-tokens` and `xi-live` are sections 4, 5 and 6 of the plan and
+//! do not exist today, so
+//! [`RendererNamesConsumer`](Class::RendererNamesConsumer)
+//! and [`RendererSkipsFacade`](Class::RendererSkipsFacade) have nothing to
+//! match. A rule written only once its subject exists is a rule the subject
+//! got to violate first: the natural way to write `xi-ui` is to reach for
+//! `xi-core`'s types, and nothing would have stopped it. Every class here is
+//! stated by *name*, exactly as [`crate::inventory::rules`] exempts crates by
+//! name, so each one fires on the day its crate lands rather than being
+//! retrofitted after the edge is already in the manifest.
+//!
+//! # What is a violation, and what is only reported
+//!
+//! The spec sentence has two halves and they are not both enforceable today.
+//!
+//! * **"No edge runs from a consumer to a renderer or back"** is a negative,
+//!   true now and gated now. Every class below fails the build.
+//! * **"Consumers depend on `xi-view`"** is a positive, and today exactly zero
+//!   consumers do, because the view models they would emit are the per-command
+//!   porting work of sections 2 and 10 and of task 15.6. Gating it would fail
+//!   the build until that work lands, and the only way to make it pass early is
+//!   to add a dependency no code uses - which `cargo clippy` and an
+//!   unused-dependency check would each flag, and which would be dishonest
+//!   besides. So adoption is [disclosed](Adoption) with a count and a
+//!   denominator, never gated. The enabling half of it *is* gated:
+//!   [`FacadeNotNameable`](Class::FacadeNotNameable) asserts the facade sits in
+//!   `[workspace.dependencies]`, so adopting it is a one-line
+//!   `xi-view.workspace = true` and never a version decision taken at a call
+//!   site.
+//!
+//! # Where this stops
+//!
+//! This module owns *edges* and nothing else. Task 15.5's architecture gate
+//! owns the other two classes of the same requirement - presentation
+//! dependencies above the facade, and direct stream writes outside the
+//! composition root. Both are different questions about the same manifests,
+//! so they belong beside this as further [`Class`] variants in the same
+//! report, not as a second gate that reads the tree again.
+
+use std::collections::BTreeSet;
+
+use serde::Serialize;
+
+use super::graph::{FACADE, Graph, Role, Table, renderers};
+
+/// A way the edge rule can be broken.
+///
+/// Task 15.5 extends this enum rather than replacing it: a new class adds a
+/// variant, a [`Class::title`] arm and a `check_*` function, and is picked up
+/// by [`check`], the report and the JSON payload without any of them
+/// changing shape.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Class {
+  /// A consumer names a renderer. The edge the inversion exists to forbid.
+  ConsumerNamesRenderer,
+  /// A renderer names a consumer. The same edge, backwards: a renderer that
+  /// can reach a consumer's types is a renderer the consumer cannot be
+  /// changed without.
+  RendererNamesConsumer,
+  /// A renderer exists but does not name the facade. It implements a trait
+  /// it does not depend on, which means it is not an implementor at all.
+  RendererSkipsFacade,
+  /// The facade names a renderer. "A facade that depends on a renderer is
+  /// not a facade, it is a re-export."
+  FacadeNamesRenderer,
+  /// The facade is not in `[workspace.dependencies]`, so a consumer cannot
+  /// adopt it without inventing a path or a version of its own.
+  FacadeNotNameable,
+}
+
+impl Class {
+  /// Every class, in report order.
+  pub const ALL: &'static [Self] = &[
+    Self::ConsumerNamesRenderer,
+    Self::RendererNamesConsumer,
+    Self::RendererSkipsFacade,
+    Self::FacadeNamesRenderer,
+    Self::FacadeNotNameable,
+  ];
+
+  /// One line naming what the class forbids.
+  #[must_use]
+  pub const fn title(self) -> &'static str {
+    match self {
+      Self::ConsumerNamesRenderer => "no consumer names a renderer",
+      Self::RendererNamesConsumer => "no renderer names a consumer",
+      Self::RendererSkipsFacade => "every renderer names the facade",
+      Self::FacadeNamesRenderer => "the facade names no renderer",
+      Self::FacadeNotNameable => "the facade is a workspace dependency",
+    }
+  }
+}
+
+/// One broken edge, named precisely enough to fix without re-deriving it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Violation {
+  /// Which rule it breaks.
+  pub class:  Class,
+  /// The manifest that declares it, or `Cargo.toml` for the root.
+  pub origin: String,
+  /// What that manifest says, or fails to say.
+  pub detail: String,
+}
+
+/// How far the positive half of the rule has got.
+///
+/// Reported, never gated. See this module's documentation for why.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Adoption {
+  /// Consumers that name the facade.
+  pub naming:    Vec<String>,
+  /// Consumers in the workspace.
+  pub consumers: usize,
+}
+
+/// Everything the edge rule found.
+#[derive(Debug, Clone, Serialize)]
+pub struct Report {
+  /// Crates classified as renderers that actually exist today.
+  pub renderers_present: Vec<String>,
+  /// Renderer crates the rule knows by name but that do not exist yet.
+  pub renderers_absent:  Vec<String>,
+  /// Whether the facade crate itself is in the tree.
+  pub facade_present:    bool,
+  /// How far consumer adoption has got. Not a gate.
+  pub adoption:          Adoption,
+  /// Broken edges, empty when the rule holds.
+  pub violations:        Vec<Violation>,
+}
+
+impl Report {
+  /// Does the edge rule hold?
+  #[must_use]
+  pub fn passes(&self) -> bool {
+    self.violations.is_empty()
+  }
+
+  /// The violations of one class, in order.
+  #[must_use]
+  pub fn of_class(&self, class: Class) -> Vec<&Violation> {
+    self
+      .violations
+      .iter()
+      .filter(|found| found.class == class)
+      .collect()
+  }
+}
+
+/// Check every class against `graph`.
+#[must_use]
+pub fn check(graph: &Graph) -> Report {
+  let known: Vec<&str> = renderers();
+  let present: BTreeSet<&str> = graph
+    .crates
+    .iter()
+    .filter(|node| node.role == Role::Renderer)
+    .map(|node| node.name.as_str())
+    .collect();
+
+  let consumers = graph.with_role(Role::Consumer);
+  let mut violations = Vec::new();
+
+  // A consumer names a renderer.
+  for node in &consumers {
+    for renderer in &known {
+      for table in node.tables_naming(renderer) {
+        violations.push(Violation {
+          class:  Class::ConsumerNamesRenderer,
+          origin: manifest_of(&node.dir),
+          detail: format!(
+            "[{}] names the renderer `{renderer}`; a consumer may name \
+             `{FACADE}` and nothing else in the UI",
+            table.label()
+          ),
+        });
+      }
+    }
+  }
+
+  // A renderer names a consumer, or skips the facade.
+  let consumer_names: Vec<&str> =
+    consumers.iter().map(|node| node.name.as_str()).collect();
+  for node in graph.with_role(Role::Renderer) {
+    for consumer in &consumer_names {
+      for table in node.tables_naming(consumer) {
+        violations.push(Violation {
+          class:  Class::RendererNamesConsumer,
+          origin: manifest_of(&node.dir),
+          detail: format!(
+            "[{}] names the consumer `{consumer}`; a renderer reaches its \
+             input through `{FACADE}`",
+            table.label()
+          ),
+        });
+      }
+    }
+    if !node.tables_naming(FACADE).contains(&Table::Normal) {
+      violations.push(Violation {
+        class:  Class::RendererSkipsFacade,
+        origin: manifest_of(&node.dir),
+        detail: format!(
+          "does not name `{FACADE}` in [dependencies]; a renderer that does \
+           not depend on the trait it implements is not an implementor"
+        ),
+      });
+    }
+  }
+
+  // The facade names a renderer.
+  if let Some(facade) = graph.with_role(Role::Facade).first() {
+    for renderer in &known {
+      for table in facade.tables_naming(renderer) {
+        violations.push(Violation {
+          class:  Class::FacadeNamesRenderer,
+          origin: manifest_of(&facade.dir),
+          detail: format!(
+            "[{}] names the renderer `{renderer}`; a facade that depends on a \
+             renderer is not a facade, it is a re-export",
+            table.label()
+          ),
+        });
+      }
+    }
+  }
+
+  // The facade is nameable in one line.
+  if !graph.facade_is_nameable() {
+    violations.push(Violation {
+      class:  Class::FacadeNotNameable,
+      origin: "Cargo.toml".to_owned(),
+      detail: format!(
+        "[workspace.dependencies] does not declare `{FACADE}`; a consumer \
+         adopting it would have to invent a path or a version of its own"
+      ),
+    });
+  }
+
+  let naming: Vec<String> = consumers
+    .iter()
+    .filter(|node| node.names(FACADE))
+    .map(|node| node.name.clone())
+    .collect();
+
+  Report {
+    renderers_present: present.iter().map(|name| (*name).to_owned()).collect(),
+    renderers_absent: known
+      .iter()
+      .filter(|name| !present.contains(*name))
+      .map(|name| (*name).to_owned())
+      .collect(),
+    facade_present: graph.crates.iter().any(|node| node.role == Role::Facade),
+    adoption: Adoption {
+      naming,
+      consumers: consumers.len(),
+    },
+    violations,
+  }
+}
+
+/// Workspace-relative path of a crate's manifest.
+fn manifest_of(name: &str) -> String {
+  format!("crates/{name}/Cargo.toml")
+}

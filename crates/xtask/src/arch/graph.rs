@@ -1,0 +1,354 @@
+//! The workspace dependency graph, read from the manifests.
+//!
+//! "The gate reads the manifests, not the prose." Every fact in this module
+//! comes out of a `Cargo.toml`; nothing is inferred from a source file, a
+//! comment or a naming convention, because the thing being enforced *is* a
+//! manifest edge.
+//!
+//! # What is read
+//!
+//! * The root `Cargo.toml`, for `[workspace.dependencies]`. A consumer can only
+//!   write `xi-view.workspace = true` if the facade is declared there, so that
+//!   table is part of the rule rather than a convenience.
+//! * Every `crates/<crate>/Cargo.toml`, for its `[package] name` - the identity
+//!   a role is decided from, because it is the name a consumer's manifest has
+//!   to spell - and for **all** dependency tables: `[dependencies]`,
+//!   `[dev-dependencies]`, `[build-dependencies]` and the
+//!   `[target.'cfg(...)'.*]` form of each.
+//!
+//! Reading the dev table is the one place this module deliberately differs
+//! from [`crate::inventory::rules`], which skips it on purpose: a crate that
+//! lists `yansi` for its tests only is not a presentation *consumer*, so the
+//! inventory does not count it. An edge is not like that. A consumer that
+//! names a renderer in `[dev-dependencies]` has compiled the renderer into
+//! its own test graph and can reach the renderer's internals from a test,
+//! which is exactly what the inversion exists to prevent. The requirement
+//! says the renderer crates "MUST NOT appear in any consumer's manifest",
+//! and a manifest includes its dev table.
+//!
+//! # What a renamed dependency does
+//!
+//! `ui = { package = "xi-ui" }` declares an edge to `xi-ui` under the key
+//! `ui`. The key is what a reader sees; the `package` value is what cargo
+//! links. This module resolves to the `package` value when one is present,
+//! so a rename cannot hide an edge.
+
+use std::{
+  collections::{BTreeMap, BTreeSet},
+  fs,
+  path::{Path, PathBuf},
+};
+
+use serde::Serialize;
+
+use crate::inventory::rules::UI_DEFINITION_CRATES;
+
+/// The facade crate: the view models and the `Renderer` trait, and nothing
+/// else. The one UI crate a consumer may name.
+pub const FACADE: &str = "xi-view";
+
+/// The renderer crates: the UI definition minus the facade.
+///
+/// Derived from [`UI_DEFINITION_CRATES`] rather than written out again, so
+/// the two lists cannot drift. Named rather than detected: a crate in this
+/// list need not exist, and the rules below hold from the day it does.
+#[must_use]
+pub fn renderers() -> Vec<&'static str> {
+  UI_DEFINITION_CRATES
+    .iter()
+    .copied()
+    .filter(|name| *name != FACADE)
+    .collect()
+}
+
+/// Which side of the facade a crate sits on.
+#[derive(
+  Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum Role {
+  /// `xi-view`. Both sides point at it.
+  Facade,
+  /// A crate that implements the `Renderer` trait the facade defines.
+  Renderer,
+  /// Everything else: code that knows *what happened*.
+  ///
+  /// `xtask` is a consumer here, unlike in the inventory gate, which exempts
+  /// it as tooling. That exemption is about *output*: nothing `xtask` prints
+  /// reaches a user of `xi`, so its print macros are not operator-facing. An
+  /// edge has no such excuse, and the requirement draws its line at "any
+  /// crate that is not part of the UI definition".
+  Consumer,
+}
+
+impl Role {
+  /// Classify `name` by the UI-definition list.
+  #[must_use]
+  pub fn of(name: &str) -> Self {
+    if name == FACADE {
+      Self::Facade
+    } else if UI_DEFINITION_CRATES.contains(&name) {
+      Self::Renderer
+    } else {
+      Self::Consumer
+    }
+  }
+
+  /// Label used in the rendered report.
+  #[must_use]
+  pub const fn label(self) -> &'static str {
+    match self {
+      Self::Facade => "facade",
+      Self::Renderer => "renderer",
+      Self::Consumer => "consumer",
+    }
+  }
+}
+
+/// Which manifest table an edge was declared in.
+#[derive(
+  Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum Table {
+  /// `[dependencies]`, or a `[target.*.dependencies]`.
+  Normal,
+  /// `[dev-dependencies]`, or a `[target.*.dev-dependencies]`.
+  Dev,
+  /// `[build-dependencies]`, or a `[target.*.build-dependencies]`.
+  Build,
+}
+
+impl Table {
+  /// Label used in the rendered report, spelled as a manifest spells it.
+  #[must_use]
+  pub const fn label(self) -> &'static str {
+    match self {
+      Self::Normal => "dependencies",
+      Self::Dev => "dev-dependencies",
+      Self::Build => "build-dependencies",
+    }
+  }
+}
+
+/// One crate in `crates/`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CrateNode {
+  /// The package name from `[package] name`, which is the name every other
+  /// manifest has to spell to declare an edge to it, and therefore the only
+  /// name a role can be decided from.
+  pub name: String,
+  /// Directory name under `crates/`. Used to build the manifest path in a
+  /// report, never to decide anything.
+  pub dir:  String,
+  /// Which side of the facade it sits on.
+  pub role: Role,
+  /// Every package it names, mapped to the tables that name it.
+  pub deps: BTreeMap<String, BTreeSet<Table>>,
+}
+
+impl CrateNode {
+  /// The tables in which this crate names `dep`, empty when it does not.
+  #[must_use]
+  pub fn tables_naming(&self, dep: &str) -> Vec<Table> {
+    self
+      .deps
+      .get(dep)
+      .map(|tables| tables.iter().copied().collect())
+      .unwrap_or_default()
+  }
+
+  /// Does this crate name `dep` in any dependency table?
+  #[must_use]
+  pub fn names(&self, dep: &str) -> bool {
+    self.deps.contains_key(dep)
+  }
+}
+
+/// The whole workspace, as the manifests declare it.
+#[derive(Debug, Clone, Serialize)]
+pub struct Graph {
+  /// Every crate under `crates/`, sorted by name.
+  pub crates:         Vec<CrateNode>,
+  /// Package names declared in the root `[workspace.dependencies]`.
+  pub workspace_deps: BTreeSet<String>,
+}
+
+impl Graph {
+  /// Every crate holding `role`, in name order.
+  #[must_use]
+  pub fn with_role(&self, role: Role) -> Vec<&CrateNode> {
+    self
+      .crates
+      .iter()
+      .filter(|node| node.role == role)
+      .collect()
+  }
+
+  /// Does the root manifest declare the facade, so a consumer can adopt it
+  /// with `xi-view.workspace = true` and no version decision of its own?
+  #[must_use]
+  pub fn facade_is_nameable(&self) -> bool {
+    self.workspace_deps.contains(FACADE)
+  }
+}
+
+/// Read the workspace at `root`.
+///
+/// # Errors
+///
+/// Fails if the root manifest or `crates/` cannot be read, or if any
+/// manifest under either is not valid TOML.
+pub fn read(root: &Path) -> Result<Graph, String> {
+  let root_manifest = root.join("Cargo.toml");
+  let text = fs::read_to_string(&root_manifest)
+    .map_err(|e| format!("read {}: {e}", root_manifest.display()))?;
+  let workspace_deps = workspace_dependencies(&text)
+    .map_err(|e| format!("{}: {e}", root_manifest.display()))?;
+
+  let crates_dir = root.join("crates");
+  let mut dirs: Vec<(String, PathBuf)> = Vec::new();
+  let entries = fs::read_dir(&crates_dir)
+    .map_err(|e| format!("read {}: {e}", crates_dir.display()))?;
+  for entry in entries {
+    let entry = entry.map_err(|e| format!("read crates/: {e}"))?;
+    let path = entry.path();
+    if path.is_dir() && path.join("Cargo.toml").is_file() {
+      dirs.push((entry.file_name().to_string_lossy().into_owned(), path));
+    }
+  }
+  dirs.sort();
+
+  let mut crates = Vec::with_capacity(dirs.len());
+  for (dir_name, dir) in dirs {
+    let manifest = dir.join("Cargo.toml");
+    let text = fs::read_to_string(&manifest)
+      .map_err(|e| format!("read {}: {e}", manifest.display()))?;
+    let deps = declared_dependencies(&text)
+      .map_err(|e| format!("{}: {e}", manifest.display()))?;
+    // The package name, not the directory name. A crate's role is decided
+    // by what it IS called, because that is what a consumer's manifest
+    // names: a renderer parked in a directory spelled anything else would
+    // otherwise be classified a consumer, and every edge out of it into a
+    // consumer would pass the rule the inversion exists to enforce.
+    let name = package_name(&text)
+      .map_err(|e| format!("{}: {e}", manifest.display()))?
+      .unwrap_or_else(|| dir_name.clone());
+    let role = Role::of(&name);
+    crates.push(CrateNode {
+      name,
+      dir: dir_name,
+      role,
+      deps,
+    });
+  }
+
+  Ok(Graph {
+    crates,
+    workspace_deps,
+  })
+}
+
+/// The `[package] name` of one crate manifest, when it has one.
+///
+/// `None` for a manifest that declares only a `[workspace]` table. Read
+/// rather than inferred from the directory: cargo links by package name,
+/// so the package name is the identity every rule in this module is about.
+///
+/// # Errors
+///
+/// Fails if `text` is not valid TOML.
+pub fn package_name(text: &str) -> Result<Option<String>, String> {
+  let doc: toml_edit::DocumentMut =
+    text.parse().map_err(|e| format!("parse TOML: {e}"))?;
+  Ok(
+    doc
+      .get("package")
+      .and_then(toml_edit::Item::as_table_like)
+      .and_then(|package| package.get("name"))
+      .and_then(|name| name.as_str())
+      .map(ToOwned::to_owned),
+  )
+}
+
+/// The package names declared in a root manifest's
+/// `[workspace.dependencies]`.
+///
+/// # Errors
+///
+/// Fails if `text` is not valid TOML.
+pub fn workspace_dependencies(text: &str) -> Result<BTreeSet<String>, String> {
+  let doc: toml_edit::DocumentMut =
+    text.parse().map_err(|e| format!("parse TOML: {e}"))?;
+  let mut out = BTreeSet::new();
+  if let Some(table) = doc
+    .get("workspace")
+    .and_then(toml_edit::Item::as_table_like)
+    .and_then(|ws| ws.get("dependencies"))
+    .and_then(toml_edit::Item::as_table_like)
+  {
+    for (key, item) in table.iter() {
+      out.insert(package_of(key, item));
+    }
+  }
+  Ok(out)
+}
+
+/// Every package a crate manifest names, mapped to the tables naming it.
+///
+/// # Errors
+///
+/// Fails if `text` is not valid TOML.
+pub fn declared_dependencies(
+  text: &str,
+) -> Result<BTreeMap<String, BTreeSet<Table>>, String> {
+  let doc: toml_edit::DocumentMut =
+    text.parse().map_err(|e| format!("parse TOML: {e}"))?;
+  let mut out: BTreeMap<String, BTreeSet<Table>> = BTreeMap::new();
+
+  let mut collect = |item: Option<&toml_edit::Item>, table: Table| {
+    if let Some(deps) = item.and_then(toml_edit::Item::as_table_like) {
+      for (key, value) in deps.iter() {
+        out.entry(package_of(key, value)).or_default().insert(table);
+      }
+    }
+  };
+
+  for (key, table) in TABLES {
+    collect(doc.get(key), *table);
+  }
+
+  if let Some(targets) =
+    doc.get("target").and_then(toml_edit::Item::as_table_like)
+  {
+    for (_, cfg) in targets.iter() {
+      if let Some(cfg) = cfg.as_table_like() {
+        for (key, table) in TABLES {
+          collect(cfg.get(key), *table);
+        }
+      }
+    }
+  }
+
+  Ok(out)
+}
+
+/// The three dependency tables, and the kind each one is.
+const TABLES: &[(&str, Table)] = &[
+  ("dependencies", Table::Normal),
+  ("dev-dependencies", Table::Dev),
+  ("build-dependencies", Table::Build),
+];
+
+/// The package a dependency entry resolves to.
+///
+/// `ui = { package = "xi-ui" }` is an edge to `xi-ui`, not to `ui`, so a
+/// rename cannot hide one.
+fn package_of(key: &str, item: &toml_edit::Item) -> String {
+  item
+    .as_table_like()
+    .and_then(|table| table.get("package"))
+    .and_then(toml_edit::Item::as_str)
+    .unwrap_or(key)
+    .to_owned()
+}

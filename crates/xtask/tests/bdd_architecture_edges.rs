@@ -1,0 +1,536 @@
+//! BDD: the dependency graph is inverted at the facade.
+//!
+//! Task 15.2 of `openspec/changes/xi-output-design-system/tasks.md`, and the
+//! scenario of the same name under the requirement "The facade is the only UI
+//! crate a consumer may name" in
+//! `specs/xi-output-architecture/spec.md`.
+//!
+//! Two kinds of scenario live here, the same split the inventory gate's suite
+//! uses.
+//!
+//! The **synthetic** ones write a workspace into a temp directory whose
+//! answer is known by construction, and drive the real binary against it.
+//! They are the ones that matter today: `xi-ui`, `xi-tokens` and `xi-live`
+//! are sections 4, 5 and 6 of the plan and are not in the tree, so a rule
+//! tested only against the live workspace would be a rule tested against an
+//! empty set. Each renderer scenario below builds the workspace that *will*
+//! exist and asserts the rule already decides it correctly, which is the
+//! whole reason the rule is written before its subject.
+//!
+//! The **live** ones run the binary against this workspace, so the claim
+//! "no edge runs from a consumer to a renderer" is about this repository and
+//! not about a fixture. One of them reads the manifests directly rather than
+//! trusting the binary, because a gate that is only checked by itself is a
+//! gate that can agree with its own bug.
+
+#![expect(clippy::expect_used, reason = "Fine in tests")]
+
+use std::{
+  fs,
+  path::{Path, PathBuf},
+  process::Command,
+};
+
+use serde_json::Value;
+
+/// The renderer crates, named rather than detected, exactly as
+/// `crates/xtask/src/inventory/rules.rs` names the UI definition. None of
+/// them exists yet; that is the point.
+const RENDERERS: &[&str] = &["xi-ui", "xi-tokens", "xi-live", "xi-nixlog"];
+
+/// The facade: the one UI crate a consumer may name.
+const FACADE: &str = "xi-view";
+
+/// Run `xtask arch ...` with `cwd` as the working directory.
+fn run(cwd: &Path, args: &[&str]) -> (i32, String) {
+  let out = Command::new(env!("CARGO_BIN_EXE_xtask"))
+    .arg("arch")
+    .args(args)
+    .current_dir(cwd)
+    .output()
+    .expect("spawn xtask");
+  let merged = format!(
+    "{}{}",
+    String::from_utf8_lossy(&out.stdout),
+    String::from_utf8_lossy(&out.stderr)
+  );
+  (out.status.code().unwrap_or(-1), merged)
+}
+
+/// Run against `cwd` and parse the `xi.arch/v1` payload.
+fn run_json(cwd: &Path) -> (i32, Value) {
+  let (code, text) = run(cwd, &["--json"]);
+  let parsed =
+    serde_json::from_str(&text).unwrap_or_else(|e| panic!("{e}: {text}"));
+  (code, parsed)
+}
+
+/// This workspace's root, found the way the binary finds it.
+fn workspace_root() -> PathBuf {
+  Path::new(env!("CARGO_MANIFEST_DIR"))
+    .ancestors()
+    .nth(2)
+    .expect("workspace root")
+    .to_path_buf()
+}
+
+/// How many violations of `class` the payload reports.
+fn broken(payload: &Value, class: &str) -> u64 {
+  payload["classes"]
+    .as_array()
+    .expect("classes array")
+    .iter()
+    .find(|entry| entry["key"] == class)
+    .unwrap_or_else(|| panic!("class {class} is reported"))["violations"]
+    .as_u64()
+    .expect("a count")
+}
+
+/// A synthetic workspace, built one manifest at a time.
+///
+/// Only manifests are written: the edge rule is a manifest fact, and a
+/// fixture that also needed sources would be asserting something else.
+struct Fixture {
+  root: PathBuf,
+}
+
+impl Fixture {
+  /// A workspace whose root declares `xi-view` as a workspace dependency,
+  /// so the "facade is nameable" class passes unless a scenario removes it.
+  fn new(name: &str) -> Self {
+    let root = std::env::temp_dir()
+      .join(format!("xi-arch-fixture-{}-{name}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(root.join("crates")).expect("fixture dirs");
+    write(&root.join("Cargo.toml"), &[
+      "[workspace]",
+      "members = [ \"crates/*\" ]",
+      "resolver = \"3\"",
+      "",
+      "[workspace.dependencies]",
+      "xi-view = { path = \"crates/xi-view\", version = \"0.1.0\" }",
+    ]);
+    let fixture = Self { root };
+    fixture.crate_named(FACADE, &[]);
+    fixture
+  }
+
+  /// The same, with no `[workspace.dependencies]` at all.
+  fn without_workspace_table(name: &str) -> Self {
+    let fixture = Self::new(name);
+    write(&fixture.root.join("Cargo.toml"), &[
+      "[workspace]",
+      "members = [ \"crates/*\" ]",
+      "resolver = \"3\"",
+    ]);
+    fixture
+  }
+
+  /// Add `crates/<name>/Cargo.toml` with `body` appended after the package
+  /// table.
+  fn crate_named(&self, name: &str, body: &[&str]) -> &Self {
+    self.crate_in_dir(name, name, body)
+  }
+
+  /// The same, with the directory spelled differently from the package.
+  ///
+  /// Cargo does not require the two to match, and nothing in this
+  /// workspace enforces it, so the gate must not take the directory name
+  /// for the crate's identity.
+  fn crate_in_dir(&self, dir: &str, name: &str, body: &[&str]) -> &Self {
+    let dir = self.root.join("crates").join(dir);
+    fs::create_dir_all(&dir).expect("fixture crate dir");
+    let header = [
+      "[package]".to_owned(),
+      format!("name = \"{name}\""),
+      "version = \"0.1.0\"".to_owned(),
+      String::new(),
+    ];
+    let lines: Vec<String> = header
+      .into_iter()
+      .chain(body.iter().map(|line| (*line).to_owned()))
+      .collect();
+    let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
+    write(&dir.join("Cargo.toml"), &refs);
+    self
+  }
+}
+
+impl Drop for Fixture {
+  fn drop(&mut self) {
+    let _ = fs::remove_dir_all(&self.root);
+  }
+}
+
+/// Write `lines` to `path`, newline separated.
+fn write(path: &Path, lines: &[&str]) {
+  fs::write(path, format!("{}\n", lines.join("\n"))).expect("fixture write");
+}
+
+// ---------------------------------------------------------------------------
+// The live workspace
+// ---------------------------------------------------------------------------
+
+#[test]
+fn the_dependency_graph_is_inverted_at_the_facade() {
+  // GIVEN the workspace dependency graph
+  let root = workspace_root();
+
+  // WHEN the edges into the UI are listed
+  let (code, payload) = run_json(&root);
+
+  // THEN no edge runs from a consumer to a renderer, nor from a renderer to
+  // a consumer, so neither can reach the other's internals.
+  assert_eq!(
+    payload["violations"].as_array().map(Vec::len),
+    Some(0),
+    "{payload:#}"
+  );
+  assert_eq!(payload["pass"], Value::Bool(true), "{payload:#}");
+  assert_eq!(code, 0, "{payload:#}");
+}
+
+#[test]
+fn no_consumer_manifest_names_a_renderer() {
+  // GIVEN every crate manifest in this workspace, read directly rather than
+  // through the gate: a gate checked only by itself can agree with its own
+  // bug.
+  let crates = workspace_root().join("crates");
+  let entries = fs::read_dir(&crates).expect("crates/ is readable");
+
+  for entry in entries.flatten() {
+    let name = entry.file_name().to_string_lossy().into_owned();
+    let manifest = entry.path().join("Cargo.toml");
+    if !manifest.is_file() {
+      continue;
+    }
+    // The UI definition is allowed to name itself.
+    if name == FACADE || RENDERERS.contains(&name.as_str()) {
+      continue;
+    }
+    let text = fs::read_to_string(&manifest).expect("a manifest is readable");
+
+    // WHEN its source is searched for a renderer
+    // THEN there are none.
+    for renderer in RENDERERS {
+      assert!(
+        !text.contains(renderer),
+        "crates/{name}/Cargo.toml names the renderer `{renderer}`"
+      );
+    }
+  }
+}
+
+#[test]
+fn the_facade_is_nameable_in_one_line() {
+  // GIVEN the root manifest
+  let text = fs::read_to_string(workspace_root().join("Cargo.toml"))
+    .expect("root manifest");
+
+  // WHEN a consumer comes to adopt the facade
+  // THEN it is already a workspace dependency, so adoption is
+  // `xi-view.workspace = true` and never a path or a version decision taken
+  // at a call site.
+  assert!(
+    text.contains("xi-view"),
+    "[workspace.dependencies] does not declare the facade"
+  );
+  let (_, payload) = run_json(&workspace_root());
+  assert_eq!(broken(&payload, "facade-not-nameable"), 0, "{payload:#}");
+}
+
+#[test]
+fn facade_adoption_is_reported_and_never_gated() {
+  // GIVEN a workspace where no consumer emits a view model yet: the models
+  // they would emit are the porting work of sections 2 and 10 and of task
+  // 15.6, and a dependency no code uses is one clippy flags.
+  let (code, payload) = run_json(&workspace_root());
+
+  // WHEN the gate runs
+  // THEN adoption is disclosed with a denominator rather than gated, so the
+  // half of the rule that cannot be true yet is visible instead of silent.
+  let adoption = &payload["reported_not_gated"]["facade_adoption"];
+  assert!(
+    adoption["consumers"].as_u64().is_some_and(|n| n > 0),
+    "{payload:#}"
+  );
+  assert!(adoption["naming"].is_array(), "{payload:#}");
+  assert_eq!(code, 0, "adoption is reported, never gated: {payload:#}");
+}
+
+#[test]
+fn the_renderer_crates_are_known_by_name_before_they_exist() {
+  // GIVEN that xi-ui, xi-tokens and xi-live are sections 4, 5 and 6 and are
+  // not in the tree
+  let (_, payload) = run_json(&workspace_root());
+  let absent = payload["renderers_absent"]
+    .as_array()
+    .expect("renderers_absent")
+    .clone();
+
+  // WHEN the rule is asked which renderers it knows
+  // THEN it names them anyway, so each class fires on the day its crate
+  // lands rather than being retrofitted after the edge is in the manifest.
+  for renderer in ["xi-ui", "xi-tokens", "xi-live"] {
+    assert!(
+      absent.iter().any(|name| name == renderer),
+      "the rule does not know `{renderer}`: {payload:#}"
+    );
+  }
+  assert_eq!(payload["facade_present"], Value::Bool(true), "{payload:#}");
+}
+
+// ---------------------------------------------------------------------------
+// The workspace that will exist
+// ---------------------------------------------------------------------------
+
+#[test]
+fn a_consumer_naming_a_renderer_fails_the_gate() {
+  // GIVEN a consumer that names a renderer in [dependencies]
+  let fixture = Fixture::new("consumer-to-renderer");
+  fixture.crate_named("xi-ui", &["[dependencies]", "xi-view = \"0.1.0\""]);
+  fixture.crate_named("xi-core", &["[dependencies]", "xi-ui = \"0.1.0\""]);
+
+  // WHEN the gate runs
+  let (code, payload) = run_json(&fixture.root);
+
+  // THEN the build fails, and the message names the manifest and the table.
+  assert_eq!(
+    broken(&payload, "consumer-names-renderer"),
+    1,
+    "{payload:#}"
+  );
+  assert_eq!(code, 1, "{payload:#}");
+  let (_, text) = run(&fixture.root, &[]);
+  assert!(text.contains("crates/xi-core/Cargo.toml"), "{text}");
+  assert!(text.contains("[dependencies]"), "{text}");
+}
+
+#[test]
+fn a_consumer_naming_a_renderer_in_its_dev_table_fails_the_gate() {
+  // GIVEN a consumer that names a renderer only for its tests. The
+  // inventory gate deliberately ignores [dev-dependencies]; the edge rule
+  // deliberately does not, because a renderer in the test graph is a
+  // renderer whose internals a consumer's test can reach.
+  let fixture = Fixture::new("dev-edge");
+  fixture.crate_named("xi-ui", &["[dependencies]", "xi-view = \"0.1.0\""]);
+  fixture.crate_named("xi-core", &["[dev-dependencies]", "xi-ui = \"0.1.0\""]);
+
+  // WHEN the gate runs
+  let (code, payload) = run_json(&fixture.root);
+
+  // THEN it is a violation like any other.
+  assert_eq!(
+    broken(&payload, "consumer-names-renderer"),
+    1,
+    "{payload:#}"
+  );
+  assert_eq!(code, 1, "{payload:#}");
+}
+
+#[test]
+fn a_renamed_renderer_dependency_cannot_hide_the_edge() {
+  // GIVEN a consumer that names a renderer under another key
+  let fixture = Fixture::new("renamed");
+  fixture.crate_named("xi-ui", &["[dependencies]", "xi-view = \"0.1.0\""]);
+  fixture.crate_named("xi-core", &[
+    "[dependencies]",
+    "ui = { package = \"xi-ui\", version = \"0.1.0\" }",
+  ]);
+
+  // WHEN the gate runs
+  let (code, payload) = run_json(&fixture.root);
+
+  // THEN the edge is to what cargo links, not to what the key spells.
+  assert_eq!(
+    broken(&payload, "consumer-names-renderer"),
+    1,
+    "{payload:#}"
+  );
+  assert_eq!(code, 1, "{payload:#}");
+}
+
+#[test]
+fn a_renderer_naming_a_consumer_fails_the_gate() {
+  // GIVEN a renderer that reaches back into a consumer for its input types
+  let fixture = Fixture::new("renderer-to-consumer");
+  fixture.crate_named("xi-core", &[]);
+  fixture.crate_named("xi-ui", &[
+    "[dependencies]",
+    "xi-view = \"0.1.0\"",
+    "xi-core = \"0.1.0\"",
+  ]);
+
+  // WHEN the gate runs
+  let (code, payload) = run_json(&fixture.root);
+
+  // THEN the edge is refused in that direction too: neither side may reach
+  // the other's internals.
+  assert_eq!(
+    broken(&payload, "renderer-names-consumer"),
+    1,
+    "{payload:#}"
+  );
+  assert_eq!(code, 1, "{payload:#}");
+}
+
+#[test]
+fn a_renderer_is_classified_by_its_package_name_not_its_directory() {
+  // GIVEN a renderer whose directory is spelled anything else, reaching
+  // back into a consumer
+  let fixture = Fixture::new("renderer-renamed-dir");
+  fixture.crate_named("xi-core", &[]);
+  fixture.crate_in_dir("zz-probe", "xi-ui", &[
+    "[dependencies]",
+    "xi-view = \"0.1.0\"",
+    "xi-core = \"0.1.0\"",
+  ]);
+
+  // WHEN the gate runs
+  let (code, payload) = run_json(&fixture.root);
+
+  // THEN it is still a renderer, and the edge into a consumer is still
+  // refused. Cargo links by package name, so a rule that classified by
+  // directory name could be stepped around by `mv`.
+  assert_eq!(
+    broken(&payload, "renderer-names-consumer"),
+    1,
+    "{payload:#}"
+  );
+  assert_eq!(code, 1, "{payload:#}");
+}
+
+#[test]
+fn a_consumer_is_not_a_renderer_for_sitting_in_a_renderer_directory() {
+  // GIVEN an ordinary consumer parked in a directory named `xi-ui`
+  let fixture = Fixture::new("consumer-renamed-dir");
+  fixture.crate_in_dir("xi-ui", "app", &[]);
+
+  // WHEN the gate runs
+  let (code, payload) = run_json(&fixture.root);
+
+  // THEN nothing is broken: `app` is a consumer, so the renderer rules -
+  // including "a renderer depends on the facade" - do not apply to it.
+  // Classifying by directory would fail this workspace for a rule its
+  // crates are not subject to, which is the same bug seen from the other
+  // side: a false positive where the other scenario has a false negative.
+  assert_eq!(
+    payload["violations"].as_array().map(Vec::len),
+    Some(0),
+    "{payload:#}"
+  );
+  assert_eq!(code, 0, "{payload:#}");
+}
+
+#[test]
+fn a_renderer_that_skips_the_facade_fails_the_gate() {
+  // GIVEN a renderer that does not depend on the trait it implements
+  let fixture = Fixture::new("renderer-skips-facade");
+  fixture.crate_named("xi-tokens", &[]);
+
+  // WHEN the gate runs
+  let (code, payload) = run_json(&fixture.root);
+
+  // THEN the positive half of the rule - "xi-ui, xi-tokens and xi-live also
+  // depend on xi-view" - is enforced for the side that can be, because a
+  // renderer with no facade edge is not an implementor.
+  assert_eq!(broken(&payload, "renderer-skips-facade"), 1, "{payload:#}");
+  assert_eq!(code, 1, "{payload:#}");
+}
+
+#[test]
+fn a_renderer_pointing_at_the_facade_passes() {
+  // GIVEN the workspace sections 4, 5 and 6 will build: both sides point at
+  // the middle, and the consumer names the facade and nothing else in the UI
+  let fixture = Fixture::new("inverted");
+  for renderer in RENDERERS {
+    fixture.crate_named(renderer, &["[dependencies]", "xi-view = \"0.1.0\""]);
+  }
+  fixture.crate_named("xi-core", &["[dependencies]", "xi-view = \"0.1.0\""]);
+  fixture.crate_named("xi-deploy", &["[dependencies]", "xi-core = \"0.1.0\""]);
+
+  // WHEN the gate runs
+  let (code, payload) = run_json(&fixture.root);
+
+  // THEN it passes. One of the two consumers names the facade and the other
+  // does not, and that difference is counted rather than required: the rule
+  // forbids the wrong edge, it does not mandate the right one.
+  assert_eq!(code, 0, "{payload:#}");
+  assert_eq!(
+    payload["reported_not_gated"]["facade_adoption"]["naming"],
+    serde_json::json!(["xi-core"]),
+    "{payload:#}"
+  );
+  assert_eq!(
+    payload["reported_not_gated"]["facade_adoption"]["consumers"],
+    serde_json::json!(2),
+    "{payload:#}"
+  );
+}
+
+#[test]
+fn the_facade_naming_a_renderer_fails_the_gate() {
+  // GIVEN a facade that re-exports its implementation
+  let fixture = Fixture::new("re-export");
+  fixture.crate_named("xi-ui", &["[dependencies]", "xi-view = \"0.1.0\""]);
+  fixture.crate_named(FACADE, &["[dependencies]", "xi-ui = \"0.1.0\""]);
+
+  // WHEN the gate runs
+  let (code, payload) = run_json(&fixture.root);
+
+  // THEN it is refused: a facade that depends on a renderer is not a
+  // facade, it is a longer import path, and a consumer's test would drag a
+  // terminal in through the back door.
+  assert_eq!(broken(&payload, "facade-names-renderer"), 1, "{payload:#}");
+  assert_eq!(code, 1, "{payload:#}");
+}
+
+#[test]
+fn a_facade_missing_from_the_workspace_table_fails_the_gate() {
+  // GIVEN a root manifest that does not declare the facade
+  let fixture = Fixture::without_workspace_table("not-nameable");
+  fixture.crate_named("xi-core", &[]);
+
+  // WHEN the gate runs
+  let (code, payload) = run_json(&fixture.root);
+
+  // THEN the enabling half of "consumers depend on xi-view" fails: a
+  // consumer could only adopt it by inventing a path or a version of its
+  // own, which is a presentation decision taken at a call site in another
+  // costume.
+  assert_eq!(broken(&payload, "facade-not-nameable"), 1, "{payload:#}");
+  assert_eq!(code, 1, "{payload:#}");
+}
+
+#[test]
+fn a_consumer_may_name_the_facade() {
+  // GIVEN a consumer that names xi-view, which is the end state sections 2
+  // and 10 move every consumer to
+  let fixture = Fixture::new("adoption");
+  fixture.crate_named("xi-core", &["[dependencies]", "xi-view = \"0.1.0\""]);
+
+  // WHEN the gate runs
+  let (code, payload) = run_json(&fixture.root);
+
+  // THEN it passes, and the adoption is counted.
+  assert_eq!(code, 0, "{payload:#}");
+  assert_eq!(
+    payload["reported_not_gated"]["facade_adoption"]["naming"],
+    serde_json::json!(["xi-core"]),
+    "{payload:#}"
+  );
+}
+
+#[test]
+fn the_gate_states_which_class_it_checks_how() {
+  // GIVEN the report
+  let (_, text) = run(&workspace_root(), &[]);
+
+  // WHEN it is read
+  // THEN every class names the method that established it, and the report
+  // states what it cannot see, so the limit of the check is documented
+  // rather than discovered later.
+  assert!(text.contains("manifest"), "{text}");
+  assert!(text.contains("not visible to this rule"), "{text}");
+  assert!(text.contains("task 15.5"), "{text}");
+}

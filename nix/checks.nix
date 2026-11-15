@@ -23,6 +23,69 @@
           }
         );
 
+        # The ad-hoc-presentation gate of
+        # openspec/changes/xi-output-design-system task 14.1. Counts the six
+        # classes of tasks.md section 14 and fails on an increase over
+        # crates/xtask/inventory-baseline.json.
+        #
+        # It lives here rather than riding on `cargo nextest` because
+        # `xtask` is in `_xi.workspace.excludeCrates`, so `memberTests`
+        # never reaches it: without this attribute the gate would run only
+        # under `just check`.
+        xi-inventory = craneLib.mkCargoDerivation (
+          commonArgs
+          // {
+            cargoArtifacts = cargoArtifactsCheck;
+            pnameSuffix = "-inventory";
+            doInstallCargoArtifacts = false;
+            buildPhaseCargoCommand = "cargo run --release --locked -p xtask -- inventory";
+            installPhaseCommand = "mkdir -p $out";
+          }
+        );
+
+        # The edge rule of openspec/changes/xi-output-design-system task
+        # 15.2, and the scenario "The dependency graph is inverted at the
+        # facade": `xi-view` is the only UI crate a consumer may name.
+        # Reads every crate manifest and fails when an edge runs from a
+        # consumer to a renderer (xi-ui, xi-tokens, xi-live, xi-nixlog) or
+        # back.
+        #
+        # Here for the same reason as `xi-inventory`: `xtask` is in
+        # `_xi.workspace.excludeCrates`, so `memberTests` never reaches it,
+        # and without this attribute the rule would run only under
+        # `just check`. `xi-xtask-tests` below *tests* the rule against
+        # synthetic workspaces; this *applies* it to this one.
+        xi-arch = craneLib.mkCargoDerivation (
+          commonArgs
+          // {
+            cargoArtifacts = cargoArtifactsCheck;
+            pnameSuffix = "-arch";
+            doInstallCargoArtifacts = false;
+            buildPhaseCargoCommand = "cargo run --release --locked -p xtask -- arch";
+            installPhaseCommand = "mkdir -p $out";
+          }
+        );
+
+        # The gate's own tests. `xi-inventory` above *runs* the gate; it
+        # does not test it. The lexer, the `#[cfg(test)]` mask, the
+        # counting rules and the BDD suite that drives the real binary
+        # against a synthetic workspace all live in `xtask`, which is in
+        # `_xi.workspace.excludeCrates` and so is never reached by
+        # `memberTests`. Without this attribute a regression in the lexer
+        # would move every number the gate prints with nothing to catch
+        # it: the gate would still exit 0 against a freshly-blessed
+        # baseline.
+        xi-xtask-tests = craneLib.mkCargoDerivation (
+          commonArgs
+          // {
+            cargoArtifacts = cargoArtifactsCheck;
+            pnameSuffix = "-xtask-tests";
+            doInstallCargoArtifacts = false;
+            buildPhaseCargoCommand = "cargo test --release --locked -p xtask";
+            installPhaseCommand = "mkdir -p $out";
+          }
+        );
+
         xi-doc = craneLib.cargoDoc (
           commonArgs
           // {
