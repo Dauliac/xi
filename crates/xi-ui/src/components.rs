@@ -36,12 +36,12 @@ use xi_view::{
   ConfigLocation,
   Envelope,
   FlagGroup,
+  Gutter,
   HealthCheck,
   Inventory,
   Json,
   ReplTurn,
   ResolvedPlan,
-  Rung,
   StepBoard,
   TurnResult,
   Unit,
@@ -52,7 +52,7 @@ use crate::{
   elide::{Drawn, write_elision},
   primitives::write_tree_into,
   prose,
-  surface::{Pen, role_of, role_of_state},
+  surface::{Pen, role_of, role_of_state, show_rung},
 };
 
 /// The closed set of eight.
@@ -275,13 +275,6 @@ fn write_inventory(
 
 // -- ResolvedPlan -------------------------------------------------------
 
-fn show_rung(rung: &Rung) -> String {
-  rung.source.as_ref().map_or_else(
-    || rung.name.clone(),
-    |source| format!("{} ({source})", rung.name),
-  )
-}
-
 fn write_plan(
   pen: &mut Pen<'_>,
   plan: &ResolvedPlan,
@@ -342,16 +335,17 @@ fn write_config_location(
   // and reusing the grammar is what makes it read as the same kind of
   // statement: "this is where it came from".
   pen.indent(indent)?;
-  pen.plain("--> ")?;
+  pen.plain(&format!("{} ", Gutter::Location.mark()))?;
   pen.plain(&show_rung(&location.rung))?;
   pen.newline()?;
   if let Some(shadowed) = &location.shadowed {
     pen.indent(indent)?;
-    pen.plain("::: ")?;
-    pen.inked(
-      xi_tokens::ComponentToken::AtPathStore,
-      &format!("shadowing {}", show_rung(shadowed)),
-    )?;
+    pen.plain(&format!("{} ", Gutter::Beneath.mark()))?;
+    // Plain, for the reason the frame's rung row is plain: this row
+    // carried `AtPathStore`, which means "a path in the nix store", for
+    // a rung that is neither a store path nor unopenable. One `:::` row
+    // carrying a rung, one ink, and it is the one that claims nothing.
+    pen.plain(&format!("shadowing {}", show_rung(shadowed)))?;
     pen.newline()?;
   }
   Ok(())

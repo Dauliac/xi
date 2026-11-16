@@ -392,30 +392,31 @@ fn a_trees_siblings_start_in_one_column() {
 /// that points nowhere.
 #[test]
 fn a_span_underlines_the_line_it_names() {
-  let bytes = render(Report::new().with(Block::Frame(Frame {
-    location: Location::on_disk("flake.nix", 1, None),
-    lines:    Listing::all(vec![
-      SourceLine {
-        number: 1,
-        text:   "  foo = bar;".to_owned(),
-      },
-      SourceLine {
-        number: 2,
-        text:   "  baz = qux;".to_owned(),
-      },
-      SourceLine {
-        number: 3,
-        text:   "  quux = 1;".to_owned(),
-      },
-    ]),
-    span:     Some(Span {
-      line:    1,
-      start:   2,
-      width:   3,
-      message: "undefined".to_owned(),
-    }),
-    notes:    vec![],
-  })));
+  let bytes = render(
+    Report::new().with(Block::Frame(
+      Frame::at(Location::on_disk("flake.nix", 1, None))
+        .showing(Listing::all(vec![
+          SourceLine {
+            number: 1,
+            text:   "  foo = bar;".to_owned(),
+          },
+          SourceLine {
+            number: 2,
+            text:   "  baz = qux;".to_owned(),
+          },
+          SourceLine {
+            number: 3,
+            text:   "  quux = 1;".to_owned(),
+          },
+        ]))
+        .underlining(Span {
+          line:    1,
+          start:   2,
+          width:   3,
+          message: "undefined".to_owned(),
+        }),
+    )),
+  );
 
   let lines: Vec<&str> = bytes.lines().collect();
   let carets = lines
@@ -446,21 +447,22 @@ fn a_span_underlines_the_line_it_names() {
 #[test]
 fn a_caret_lands_in_a_display_column() {
   let source = "\u{65E5}\u{672C}\u{8A9E} = builtins.foo;";
-  let bytes = render(Report::new().with(Block::Frame(Frame {
-    location: Location::on_disk("flake.nix", 1, None),
-    lines:    Listing::all(vec![SourceLine {
-      number: 1,
-      text:   source.to_owned(),
-    }]),
-    // The six characters before `builtins` occupy nine columns.
-    span:     Some(Span {
-      line:    1,
-      start:   6,
-      width:   8,
-      message: "no such attribute".to_owned(),
-    }),
-    notes:    vec![],
-  })));
+  let bytes = render(
+    Report::new().with(Block::Frame(
+      Frame::at(Location::on_disk("flake.nix", 1, None))
+      .showing(Listing::all(vec![SourceLine {
+        number: 1,
+        text:   source.to_owned(),
+      }]))
+      // The six characters before `builtins` occupy nine columns.
+      .underlining(Span {
+        line:    1,
+        start:   6,
+        width:   8,
+        message: "no such attribute".to_owned(),
+      }),
+    )),
+  );
 
   let lines: Vec<&str> = bytes.lines().collect();
   let source_row = lines
@@ -499,12 +501,11 @@ fn a_narrow_surface_draws_narrower_than_a_wide_one() {
               dconf service refused to start and the unit stayed in a failed \
               state for the whole activation";
   let frame = || {
-    Report::new().with(Block::Frame(Frame {
-      location: Location::on_disk("flake.nix", 1, None),
-      lines:    Listing::all(vec![]),
-      span:     None,
-      notes:    vec![note.to_owned()],
-    }))
+    Report::new().with(Block::Frame(
+      Frame::at(Location::on_disk("flake.nix", 1, None))
+        .showing(Listing::all(vec![]))
+        .noting(note.to_owned()),
+    ))
   };
   let draw = |measure: Measure| {
     Line::on(Surface::plain().measuring(measure))

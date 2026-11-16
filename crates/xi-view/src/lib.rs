@@ -229,6 +229,41 @@
 //!   own prefix table would have to rebuild the value, and the value carries no
 //!   prefix.
 //!
+//! - **A frame assembled a field at a time.** [`Frame`]'s fields are private
+//!   and its three constructors each settle the `:::` row once, at the moment
+//!   the frame is made. A frame that has a location but not yet the second
+//!   place it is about is not a value that exists, which is what stops a
+//!   diagnostic being printed as two stacked frames.
+//!
+//!   ```compile_fail
+//!   use xi_view::{Frame, Location};
+//!   let mut frame = Frame::at(Location::on_disk("flake.nix", 1, None));
+//!   // The field is private: there is nowhere to write a second place.
+//!   frame.beneath = Vec::new();
+//!   ```
+//!
+//! - **A fabricated store path beneath a location.** [`Beneath::Store`] is
+//!   derived by [`Frame`] from the [`Location`] it was handed. A caller may
+//!   spell the variant and has nothing to put it in: the accessor hands back a
+//!   shared slice.
+//!
+//!   ```compile_fail
+//!   use xi_view::{Beneath, Frame, Location, PathRef};
+//!   let frame = Frame::at(Location::on_disk(".xi.toml", 3, None));
+//!   // `beneath()` is a read: there is no row list to push onto.
+//!   frame.beneath().push(Beneath::Store(PathRef::store("/nix/store/aaa")));
+//!   ```
+//!
+//! - **A fifth gutter mark.** [`Gutter`] is four variants, none of them a
+//!   vertical rule or a corner, so a renderer reaching for box chrome has to
+//!   leave the vocabulary to find any.
+//!
+//!   ```compile_fail
+//!   use xi_view::Gutter;
+//!   // There is no mark for a side, because only the top edge is real.
+//!   let _ = Gutter::Border;
+//!   ```
+//!
 //! - **A fabricated `file://` link.** [`Location::open_uri`] answers from an
 //!   absolute path the rewrite actually knew. A link built from the printed
 //!   `./` spelling resolves against the terminal emulator's working directory,
@@ -336,8 +371,10 @@ pub use json::Json;
 pub use location::{Location, StoreRewrite};
 pub use primitives::{
   Bar,
+  Beneath,
   DeterminateBar,
   Frame,
+  Gutter,
   IndeterminateBar,
   KeyVal,
   KeyValRow,

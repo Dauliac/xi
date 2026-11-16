@@ -37,7 +37,7 @@ use xi_tokens::{
   VerticalSpace,
   columns,
 };
-use xi_view::{Origin, Outcome, PathKind, PathRef, RowState, Timing};
+use xi_view::{Origin, Outcome, PathKind, PathRef, RowState, Rung, Timing};
 
 use crate::{glyphs, prose::Fitted, sgr};
 
@@ -250,6 +250,20 @@ pub fn show_timing(timing: Timing) -> String {
 #[must_use]
 pub fn show_path(path: &PathRef) -> String {
   path.spelled()
+}
+
+/// A rung of the precedence ladder, with the file behind it when it has
+/// one.
+///
+/// One spelling for the crate. It was written twice - once for a plan
+/// row and once for a config location - and a frame that carries a rung
+/// on its `:::` row would have made three.
+#[must_use]
+pub fn show_rung(rung: &Rung) -> String {
+  rung.source.as_ref().map_or_else(
+    || rung.name.clone(),
+    |source| format!("{} ({source})", rung.name),
+  )
 }
 
 /// An origin, spelled as one of two values of one column.

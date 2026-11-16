@@ -373,15 +373,10 @@ fn a_path_from_an_input_keeps_its_store_copy() {
 
 /// One location, through the frame that prints it.
 fn render(location: Location) -> String {
-  let frame = Frame {
-    location,
-    lines: Listing::all(vec![SourceLine {
-      number: 11,
-      text:   "      throw \"unsupported URL scheme\";".to_owned(),
-    }]),
-    span: None,
-    notes: Vec::new(),
-  };
+  let frame = Frame::at(location).showing(Listing::all(vec![SourceLine {
+    number: 11,
+    text:   "      throw \"unsupported URL scheme\";".to_owned(),
+  }]));
   Plain::new().render_to_string(&View::report(
     ViewName::StatusReport,
     Report::new().with(Block::Frame(frame)),

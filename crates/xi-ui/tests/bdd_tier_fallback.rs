@@ -39,26 +39,24 @@ use xi_view::{
 };
 
 fn frame() -> Frame {
-  Frame {
-    // Through the rewrite, which is the only thing holding both the
-    // store path and the root it was copied from.
-    location: StoreRewrite::local_tree("/home/op/host").locate(
-      "/nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/modules/base.nix",
-      12,
-      Some(5),
-    ),
-    lines:    Listing::all(vec![SourceLine {
-      number: 12,
-      text:   "  services.foo.enable = true;".to_owned(),
-    }]),
-    span:     Some(Span {
-      line:    12,
-      start:   11,
-      width:   3,
-      message: "attribute `foo` missing".to_owned(),
-    }),
-    notes:    vec!["defined in nixpkgs".to_owned()],
-  }
+  // Through the rewrite, which is the only thing holding both the store
+  // path and the root it was copied from.
+  Frame::at(StoreRewrite::local_tree("/home/op/host").locate(
+    "/nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/modules/base.nix",
+    12,
+    Some(5),
+  ))
+  .showing(Listing::all(vec![SourceLine {
+    number: 12,
+    text:   "  services.foo.enable = true;".to_owned(),
+  }]))
+  .underlining(Span {
+    line:    12,
+    start:   11,
+    width:   3,
+    message: "attribute `foo` missing".to_owned(),
+  })
+  .noting("defined in nixpkgs")
 }
 
 fn render(environment: &Environment, block: Block) -> String {

@@ -260,15 +260,10 @@ fn a_store_path_and_a_span_of_argv_keep_their_own_claims() {
 
 /// One location, through the frame that prints it.
 fn render(location: Location) -> String {
-  let frame = Frame {
-    location,
-    lines: Listing::all(vec![SourceLine {
-      number: 1,
-      text:   "{ }".to_owned(),
-    }]),
-    span: None,
-    notes: Vec::new(),
-  };
+  let frame = Frame::at(location).showing(Listing::all(vec![SourceLine {
+    number: 1,
+    text:   "{ }".to_owned(),
+  }]));
   Plain::new().render_to_string(&View::report(
     ViewName::StatusReport,
     Report::new().with(Block::Frame(frame)),

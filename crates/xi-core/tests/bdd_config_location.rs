@@ -43,6 +43,27 @@ fn render(resolved: &ResolvedSources) -> String {
   Plain::bare().render_to_string(&view("user", resolved))
 }
 
+/// The `-->` row belonging to `key`, which is where the rung is.
+///
+/// Task 8.4 put `ConfigLocation` on the gutter in both renderers.
+/// `Plain` used to pack the rung onto the key's own row as
+/// `[from cli-flag]` while `Line` drew `--> cli-flag` beneath it, which
+/// is one component with two shapes depending on who was drawing. The
+/// spec has one sentence about it - "it uses the same gutter and
+/// carries, in place of the store path, the rung" - so these scenarios
+/// now read the rung off the row the gutter puts it on.
+fn rung_row<'a>(rendered: &'a str, key: &str) -> &'a str {
+  let mut lines = rendered
+    .lines()
+    .skip_while(|line| !line.trim_start().starts_with(&format!("{key} = ")));
+  lines
+    .next()
+    .unwrap_or_else(|| panic!("the {key} row:\n{rendered}"));
+  lines
+    .next()
+    .unwrap_or_else(|| panic!("the {key} rung row:\n{rendered}"))
+}
+
 // ---------------------------------------------------------------------
 // The rung, where a store path would be
 // ---------------------------------------------------------------------
@@ -59,7 +80,12 @@ fn every_row_carries_the_rung_that_answered() {
 
     assert!(!rows.is_empty(), "there are rows:\n{rendered}");
     for row in rows {
-      assert!(row.contains("[from "), "every row names its rung: {row:?}");
+      let key = row.trim_start().split(' ').next().expect("a key");
+      let rung = rung_row(&rendered, key);
+      assert!(
+        rung.trim_start().starts_with("--> "),
+        "every row names its rung under the gutter: {rung:?}"
+      );
     }
   }
 }
@@ -128,18 +154,19 @@ fn a_shadowed_rung_is_named_when_one_exists() {
   );
 
   let rendered = render(&resolved);
-  let row = rendered
-    .lines()
-    .find(|l| l.trim_start().starts_with("remote"))
-    .expect("the remote row");
-  assert!(row.contains("cli-flag"), "got {row:?}");
+  assert!(
+    rung_row(&rendered, "remote").contains("cli-flag"),
+    "got {:?}",
+    rung_row(&rendered, "remote")
+  );
 
   // The shadowed rung gets its own line under the row, which is where
   // the renderer puts it: the winning rung is the answer, the shadowed
   // one is the footnote that stops the operator editing the wrong file
-  // twice.
+  // twice. It is a `:::` row because that is the gutter's mark for what
+  // stands beneath a location.
   assert!(
-    rendered.contains("shadowing: toml-file"),
+    rendered.contains("::: shadowing toml-file"),
     "the next rung down is named:\n{rendered}"
   );
 }
@@ -158,17 +185,13 @@ fn a_key_with_one_rung_shadows_nothing() {
   assert_eq!(resolved.shadowed.get("branch"), None);
 
   let rendered = render(&resolved);
-  let row = rendered
-    .lines()
-    .find(|l| l.trim_start().starts_with("branch"))
-    .expect("the branch row");
   assert_eq!(
-    row.matches("from ").count(),
+    rendered.matches("--> toml-file").count(),
     1,
-    "one rung, named once: {row:?}"
+    "one rung, named once:\n{rendered}"
   );
   assert!(
-    !rendered.contains("shadowing: nix-module"),
+    !rendered.contains("shadowing nix-module"),
     "nothing is shadowed here:\n{rendered}"
   );
 }
@@ -179,11 +202,8 @@ fn a_key_with_one_rung_shadows_nothing() {
 fn an_unset_key_names_the_default_rung() {
   let rendered = render(&no_rungs());
   for key in ["remote", "branch"] {
-    let row = rendered
-      .lines()
-      .find(|l| l.trim_start().starts_with(key))
-      .unwrap_or_else(|| panic!("the {key} row:\n{rendered}"));
-    assert!(row.contains("default"), "got {row:?}");
+    let rung = rung_row(&rendered, key);
+    assert!(rung.contains("default"), "got {rung:?}");
   }
 }
 

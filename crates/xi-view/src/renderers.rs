@@ -60,7 +60,17 @@ mod reference {
     },
     failure::{Failure, OutputSegment, VerbatimOutput},
     location::Location,
-    primitives::{Bar, Frame, KeyVal, StatusList, Summary, Tree, TreeNode},
+    primitives::{
+      Bar,
+      Beneath,
+      Frame,
+      Gutter,
+      KeyVal,
+      StatusList,
+      Summary,
+      Tree,
+      TreeNode,
+    },
     semantics::{
       Elision,
       Note,
@@ -333,31 +343,53 @@ mod reference {
     frame: &Frame,
     indent: usize,
   ) -> fmt::Result {
-    writeln!(out, "{:indent$}--> {}", "", show_location(&frame.location))?;
-    if let Some(store) = frame.location.store() {
-      writeln!(out, "{:indent$}::: {}", "", store.spelled())?;
+    // Every mark comes from `Gutter`. A literal typed here is a fourth
+    // copy of the grammar, and the three that existed had already
+    // drifted into two spellings of the `:::` row.
+    let location = Gutter::Location.mark();
+    let beneath = Gutter::Beneath.mark();
+    let body = Gutter::Body.mark();
+    let note = Gutter::Note.mark();
+
+    writeln!(
+      out,
+      "{:indent$}{location} {}",
+      "",
+      show_location(frame.location())
+    )?;
+    for row in frame.beneath() {
+      writeln!(out, "{:indent$}{beneath} {}", "", show_beneath(row))?;
     }
-    for line in frame.lines.shown() {
-      writeln!(out, "{:indent$}{:>4} | {}", "", line.number, line.text)?;
+    for line in frame.lines().shown() {
+      writeln!(out, "{:indent$}{:>4} {body} {}", "", line.number, line.text)?;
     }
-    if let Some(elision) = frame.lines.elided() {
+    if let Some(elision) = frame.lines().elided() {
       write_elision(out, elision, indent)?;
     }
-    if let Some(span) = &frame.span {
+    if let Some(span) = frame.span() {
       let caret = "^".repeat(span.width.max(1));
       writeln!(
         out,
-        "{:indent$}     | {:>start$}{caret} {}",
+        "{:indent$}     {body} {:>start$}{caret} {}",
         "",
         "",
         span.message,
         start = span.start
       )?;
     }
-    for note in &frame.notes {
-      writeln!(out, "{:indent$}= {note}", "")?;
+    for text in frame.notes() {
+      writeln!(out, "{:indent$}{note} {text}", "")?;
     }
     Ok(())
+  }
+
+  /// One `:::` row, whichever of the three facts it carries.
+  fn show_beneath(row: &Beneath) -> String {
+    match row {
+      Beneath::Store(path) => path.spelled(),
+      Beneath::Source(location) => show_location(location),
+      Beneath::Rung(rung) => show_rung(rung),
+    }
   }
 
   fn write_tree(
@@ -610,21 +642,28 @@ mod reference {
     location: &ConfigLocation,
     indent: usize,
   ) -> fmt::Result {
+    // The gutter a `Frame` uses, carrying a rung where a frame would
+    // carry a store path. That is the property no primitive has, and
+    // reusing the grammar is what makes it read as the same kind of
+    // statement: "this is where it came from". This renderer spelled it
+    // `[from ...]` and `shadowing:` while `xi-ui` spelled it with the
+    // gutter, so one component had two shapes depending on which
+    // surface drew it.
+    writeln!(out, "{:indent$}{} = {}", "", location.key, location.value)?;
     writeln!(
       out,
-      "{:indent$}{} = {} [from {}]",
+      "{:indent$}{} {}",
       "",
-      location.key,
-      location.value,
+      Gutter::Location.mark(),
       show_rung(&location.rung)
     )?;
     if let Some(shadowed) = &location.shadowed {
       writeln!(
         out,
-        "{:w$}shadowing: {}",
+        "{:indent$}{} shadowing {}",
         "",
-        show_rung(shadowed),
-        w = indent + 2
+        Gutter::Beneath.mark(),
+        show_rung(shadowed)
       )?;
     }
     Ok(())

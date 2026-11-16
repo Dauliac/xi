@@ -559,7 +559,7 @@ impl Failure {
   #[must_use]
   pub const fn location(&self) -> Option<&Location> {
     match &self.site {
-      Some(frame) => Some(&frame.location),
+      Some(frame) => Some(frame.location()),
       None => None,
     }
   }

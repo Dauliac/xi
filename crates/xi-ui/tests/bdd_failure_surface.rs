@@ -45,12 +45,7 @@ use xi_view::{
 
 /// A frame in a flake input: somebody else's code.
 fn foreign(path: &str, line: u32) -> Frame {
-  Frame {
-    location: Location::in_input("nixpkgs", path, line, None),
-    lines:    Listing::all(Vec::new()),
-    span:     None,
-    notes:    Vec::new(),
-  }
+  Frame::at(Location::in_input("nixpkgs", path, line, None))
 }
 
 /// A failure with every field of the model populated.
@@ -60,39 +55,36 @@ fn fully_populated() -> Failure {
     FailureKind::Rejected,
     "builder for b07-long-log failed with exit code 1",
   )
-  .at(Frame {
+  .at(
     // One store path in, one openable path out. The hand-built pair
     // this replaces named two different files: `b07-long-log.nix` over
     // a store copy of `b07.nix`.
-    location: StoreRewrite::local_tree("/home/op/nix-error-dx").locate(
+    Frame::at(StoreRewrite::local_tree("/home/op/nix-error-dx").locate(
       "/nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/cases/build/\
        b07-long-log.nix",
       11,
       Some(7),
-    ),
-    lines:    Listing::all(vec![SourceLine {
+    ))
+    .showing(Listing::all(vec![SourceLine {
       number: 11,
       text:   "  doCheck = true;".to_owned(),
-    }]),
-    span:     Some(Span {
+    }]))
+    .underlining(Span {
       line:    11,
       start:   2,
       width:   10,
       message: "the phase that failed".to_owned(),
-    }),
-    notes:    vec!["declared by the operator".to_owned()],
-  })
+    })
+    .noting("declared by the operator"),
+  )
   .tracing(
     vec![
-      Frame {
-        location: Location::on_disk("flake.nix", 4, None),
-        lines:    Listing::all(vec![SourceLine {
+      Frame::at(Location::on_disk("flake.nix", 4, None)).showing(Listing::all(
+        vec![SourceLine {
           number: 4,
           text:   "packages.b07 = import ./cases;".to_owned(),
-        }]),
-        span:     None,
-        notes:    Vec::new(),
-      },
+        }],
+      )),
       foreign("pkgs/stdenv/generic/make-derivation.nix", 340),
       foreign("lib/customisation.nix", 416),
     ],
@@ -250,15 +242,10 @@ fn a_path_is_prefixed_the_same_way_on_every_surface() {
     let spelling = location.path().spelled();
     let view = View::failure(
       Failure::new(Layer::Evaluation, FailureKind::Rejected, "it failed").at(
-        Frame {
-          location,
-          lines: Listing::all(vec![SourceLine {
-            number: 1,
-            text:   "{ }".to_owned(),
-          }]),
-          span: None,
-          notes: Vec::new(),
-        },
+        Frame::at(location).showing(Listing::all(vec![SourceLine {
+          number: 1,
+          text:   "{ }".to_owned(),
+        }])),
       ),
     );
 

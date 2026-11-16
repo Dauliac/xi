@@ -25,8 +25,10 @@ use core::fmt;
 use xi_tokens::{Gap, Indent, Measure, Motion};
 use xi_view::{
   Bar,
+  Beneath,
   DeterminateBar,
   Frame,
+  Gutter,
   IndeterminateBar,
   KeyVal,
   Location,
@@ -48,6 +50,7 @@ use crate::{
     role_of_state,
     show_origin,
     show_path,
+    show_rung,
     show_timing,
     token_of_origin,
     token_of_path,
@@ -519,60 +522,89 @@ fn show_location(location: &Location) -> String {
   )
 }
 
-fn write_frame(
-  pen: &mut Pen<'_>,
-  frame: &Frame,
-  indent: Indent,
-) -> fmt::Result {
-  // The gutter grammar is `-->`, `:::`, `|` and `=`. There is no
-  // four-sided box in this design, and the model offers nothing to draw
-  // one from.
-  pen.indent(indent)?;
-  pen.plain("--> ")?;
-  let spelled = show_location(&frame.location);
-  // A link needs both a token and a path that is actually openable. The
-  // URI comes from the location rather than from the printed spelling:
-  // the spelling is relative on purpose, and `file://` plus a relative
-  // path resolves against the terminal's own working directory, which
-  // opens the wrong file or nothing.
-  match (
-    token_of_path(frame.location.path()),
-    frame.location.open_uri(),
-  ) {
+/// One location, inked by what the operator can do with it and linked
+/// where the surface can carry a link.
+///
+/// A link needs both a token and a path that is actually openable. The
+/// URI comes from the location rather than from the printed spelling:
+/// the spelling is relative on purpose, and `file://` plus a relative
+/// path resolves against the terminal's own working directory, which
+/// opens the wrong file or nothing.
+///
+/// Written once and called for both the `-->` row and a `:::` row
+/// carrying a second location. A second location drawn by a second
+/// piece of code is how one of the two ends up without its hyperlink.
+fn write_located(pen: &mut Pen<'_>, location: &Location) -> fmt::Result {
+  let spelled = show_location(location);
+  match (token_of_path(location.path()), location.open_uri()) {
     (Some(token), Some(uri)) => {
       // The tier fallback with bytes behind it: at Tier 3 the operator
       // can open the file from the diagnostic, and below it the same
       // text is printed plainly. A fallback makes a surface plainer,
       // never quieter.
-      pen.linked(token, &uri, &spelled)?;
+      pen.linked(token, &uri, &spelled)
     },
-    (Some(token), None) => pen.inked(token, &spelled)?,
-    (None, _) => pen.plain(&spelled)?,
+    (Some(token), None) => pen.inked(token, &spelled),
+    (None, _) => pen.plain(&spelled),
   }
+}
+
+fn write_frame(
+  pen: &mut Pen<'_>,
+  frame: &Frame,
+  indent: Indent,
+) -> fmt::Result {
+  // Every mark is resolved from `Gutter`, which is the facade's one
+  // statement of the grammar. There is no four-sided box in this
+  // design, and `Gutter` carries neither a vertical rule nor a corner,
+  // so there is nothing here to draw one out of.
+  pen.indent(indent)?;
+  pen.plain(&format!("{} ", Gutter::Location.mark()))?;
+  write_located(pen, frame.location())?;
   pen.newline()?;
 
-  if let Some(store) = frame.location.store() {
-    // Always printed when it exists, and deliberately recessed: it
+  for row in frame.beneath() {
+    // Always printed, and deliberately recessed. The store path
     // survives a rebuild, which is why it is shown, and it cannot be
-    // opened, which is why it never competes with the path above it.
+    // opened, which is why it never competes with the path above it; a
+    // second location is a second place in the same diagnostic rather
+    // than a second diagnostic; a rung is where an operator-owned file
+    // sits on the precedence ladder.
     pen.indent(indent)?;
-    pen.plain("::: ")?;
-    pen.inked(xi_tokens::ComponentToken::AtPathStore, &show_path(store))?;
+    pen.plain(&format!("{} ", Gutter::Beneath.mark()))?;
+    match row {
+      Beneath::Store(store) => {
+        pen.inked(xi_tokens::ComponentToken::AtPathStore, &show_path(store))?;
+      },
+      Beneath::Source(location) => write_located(pen, location)?,
+      // Plain, and deliberately not `AtPathStore`. A rung is not a
+      // path in the store, and the file it names - `.xi.toml` - is one
+      // the operator opens and edits, which by this design's own rule
+      // takes the accent rather than the most recessed ink there is.
+      // There is no token for a rung and the inventory is closed, so
+      // the honest channel is the one that claims nothing.
+      Beneath::Rung(rung) => pen.plain(&show_rung(rung))?,
+    }
     pen.newline()?;
   }
 
-  let lines = Drawn::of(&frame.lines);
+  let lines = Drawn::of(frame.lines());
   let mut underlined = false;
   for line in lines.shown() {
     pen.indent(indent)?;
-    pen.plain(&format!("{:>4} | {}", line.number, line.text))?;
+    pen.plain(&format!(
+      "{:>4} {} {}",
+      line.number,
+      Gutter::Body.mark(),
+      line.text
+    ))?;
     pen.newline()?;
     // The caret row goes directly under **the line the span names**, not
     // under whichever line happened to be drawn last. `Span::line` is a
     // field on the model and a diagnostic that underlines a different
     // line than the one it points at misdirects more than one that
     // underlines nothing.
-    if let Some(span) = &frame.span
+    if let Some(span) = frame.span()
       && span.line == line.number
     {
       write_carets(pen, span, &line.text, indent)?;
@@ -585,11 +617,11 @@ fn write_frame(
   // carries no source at all. The message is still news, so it is stated
   // with its line number and **no carets**: carets with nothing above
   // them are an underline of the elision note.
-  if let Some(span) = &frame.span
+  if let Some(span) = frame.span()
     && !underlined
   {
     pen.indent(indent)?;
-    pen.plain("     | ")?;
+    pen.plain(&format!("     {} ", Gutter::Body.mark()))?;
     pen.roled(
       xi_tokens::GlyphRole::OutcomeFailed,
       &format!("line {}: {}", span.line, span.message),
@@ -605,15 +637,23 @@ fn write_frame(
   // gutter is the caller's to write and therefore the caller's to
   // subtract: `prose::wrap` guarantees the *line* fits the limit, and it
   // is this addition that makes the gutter plus the line fit it too.
-  let gutter = Indent::cells(indent.get().saturating_add(2));
-  for note in &frame.notes {
+  // The mark plus its trailing space, measured rather than assumed:
+  // the width of the gutter belongs to whoever decides the mark.
+  let mark = u16::try_from(Gutter::Note.mark().len()).unwrap_or(1);
+  let gutter =
+    Indent::cells(indent.get().saturating_add(mark).saturating_add(1));
+  for note in frame.notes() {
     for (index, line) in
       prose::wrap(note, limit, gutter, pen.surface().policy())
         .into_iter()
         .enumerate()
     {
       pen.indent(indent)?;
-      pen.plain(if index == 0 { "= " } else { "  " })?;
+      pen.plain(&if index == 0 {
+        format!("{} ", Gutter::Note.mark())
+      } else {
+        "  ".to_owned()
+      })?;
       pen.plain(&line)?;
       pen.newline()?;
     }
@@ -654,7 +694,7 @@ fn write_carets(
   };
 
   pen.indent(indent)?;
-  pen.plain("     | ")?;
+  pen.plain(&format!("     {} ", Gutter::Body.mark()))?;
   pen.pad_to(0, offset)?;
   pen.roled(xi_tokens::GlyphRole::OutcomeFailed, &"^".repeat(width))?;
   pen.plain(&format!(" {}", span.message))?;

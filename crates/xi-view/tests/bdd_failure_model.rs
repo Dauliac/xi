@@ -108,40 +108,34 @@ fn plain(view: &View) -> String {
 /// store copy it was evaluated from kept beside it, and the line that
 /// raised the throw.
 fn e07_site() -> Frame {
-  Frame {
-    // Through the rewrite rather than hand-built, so the openable path
-    // and the store path cannot be written down as disagreeing.
-    location: StoreRewrite::local_tree("/home/op/nix-error-dx").locate(
-      "/nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/cases/eval/\
-       e07-throw.nix",
-      11,
-      Some(7),
-    ),
-    lines:    Listing::all(vec![SourceLine {
-      number: 11,
-      text:   "      throw \"unsupported URL scheme '${scheme}'\";".to_owned(),
-    }]),
-    span:     Some(Span {
-      line:    11,
-      start:   6,
-      width:   5,
-      message: "raised here".to_owned(),
-    }),
-    notes:    Vec::new(),
-  }
+  // Through the rewrite rather than hand-built, so the openable path
+  // and the store path cannot be written down as disagreeing.
+  Frame::at(StoreRewrite::local_tree("/home/op/nix-error-dx").locate(
+    "/nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/cases/eval/e07-throw.\
+     nix",
+    11,
+    Some(7),
+  ))
+  .showing(Listing::all(vec![SourceLine {
+    number: 11,
+    text:   "      throw \"unsupported URL scheme '${scheme}'\";".to_owned(),
+  }]))
+  .underlining(Span {
+    line:    11,
+    start:   6,
+    width:   5,
+    message: "raised here".to_owned(),
+  })
 }
 
 /// A frame in a file the operator owns.
 fn own_frame(path: &str, line: u32, text: &str) -> Frame {
-  Frame {
-    location: Location::on_disk(path, line, None),
-    lines:    Listing::all(vec![SourceLine {
+  Frame::at(Location::on_disk(path, line, None)).showing(Listing::all(vec![
+    SourceLine {
       number: line,
       text:   text.to_owned(),
-    }]),
-    span:     None,
-    notes:    Vec::new(),
-  }
+    },
+  ]))
 }
 
 /// A frame in somebody else's code: a flake input, or the store.
@@ -155,12 +149,7 @@ fn foreign_frame(kind: PathKind, path: &str, line: u32) -> Frame {
       panic!("{path} is the operator's own, not foreign")
     },
   };
-  Frame {
-    location,
-    lines: Listing::all(Vec::new()),
-    span: None,
-    notes: Vec::new(),
-  }
+  Frame::at(location)
 }
 
 /// `e07-throw` as a [`Failure`]: the cause, its site, and the one frame
@@ -235,7 +224,7 @@ fn one_place_is_named_once() {
   // on the screen three times, pointed at locations instead.
   let failure = e07_failure();
   let site = failure.site().expect("a site");
-  assert_eq!(failure.location(), Some(&site.location));
+  assert_eq!(failure.location(), Some(site.location()));
 
   let rendered = plain(&View::failure(failure));
   assert_eq!(
@@ -329,18 +318,14 @@ fn a_frame_in_the_working_tree_is_not_foreign() {
   // asserted in both directions rather than inferred from one.
   assert!(!own_frame("flake.nix", 1, "{ }").is_foreign());
   assert!(
-    !Frame {
-      location: Location::in_argv("xi buidl", None),
-      lines:    Listing::all(Vec::new()),
-      span:     Some(Span {
+    !Frame::at(Location::in_argv("xi buidl", None))
+      .underlining(Span {
         line:    1,
         start:   3,
         width:   5,
         message: "not a command".to_owned(),
-      }),
-      notes:    Vec::new(),
-    }
-    .is_foreign(),
+      })
+      .is_foreign(),
     "the command line is the operator's own"
   );
   assert!(foreign_frame(PathKind::Store, "/nix/store/x", 1).is_foreign());
@@ -418,21 +403,15 @@ fn a_location_with_no_store_identity_is_not_given_one() {
   // invented for a span of argv.
   let failure =
     Failure::new(Layer::Cli, FailureKind::Rejected, "there is no `xi buidl`")
-      .at(Frame {
-        location: Location::in_argv("xi buidl", Some(4)),
-        lines:    Listing::all(vec![SourceLine {
+      .at(Frame::at(Location::in_argv("xi buidl", Some(4))).showing(
+        Listing::all(vec![SourceLine {
           number: 1,
           text:   "xi buidl".to_owned(),
         }]),
-        span:     None,
-        notes:    Vec::new(),
-      });
+      ));
   assert!(failure.location().expect("a location").store().is_none());
   // And the derived location is the site's, not a second copy of it.
-  assert_eq!(
-    failure.location(),
-    failure.site().map(|frame| &frame.location)
-  );
+  assert_eq!(failure.location(), failure.site().map(Frame::location));
   assert!(!plain(&View::failure(failure)).contains("/nix/store/"));
 }
 

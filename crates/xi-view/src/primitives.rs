@@ -16,31 +16,273 @@ use crate::{
     Listing,
     Outcome,
     PathKind,
+    PathRef,
     RowState,
+    Rung,
     Timing,
     Unit,
     Value,
   },
 };
 
+/// The gutter: four marks, and the whole of it.
+///
+/// > "Located evidence MUST use a single gutter: `-->` for the location,
+/// > `:::` for a second location inside the same diagnostic, `|` for the
+/// > body, `=` for a note hanging at the margin. One left edge, so there
+/// > is something to scan down."
+///
+/// Named here rather than typed at each call site because three places
+/// draw located evidence - this crate's [`Plain`](crate::Plain),
+/// `xi-ui`'s `Line`, and `xi-ui`'s `ConfigLocation` - and three copies of
+/// a convention are three chances for it to drift. That is the argument
+/// that moved the path spelling into [`PathRef`](crate::PathRef), asked
+/// of the rows instead of the paths.
+///
+/// This is grammar rather than ink: it says which *kind of statement* a
+/// row is, not what colour it is drawn in. The mark is here and not in
+/// `xi-tokens` for the same reason [`Outcome::word`](crate::Outcome::word)
+/// is: `xi-tokens` depends on this crate, and `Plain` lives here and must
+/// write the same marks.
+///
+/// # What is unrepresentable
+///
+/// The inventory is four, and none of the four is a vertical rule or a
+/// corner. Only the top edge of a redrawn region is real - the sides
+/// belong to the terminal and the bottom moves every frame - so there is
+/// deliberately nothing in this vocabulary a renderer could assemble a
+/// four-sided box out of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Gutter {
+  /// The location this evidence is at: `-->`.
+  Location,
+  /// What stands beneath the location: `:::`.
+  Beneath,
+  /// The body - a source line, a caret row: `|`.
+  Body,
+  /// A note hanging at the margin: `=`.
+  Note,
+}
+
+impl Gutter {
+  /// Every mark, in the order a frame prints them.
+  pub const ALL: [Self; 4] =
+    [Self::Location, Self::Beneath, Self::Body, Self::Note];
+
+  /// The characters the mark is written with.
+  #[must_use]
+  pub const fn mark(self) -> &'static str {
+    match self {
+      Self::Location => "-->",
+      Self::Beneath => ":::",
+      Self::Body => "|",
+      Self::Note => "=",
+    }
+  }
+
+  /// One sentence a reader can look the mark up by.
+  ///
+  /// Carried so the vocabulary is complete in both directions, the way
+  /// the glyph table is: a mark nothing explains is as much a gap as a
+  /// row nothing prints.
+  #[must_use]
+  pub const fn meaning(self) -> &'static str {
+    match self {
+      Self::Location => "where the evidence is",
+      Self::Beneath => "what stands beneath the location",
+      Self::Body => "the source, and what is underlined in it",
+      Self::Note => "a note hanging at the margin",
+    }
+  }
+}
+
+/// What a `:::` row carries.
+///
+/// Three occupants, and each is a different answer to "what else is true
+/// of where this is". They share one mark because they share one
+/// question, which is what makes a single left edge scannable rather
+/// than merely tidy.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Beneath {
+  /// The store path a location was rewritten from.
+  ///
+  /// Never written by a caller. [`Frame`] derives it from the
+  /// [`Location`] it was handed, so "both, never one" stays a property
+  /// of the location rather than becoming a row a caller may forget.
+  Store(PathRef),
+  /// A second location, inside the same diagnostic.
+  ///
+  /// A build failure whose log line and whose source line are both
+  /// relevant is one diagnostic with two places in it, not two stacked
+  /// frames: stacking them makes the reader decide which of the two the
+  /// headline was about.
+  Source(Location),
+  /// The rung of the precedence ladder a file xi read from the
+  /// filesystem occupies.
+  ///
+  /// `.xi.toml`, `nix.conf` and `bootstrap-receipt.json` have no store
+  /// identity, so the row that would carry one carries the rung instead:
+  /// for an operator-owned file the ground truth is which layer supplied
+  /// the value.
+  Rung(Rung),
+}
+
 /// A located diagnostic.
 ///
-/// The gutter grammar is `-->`, `:::`, `|` and `=`; there is no
-/// four-sided box anywhere in this design, so the model offers nothing a
-/// renderer could draw one from.
+/// Four kinds of row, one left edge: the location under
+/// [`Gutter::Location`], what stands beneath it under
+/// [`Gutter::Beneath`], the source and its carets under
+/// [`Gutter::Body`], the notes under [`Gutter::Note`]. There is no
+/// four-sided box anywhere in this design, and the model offers nothing
+/// a renderer could draw one from.
+///
+/// # What is unrepresentable
+///
+/// - **A fabricated store path on a `:::` row.** The field is private and the
+///   constructors derive [`Beneath::Store`] from the [`Location`] itself. A
+///   caller may build the variant and has nowhere to put it.
+/// - **A second location stated as a second frame.** [`Frame::between`] takes
+///   both places at once and returns one frame.
+/// - **A second location that repeats the first.** `between` drops a source
+///   naming the same path, line and column as the location above it, which is
+///   the `-->`-and-`:::`-carrying-identical-text defect
+///   [`StoreRewrite`](crate::StoreRewrite) already refuses for store paths.
+/// - **A store path dropped to make room for a rung.** Both rows are kept when
+///   both facts exist. "In place of the store path" is what happens to a file
+///   that has none, not a licence to discard one a location does have.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Frame {
   /// Where the operator can go and edit.
-  pub location: Location,
+  location: Location,
+  /// The `:::` rows, in the order they are printed. At most three: the
+  /// location's own store path, a second location, and that second
+  /// location's store path.
+  beneath:  Vec<Beneath>,
   /// The source lines worth showing, with their numbers.
-  pub lines:    Listing<SourceLine>,
+  lines:    Listing<SourceLine>,
   /// What the frame is pointing at.
-  pub span:     Option<Span>,
+  span:     Option<Span>,
   /// Trailing `=` notes.
-  pub notes:    Vec<String>,
+  notes:    Vec<String>,
 }
 
 impl Frame {
+  /// A frame at `location`.
+  ///
+  /// Its `:::` row is the store path the location was rewritten from,
+  /// when there is one, and nothing when there is not.
+  #[must_use]
+  pub fn at(location: Location) -> Self {
+    let beneath = store_row(&location).into_iter().collect();
+    Self {
+      location,
+      beneath,
+      lines: Listing::all(Vec::new()),
+      span: None,
+      notes: Vec::new(),
+    }
+  }
+
+  /// One frame holding two places: `location` under `-->` and `source`
+  /// under `:::`.
+  ///
+  /// The constructor takes both at once because the alternative - a
+  /// builder that adds the second place afterwards - is a frame that
+  /// exists for a moment with only half the diagnostic in it, and the
+  /// specification's complaint is precisely about the two halves being
+  /// printed apart.
+  ///
+  /// Each location brings its own store path, so neither gives up the
+  /// identity that survives a rebuild by being the second one named.
+  #[must_use]
+  pub fn between(location: Location, source: Location) -> Self {
+    let mut beneath: Vec<Beneath> = store_row(&location).into_iter().collect();
+    if !names_the_same_place(&location, &source) {
+      let store = store_row(&source);
+      beneath.push(Beneath::Source(source));
+      beneath.extend(store);
+    }
+    Self {
+      location,
+      beneath,
+      lines: Listing::all(Vec::new()),
+      span: None,
+      notes: Vec::new(),
+    }
+  }
+
+  /// A frame on a file `xi` read from the filesystem, whose `:::` row
+  /// carries `rung` where a store-evaluated file would carry its store
+  /// path.
+  ///
+  /// A location that *does* have a store path keeps it, and keeps it
+  /// first: the exemption is anchored on the location rather than on the
+  /// file's name, so a store-evaluated file that happens to be called
+  /// `.xi.toml` is still held to the store-path rule.
+  #[must_use]
+  pub fn supplied(location: Location, rung: Rung) -> Self {
+    let mut beneath: Vec<Beneath> = store_row(&location).into_iter().collect();
+    beneath.push(Beneath::Rung(rung));
+    Self {
+      location,
+      beneath,
+      lines: Listing::all(Vec::new()),
+      span: None,
+      notes: Vec::new(),
+    }
+  }
+
+  /// Show these source lines under `|`.
+  #[must_use]
+  pub fn showing(mut self, lines: Listing<SourceLine>) -> Self {
+    self.lines = lines;
+    self
+  }
+
+  /// Underline `span` under `|`.
+  #[must_use]
+  pub fn underlining(mut self, span: Span) -> Self {
+    self.span = Some(span);
+    self
+  }
+
+  /// Hang `note` at the margin, under `=`.
+  #[must_use]
+  pub fn noting(mut self, note: impl Into<String>) -> Self {
+    self.notes.push(note.into());
+    self
+  }
+
+  /// Where the operator can go and edit.
+  #[must_use]
+  pub const fn location(&self) -> &Location {
+    &self.location
+  }
+
+  /// The `:::` rows, in the order they are printed.
+  #[must_use]
+  pub fn beneath(&self) -> &[Beneath] {
+    &self.beneath
+  }
+
+  /// The source lines worth showing.
+  #[must_use]
+  pub const fn lines(&self) -> &Listing<SourceLine> {
+    &self.lines
+  }
+
+  /// What the frame underlines, when it underlines anything.
+  #[must_use]
+  pub const fn span(&self) -> Option<&Span> {
+    self.span.as_ref()
+  }
+
+  /// The notes hanging at the margin.
+  #[must_use]
+  pub fn notes(&self) -> &[String] {
+    &self.notes
+  }
+
   /// Whether this frame sits in code the operator did not write.
   ///
   /// A flake input and the store belong to somebody else; the working
@@ -54,6 +296,23 @@ impl Frame {
       PathKind::Input { .. } | PathKind::Store
     )
   }
+}
+
+/// The `:::` row a location brings with it, which is its store path or
+/// nothing at all.
+fn store_row(location: &Location) -> Option<Beneath> {
+  location.store().cloned().map(Beneath::Store)
+}
+
+/// Whether two locations would print as the same place.
+///
+/// Compared on what reaches the surface - the spelling, the line, the
+/// column - because "stated twice" is a claim about the rows a reader
+/// sees, not about the values behind them.
+fn names_the_same_place(one: &Location, other: &Location) -> bool {
+  one.path().spelled() == other.path().spelled()
+    && one.line() == other.line()
+    && one.column() == other.column()
 }
 
 /// One numbered line of source.

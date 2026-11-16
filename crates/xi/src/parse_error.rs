@@ -224,20 +224,18 @@ pub fn view(err: &clap::Error, argv: &[String]) -> Option<View> {
     })
   });
 
-  let frame = Frame {
-    location: Location::in_argv(
-      line.clone(),
-      span
-        .as_ref()
-        .map(|s| u32::try_from(s.start).unwrap_or(0) + 1),
-    ),
-    lines: Listing::all(vec![SourceLine {
+  let column = span
+    .as_ref()
+    .map(|s| u32::try_from(s.start).unwrap_or(0) + 1);
+  let mut frame = Frame::at(Location::in_argv(line.clone(), column)).showing(
+    Listing::all(vec![SourceLine {
       number: 1,
       text:   line,
     }]),
-    span,
-    notes: Vec::new(),
-  };
+  );
+  if let Some(span) = span {
+    frame = frame.underlining(span);
+  }
 
   let mut report = Report::new()
     .with(Block::Frame(frame))

@@ -325,19 +325,18 @@ fn every_block() -> Vec<Block> {
     Value,
   };
   vec![
-    Block::Frame(Frame {
-      location: StoreRewrite::local_tree("/home/op/host").locate(
+    Block::Frame(
+      Frame::at(StoreRewrite::local_tree("/home/op/host").locate(
         "/nix/store/0rw4-source/flake.nix",
         12,
         Some(5),
-      ),
-      lines:    Listing::all(vec![SourceLine {
+      ))
+      .showing(Listing::all(vec![SourceLine {
         number: 12,
         text:   "  foo = bar;".to_owned(),
-      }]),
-      span:     None,
-      notes:    vec!["a note".to_owned()],
-    }),
+      }]))
+      .noting("a note".to_owned()),
+    ),
     Block::Tree(Tree {
       root: TreeNode::leaf("myapp", RowState::Settled(Outcome::Ok)),
     }),
