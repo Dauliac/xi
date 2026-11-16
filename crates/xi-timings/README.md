@@ -83,6 +83,68 @@ name, and it is not modelled. A run whose `--cores` moved while its
 `--max-jobs` held still is comparable as far as this crate is concerned.
 That is a stated gap, not a discovered one.
 
+## A delta clears two floors or is not printed
+
+A comparison the concurrency gate admitted is still not news on its own.
+`Basis::against` takes what this run measured and applies **both**
+floors:
+
+| floor    | value             | what it silences                                    |
+| -------- | ----------------- | --------------------------------------------------- |
+| relative | `5%` of the basis | ordinary run-to-run variation, a few percent on a build machine |
+| absolute | `250ms`           | a change too small to act on in itself, however large a proportion it is |
+
+A change must clear both, which is to say it must be at least
+`max(250ms, 5% of the basis)`. So 40ms on a 200ms build is
+`BelowAbsolute` and 2s out of eight hours is `BelowRelative`, which are
+the requirement's two scenarios, and the third scenario is why the
+values are chosen to be quiet rather than tight: a display that flags
+every run is read as decoration within a week.
+
+The two values come out of the scenarios and nothing else. The first two
+fix an interval each: the absolute floor above 40ms and at or below 2s,
+the relative floor above 0.007% and at or below 20%. Inside those, `5%`
+is picked by the third scenario, since ordinary variation is a few
+percent. `250ms` is picked by the interaction between the floors: a
+change clears both only at `max(absolute, 5%)`, so the absolute floor is
+the only rule that speaks for any build shorter than twenty times it. At
+`1s` that would be every build under twenty seconds, which is most
+derivations in a run, and the relative rule would be dead for all of
+them. At `250ms` it is builds under five seconds.
+
+The values are **not** public. `xi-output-components` says a threshold is
+read from the component that owns it rather than restated per surface,
+because a threshold rounded differently at six call sites is six
+behaviours. A caller gets the decision, not the numbers it was taken
+with.
+
+The refusal says which floor held the change back (`BelowAbsolute`,
+`BelowRelative`, `BelowBoth`), because that is the content of the two
+scenarios: each clears one floor and misses the other, and a single
+undifferentiated refusal would let both tests pass against a gate that
+refused everything.
+
+`Notable` deliberately carries no direction. Slower and faster resolve
+two different intentions in the token layer, which owns that distinction
+and derives it from the two durations `Notable` already holds. Naming it
+again here would be a second vocabulary for one fact.
+
+### What the floors cannot prevent
+
+The token layer's `Delta::of` takes two bare durations, and
+`Comparison::previous` hands one out in both of its branches, because a
+suppressed duration is still *shown*. A composition root can therefore
+draw a delta that both gates refused, and no type in this crate stops it.
+Closing that means making the renderer's only path to a delta take a
+`Notable`. It cannot be closed from here: the token layer is the UI
+definition and a consumer sits below it.
+
+`Delta::of` also returns nothing when the two durations are equal. That
+is a molecule declining to draw `+0s`, not a second threshold: it
+refuses a strict subset of what these floors refuse, so the two cannot
+disagree. A floor added there would be the thing that made them
+disagree.
+
 ## The traps, made unrepresentable
 
 | trap                                        | what makes it unspellable                                                        |
@@ -94,6 +156,9 @@ That is a stated gap, not a discovered one.
 | a sample without its concurrency            | `Sample::recorded` takes both; there is no constructor from a bare duration, and an unrecorded limit is the stated `Concurrency::Unknown` |
 | a previous duration read around the gate    | `Sample` has no duration accessor. The only way to a previous duration is `compared_at`, which is the function that applies the rule |
 | a basis minted from a withheld duration     | `Basis` has a private field, and the one constructor that mints it is crate-private so a caller cannot pass itself two concurrencies it invented |
+| a notable change minted by hand             | `Notable` has private fields and a crate-private constructor; the only way to hold one is to have been handed it by `Basis::against` after both floors passed |
+| a delta drawn from a change that is noise   | `Noise` names the floor that held the change back and carries no duration at all, so the refused branch has nothing in it to subtract |
+| one floor asked on its own                  | both are applied by `Basis::against`, and there is no public predicate for either, so "both required" is a property of the API rather than of the call sites that remember to check twice |
 
 Two further rules could not be put in the type system and are
 constructor refusals instead, each with its own test:
@@ -128,14 +193,16 @@ corrected path is a path nobody asked for.
 
 ## Scope
 
-Tasks 7.1 and 7.2 of `xi-output-design-system`: the key, the location,
-the sample shape and the concurrency gate. The two floors a delta must
-clear (7.3), the median basis (7.4) and the corruption tolerance (7.5)
-are separate tasks.
+Tasks 7.1, 7.2 and 7.3 of `xi-output-design-system`: the key, the
+location, the sample shape, the concurrency gate and the two floors. The
+median basis (7.4) and the corruption tolerance (7.5) are separate
+tasks. A single sample is still what a delta is measured against; 7.4
+replaces that with a median over the retained samples, and it replaces
+what `compared_at` reads rather than anything the floors do.
 
 Nothing here reads or writes a file yet, which is why `serde` is still
-not a dependency. 7.1 deferred it to "the on-disk format"; 7.2 is the
-shape of a sample and the decision taken over it, both in memory, and
-neither needs an encoding. The encoding belongs with the reader that has
+not a dependency. 7.1 deferred it to "the on-disk format"; 7.2 and 7.3
+are the shape of a sample and the two decisions taken over it, all in
+memory, and none of them needs an encoding. The encoding belongs with the reader that has
 to degrade a corrupt file to silence, which is 7.5's requirement and has
 7.5's test.

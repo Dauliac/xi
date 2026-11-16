@@ -27,9 +27,11 @@
 //! remaining gap closes only in the renderer, which is not this crate's
 //! to close.
 //!
-//! The floors a delta must additionally clear are task 7.3's, and they
-//! belong on the [`Basis`] side of this gate. Nothing here computes a
-//! difference.
+//! The floors a delta must additionally clear live on the [`Basis`]
+//! side of this gate, in [`floor`](crate::floor). Nothing here computes
+//! a difference: this module decides whether the previous duration may
+//! be compared at all, and that one decides whether the comparison is
+//! worth printing.
 
 use core::time::Duration;
 
@@ -46,6 +48,9 @@ use crate::sample::Concurrency;
 /// taking two concurrencies the caller names, would both let a caller
 /// mint a basis out of a duration the gate had just withheld, which is
 /// the whole of what this module prevents.
+///
+/// What it is *for* is [`Basis::against`](crate::Basis::against), which
+/// applies the two floors and is the only thing that admits a delta.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Basis(Duration);
 

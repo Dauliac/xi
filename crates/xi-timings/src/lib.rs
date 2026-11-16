@@ -22,6 +22,21 @@
 //! previous duration is shown bare instead. A confident wrong delta is
 //! worse than an absent one.
 //!
+//! # The rule that follows from that one
+//!
+//! **A delta clears two floors or is not printed.**
+//!
+//! A comparison the concurrency gate admitted is still not news on its
+//! own. A change has to be large *in proportion* and large *in itself*:
+//! either floor alone admits a whole class of change nobody would act
+//! on, 40ms on a 200ms build or 2s on an eight-hour one.
+//! [`Basis::against`] applies both, and there is no entry point that
+//! applies one. A display that flags every run is read as decoration
+//! within a week, so the floors are chosen to be quiet rather than
+//! tight, and the values stay private to [`floor`] for the reason
+//! `xi-output-components` gives: a threshold restated at six call sites
+//! is six behaviours.
+//!
 //! # Where it sits
 //!
 //! ```text
@@ -188,6 +203,66 @@
 //!   let _ = Basis(suppressed.previous());
 //!   ```
 //!
+//! - **A notable change minted by hand.** [`Notable`] has private fields and a
+//!   crate-private constructor, so the only way to hold one is to have been
+//!   handed it by [`Basis::against`] after it applied both floors.
+//!
+//!   ```compile_fail
+//!   use core::time::Duration;
+//!
+//!   use xi_timings::Notable;
+//!
+//!   // The fields are private: there is no struct literal, and so no
+//!   // way to call a change notable that the floors refused.
+//!   let _ = Notable {
+//!     basis:    Duration::from_millis(200),
+//!     measured: Duration::from_millis(240),
+//!   };
+//!   ```
+//!
+//! - **A delta drawn from a change that is noise.** [`Noise`] says which floor
+//!   held the change back and carries no duration at all, so the refused branch
+//!   has nothing in it to subtract.
+//!
+//!   ```compile_fail
+//!   use core::time::Duration;
+//!
+//!   use xi_timings::{Concurrency, Movement, Sample};
+//!
+//!   let sample =
+//!     Sample::recorded(Duration::from_millis(200), Concurrency::Jobs(16));
+//!   let Some(basis) = sample.compared_at(Concurrency::Jobs(16)).basis() else {
+//!     return;
+//!   };
+//!   let Movement::Noise(noise) = basis.against(Duration::from_millis(240))
+//!   else {
+//!     return;
+//!   };
+//!
+//!   // Only the notable branch carries the two durations a delta needs.
+//!   let _ = noise.measured();
+//!   ```
+//!
+//! - **One floor asked on its own.** Both are applied by one function. There is
+//!   no public predicate for either, which is what makes "both required" a
+//!   property of the API rather than of the call sites that remember to check
+//!   twice.
+//!
+//!   ```compile_fail
+//!   use core::time::Duration;
+//!
+//!   use xi_timings::{Concurrency, Sample};
+//!
+//!   let sample =
+//!     Sample::recorded(Duration::from_millis(200), Concurrency::Jobs(16));
+//!   let Some(basis) = sample.compared_at(Concurrency::Jobs(16)).basis() else {
+//!     return;
+//!   };
+//!
+//!   // There is `against`, which applies both, and nothing else.
+//!   let _ = basis.clears_absolute(Duration::from_millis(240));
+//!   ```
+//!
 //! # What is refused rather than made unspellable
 //!
 //! Two rules could not be put in the type system, so they are
@@ -257,14 +332,43 @@
 //! assert_eq!(alone.basis(), None);
 //! assert_eq!(alone.previous(), Duration::from_secs(64));
 //! ```
+//!
+//! # Deciding whether the change is news
+//!
+//! ```
+//! use core::time::Duration;
+//!
+//! use xi_timings::{Concurrency, Movement, Noise, Sample};
+//!
+//! // A short build that moved by a fifth of itself.
+//! let short =
+//!   Sample::recorded(Duration::from_millis(200), Concurrency::Jobs(16));
+//! let Some(basis) = short.compared_at(Concurrency::Jobs(16)).basis() else {
+//!   panic!("the same limit is comparable")
+//! };
+//!
+//! // A fifth of 200ms is 40ms. Large in proportion, nothing in itself.
+//! let movement = basis.against(Duration::from_millis(240));
+//! assert_eq!(movement.notable(), None);
+//! assert_eq!(movement.noise(), Some(Noise::BelowAbsolute));
+//!
+//! // The same build, three times as slow: both floors cleared.
+//! let movement = basis.against(Duration::from_millis(600));
+//! let Movement::Notable(notable) = movement else {
+//!   panic!("tripling is news")
+//! };
+//! assert_eq!(notable.by(), Duration::from_millis(400));
+//! ```
 #![forbid(unsafe_code)]
 
 pub mod compare;
+pub mod floor;
 pub mod home;
 pub mod key;
 pub mod sample;
 
 pub use compare::{Basis, Comparison, Suppressed};
+pub use floor::{Movement, Noise, Notable};
 pub use home::HistoryHome;
 pub use key::{HistoryKey, Pname, System};
 pub use sample::{Concurrency, Sample};
