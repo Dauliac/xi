@@ -36,6 +36,7 @@ pub mod checks;
 pub mod cli_help;
 pub mod command;
 pub mod complete;
+pub mod config_view;
 pub mod dirs;
 pub mod failure;
 pub mod flake_output;

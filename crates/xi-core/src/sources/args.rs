@@ -18,6 +18,7 @@ use chrono::{DateTime, Utc};
 use clap::{Args, Subcommand};
 use color_eyre::{Result, eyre::eyre};
 use tracing::warn;
+use xi_view::{Plain, Renderer as _};
 
 use super::{
   GitopsHealth,
@@ -136,6 +137,15 @@ pub struct StatusArgs {
   /// Add a `provenance` map naming the rung that answered for each key.
   #[arg(long)]
   pub explain: bool,
+
+  /// Emit the house JSON envelope instead of the resolved-config report.
+  ///
+  /// This surface used to print the envelope and nothing else, so the
+  /// provenance it computed was reachable only by a machine. Task 2.7
+  /// makes the human report the default and keeps the envelope here,
+  /// unchanged, for the readers that parse it.
+  #[arg(long)]
+  pub json: bool,
 }
 
 #[derive(Debug, Clone, Args)]
@@ -789,11 +799,23 @@ impl StatusArgs {
     // exists there is nothing tracking this source.
     let status = context.status(&GitopsHealth::Disabled);
 
-    let mut response = SourcesStatusResponse::new(status).with_lock(lock);
-    if self.explain {
-      response = response.with_provenance(resolved.provenance);
+    if self.json {
+      let mut response = SourcesStatusResponse::new(status).with_lock(lock);
+      if self.explain {
+        response = response.with_provenance(resolved.provenance.clone());
+      }
+      sink.line(Stream::Out, serde_json::to_string_pretty(&response)?);
+      return Ok(());
     }
-    sink.line(Stream::Out, serde_json::to_string_pretty(&response)?);
+
+    // The resolved ladder, as `ConfigLocation`s: each key with the rung
+    // that answered and the next rung down when one exists.
+    for line in Plain::bare()
+      .render_to_string(&crate::config_view::view(scope.as_str(), &resolved))
+      .lines()
+    {
+      sink.line(Stream::Out, line);
+    }
     Ok(())
   }
 }

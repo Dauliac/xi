@@ -1396,21 +1396,34 @@ impl Layers {
   #[must_use]
   pub fn resolve(&self) -> ResolvedSources {
     let mut provenance = BTreeMap::new();
+    let mut shadowed = BTreeMap::new();
 
-    // One rung-walk per key. The closure returns the first layer that set
-    // the key and records its provenance; `default` fills the last rung.
+    // One rung-walk per key. Records the first layer that set the key,
+    // and the next one down when there is one; `default` fills the last
+    // rung.
+    //
+    // The runner-up is what `ConfigLocation` prints as the shadowed
+    // rung (task 2.7). Without it, an operator who edits the rung the
+    // report names and sees no change has no way to learn that a lower
+    // rung was holding the same key all along - which is the whole
+    // question "which file do I edit" is asked to answer.
     macro_rules! pick {
       ($key:literal, $field:ident, $default:expr) => {{
-        let found = [
+        let candidates: Vec<_> = [
           (Provenance::CliFlag, self.cli.$field.clone()),
           (Provenance::EnvVar, self.env.$field.clone()),
           (Provenance::TomlFile, self.toml.$field.clone()),
           (Provenance::NixModule, self.nix_module.$field.clone()),
         ]
         .into_iter()
-        .find_map(|(rung, value)| value.map(|v| (rung, v)));
+        .filter_map(|(rung, value)| value.map(|v| (rung, v)))
+        .collect();
 
-        match found {
+        if let Some((rung, _)) = candidates.get(1) {
+          shadowed.insert($key.to_owned(), *rung);
+        }
+
+        match candidates.into_iter().next() {
           Some((rung, value)) => {
             provenance.insert($key.to_owned(), rung);
             Some(value)
@@ -1425,7 +1438,13 @@ impl Layers {
 
     ResolvedSources {
       remote:          pick!("remote", remote, None),
-      remotes:         pick!("remote", remotes, None).unwrap_or_default(),
+      // `remotes`, not `remote`. Both walks recorded under one key, so
+      // the second overwrote the first and the provenance map reported
+      // whichever rung set `remotes` as the rung that answered for
+      // `remote` - usually `default`, because `remotes` is rarely set.
+      // `--explain` has been naming the wrong file to edit since the
+      // ladder was written. Found by task 2.7's shadowed-rung test.
+      remotes:         pick!("remotes", remotes, None).unwrap_or_default(),
       branch:          pick!("branch", branch, Some(DEFAULT_BRANCH.to_owned()))
         .unwrap_or_else(|| DEFAULT_BRANCH.to_owned()),
       working_dir:     pick!("working-dir", working_dir, None),
@@ -1476,6 +1495,7 @@ impl Layers {
       .into_iter()
       .fold(BTreeMap::new(), |acc, layer| merge_secrets(layer, &acc)),
       provenance:      Provenances(provenance),
+      shadowed:        Provenances(shadowed),
     }
   }
 }
@@ -1534,6 +1554,11 @@ pub struct ResolvedSources {
   pub secrets:         BTreeMap<String, SecretSpec>,
   /// Which rung answered for each key.
   pub provenance:      Provenances,
+  /// The next rung down, for each key that has one.
+  ///
+  /// Empty for a key only one rung set. See [`Layers::resolve`] for why
+  /// the runner-up is worth carrying.
+  pub shadowed:        Provenances,
 }
 
 impl ResolvedSources {

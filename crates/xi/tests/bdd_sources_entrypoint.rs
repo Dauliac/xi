@@ -124,7 +124,7 @@ fn missing_status_names_the_switch_entrypoint() {
   let tmp = tempfile::TempDir::new().expect("tempdir");
   let home = tmp.path();
   let out = Command::new(xi())
-    .args(["home", "sources", "status"])
+    .args(["home", "sources", "status", "--json"])
     .env("XI_NO_CHECKS", "1")
     .env("HOME", home)
     .env("XDG_DATA_HOME", home.join(".local/share"))
@@ -300,9 +300,13 @@ impl Machine {
   }
 
   /// The `xi home sources status` envelope, as JSON on stdout.
+  ///
+  /// `--json` since task 2.7: the default output of this surface is
+  /// now the resolved-config report, and the envelope - unchanged -
+  /// moved behind the flag. These scenarios are about the envelope.
   fn status(&self) -> String {
     let out = Command::new(xi())
-      .args(["home", "sources", "status"])
+      .args(["home", "sources", "status", "--json"])
       .env("XI_NO_CHECKS", "1")
       .env("HOME", &self.home)
       .env("XDG_DATA_HOME", self.home.join(".local/share"))
