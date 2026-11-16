@@ -22,6 +22,7 @@
 pub mod args;
 pub mod attrs;
 pub mod build;
+pub mod list_view;
 pub mod manifest;
 pub mod port;
 pub mod registry;

@@ -24,11 +24,11 @@
 use std::path::PathBuf;
 
 use color_eyre::Result;
-use serde::Serialize;
 use xi_core::{
   sink::{Sink, Stream},
   style::Icon,
 };
+use xi_view::{Plain, Renderer as _};
 
 use crate::{
   args::{
@@ -42,6 +42,7 @@ use crate::{
     VmSubcommand,
   },
   build::{self, BuildVariant},
+  list_view,
   manifest::{self, Manifest},
   runtime,
 };
@@ -60,34 +61,80 @@ pub fn state_dir() -> PathBuf {
 /// Returns an error from whichever subcommand ran; see each of
 /// [`build`], [`runtime`] and [`manifest`] for specifics.
 pub fn run(args: VmArgs, sink: &Sink) -> Result<()> {
-  let manifest = manifest::fetch(&args.flake)?;
+  // `fetch_declared`, not `fetch`: a flake that declares no VMs is an
+  // answer, not a failure (SC-ODS-016). `list` renders that answer and
+  // exits 0; every other subcommand acts on a named VM, so it says so
+  // in words rather than forwarding nix's `does not provide attribute`
+  // error naming the internal `xi-vm-manifest` output.
+  let declared = manifest::fetch_declared(&args.flake)?;
   let state_dir = state_dir();
 
+  // Only `list` can answer without a manifest. Every other subcommand
+  // acts on a named VM, so `declared` is unwrapped per arm rather than
+  // once up front: that keeps the list arm free of a manifest it does
+  // not need, and leaves no arm over to be `unreachable!`.
   match args.subcommand {
-    VmSubcommand::List => list(&manifest, &state_dir, sink),
-    VmSubcommand::Build(sub) => run_build(&args.flake, &manifest, &sub, sink),
-    VmSubcommand::Check(sub) => run_check(&args.flake, &manifest, sub, sink),
-    VmSubcommand::Start(sub) => {
-      run_start(&args.flake, &manifest, &state_dir, sub, sink)
+    VmSubcommand::List => {
+      list(declared.as_ref(), &args.flake, &state_dir, sink)
     },
-    VmSubcommand::Stop(sub) => run_stop(&manifest, &state_dir, &sub),
-    VmSubcommand::Connect(sub) => run_connect(&manifest, &state_dir, &sub),
-    VmSubcommand::Status(sub) => run_status(&manifest, &state_dir, &sub, sink),
+    VmSubcommand::Build(sub) => {
+      run_build(&args.flake, &declared_or_bail(declared)?, &sub, sink)
+    },
+    VmSubcommand::Check(sub) => {
+      run_check(&args.flake, &declared_or_bail(declared)?, sub, sink)
+    },
+    VmSubcommand::Start(sub) => {
+      run_start(
+        &args.flake,
+        &declared_or_bail(declared)?,
+        &state_dir,
+        sub,
+        sink,
+      )
+    },
+    VmSubcommand::Stop(sub) => {
+      run_stop(&declared_or_bail(declared)?, &state_dir, &sub)
+    },
+    VmSubcommand::Connect(sub) => {
+      run_connect(&declared_or_bail(declared)?, &state_dir, &sub)
+    },
+    VmSubcommand::Status(sub) => {
+      run_status(&declared_or_bail(declared)?, &state_dir, &sub, sink)
+    },
   }
 }
 
-#[derive(Serialize)]
-struct ListEntry {
-  name:    String,
-  kind:    &'static str,
-  running: &'static str,
+/// The manifest, or a refusal stated in the operator's vocabulary.
+///
+/// The replaced code forwarded nix's `does not provide attribute
+/// 'packages.x86_64-linux.xi-vm-manifest'`, which names an internal
+/// output the operator never asked for. "Internal spellings MUST NOT
+/// reach the screen."
+fn declared_or_bail(declared: Option<Manifest>) -> Result<Manifest> {
+  declared.ok_or_else(|| {
+    color_eyre::eyre::eyre!(
+      "this flake declares no VMs, so there is nothing to act on; see \
+       `xi.vm.<name>` in docs/guides/vm.md"
+    )
+  })
 }
 
+/// Render the `inventory.list` view for whatever the flake declared.
+///
+/// `None` is "this flake declares no VMs", which is an answer and exits
+/// 0 (SC-ODS-016). It is not the same answer as an empty manifest, and
+/// `list_view` says which one it is.
 fn list(
-  manifest: &Manifest,
+  declared: Option<&Manifest>,
+  flakeref: &str,
   state_dir: &std::path::Path,
   sink: &Sink,
 ) -> Result<()> {
+  let Some(manifest) = declared else {
+    render(sink, flakeref, &list_view::Declared::None);
+    return Ok(());
+  };
+
   let mut rows = Vec::with_capacity(manifest.len());
   for (name, entry) in manifest {
     let kind = match entry.kind {
@@ -96,50 +143,32 @@ fn list(
     };
     let running = if entry.kind == manifest::VmKind::Nixos {
       if runtime::status(manifest, state_dir, name)?.running {
-        "running"
+        list_view::Running::Yes
       } else {
-        "stopped"
+        list_view::Running::No
       }
     } else {
-      "unknown"
+      list_view::Running::Unknown
     };
-    rows.push(ListEntry {
+    rows.push(list_view::Vm {
       name: name.clone(),
-      kind,
+      kind: kind.to_owned(),
       running,
     });
   }
 
-  if rows.is_empty() {
-    sink.line(
-      Stream::Out,
-      "No VMs declared. See `xi.vm.<name>` in docs/guides/vm.md.",
-    );
-    return Ok(());
-  }
-
-  sink.line(
-    Stream::Out,
-    format_args!("{:<20} {:<10} {:<10}", "NAME", "KIND", "STATUS"),
-  );
-  for row in rows {
-    let status_icon = match row.running {
-      "running" => Icon::Success,
-      "stopped" => Icon::Info,
-      _ => Icon::Warn,
-    };
-    sink.line(
-      Stream::Out,
-      format_args!(
-        "{:<20} {:<10} {} {}",
-        row.name,
-        row.kind,
-        status_icon.glyph(),
-        row.running
-      ),
-    );
-  }
+  render(sink, flakeref, &list_view::Declared::Some(rows));
   Ok(())
+}
+
+/// Write the rendered inventory to `sink`.
+fn render(sink: &Sink, flakeref: &str, declared: &list_view::Declared) {
+  for line in Plain::bare()
+    .render_to_string(&list_view::view(flakeref, declared))
+    .lines()
+  {
+    sink.line(Stream::Out, line);
+  }
 }
 
 /// Resolve `--all`/`<name>` into the set of VM names to act on.

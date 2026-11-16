@@ -574,9 +574,18 @@ fn parse_entry(value: &serde_json::Value) -> OutputEntry {
       .and_then(|o| o.get("name"))
       .and_then(serde_json::Value::as_str)
       .map(String::from),
+    // A blank description is an *absent* one. `nix flake show` reports
+    // `"description": ""` for an output whose meta has none, and
+    // `Some("")` passes the `if let Some(d)` guard at every print site,
+    // which is how `xi show` printed `nix-lib-docs - ` with nothing
+    // after the separator. "An absent description is not a dangling
+    // separator": the emptiness is recognised once, here, rather than
+    // guarded against at each of the two printers.
     description: obj
       .and_then(|o| o.get("description"))
       .and_then(serde_json::Value::as_str)
+      .map(str::trim)
+      .filter(|d| !d.is_empty())
       .map(String::from),
     output_type: obj
       .and_then(|o| o.get("type"))
@@ -682,6 +691,36 @@ pub fn leaf_categories_to_discover(json: &serde_json::Value) -> Vec<String> {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  /// Scenario: An absent description is not a dangling separator.
+  ///
+  /// `xi show` printed `nix-lib-docs - ` with nothing after the
+  /// separator, because `nix flake show` reports `"description": ""`
+  /// for an output whose meta has none and `Some("")` satisfies the
+  /// `if let Some(d)` guard at both print sites. Recognising the
+  /// emptiness during parsing is what makes the two printers correct
+  /// without either of them knowing about it.
+  #[test]
+  fn an_absent_description_is_not_a_dangling_separator() {
+    for blank in ["", "   ", "\t", "\n"] {
+      let value = serde_json::json!({ "description": blank });
+      assert_eq!(
+        parse_entry(&value).description,
+        None,
+        "a blank description is an absent one, got {blank:?}"
+      );
+    }
+
+    // A real description survives, and keeps its own inner spacing.
+    let value = serde_json::json!({ "description": "  a real one  " });
+    assert_eq!(
+      parse_entry(&value).description.as_deref(),
+      Some("a real one")
+    );
+
+    // A missing key is still absent, which was already true.
+    assert_eq!(parse_entry(&serde_json::json!({})).description, None);
+  }
 
   // Name/version parsing itself is tested in `xi_core::nix_value`; these
   // tests cover the `OutputEntry`-specific wiring (missing `name` field).
