@@ -1,0 +1,129 @@
+//! Complete lines, and the tail that is not one yet.
+//!
+//! > "An unterminated line MUST NOT be written into a frame."
+//!
+//! A producer writes whenever it likes and a frame is committed on a
+//! clock, so the two cuts never line up: at the instant a frame is
+//! composed, the last thing the producer wrote is as likely as not to be
+//! half a line. Writing it anyway corrupts both - the half line gets a
+//! block drawn into it, and the other half arrives after the block and
+//! reads as a new line of its own.
+//!
+//! The rule is therefore structural rather than checked. [`LogLine`] has
+//! **no public constructor at all**: the only way to obtain one is to
+//! feed terminated text to [`Pending`], and
+//! [`Region::commit`](crate::Region::commit) accepts nothing else. There
+//! is no spelling of "commit this string" to get wrong, because there is
+//! no such spelling.
+//!
+//! [`Pending::take`] is crate-private for a second reason, and it is a
+//! hazard rather than an invariant: a frame can be refused by the
+//! repaint floor, and a caller that had already drained its queue to
+//! hand it over would have dropped those lines on the floor with it. The
+//! region drains the queue if and only if it writes.
+//!
+//! # What this is not
+//!
+//! The tail is **kept**, not dropped: [`Pending::partial`] hands it back
+//! so the grace timer that retires it can be built on top without this
+//! type growing a clock. Deciding what to do about a tail that outlives
+//! `partial.grace` is task 6.2's, and a timer here would have had to
+//! guess the answer.
+//!
+//! # The limit of "byte-exact", stated here rather than discovered
+//!
+//! This crate is `str`-shaped end to end, because the ladder is: every
+//! renderer below the facade writes into a [`core::fmt::Write`]. So a
+//! producer that emits invalid UTF-8 has already been lossily decoded
+//! before it reaches [`Pending::feed`], and the passthrough claim is
+//! "every byte of a decoded line, including its control codes and its
+//! carriage return, survives unexamined" rather than "every byte the
+//! producer wrote". Task 6.3 owns that claim and the corpus behind it.
+
+/// One line that is known to be whole.
+///
+/// Holds its terminator. A frame is a sequence of writes with no cursor
+/// movement between them, so the newline that ends a line is what makes
+/// the next one start in column zero; stripping it here would mean
+/// putting it back at the one call site that can least afford to forget.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct LogLine(String);
+
+impl LogLine {
+  /// The line, terminator included.
+  #[must_use]
+  pub fn as_str(&self) -> &str {
+    &self.0
+  }
+}
+
+/// A producer's output, split into the lines that are finished and the
+/// tail that is not.
+///
+/// Fed as often as the producer writes, drained once per frame.
+#[derive(Debug, Clone, Default)]
+pub struct Pending {
+  ready: Vec<LogLine>,
+  tail:  String,
+}
+
+impl Pending {
+  /// Nothing fed yet.
+  #[must_use]
+  pub const fn new() -> Self {
+    Self {
+      ready: Vec::new(),
+      tail:  String::new(),
+    }
+  }
+
+  /// Take `text` from the producer.
+  ///
+  /// Every `\n` closes a line. What follows the last one is kept as the
+  /// tail and is not a line until a later `feed` terminates it, which is
+  /// the case this type exists for: a producer writing `"a\nb"` has
+  /// finished one line and started another, and nothing here can tell
+  /// which.
+  pub fn feed(&mut self, text: &str) {
+    for part in text.split_inclusive('\n') {
+      if part.ends_with('\n') {
+        let mut line = core::mem::take(&mut self.tail);
+        line.push_str(part);
+        self.ready.push(LogLine(line));
+      } else {
+        self.tail.push_str(part);
+      }
+    }
+  }
+
+  /// Every complete line waiting to be written, oldest first.
+  ///
+  /// Read-only. Draining is [`Region::commit`](crate::Region::commit)'s,
+  /// so that a frame refused by the repaint floor cannot cost the
+  /// caller its queue.
+  #[must_use]
+  pub fn queued(&self) -> &[LogLine] {
+    &self.ready
+  }
+
+  /// Hand over every complete line, leaving the tail behind.
+  pub(crate) fn take(&mut self) -> Vec<LogLine> {
+    core::mem::take(&mut self.ready)
+  }
+
+  /// The unterminated tail, empty when the producer stopped on a line
+  /// boundary.
+  ///
+  /// Exposed for task 6.2's grace timer, which needs to know *what* is
+  /// half-written in order to say so, not only that something is.
+  #[must_use]
+  pub fn partial(&self) -> &str {
+    &self.tail
+  }
+
+  /// Whether a line is half-written.
+  #[must_use]
+  pub const fn is_partial(&self) -> bool {
+    !self.tail.is_empty()
+  }
+}

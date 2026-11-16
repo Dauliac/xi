@@ -3853,6 +3853,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "xi-live"
+version = "4.5.0"
+dependencies = [
+ "xi-tokens",
+ "xi-view",
+]
+
+[[package]]
 name = "xi-nixlog"
 version = "4.5.0"
 dependencies = [

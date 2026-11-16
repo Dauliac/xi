@@ -1,0 +1,613 @@
+//! The commit protocol, scenario by scenario.
+//!
+//! Test names are the scenario names from
+//! `openspec/changes/xi-output-design-system/specs/xi-output-live/spec.md`,
+//! verbatim where there is one. The three requirements covered here are
+//! "The pinned block is redrawn by erase-and-rewrite, not a scroll
+//! region", the structural half of "Only complete lines are committed",
+//! and "Repaint is floored so a fast build cannot thrash the terminal".
+//!
+//! # Why the escape sequences are spelled out again here
+//!
+//! `crate::csi` is private, so this file writes `"\u{1b}[?2026h"` itself
+//! rather than importing the constant. That is the point: a test that
+//! imported the implementation's spelling would pass against a typo in
+//! it, and the sequences are the one thing in this crate whose exact
+//! bytes a terminal cares about.
+
+#![allow(
+  clippy::expect_used,
+  clippy::panic,
+  clippy::unwrap_used,
+  reason = "a test asserting on an exact byte stream must be allowed to \
+            insist on it"
+)]
+
+use core::{fmt, time::Duration};
+
+use xi_live::{Pending, Pinned, Region, Repaint};
+use xi_tokens::{Capabilities, Environment, Redraw, Tier};
+use xi_view::{Renderer, View, ViewName};
+
+// ---------------------------------------------------------------------------
+// The sequences, spelled independently of the implementation
+// ---------------------------------------------------------------------------
+
+const SYNC_BEGIN: &str = "\u{1b}[?2026h";
+const SYNC_END: &str = "\u{1b}[?2026l";
+const HIDE_CURSOR: &str = "\u{1b}[?25l";
+const SHOW_CURSOR: &str = "\u{1b}[?25h";
+const ERASE_LINE: &str = "\u{1b}[2K";
+const CURSOR_UP: &str = "\u{1b}[A";
+
+/// Every escape sequence this crate is allowed to emit. Anything else in
+/// a committed frame is new vocabulary, which is what
+/// `no_sequence_outside_the_protocol_is_emitted` fails on.
+const PROTOCOL: &[&str] = &[
+  SYNC_BEGIN,
+  SYNC_END,
+  HIDE_CURSOR,
+  SHOW_CURSOR,
+  ERASE_LINE,
+  CURSOR_UP,
+];
+
+// ---------------------------------------------------------------------------
+// A block with known rows, and no view model in the way
+// ---------------------------------------------------------------------------
+
+/// A renderer that draws a fixed string, so a test can state the block's
+/// shape in one line.
+///
+/// It is a real [`Renderer`]: `Pinned::rendered` takes `&dyn Renderer`
+/// and there is no other constructor, which is the invariant under test
+/// in `a_block_row_can_never_contain_a_newline`.
+struct Fixed(&'static str);
+
+impl Renderer for Fixed {
+  fn render(&self, _view: &View, out: &mut dyn fmt::Write) -> fmt::Result {
+    out.write_str(self.0)
+  }
+}
+
+fn any_view() -> View {
+  View::report(ViewName::StatusReport, xi_view::Report::new())
+}
+
+fn block(drawn: &'static str) -> Pinned {
+  Pinned::rendered(&Fixed(drawn), &any_view())
+}
+
+/// A region on a terminal that redraws. `expect` rather than a fallible
+/// return: if the cascade stops granting a region to kitty, every test
+/// in this file is meaningless and should say so loudly.
+fn region() -> Region {
+  Region::new(Capabilities::detect(&Environment::tty("xterm-kitty")))
+    .expect("a tty at Tier 2 may redraw")
+}
+
+/// Commit one frame and return the bytes.
+fn commit(
+  region: &mut Region,
+  at: Duration,
+  pending: &mut Pending,
+  pinned: &Pinned,
+) -> (Repaint, String) {
+  let mut out = String::new();
+  let painted = region
+    .commit(&mut out, at, pending, pinned)
+    .expect("a String accepts writes");
+  (painted, out)
+}
+
+/// Commit a frame that is expected to be written, for the steps of a
+/// test that are setting the scene rather than being tested. Asserting
+/// rather than discarding: a scene that failed to be set makes every
+/// assertion after it vacuous.
+fn seed(
+  region: &mut Region,
+  at: Duration,
+  pending: &mut Pending,
+  pinned: &Pinned,
+) {
+  let (painted, _) = commit(region, at, pending, pinned);
+  assert_eq!(painted, Repaint::Written, "the scene was not set");
+}
+
+/// Where `needle` starts in `haystack`, failing the test when it is
+/// absent. Ordering assertions are the whole of "one transaction per
+/// frame", and `contains` cannot express an order.
+fn at(haystack: &str, needle: &str) -> usize {
+  haystack
+    .find(needle)
+    .unwrap_or_else(|| panic!("{needle:?} is absent from {haystack:?}"))
+}
+
+// ---------------------------------------------------------------------------
+// Requirement: the pinned block is redrawn by erase-and-rewrite
+// ---------------------------------------------------------------------------
+
+#[test]
+fn one_transaction_per_frame() {
+  // GIVEN a frame to commit, onto a block that already occupies three
+  // rows, so the erase has something to do.
+  let mut region = region();
+  let mut pending = Pending::new();
+  let three = block("a\nb\nc");
+  let (first, _) = commit(&mut region, Duration::ZERO, &mut pending, &three);
+  assert_eq!(first, Repaint::Written);
+  assert_eq!(region.height(), 3);
+
+  pending.feed("built foo\nbuilt bar\n");
+
+  // WHEN it is written
+  let (painted, out) = commit(
+    &mut region,
+    Duration::from_millis(500),
+    &mut pending,
+    &three,
+  );
+  assert_eq!(painted, Repaint::Written);
+
+  // THEN the cursor is hidden, the block erased, the log lines written,
+  // the block redrawn and the cursor shown, all between the
+  // synchronised-update begin and end markers.
+  let begin = at(&out, SYNC_BEGIN);
+  let hide = at(&out, HIDE_CURSOR);
+  let erase = at(&out, ERASE_LINE);
+  let logged = at(&out, "built foo\n");
+  let redrawn = at(&out, "a\nb\nc");
+  let show = at(&out, SHOW_CURSOR);
+  let end = at(&out, SYNC_END);
+
+  assert!(
+    begin < hide
+      && hide < erase
+      && erase < logged
+      && logged < redrawn
+      && redrawn < show
+      && show < end,
+    "the steps are out of order: {out:?}"
+  );
+
+  // One transaction, not two: exactly one begin and one end, and the
+  // begin is the first thing written and the end the last.
+  assert_eq!(out.matches(SYNC_BEGIN).count(), 1, "{out:?}");
+  assert_eq!(out.matches(SYNC_END).count(), 1, "{out:?}");
+  assert_eq!(begin, 0, "{out:?}");
+  assert_eq!(end + SYNC_END.len(), out.len(), "{out:?}");
+
+  // The erase clears every row the previous frame drew and no more: a
+  // fourth would eat a row of the operator's scrollback.
+  assert_eq!(out.matches(ERASE_LINE).count(), 3, "{out:?}");
+  assert_eq!(out.matches(CURSOR_UP).count(), 2, "{out:?}");
+
+  // The log lines scroll past: they are written before the block, so
+  // the terminal's own history receives them.
+  assert!(at(&out, "built bar\n") < redrawn, "{out:?}");
+}
+
+#[test]
+fn the_first_frame_erases_nothing() {
+  // There is no block on the screen yet, and erasing a row would
+  // destroy whatever the operator's shell last printed.
+  let mut region = region();
+  assert_eq!(region.height(), 0);
+  let (painted, out) = commit(
+    &mut region,
+    Duration::ZERO,
+    &mut Pending::new(),
+    &block("a"),
+  );
+  assert_eq!(painted, Repaint::Written);
+  assert!(!out.contains(ERASE_LINE), "{out:?}");
+  assert!(!out.contains(CURSOR_UP), "{out:?}");
+  assert_eq!(
+    out,
+    format!("{SYNC_BEGIN}{HIDE_CURSOR}a{SHOW_CURSOR}{SYNC_END}")
+  );
+}
+
+#[test]
+fn a_terminal_without_synchronised_output_still_works() {
+  // GIVEN a terminal that ignores the synchronised-update markers. The
+  // cascade names Tier 2 terminals from a list rather than a probe, so
+  // this is not a hypothetical: a terminal on the list that dropped the
+  // private mode is exactly what an unknown implementation does with an
+  // unknown `CSI ? ... h`.
+  let mut region = region();
+  let mut pending = Pending::new();
+  let two = block("row one\nrow two");
+  seed(&mut region, Duration::ZERO, &mut pending, &two);
+  pending.feed("a line\n");
+
+  // WHEN a frame is committed
+  let (_, out) =
+    commit(&mut region, Duration::from_secs(1), &mut pending, &two);
+
+  // THEN the content is still correct, with flicker as the only
+  // degradation - which is a statement about the markers carrying no
+  // content. Dropping them, as an ignoring terminal does, leaves the
+  // whole protocol intact and in order.
+  let ignored = out.replace(SYNC_BEGIN, "").replace(SYNC_END, "");
+  assert_eq!(
+    ignored,
+    format!(
+      "{HIDE_CURSOR}\r{ERASE_LINE}{CURSOR_UP}{ERASE_LINE}a line\nrow one\nrow \
+       two{SHOW_CURSOR}"
+    ),
+    "{out:?}"
+  );
+
+  // And the markers really were the only difference: nothing was
+  // written between the begin marker and the step after it, nor before
+  // the end marker, that would be stranded by their absence.
+  assert_eq!(out.len(), ignored.len() + SYNC_BEGIN.len() + SYNC_END.len());
+}
+
+#[test]
+fn a_scroll_region_is_never_set() {
+  // "A DECSTBM scroll region MUST NOT be used." The crate has no bytes
+  // to do it with, and this is the check that the absence is observable
+  // rather than only unwritten.
+  let mut region = region();
+  let mut pending = Pending::new();
+  pending.feed("one\ntwo\n");
+  let two = block("x\ny");
+  let (_, first) = commit(&mut region, Duration::ZERO, &mut pending, &two);
+  pending.feed("three\n");
+  let (_, second) =
+    commit(&mut region, Duration::from_secs(1), &mut pending, &two);
+
+  for out in [&first, &second] {
+    // DECSTBM is `CSI <top> ; <bottom> r`, and `CSI r` resets it. The
+    // check is on the sequence's final byte rather than on the letter
+    // appearing anywhere, because block rows and log lines are full of
+    // the letter `r` and a test that fired on those would be asserting
+    // nothing about the protocol.
+    for finaliser in finalisers(out) {
+      assert_ne!(finaliser, 'r', "a DECSTBM scroll region in {out:?}");
+    }
+  }
+}
+
+/// The final byte of every CSI sequence in `out`.
+///
+/// A CSI sequence is `ESC [`, then parameter and intermediate bytes in
+/// `0x20..=0x3F`, then one final byte in `0x40..=0x7E` which is what the
+/// sequence actually *is*.
+fn finalisers(out: &str) -> Vec<char> {
+  let mut found = Vec::new();
+  let bytes = out.as_bytes();
+  let mut index = 0;
+  while index + 1 < bytes.len() {
+    if bytes[index] != 0x1B || bytes[index + 1] != b'[' {
+      index += 1;
+      continue;
+    }
+    let mut cursor = index + 2;
+    while cursor < bytes.len() && (0x20..=0x3F).contains(&bytes[cursor]) {
+      cursor += 1;
+    }
+    if cursor < bytes.len() {
+      found.push(char::from(bytes[cursor]));
+    }
+    index = cursor + 1;
+  }
+  found
+}
+
+#[test]
+fn no_sequence_outside_the_protocol_is_emitted() {
+  // Every escape byte in a committed frame begins one of the six
+  // sequences the protocol names. A seventh is new terminal vocabulary
+  // arriving without the argument for it, which is how a duration ended
+  // up in seven inks.
+  //
+  // The limit of the claim, stated rather than left to be discovered:
+  // the block here is drawn by `Fixed`, which emits no escape of its
+  // own, so every escape in the stream came from this crate. A real
+  // renderer at Tier 1 or above puts SGR in its rows, and those bytes
+  // are `xi-ui`'s - passed through here exactly as a producer's are.
+  let mut region = region();
+  let mut pending = Pending::new();
+  pending.feed("a\n");
+  let two = block("x\ny");
+  seed(&mut region, Duration::ZERO, &mut pending, &two);
+  pending.feed("b\n");
+  let (_, out) =
+    commit(&mut region, Duration::from_secs(1), &mut pending, &two);
+
+  for (index, _) in out.match_indices('\u{1b}') {
+    let rest = &out[index..];
+    assert!(
+      PROTOCOL.iter().any(|seq| rest.starts_with(seq)),
+      "an escape sequence outside the protocol at byte {index} of {out:?}"
+    );
+  }
+}
+
+#[test]
+fn a_live_region_implies_tier_two() {
+  // `Region::commit` emits the synchronised-update markers without
+  // consulting the tier, which is sound only because the cascade grants
+  // `Redraw::Allowed` above Tier 2 and nowhere else. That implication
+  // lives in another crate and could be relaxed there, so it is pinned
+  // here rather than cited.
+  let terminals = [
+    "xterm-kitty",
+    "wezterm",
+    "ghostty",
+    "alacritty",
+    "foot",
+    "contour",
+    "rio",
+    "xterm-256color",
+    "screen",
+    "dumb",
+    "",
+  ];
+  let mut granted = 0;
+  for term in terminals {
+    for tty in [true, false] {
+      for no_color in [true, false] {
+        for clicolor_force in [true, false] {
+          let env = Environment {
+            stderr_is_tty: tty,
+            term: Some(term.to_owned()),
+            term_program: None,
+            no_color,
+            clicolor_force,
+          };
+          let caps = Capabilities::detect(&env);
+          let region = Region::new(caps);
+          assert_eq!(
+            region.is_some(),
+            caps.redraw().is_allowed(),
+            "a region exists exactly when redraw is allowed: {env:?}"
+          );
+          if region.is_some() {
+            granted += 1;
+            assert!(
+              caps.tier() >= Tier::Synchronised,
+              "a region was granted below Tier 2, so the unconditional \
+               synchronised-update markers are no longer sound: {env:?}"
+            );
+          }
+        }
+      }
+    }
+  }
+  assert!(
+    granted > 0,
+    "no environment granted a region, so nothing was tested"
+  );
+}
+
+#[test]
+fn a_pipe_gets_no_region_at_all() {
+  // The CI case. Append-only is a different renderer, not a region with
+  // its cursor movement switched off.
+  let caps = Capabilities::detect(&Environment::piped());
+  assert!(matches!(caps.redraw(), Redraw::AppendOnly(_)));
+  assert!(Region::new(caps).is_none());
+  assert!(Region::new(Capabilities::plain()).is_none());
+}
+
+// ---------------------------------------------------------------------------
+// Requirement: only complete lines are committed
+// ---------------------------------------------------------------------------
+
+#[test]
+fn only_complete_lines_are_committed() {
+  // GIVEN a producer that has emitted a line with no terminator, after
+  // one that had one.
+  let mut region = region();
+  let mut pending = Pending::new();
+  pending.feed("finished\nunfinis");
+
+  assert_eq!(pending.queued().len(), 1);
+  assert!(pending.is_partial());
+  assert_eq!(pending.partial(), "unfinis");
+
+  // WHEN a frame is committed
+  let (_, out) = commit(&mut region, Duration::ZERO, &mut pending, &block("x"));
+
+  // THEN the unterminated line is not in it. Writing a frame into a
+  // half-written line corrupts both.
+  assert!(out.contains("finished\n"), "{out:?}");
+  assert!(!out.contains("unfinis"), "{out:?}");
+
+  // And it is still there to be finished, rather than dropped: task
+  // 6.2's grace timer needs to be able to name what is stuck.
+  assert_eq!(pending.partial(), "unfinis");
+  pending.feed("hed\n");
+  assert!(!pending.is_partial());
+  assert_eq!(pending.queued()[0].as_str(), "unfinished\n");
+}
+
+#[test]
+fn a_line_is_assembled_across_as_many_writes_as_it_takes() {
+  // A producer's write boundaries are not line boundaries, which is the
+  // whole reason this type exists rather than a `split('\n')` at the
+  // call site.
+  let mut pending = Pending::new();
+  for chunk in ["a", "bc", "d\ne", "f\n"] {
+    pending.feed(chunk);
+  }
+  let lines: Vec<&str> = pending
+    .queued()
+    .iter()
+    .map(xi_live::LogLine::as_str)
+    .collect();
+  assert_eq!(lines, ["abcd\n", "ef\n"]);
+  assert!(!pending.is_partial());
+}
+
+#[test]
+fn a_carriage_return_is_part_of_the_line_and_not_a_terminator() {
+  // CRLF output survives as CRLF, and a bare CR - which a progress bar
+  // of the producer's own uses to overwrite its line - does not close a
+  // line. xi never reinterprets another program's control codes.
+  let mut pending = Pending::new();
+  pending.feed("windows\r\n");
+  pending.feed("50%\r100%");
+  assert_eq!(pending.queued()[0].as_str(), "windows\r\n");
+  assert_eq!(pending.queued().len(), 1);
+  assert_eq!(pending.partial(), "50%\r100%");
+}
+
+#[test]
+fn a_frame_with_nothing_to_say_still_redraws_the_block() {
+  // No log lines, same block. The frame is still a whole transaction,
+  // because the block's contents change without the log moving - a
+  // spinner, an elapsed time - and a commit that skipped the redraw
+  // would freeze it.
+  let mut region = region();
+  let mut pending = Pending::new();
+  seed(&mut region, Duration::ZERO, &mut pending, &block("tick"));
+  let (painted, out) = commit(
+    &mut region,
+    Duration::from_secs(1),
+    &mut pending,
+    &block("tock"),
+  );
+  assert_eq!(painted, Repaint::Written);
+  assert_eq!(
+    out,
+    format!(
+      "{SYNC_BEGIN}{HIDE_CURSOR}\r{ERASE_LINE}tock{SHOW_CURSOR}{SYNC_END}"
+    )
+  );
+}
+
+#[test]
+fn a_block_row_can_never_contain_a_newline() {
+  // `Pinned::rendered` is the only constructor and it splits on `\n`
+  // itself, so the rows it yields are rows. A renderer's trailing
+  // newline terminates its last row rather than adding an empty one; an
+  // empty row the renderer actually drew is kept.
+  assert_eq!(block("a\nb").rows(), ["a", "b"]);
+  assert_eq!(block("a\nb\n").rows(), ["a", "b"]);
+  assert_eq!(block("a\n\nb").rows(), ["a", "", "b"]);
+  assert_eq!(block("a\nb\n").height(), 2);
+  assert!(block("").is_empty());
+  for drawn in ["a\nb", "a\nb\n", "a\n\nb", "one row"] {
+    for row in block(drawn).rows() {
+      assert!(!row.contains('\n'), "{row:?} in {drawn:?}");
+    }
+  }
+}
+
+#[test]
+fn the_erase_matches_the_rows_the_last_frame_drew() {
+  // The protocol's one piece of arithmetic. Off by one here walks the
+  // block up or down the screen a row per frame, and every individual
+  // frame looks correct while it happens.
+  let mut region = region();
+  let mut pending = Pending::new();
+  for (second, (drawn, rows)) in [("a", 1_u16), ("a\nb\nc\nd", 4), ("a\nb", 2)]
+    .iter()
+    .enumerate()
+  {
+    let before = region.height();
+    // A second apart, and advancing: the floor refuses a clock that
+    // does not move forward, which is the subject of its own test and
+    // would silently empty this one.
+    let (_, out) = commit(
+      &mut region,
+      Duration::from_secs(second as u64),
+      &mut pending,
+      &block(drawn),
+    );
+    assert_eq!(
+      out.matches(ERASE_LINE).count(),
+      usize::from(before),
+      "erasing {before} rows: {out:?}"
+    );
+    assert_eq!(
+      out.matches(CURSOR_UP).count(),
+      usize::from(before.saturating_sub(1)),
+      "{out:?}"
+    );
+    assert_eq!(region.height(), *rows);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Requirement: repaint is floored
+// ---------------------------------------------------------------------------
+
+#[test]
+fn a_fast_producer_does_not_drive_the_frame_rate() {
+  // GIVEN a build emitting thousands of lines per second
+  let mut region = region();
+  let mut pending = Pending::new();
+  let one = block("x");
+
+  // WHEN frames are committed - one attempt per millisecond for a
+  // second, which is a thousand attempts.
+  let mut written = 0;
+  let mut reached = 0;
+  for millis in 0..1000_u64 {
+    pending.feed(&format!("line {millis}\n"));
+    let (painted, out) = commit(
+      &mut region,
+      Duration::from_millis(millis),
+      &mut pending,
+      &one,
+    );
+    if painted.wrote() {
+      written += 1;
+    }
+    reached += out.matches("line ").count();
+  }
+
+  // THEN no more than one frame per `frame.interval`, which is 100ms:
+  // ten in the second, plus the first, which is never made to wait.
+  assert_eq!(written, 10, "frames written in one second");
+
+  // Nothing was lost to the floor: every line the producer wrote either
+  // reached the stream or is still queued for the next frame. A floor
+  // that dropped output would also have passed the count above.
+  assert_eq!(
+    reached + pending.queued().len(),
+    1000,
+    "lines accounted for"
+  );
+  assert!(!pending.is_partial());
+}
+
+#[test]
+fn a_floored_frame_writes_nothing_and_keeps_the_queue() {
+  let mut region = region();
+  let mut pending = Pending::new();
+  let one = block("x");
+  seed(&mut region, Duration::ZERO, &mut pending, &one);
+
+  pending.feed("precious\n");
+  let (painted, out) =
+    commit(&mut region, Duration::from_millis(99), &mut pending, &one);
+  assert_eq!(painted, Repaint::Floored);
+  assert!(!painted.wrote());
+  assert!(out.is_empty(), "{out:?}");
+  assert_eq!(pending.queued().len(), 1);
+
+  // The floor delays a frame; it never drops one.
+  let (painted, out) =
+    commit(&mut region, Duration::from_millis(100), &mut pending, &one);
+  assert_eq!(painted, Repaint::Written);
+  assert!(out.contains("precious\n"), "{out:?}");
+}
+
+#[test]
+fn a_clock_that_goes_backwards_skips_the_frame_rather_than_tearing() {
+  let mut region = region();
+  let mut pending = Pending::new();
+  let one = block("x");
+  seed(&mut region, Duration::from_secs(10), &mut pending, &one);
+  let (painted, out) =
+    commit(&mut region, Duration::from_secs(1), &mut pending, &one);
+  assert_eq!(painted, Repaint::Floored);
+  assert!(out.is_empty());
+}
