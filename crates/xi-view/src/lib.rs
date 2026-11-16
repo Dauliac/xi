@@ -44,6 +44,7 @@
 //! | [`Bar`] and its measured total                 | how many cells it is wide and what fills them |
 //! | [`KeyVal`] and its rows                        | the padding, the separator, the ink           |
 //! | [`Elision`] and its count                      | the spelling of "and 3 more"                  |
+//! | [`LogSelection`] and what it matched           | the `>` and the gap counts around it          |
 //! | the [`Renderer`] trait                         | `Line`, `Tui` and `Json`, which implement it  |
 //! | [`Plain`], which needs nothing at all          | everything that needs a terminal              |
 //!
@@ -276,6 +277,33 @@
 //!   location.openable = Some("/guessed/cwd/flake.nix".to_owned());
 //!   ```
 //!
+//! - **A log window selected by position.** The constructor that takes
+//!   caller-chosen lines is private. [`LogSelection`] is the only public way to
+//!   make one, it holds no offset, head count or tail count, and it is handed
+//!   the output whole. "Keep the last 25 lines" - which is what nix does, and
+//!   what puts `b07-long-log`'s only real error seventeen lines outside the
+//!   window - has nothing to say itself with.
+//!
+//!   ```compile_fail
+//!   use xi_view::{SourceLine, VerbatimOutput};
+//!   // There is no public constructor taking the lines a caller picked.
+//!   let _ = VerbatimOutput::window("builder", 2002, Vec::<SourceLine>::new());
+//!   ```
+//!
+//!   ```compile_fail
+//!   use xi_view::LogSelection;
+//!   // Nor one taking a count of lines from either end: "the last 25" is
+//!   // a position, and a selection is made of matches.
+//!   let _ = LogSelection::tail(25);
+//!   ```
+//!
+//!   ```compile_fail
+//!   use xi_view::{LogSelection, Outcome};
+//!   // The field is private, and it is the only field: there is nowhere a
+//!   // position could be written even if one were added beside it.
+//!   let _ = LogSelection { keep: Outcome::Fail };
+//!   ```
+//!
 //! # Rendering, with no terminal
 //!
 //! The reference renderer sits behind the default-on `plain` feature, so
@@ -364,6 +392,7 @@ pub use failure::{
   Failure,
   FailureKind,
   Layer,
+  LogSelection,
   OutputSegment,
   VerbatimOutput,
 };

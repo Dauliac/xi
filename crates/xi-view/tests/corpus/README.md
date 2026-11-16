@@ -14,6 +14,18 @@ does not declare. It is here to carry the defect, not the fix: the cause
 is on its last line, under seven lines of trace, which is what "the
 cause is printed first" is measured against.
 
+Plus one `nix` build log, `nix-b07-build-log.txt`, which
+`bdd_log_selection.rs` measures the semantic log selection against. It
+is `b07-long-log`'s 2 002 builder output lines, extracted in order from
+the `result` / `type: 101` payloads of
+`crates/xi-nixlog/tests/corpus/b07-long-log/internal.jsonl` - one line
+per event, which is the fact the "no round trip to `nix log`" scenario
+turns on. It carries the defect: the only real error is at line 1 961,
+seventeen lines outside the last 25 that `nix` prints, so `nix`'s own
+block shows twenty-five lines of `[1999/2000] CC` and not the one line
+that says what went wrong. It is copied rather than read across the
+crate boundary for the reason `nix-e07-throw.txt` is.
+
 Each fixture hand-builds the view model that *should* have produced the
 capture and asserts that every semantic fact the capture carried (the
 labels, the values, the counts, the causes) survives into the rendering.

@@ -35,6 +35,7 @@ use xi_view::{
   Layer,
   Listing,
   Location,
+  LogSelection,
   Origin,
   OutputSegment,
   PathKind,
@@ -421,16 +422,25 @@ fn a_location_with_no_store_identity_is_not_given_one() {
 
 #[test]
 fn a_window_states_every_line_it_dropped() {
-  // `b07-long-log`: 2 002 lines whose only real error is at 1 961,
-  // seventeen lines outside the last-25 window nix keeps.
-  let output = VerbatimOutput::window("build", 2002, vec![SourceLine {
-    number: 1961,
-    text:   "error: ld returned 1 exit status".to_owned(),
-  }]);
+  // `b07-long-log`'s shape: 2 002 lines whose only real error is at
+  // 1 961, seventeen lines outside the last-25 window nix keeps. The
+  // selection is task 8.5's and is measured against the real capture in
+  // `bdd_log_selection.rs`; what is under test here is the arithmetic.
+  let lines: Vec<String> = (1..=2002)
+    .map(|n| {
+      if n == 1961 {
+        "error: ld returned 1 exit status".to_owned()
+      } else {
+        format!("[{n}/2000] CC   src/module_{n}.o")
+      }
+    })
+    .collect();
+  let output = LogSelection::failures().window("build", lines);
 
-  assert_eq!(output.shown(), 1);
-  assert_eq!(output.elided(), 2001);
+  // One match, and `LogSelection::CONTEXT` lines either side of it.
+  assert_eq!(output.shown(), 1 + 2 * LogSelection::CONTEXT);
   assert_eq!(output.shown() + output.elided(), output.total());
+  assert_eq!(output.total(), 2002);
 
   // The gaps sit around the match rather than after it, which is what
   // makes a window legible as a window.
@@ -440,10 +450,10 @@ fn a_window_states_every_line_it_dropped() {
       OutputSegment::Kept(lines),
       OutputSegment::Gap(after),
     ] => {
-      assert_eq!(before.omitted(), 1960);
-      assert_eq!(lines.len(), 1);
-      assert_eq!(lines[0].number, 1961);
-      assert_eq!(after.omitted(), 41);
+      assert_eq!(before.omitted(), 1958);
+      assert_eq!(lines.len(), 5);
+      assert_eq!(lines[2].number, 1961);
+      assert_eq!(after.omitted(), 39);
       assert_eq!(before.reason(), &ElisionReason::Unmatched);
     },
     other => panic!("expected gap, run, gap; got {other:?}"),
@@ -472,12 +482,20 @@ fn an_unbroken_window_states_no_gap() {
 
 #[test]
 fn a_window_cannot_be_a_window_onto_fewer_lines_than_it_shows() {
-  // A caller that under-reports the total would otherwise produce a
-  // window claiming to show more lines than the output had.
-  let output = VerbatimOutput::window("build", 1, vec![SourceLine {
-    number: 40,
-    text:   "line forty".to_owned(),
-  }]);
+  // The total is not a number a caller passes alongside the lines; it is
+  // counted off the lines handed over. A window claiming to show more
+  // lines than the output had is therefore not arithmetic that can be
+  // reached, whichever lines the selection picks.
+  let lines: Vec<String> = (1..=40)
+    .map(|n| {
+      if n == 40 {
+        "error: line forty".to_owned()
+      } else {
+        format!("line {n}")
+      }
+    })
+    .collect();
+  let output = LogSelection::failures().window("build", lines);
   assert_eq!(output.total(), 40);
   assert_eq!(output.shown() + output.elided(), 40);
 }

@@ -31,6 +31,7 @@ use xi_view::{
   Layer,
   Listing,
   Location,
+  LogSelection,
   Origin,
   Plain,
   Remedy,
@@ -39,7 +40,6 @@ use xi_view::{
   Span,
   StoreRewrite,
   Timing,
-  VerbatimOutput,
   View,
 };
 
@@ -98,11 +98,25 @@ fn fully_populated() -> Failure {
     .in_phase("buildPhase")
     .after(Timing::Measured(Duration::from_millis(1200))),
   )
-  .printing(VerbatimOutput::window("build", 2002, vec![SourceLine {
-    number: 1961,
-    text:   "error: ld returned 1 exit status".to_owned(),
-  }]))
+  .printing(LogSelection::failures().window("build", long_log()))
   .remedying(Remedy::always("xi build --show-trace", "see every frame"))
+}
+
+/// `b07-long-log`'s shape: 2 002 lines of compile steps with the one real
+/// error at line 1 961, seventeen lines outside the last-25 window nix
+/// keeps. The renderer is handed the log whole and the selection picks;
+/// a hand-made list of kept lines would be this test choosing the window
+/// the code is supposed to choose.
+fn long_log() -> Vec<String> {
+  (1..=2002)
+    .map(|n| {
+      if n == 1961 {
+        "error: ld returned 1 exit status".to_owned()
+      } else {
+        format!("[{n}/2000] CC   src/module_{n}.o")
+      }
+    })
+    .collect()
 }
 
 /// Every fact the model holds, as the substring that proves it arrived.
@@ -134,8 +148,8 @@ fn census() -> Vec<(&'static str, &'static str)> {
     ("the origin", "builder-01"),
     ("the duration", "1.2"),
     ("the log line that matched", "ld returned 1 exit status"),
-    ("the lines before it", "1960"),
-    ("the lines after it", "41"),
+    ("the lines before it", "1958"),
+    ("the lines after it", "39"),
     ("the remedy", "xi build --show-trace"),
   ]
 }

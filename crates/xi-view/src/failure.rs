@@ -41,9 +41,13 @@
 //! - **A derivation that is not a store path.** [`BuildContext::new`] takes the
 //!   path as text and builds the [`PathRef`] itself, so a working-tree path
 //!   cannot be passed off as a derivation.
-//! - **A gap in a log window that the window does not state.**
-//!   [`VerbatimOutput::window`] derives the gaps from the line numbers it was
-//!   handed, so dropping lines and reporting the drop are one act.
+//! - **A gap in a log window that the window does not state.** The window
+//!   derives the gaps from the line numbers it holds, so dropping lines and
+//!   reporting the drop are one act.
+//! - **A window selected by position.** [`LogSelection`] is the only public way
+//!   to make one, it holds no offset, head count or tail count, and the
+//!   constructor that takes caller-chosen lines is private. "The last 25 lines"
+//!   is not a selection this crate can express.
 //! - **A failure that exits zero.**
 //!   [`View::is_failure`](crate::View::is_failure) answers `true` for every
 //!   failure-bodied view, with no field that could say otherwise.
@@ -56,6 +60,7 @@ use crate::{
     ElisionReason,
     Listing,
     Origin,
+    Outcome,
     PathRef,
     Remedies,
     Remedy,
@@ -309,17 +314,19 @@ impl VerbatimOutput {
     let numbered = lines
       .into_iter()
       .enumerate()
-      .map(|(index, text)| {
-        SourceLine {
-          number: u32::try_from(index + 1).unwrap_or(u32::MAX),
-          text,
-        }
-      })
+      .map(|(index, text)| numbered_line(index, text))
       .collect();
-    Self::window(producer, total, numbered)
+    Self::windowed(producer, total, numbered)
   }
 
   /// A window onto `total` lines of output, showing `kept`.
+  ///
+  /// Private, and that is the whole of task 8.5's structural claim. A
+  /// public constructor taking caller-chosen lines is a constructor
+  /// through which `lines[total - 25..]` fits, which is the defect the
+  /// requirement names: nix keeps the last 25 lines, and `b07-long-log`'s
+  /// only real error sits seventeen lines outside that window. The lines
+  /// are chosen by [`LogSelection`] or not at all.
   ///
   /// The gaps are derived from the numbers on the lines rather than
   /// taken from the caller, so a window cannot drop a line without
@@ -330,7 +337,7 @@ impl VerbatimOutput {
   /// `total` is raised to the last line number when it is smaller,
   /// because a window cannot be a window onto fewer lines than it shows.
   #[must_use]
-  pub fn window(
+  fn windowed(
     producer: impl Into<String>,
     total: usize,
     kept: Vec<SourceLine>,
@@ -595,4 +602,218 @@ impl Failure {
 /// platforms this runs on still reads as one that might.
 fn count(n: u32) -> usize {
   usize::try_from(n).unwrap_or(usize::MAX)
+}
+
+/// A zero-based index turned into the line number it stands for.
+///
+/// One place, because `whole` and [`LogSelection::window`] both number
+/// lines and a second copy is a second answer to "is it one-based".
+fn numbered_line(index: usize, text: String) -> SourceLine {
+  SourceLine {
+    number: u32::try_from(index.saturating_add(1)).unwrap_or(u32::MAX),
+    text,
+  }
+}
+
+/// What a line of program output announces about itself, and the
+/// [`Outcome`] it announces.
+///
+/// A closed table, in one place, because the alternative is three
+/// callers with three regular expressions and three answers to "is this
+/// line the error". Every entry is a marker a build tool emits in a
+/// fixed spelling, matched case-sensitively for that reason: folding
+/// case would make `error` match `error_handling.c` and turn a 2 002
+/// line log into 2 002 matches.
+///
+/// It is deliberately a table of *announcements* rather than of
+/// severities. `[1961/2000] CC   src/module_1961.o` is a line about work
+/// succeeding; `src/link.c:118:7: error: undefined reference` is a line
+/// about work failing. Nothing here matches on where a line sits.
+///
+/// It is not the table `xi-nixlog` uses to open a frame, and the two
+/// must not be merged. That one anchors `error:` at the *start* of a
+/// trimmed line, because it is parsing the grammar of a block nix
+/// rendered. This one looks anywhere in a line, because it is reading
+/// what a builder wrote, and a builder puts the marker after the file
+/// and the position: `src/link.c:118:7: error: ...`. One table doing
+/// both would have to pick, and picking either breaks the other.
+const MARKERS: &[(&str, Outcome)] = &[
+  // The compiler and linker families: gcc, clang, rustc, and nix's own
+  // diagnostics all spell it this way.
+  ("error:", Outcome::Fail),
+  ("Error:", Outcome::Fail),
+  // Broader than the two above, and deliberately so: it catches
+  // `ERROR: `, `[ERROR]` and the all-caps forms build scripts use, at
+  // the cost of also catching `-DERROR_LEVEL=2` in an echoed compiler
+  // invocation. The trade is not symmetric. A false positive keeps five
+  // lines nobody needed; a false negative keeps the one line the
+  // operator needed out, which is the defect being removed here.
+  ("ERROR", Outcome::Fail),
+  ("fatal:", Outcome::Fail),
+  ("fatal error", Outcome::Fail),
+  // gnu ld, which reports the cause on a line of its own and then
+  // reports its own exit on the last line of the log.
+  ("undefined reference to", Outcome::Fail),
+  // Test harnesses and build drivers: ninja, automake, GNU make.
+  ("FAILED", Outcome::Fail),
+  ("FAIL:", Outcome::Fail),
+  (": *** ", Outcome::Fail),
+  // Runtimes that announce a failure without the word "error".
+  ("panicked at", Outcome::Fail),
+  ("Traceback (most recent call last)", Outcome::Fail),
+  ("Segmentation fault", Outcome::Fail),
+  ("assertion failed", Outcome::Fail),
+  ("Assertion failed", Outcome::Fail),
+  // The two errno spellings that reach a builder's output most often,
+  // and the two an operator can act on without reading further.
+  ("No such file or directory", Outcome::Fail),
+  ("Permission denied", Outcome::Fail),
+  ("warning:", Outcome::Warn),
+  ("Warning:", Outcome::Warn),
+  ("WARNING", Outcome::Warn),
+];
+
+/// Which lines of a program's output are worth reproducing.
+///
+/// # Why this is a type and not a parameter
+///
+/// The requirement is one sentence: "Lines MUST be selected by matching,
+/// not by position." The measured case is `b07-long-log`, 2 002 lines
+/// whose only real error is at line 1 961 - seventeen lines outside the
+/// last-25 window nix keeps, so nix prints twenty-five lines of
+/// `[1999/2000] CC` and not the one line that says what went wrong.
+///
+/// A selection is therefore a value with **no field a position could be
+/// written into**. There is no offset, no head count, no tail count and
+/// no limit; the only thing it holds is how severe a line has to be to
+/// be worth keeping. "The last 25 lines" has nothing to say itself with,
+/// which is the difference between a rule and a convention.
+///
+/// # What it keeps
+///
+/// Every line whose announcement is at least as severe as
+/// [`Self::keeps_from`], plus [`Self::CONTEXT`] lines either side of
+/// each one. The context is a radius around a *match*, not a position in
+/// the log: a match an operator cannot read is a match that was only
+/// located. The radius is a constant on this type rather than a
+/// parameter, for the reason every other threshold in this crate is -
+/// six call sites passing six radii is six behaviours.
+///
+/// # When nothing matches
+///
+/// The window is the whole output. The build has already failed and an
+/// operator cannot ask for a verbosity flag retroactively, so a log xi
+/// could not find a cause in is a log xi hands over rather than one it
+/// withholds. The alternative that keeps the volume down - fall back to
+/// the last N lines - is precisely the positional selection this type
+/// exists to make unrepresentable.
+///
+/// # What this does not claim
+///
+/// It is a claim about the operations this crate offers, not about what
+/// a caller did before calling one. No public operation here cuts a log
+/// by position, and [`Self::window`] counts the total off the lines it
+/// was handed rather than taking one alongside them; a caller that
+/// slices its own vector first and hands over the tail is beyond the
+/// reach of any type, and [`VerbatimOutput::whole`] is the honest
+/// spelling of "no selection was made" rather than a second way to cut
+/// one. Stating that limit is part of the requirement: a guarantee read
+/// wider than it is, is the kind that fails quietly.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct LogSelection {
+  keep: Outcome,
+}
+
+impl LogSelection {
+  /// How many lines either side of a match are kept, so that a match can
+  /// be read rather than merely located.
+  pub const CONTEXT: usize = 2;
+
+  /// Keep every line that announces a failure.
+  #[must_use]
+  pub const fn failures() -> Self {
+    Self {
+      keep: Outcome::Fail,
+    }
+  }
+
+  /// Keep every line that announces something at least as severe as
+  /// `keep`.
+  #[must_use]
+  pub const fn at_least(keep: Outcome) -> Self {
+    Self { keep }
+  }
+
+  /// The severity a line has to announce to be kept.
+  #[must_use]
+  pub const fn keeps_from(self) -> Outcome {
+    self.keep
+  }
+
+  /// What `line` announces about itself.
+  ///
+  /// The worst of every marker present, rather than the first one found,
+  /// so a line carrying both `warning:` and `error:` is an error whatever
+  /// order [`MARKERS`] happens to be written in. A line announcing
+  /// nothing is [`Outcome::Info`]: a neutral statement of fact, which is
+  /// what `[1961/2000] CC   src/module_1961.o` is.
+  #[must_use]
+  pub fn reading(line: &str) -> Outcome {
+    MARKERS
+      .iter()
+      .filter(|(marker, _)| line.contains(marker))
+      .map(|(_, outcome)| *outcome)
+      .min_by_key(|outcome| outcome.rank())
+      .unwrap_or(Outcome::Info)
+  }
+
+  /// Whether `line` is one this selection keeps.
+  #[must_use]
+  pub fn keeps(self, line: &str) -> bool {
+    Self::reading(line).rank() <= self.keep.rank()
+  }
+
+  /// The line numbers this selection matches in `lines`, one-based.
+  fn matches(self, lines: &[String]) -> Vec<usize> {
+    lines
+      .iter()
+      .enumerate()
+      .filter(|(_, text)| self.keeps(text))
+      .map(|(index, _)| index.saturating_add(1))
+      .collect()
+  }
+
+  /// The window this selection makes onto `lines`, everything it did not
+  /// keep counted rather than dropped.
+  ///
+  /// `lines` is the output as it arrived, whole. The total is the number
+  /// of lines handed over rather than a number taken alongside them, so
+  /// a window cannot claim lines it never received - and a window that
+  /// cannot claim them has nothing to go back to `nix log` for.
+  #[must_use]
+  pub fn window(
+    self,
+    producer: impl Into<String>,
+    lines: Vec<String>,
+  ) -> VerbatimOutput {
+    let matched = self.matches(&lines);
+    if matched.is_empty() {
+      return VerbatimOutput::whole(producer, lines);
+    }
+
+    let total = lines.len();
+    let kept = lines
+      .into_iter()
+      .enumerate()
+      .filter(|(index, _)| {
+        let number = index.saturating_add(1);
+        matched
+          .iter()
+          .any(|at| at.abs_diff(number) <= Self::CONTEXT)
+      })
+      .map(|(index, text)| numbered_line(index, text))
+      .collect();
+
+    VerbatimOutput::windowed(producer, total, kept)
+  }
 }
