@@ -49,7 +49,8 @@
 //!   failure-bodied view, with no field that could say otherwise.
 
 use crate::{
-  primitives::{Frame, Location, SourceLine},
+  location::Location,
+  primitives::{Frame, SourceLine},
   semantics::{
     Elision,
     ElisionReason,

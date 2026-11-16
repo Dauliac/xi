@@ -166,6 +166,54 @@
 //!   is how `mechanism: SystemManager` stops being reachable without
 //!   `github:NixOS/nixpkgs` going with it.
 //!
+//! - **A rewrite that drops the store path.** [`StoreRewrite::locate`] writes
+//!   the openable path and the store path into one value, and [`Location`]'s
+//!   fields are private with no setter. "Both, never one" is not a rule a
+//!   caller has to keep; it is the only shape the value has.
+//!
+//!   ```compile_fail
+//!   use xi_view::StoreRewrite;
+//!   let mut location = StoreRewrite::local_tree("/home/op/host")
+//!     .locate("/nix/store/aaa-source/flake.nix", 1, None);
+//!   // The field is private: what was rewritten cannot be taken back out.
+//!   location.store = None;
+//!   ```
+//!
+//! - **A fabricated store identity.** A span of argv and a file `xi` read from
+//!   the filesystem never passed through the store, and there is no field
+//!   through which one could be invented for them.
+//!
+//!   ```compile_fail
+//!   use xi_view::{Location, PathRef};
+//!   let mut location = Location::on_disk(".xi.toml", 3, None);
+//!   // There is nowhere to write a store path a file does not have.
+//!   location.store = Some(PathRef::store("/nix/store/aaa-source"));
+//!   ```
+//!
+//! - **A rewrite that never asked which flakeref form resolved.** The store
+//!   copy answers to a tree on this machine only for `git+file:` and `path:`; a
+//!   `github:` ref fetched somebody else's. There is no constructor that takes
+//!   a store path without being told which, because [`StoreRewrite`] *is* the
+//!   answer to that question.
+//!
+//!   ```compile_fail
+//!   use xi_view::Location;
+//!   // A store path cannot be placed without a form to place it against.
+//!   let _ = Location::in_store("/nix/store/aaa-source/flake.nix", 1, None);
+//!   ```
+//!
+//! - **A fabricated `file://` link.** [`Location::open_uri`] answers from an
+//!   absolute path the rewrite actually knew. A link built from the printed
+//!   `./` spelling resolves against the terminal emulator's working directory,
+//!   which opens the wrong file or nothing.
+//!
+//!   ```compile_fail
+//!   use xi_view::Location;
+//!   let mut location = Location::on_disk("flake.nix", 1, None);
+//!   // There is no field to write a guessed working directory into.
+//!   location.openable = Some("/guessed/cwd/flake.nix".to_owned());
+//!   ```
+//!
 //! # Rendering, with no terminal
 //!
 //! The reference renderer sits behind the default-on `plain` feature, so
@@ -221,6 +269,7 @@
 pub mod components;
 pub mod failure;
 pub mod json;
+pub mod location;
 pub mod primitives;
 pub mod renderers;
 pub mod semantics;
@@ -257,6 +306,7 @@ pub use failure::{
   VerbatimOutput,
 };
 pub use json::Json;
+pub use location::{Location, StoreRewrite};
 pub use primitives::{
   Bar,
   DeterminateBar,
@@ -264,7 +314,6 @@ pub use primitives::{
   IndeterminateBar,
   KeyVal,
   KeyValRow,
-  Location,
   SourceLine,
   Span,
   StatusList,

@@ -38,13 +38,13 @@ use xi_view::{
   Origin,
   OutputSegment,
   PathKind,
-  PathRef,
   Plain,
   Remedy,
   Renderer,
   Report,
   SourceLine,
   Span,
+  StoreRewrite,
   Timing,
   VerbatimOutput,
   View,
@@ -109,15 +109,14 @@ fn plain(view: &View) -> String {
 /// raised the throw.
 fn e07_site() -> Frame {
   Frame {
-    location: Location {
-      path:   PathRef::worktree("cases/eval/e07-throw.nix"),
-      line:   11,
-      column: Some(7),
-      store:  Some(PathRef::store(
-        "/nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/cases/eval/\
-         e07-throw.nix",
-      )),
-    },
+    // Through the rewrite rather than hand-built, so the openable path
+    // and the store path cannot be written down as disagreeing.
+    location: StoreRewrite::local_tree("/home/op/nix-error-dx").locate(
+      "/nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/cases/eval/\
+       e07-throw.nix",
+      11,
+      Some(7),
+    ),
     lines:    Listing::all(vec![SourceLine {
       number: 11,
       text:   "      throw \"unsupported URL scheme '${scheme}'\";".to_owned(),
@@ -135,12 +134,7 @@ fn e07_site() -> Frame {
 /// A frame in a file the operator owns.
 fn own_frame(path: &str, line: u32, text: &str) -> Frame {
   Frame {
-    location: Location {
-      path: PathRef::worktree(path),
-      line,
-      column: None,
-      store: None,
-    },
+    location: Location::on_disk(path, line, None),
     lines:    Listing::all(vec![SourceLine {
       number: line,
       text:   text.to_owned(),
@@ -152,19 +146,20 @@ fn own_frame(path: &str, line: u32, text: &str) -> Frame {
 
 /// A frame in somebody else's code: a flake input, or the store.
 fn foreign_frame(kind: PathKind, path: &str, line: u32) -> Frame {
-  Frame {
-    location: Location {
-      path: PathRef {
-        kind,
-        path: path.to_owned(),
-      },
-      line,
-      column: None,
-      store: None,
+  let location = match kind {
+    PathKind::Input { input } => Location::in_input(input, path, line, None),
+    // No local tree answers for somebody else's store copy, so it stays
+    // the store path and is not repeated beneath itself.
+    PathKind::Store => StoreRewrite::fetched().locate(path, line, None),
+    PathKind::Worktree | PathKind::Argv => {
+      panic!("{path} is the operator's own, not foreign")
     },
-    lines:    Listing::all(Vec::new()),
-    span:     None,
-    notes:    Vec::new(),
+  };
+  Frame {
+    location,
+    lines: Listing::all(Vec::new()),
+    span: None,
+    notes: Vec::new(),
   }
 }
 
@@ -335,12 +330,7 @@ fn a_frame_in_the_working_tree_is_not_foreign() {
   assert!(!own_frame("flake.nix", 1, "{ }").is_foreign());
   assert!(
     !Frame {
-      location: Location {
-        path:   PathRef::argv("xi buidl"),
-        line:   1,
-        column: None,
-        store:  None,
-      },
+      location: Location::in_argv("xi buidl", None),
       lines:    Listing::all(Vec::new()),
       span:     Some(Span {
         line:    1,
@@ -429,12 +419,7 @@ fn a_location_with_no_store_identity_is_not_given_one() {
   let failure =
     Failure::new(Layer::Cli, FailureKind::Rejected, "there is no `xi buidl`")
       .at(Frame {
-        location: Location {
-          path:   PathRef::argv("xi buidl"),
-          line:   1,
-          column: Some(4),
-          store:  None,
-        },
+        location: Location::in_argv("xi buidl", Some(4)),
         lines:    Listing::all(vec![SourceLine {
           number: 1,
           text:   "xi buidl".to_owned(),
@@ -442,7 +427,7 @@ fn a_location_with_no_store_identity_is_not_given_one() {
         span:     None,
         notes:    Vec::new(),
       });
-  assert!(failure.location().expect("a location").store.is_none());
+  assert!(failure.location().expect("a location").store().is_none());
   // And the derived location is the site's, not a second copy of it.
   assert_eq!(
     failure.location(),

@@ -512,10 +512,10 @@ fn write_tree_node(
 // -- Frame --------------------------------------------------------------
 
 fn show_location(location: &Location) -> String {
-  let base = show_path(&location.path);
-  location.column.map_or_else(
-    || format!("{base}:{}", location.line),
-    |column| format!("{base}:{}:{column}", location.line),
+  let base = show_path(location.path());
+  location.column().map_or_else(
+    || format!("{base}:{}", location.line()),
+    |column| format!("{base}:{}:{column}", location.line()),
   )
 }
 
@@ -530,20 +530,28 @@ fn write_frame(
   pen.indent(indent)?;
   pen.plain("--> ")?;
   let spelled = show_location(&frame.location);
-  match token_of_path(&frame.location.path) {
-    None => pen.plain(&spelled)?,
-    Some(token) => {
+  // A link needs both a token and a path that is actually openable. The
+  // URI comes from the location rather than from the printed spelling:
+  // the spelling is relative on purpose, and `file://` plus a relative
+  // path resolves against the terminal's own working directory, which
+  // opens the wrong file or nothing.
+  match (
+    token_of_path(frame.location.path()),
+    frame.location.open_uri(),
+  ) {
+    (Some(token), Some(uri)) => {
       // The tier fallback with bytes behind it: at Tier 3 the operator
       // can open the file from the diagnostic, and below it the same
       // text is printed plainly. A fallback makes a surface plainer,
       // never quieter.
-      let uri = format!("file://{}", frame.location.path.path);
       pen.linked(token, &uri, &spelled)?;
     },
+    (Some(token), None) => pen.inked(token, &spelled)?,
+    (None, _) => pen.plain(&spelled)?,
   }
   pen.newline()?;
 
-  if let Some(store) = &frame.location.store {
+  if let Some(store) = frame.location.store() {
     // Always printed when it exists, and deliberately recessed: it
     // survives a rebuild, which is why it is shown, and it cannot be
     // opened, which is why it never competes with the path above it.

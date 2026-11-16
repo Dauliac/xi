@@ -28,7 +28,6 @@ use xi_view::{
   Listing,
   Location,
   Outcome,
-  PathRef,
   Renderer,
   Report,
   RowState,
@@ -394,12 +393,7 @@ fn a_trees_siblings_start_in_one_column() {
 #[test]
 fn a_span_underlines_the_line_it_names() {
   let bytes = render(Report::new().with(Block::Frame(Frame {
-    location: Location {
-      path:   PathRef::worktree("flake.nix"),
-      line:   1,
-      column: None,
-      store:  None,
-    },
+    location: Location::on_disk("flake.nix", 1, None),
     lines:    Listing::all(vec![
       SourceLine {
         number: 1,
@@ -453,12 +447,7 @@ fn a_span_underlines_the_line_it_names() {
 fn a_caret_lands_in_a_display_column() {
   let source = "\u{65E5}\u{672C}\u{8A9E} = builtins.foo;";
   let bytes = render(Report::new().with(Block::Frame(Frame {
-    location: Location {
-      path:   PathRef::worktree("flake.nix"),
-      line:   1,
-      column: None,
-      store:  None,
-    },
+    location: Location::on_disk("flake.nix", 1, None),
     lines:    Listing::all(vec![SourceLine {
       number: 1,
       text:   source.to_owned(),
@@ -511,12 +500,7 @@ fn a_narrow_surface_draws_narrower_than_a_wide_one() {
               state for the whole activation";
   let frame = || {
     Report::new().with(Block::Frame(Frame {
-      location: Location {
-        path:   PathRef::worktree("flake.nix"),
-        line:   1,
-        column: None,
-        store:  None,
-      },
+      location: Location::on_disk("flake.nix", 1, None),
       lines:    Listing::all(vec![]),
       span:     None,
       notes:    vec![note.to_owned()],

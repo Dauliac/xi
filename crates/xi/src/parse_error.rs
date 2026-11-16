@@ -34,7 +34,6 @@ use xi_view::{
   Location,
   Note,
   Outcome,
-  PathRef,
   Remedy,
   Report,
   SourceLine,
@@ -226,14 +225,12 @@ pub fn view(err: &clap::Error, argv: &[String]) -> Option<View> {
   });
 
   let frame = Frame {
-    location: Location {
-      path:   PathRef::argv(line.clone()),
-      line:   1,
-      column: span
+    location: Location::in_argv(
+      line.clone(),
+      span
         .as_ref()
         .map(|s| u32::try_from(s.start).unwrap_or(0) + 1),
-      store:  None,
-    },
+    ),
     lines: Listing::all(vec![SourceLine {
       number: 1,
       text:   line,

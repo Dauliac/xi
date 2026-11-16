@@ -25,9 +25,7 @@ use xi_view::{
   Block,
   Frame,
   Listing,
-  Location,
   Outcome,
-  PathRef,
   Renderer,
   Report,
   RowState,
@@ -35,20 +33,20 @@ use xi_view::{
   Span,
   StatusList,
   StatusRow,
+  StoreRewrite,
   View,
   ViewName,
 };
 
 fn frame() -> Frame {
   Frame {
-    location: Location {
-      path:   PathRef::worktree("modules/base.nix"),
-      line:   12,
-      column: Some(5),
-      store:  Some(PathRef::store(
-        "/nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/modules/base.nix",
-      )),
-    },
+    // Through the rewrite, which is the only thing holding both the
+    // store path and the root it was copied from.
+    location: StoreRewrite::local_tree("/home/op/host").locate(
+      "/nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/modules/base.nix",
+      12,
+      Some(5),
+    ),
     lines:    Listing::all(vec![SourceLine {
       number: 12,
       text:   "  services.foo.enable = true;".to_owned(),
@@ -125,8 +123,16 @@ fn a_location_is_a_hyperlink_only_where_one_is_supported() {
 
   let linked = render(&tier_three, Block::Frame(frame()));
   assert!(
-    linked.contains("\u{1b}]8;;file://modules/base.nix"),
+    linked.contains("\u{1b}]8;;file:///home/op/host/modules/base.nix"),
     "Tier 3 links the location: {linked:?}"
+  );
+  // And it links the *absolute* path. The printed spelling is relative
+  // on purpose; a `file://` built from it resolves against whatever
+  // working directory the terminal emulator holds, which opens the
+  // wrong file or nothing at all.
+  assert!(
+    !linked.contains("\u{1b}]8;;file://modules/"),
+    "a link built from the printed spelling: {linked:?}"
   );
 
   // Tier 2 is a capable terminal that does not advertise OSC 8.

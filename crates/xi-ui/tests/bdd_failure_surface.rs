@@ -32,13 +32,12 @@ use xi_view::{
   Listing,
   Location,
   Origin,
-  PathKind,
-  PathRef,
   Plain,
   Remedy,
   Renderer,
   SourceLine,
   Span,
+  StoreRewrite,
   Timing,
   VerbatimOutput,
   View,
@@ -47,17 +46,7 @@ use xi_view::{
 /// A frame in a flake input: somebody else's code.
 fn foreign(path: &str, line: u32) -> Frame {
   Frame {
-    location: Location {
-      path: PathRef {
-        kind: PathKind::Input {
-          input: "nixpkgs".to_owned(),
-        },
-        path: path.to_owned(),
-      },
-      line,
-      column: None,
-      store: None,
-    },
+    location: Location::in_input("nixpkgs", path, line, None),
     lines:    Listing::all(Vec::new()),
     span:     None,
     notes:    Vec::new(),
@@ -72,14 +61,15 @@ fn fully_populated() -> Failure {
     "builder for b07-long-log failed with exit code 1",
   )
   .at(Frame {
-    location: Location {
-      path:   PathRef::worktree("cases/build/b07-long-log.nix"),
-      line:   11,
-      column: Some(7),
-      store:  Some(PathRef::store(
-        "/nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/b07.nix",
-      )),
-    },
+    // One store path in, one openable path out. The hand-built pair
+    // this replaces named two different files: `b07-long-log.nix` over
+    // a store copy of `b07.nix`.
+    location: StoreRewrite::local_tree("/home/op/nix-error-dx").locate(
+      "/nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/cases/build/\
+       b07-long-log.nix",
+      11,
+      Some(7),
+    ),
     lines:    Listing::all(vec![SourceLine {
       number: 11,
       text:   "  doCheck = true;".to_owned(),
@@ -95,12 +85,7 @@ fn fully_populated() -> Failure {
   .tracing(
     vec![
       Frame {
-        location: Location {
-          path:   PathRef::worktree("flake.nix"),
-          line:   4,
-          column: None,
-          store:  None,
-        },
+        location: Location::on_disk("flake.nix", 4, None),
         lines:    Listing::all(vec![SourceLine {
           number: 4,
           text:   "packages.b07 = import ./cases;".to_owned(),

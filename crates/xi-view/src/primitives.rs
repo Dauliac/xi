@@ -9,16 +9,18 @@
 
 use core::num::NonZeroU64;
 
-use crate::semantics::{
-  Elision,
-  Listing,
-  Outcome,
-  PathKind,
-  PathRef,
-  RowState,
-  Timing,
-  Unit,
-  Value,
+use crate::{
+  location::Location,
+  semantics::{
+    Elision,
+    Listing,
+    Outcome,
+    PathKind,
+    RowState,
+    Timing,
+    Unit,
+    Value,
+  },
 };
 
 /// A located diagnostic.
@@ -48,27 +50,10 @@ impl Frame {
   #[must_use]
   pub const fn is_foreign(&self) -> bool {
     matches!(
-      self.location.path.kind,
+      self.location.path().kind,
       PathKind::Input { .. } | PathKind::Store
     )
   }
-}
-
-/// A place in a file.
-///
-/// `store` is the store path the openable path was rewritten from. Both
-/// are always printed when both exist: the openable one so the operator
-/// can act, the store one so they can tell which copy was evaluated.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Location {
-  /// The path the operator can open.
-  pub path:   PathRef,
-  /// Line number, one-based.
-  pub line:   u32,
-  /// Column number, one-based, when known.
-  pub column: Option<u32>,
-  /// The store path this was rewritten from, when it was.
-  pub store:  Option<PathRef>,
 }
 
 /// One numbered line of source.

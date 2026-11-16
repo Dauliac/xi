@@ -247,6 +247,11 @@ pub fn show_timing(timing: Timing) -> String {
 #[must_use]
 pub fn show_path(path: &PathRef) -> String {
   match &path.kind {
+    // The `./` says "relative to where you are standing", which is a
+    // claim rather than decoration, so it is made only where it is true.
+    // An absolute path is already unambiguous and prefixing it would
+    // spell a path nobody can open.
+    PathKind::Worktree if path.path.starts_with('/') => path.path.clone(),
     PathKind::Worktree => format!("./{}", path.path.trim_start_matches("./")),
     PathKind::Input { input } => format!("{input}:{}", path.path),
     PathKind::Store | PathKind::Argv => path.path.clone(),

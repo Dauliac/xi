@@ -59,16 +59,8 @@ mod reference {
       UsageBlock,
     },
     failure::{Failure, OutputSegment, VerbatimOutput},
-    primitives::{
-      Bar,
-      Frame,
-      KeyVal,
-      Location,
-      StatusList,
-      Summary,
-      Tree,
-      TreeNode,
-    },
+    location::Location,
+    primitives::{Bar, Frame, KeyVal, StatusList, Summary, Tree, TreeNode},
     semantics::{
       Elision,
       Note,
@@ -301,6 +293,11 @@ mod reference {
 
   fn show_path(path: &PathRef) -> String {
     match &path.kind {
+      // The `./` says "relative to where you are standing", which is a
+      // claim rather than decoration, so it is made only where it is
+      // true. An absolute path is already unambiguous and prefixing it
+      // would spell a path nobody can open.
+      PathKind::Worktree if path.path.starts_with('/') => path.path.clone(),
       PathKind::Worktree => format!("./{}", path.path.trim_start_matches("./")),
       PathKind::Input { input } => format!("{input}:{}", path.path),
       PathKind::Store => path.path.clone(),
@@ -309,10 +306,10 @@ mod reference {
   }
 
   fn show_location(location: &Location) -> String {
-    let base = show_path(&location.path);
-    location.column.map_or_else(
-      || format!("{base}:{}", location.line),
-      |column| format!("{base}:{}:{column}", location.line),
+    let base = show_path(location.path());
+    location.column().map_or_else(
+      || format!("{base}:{}", location.line()),
+      |column| format!("{base}:{}:{column}", location.line()),
     )
   }
 
@@ -353,7 +350,7 @@ mod reference {
     indent: usize,
   ) -> fmt::Result {
     writeln!(out, "{:indent$}--> {}", "", show_location(&frame.location))?;
-    if let Some(store) = &frame.location.store {
+    if let Some(store) = frame.location.store() {
       writeln!(out, "{:indent$}::: {}", "", show_path(store))?;
     }
     for line in frame.lines.shown() {
