@@ -40,8 +40,23 @@ const FORMER_DEFINITION_SITE: &str = "xi-core";
 /// The same five names are already exempt by name in the inventory gate and
 /// the arch gate, where every crate beside the facade currently measures
 /// zero.
-const EXEMPT_CRATES: &[&str] =
-  &["xtask", "xi-view", "xi-ui", "xi-nixlog", "xi-tokens"];
+///
+/// `xi-timings` joined the list in task 7.1, and is the first entry that is
+/// neither the inventory gate nor part of the UI definition. It is a
+/// consumer, and its `tests/bdd_manifest_discipline.rs` carries the same
+/// banned list for the same reason the other four do: a crate that argues
+/// in writing against a dependency has to be allowed to spell its name. The
+/// exemption buys it nothing beyond that. The arch gate still reads its
+/// manifest, and its own `no_source_line_names_a_presentation_crate` still
+/// scans its `src/` against the strictly larger set.
+const EXEMPT_CRATES: &[&str] = &[
+  "xtask",
+  "xi-view",
+  "xi-ui",
+  "xi-nixlog",
+  "xi-tokens",
+  "xi-timings",
+];
 
 /// `indicatif`'s public surface. A source line naming any of these is a bar
 /// site. Kept in step with `INDICATIF_SYMBOLS` in

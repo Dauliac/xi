@@ -51,8 +51,21 @@ const DEFINITION_MODULE: &str = "src/prompt.rs";
 /// strictly larger banned set, and the inventory and arch gates already
 /// exempt the same five names, where every crate beside the facade
 /// measures zero.
-const EXEMPT_CRATES: &[&str] =
-  &["xtask", "xi-view", "xi-ui", "xi-nixlog", "xi-tokens"];
+///
+/// `xi-timings` joined the list in task 7.1, and is the first entry that
+/// is neither the inventory gate nor part of the UI definition. It is a
+/// consumer, and its `tests/bdd_manifest_discipline.rs` carries the same
+/// banned list for the same reason the other four do: a crate that argues
+/// in writing against a dependency has to be allowed to spell its name.
+/// The exemption is from this source scan and from nothing else.
+const EXEMPT_CRATES: &[&str] = &[
+  "xtask",
+  "xi-view",
+  "xi-ui",
+  "xi-nixlog",
+  "xi-tokens",
+  "xi-timings",
+];
 
 /// `inquire`'s public surface. A source line naming any of these is a
 /// prompt site. Kept in step with the lift: every one of them draws
