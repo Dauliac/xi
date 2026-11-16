@@ -1,4 +1,4 @@
-//! The commit protocol.
+//! The commit protocol, and the four safeguards around it.
 //!
 //! > "Each frame, inside one synchronised-update transaction, the
 //! > renderer erases the block upward line by line, writes the complete
@@ -39,50 +39,164 @@
 //! `Cadence` type the caller was trusted to consult first would be a
 //! rule a caller can simply not consult, which is the same shape as the
 //! layering rule this whole change exists because nothing enforced.
+//!
+//! # The four safeguards, and the order they are asked in
+//!
+//! Task 6.2's four are not independent checks that happen to share a
+//! function. They are asked in one order and the order is load-bearing.
+//!
+//! 1. **Retirement is permanent**, so it is asked first and it is the whole
+//!    answer. A retired region is append-only for the rest of the run; nothing
+//!    below this point runs again, which is what makes "it does not reappear
+//!    later in the same run" a property of the control flow rather than of a
+//!    flag every branch remembers to check.
+//! 2. **Partial-line grace** is asked before the repaint floor, because it is
+//!    not a repaint. A tail that outlives `partial.grace` has to retire the
+//!    region on the first commit that notices, and putting the floor first
+//!    would let a caller committing every 20ms observe the tail only every
+//!    100ms and retire late by up to one interval.
+//! 3. **The repaint floor**, which is the cheapest refusal and the one that
+//!    happens most, so everything above it is a check and everything below it
+//!    is work.
+//! 4. **Resize re-check**, which is where the work starts: compose, ask the
+//!    terminal again, and only keep a block composed at a size that was still
+//!    true after composing it.
+//! 5. **Height anchoring**, last, because it is arithmetic over what the
+//!    previous four decided: how many rows were drawn before, how many lines
+//!    are about to scroll, and how many rows the new block wants.
+//!
+//! Two of these could plausibly be written in the other order and both
+//! of those orders are wrong in a way only a test catches. The floor
+//! before the grace retires late, by up to one interval, on a caller
+//! that commits faster than the floor allows;
+//! `the_grace_is_asked_before_the_repaint_floor` pins that one. The
+//! grace before the retirement check calls `retire` on an
+//! already-retired region and overwrites the reason it retired for,
+//! which is the one piece of state here a caller is told about. The
+//! order is written down because neither mistake shows up in a frame.
+//!
+//! # Why the block is held at its old height
+//!
+//! > "Shrinking the block immediately lets it drift off the bottom of
+//! > the screen."
+//!
+//! The arithmetic, once, because the symptom is a block one row off the
+//! bottom and the cause is three terms. The cursor rests at the end of
+//! the block's last row, which is the bottom of the screen. The erase
+//! walks up `reserved - 1` rows and leaves the cursor at the top of the
+//! erased area, which is `reserved - 1` rows above the bottom. Writing
+//! `n` log lines moves down `n`, writing `h` block rows moves down
+//! `h - 1`. The cursor ends back at the bottom only when `n + h` equals
+//! `reserved`.
+//!
+//! So a block that shrinks from four rows to two, in a frame with no log
+//! output, finishes two rows above the bottom and stays there: the next
+//! erase starts from the new resting place and the whole region has
+//! moved up two rows for good. Holding the reservation means drawing
+//! `reserved - n` rows when the block wants fewer, the surplus being
+//! blank rows above it, so the block stays welded to the bottom and the
+//! freed rows are given up one per log line as the log consumes them.
+//! `tests/bdd_safeguards.rs` asserts `n + drawn >= reserved` over every
+//! frame rather than asserting the padding, because the inequality is
+//! the property and the padding is one way to get it.
 
 use core::{fmt, time::Duration};
 
 use xi_tokens::{Capabilities, Motion};
 
-use crate::{csi, pending::Pending, pinned::Pinned};
+use crate::{
+  csi,
+  pending::Pending,
+  pinned::Pinned,
+  retirement::Retirement,
+  terminal::{Composer, Terminal},
+};
+
+/// How many times a frame is composed before the attempt is abandoned.
+///
+/// > "The renderer MUST re-check the size and retry, up to three times."
+///
+/// Three, from the requirement. A fourth would not help: a terminal
+/// being resized by a hand on a window edge changes size for as long as
+/// the hand is moving, and the answer to that is to abandon this frame
+/// and let the next one try, not to spin. Abandoning costs nothing,
+/// because the queue is untouched and the floor is not advanced.
+const ATTEMPTS: u8 = 3;
 
 /// What a call to [`Region::commit`] did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[must_use = "a frame refused by the repaint floor still has to be recommitted \
-              later, and a caller that ignores this will not know to"]
+#[must_use = "a frame the region refused still has to be recommitted later, \
+              and a caller that ignores this will not know to"]
 pub enum Repaint {
   /// A frame was written and the queue drained.
   Written,
   /// Less than `frame.interval` had passed. Nothing was written and the
   /// queue is untouched.
   Floored,
+  /// The terminal's size changed under every one of [`ATTEMPTS`]
+  /// compositions. Nothing was written and the queue is untouched, so
+  /// the next commit starts from where this one gave up.
+  ///
+  /// Not a retirement: a window being dragged settles, and a region that
+  /// retired because somebody resized their terminal would be gone for
+  /// the rest of a build over a gesture that lasted a second.
+  Unsettled,
+  /// The region is retired. The queue was written as plain lines with no
+  /// block, no cursor movement and no escape byte of any kind.
+  ///
+  /// Returned by every commit from the retiring one onward, so a caller
+  /// cannot distinguish "retired just now" from "retired a minute ago"
+  /// by the return value, which is deliberate: there is nothing
+  /// different to do about them. [`Region::retirement`] says why, once.
+  Appended,
 }
 
 impl Repaint {
-  /// Whether bytes reached the stream.
+  /// Whether a frame was drawn.
+  ///
+  /// False for [`Appended`](Self::Appended), which writes log lines but
+  /// no block. "Bytes reached the stream" is a different question and
+  /// [`drained`](Self::drained) is the one that answers it.
   #[must_use]
   pub const fn wrote(self) -> bool {
     matches!(self, Self::Written)
+  }
+
+  /// Whether the pending queue was consumed.
+  ///
+  /// The one a caller needs: on `false` the lines are still queued and
+  /// will be written by a later commit, so there is nothing to do about
+  /// it; on `true` they are gone from the queue and in the stream.
+  #[must_use]
+  pub const fn drained(self) -> bool {
+    matches!(self, Self::Written | Self::Appended)
   }
 }
 
 /// A live region at the bottom of a terminal.
 ///
-/// Holds two facts and no more: how many rows it last drew, so it knows
-/// how many to erase, and when it last drew them, so it can refuse to do
-/// it again too soon.
+/// Holds how many rows it has reserved, so it knows how many to erase
+/// and how far the block may shrink; when it last drew them, so it can
+/// refuse to draw again too soon; which half-written line it is timing,
+/// if any; and whether it has retired, which is the one piece of state
+/// here that never changes back.
 ///
-/// Deliberately **not** `Clone`. Both facts are claims about a physical
-/// area of somebody's screen, and two copies of them drift the moment
-/// either is committed: the stale copy then erases the wrong number of
-/// rows, and the first symptom is a block that walks up the screen a row
-/// at a time. A second copy would also hold its own `last`, which is a
-/// repaint floor the producer can reset by cloning.
+/// Deliberately **not** `Clone`. Every one of those facts is a claim
+/// about a physical area of somebody's screen, and two copies of them
+/// drift the moment either is committed: the stale copy then erases the
+/// wrong number of rows, and the first symptom is a block that walks up
+/// the screen a row at a time. A second copy would also hold its own
+/// `last`, which is a repaint floor the producer can reset by cloning,
+/// and its own `retired`, which is a permanent retirement the producer
+/// can undo by cloning.
 #[derive(Debug)]
 pub struct Region {
   height:   u16,
   interval: Duration,
+  grace:    Duration,
   last:     Option<Duration>,
+  partial:  Option<(u64, Duration)>,
+  retired:  Option<Retirement>,
 }
 
 impl Region {
@@ -117,19 +231,46 @@ impl Region {
       Self {
         height:   0,
         interval: Motion::FRAME_INTERVAL.get(),
+        grace:    Motion::PARTIAL_GRACE.get(),
         last:     None,
+        partial:  None,
+        retired:  None,
       }
     })
   }
 
-  /// How many rows the block currently occupies, and therefore how many
-  /// the next commit erases.
+  /// How many rows the region has reserved, and therefore how many the
+  /// next commit erases.
+  ///
+  /// Not the same as the block's height once a lane has collapsed: the
+  /// reservation is held until log output consumes the freed rows. Zero
+  /// once the region has retired, because a retired region has erased
+  /// its block and owns no rows at all.
   #[must_use]
   pub const fn height(&self) -> u16 {
     self.height
   }
 
-  /// Write one frame, if the floor admits it.
+  /// Why this region retired, or `None` while it is still live.
+  ///
+  /// Once this is `Some` it stays `Some` and keeps the same value. There
+  /// is no method that clears it, which is the whole of "retirement is
+  /// permanent, not per frame": a block that flickers in and out is
+  /// worse than one that is absent, so the condition is not re-tested
+  /// on a later frame that might happen to pass it.
+  #[must_use]
+  pub const fn retirement(&self) -> Option<Retirement> {
+    self.retired
+  }
+
+  /// Whether this region has retired.
+  #[must_use]
+  pub const fn is_retired(&self) -> bool {
+    self.retired.is_some()
+  }
+
+  /// Write one frame, if the floor admits it and the terminal still
+  /// fits it.
   ///
   /// `at` is time elapsed since the region opened, supplied by the
   /// caller because nothing below the composition root reads a clock -
@@ -139,9 +280,16 @@ impl Region {
   /// not is treated as too soon, so a caller holding a clock that
   /// jumped backwards gets a skipped frame rather than a torn one.
   ///
-  /// On [`Repaint::Written`] the whole of `pending`'s completed queue
-  /// has been consumed and the half-written tail left where it was. On
-  /// [`Repaint::Floored`] nothing was written and nothing consumed.
+  /// `composer` is the terminal's size and the block drawn for it, for
+  /// the same reason in the other direction: nothing below the
+  /// composition root reads an `ioctl` either. It is asked for the size
+  /// twice per attempt, which is what makes the resize re-check
+  /// possible at all. See [`crate::terminal`].
+  ///
+  /// On [`Repaint::Written`] and [`Repaint::Appended`] the whole of
+  /// `pending`'s completed queue has been consumed and the half-written
+  /// tail left where it was. On [`Repaint::Floored`] and
+  /// [`Repaint::Unsettled`] nothing was written and nothing consumed.
   ///
   /// # Errors
   ///
@@ -154,35 +302,187 @@ impl Region {
     out: &mut dyn fmt::Write,
     at: Duration,
     pending: &mut Pending,
-    pinned: &Pinned,
+    composer: &dyn Composer,
   ) -> Result<Repaint, fmt::Error> {
+    // 1. Retirement is permanent. Nothing below this line runs again.
+    if self.is_retired() {
+      return append(out, pending);
+    }
+
+    // 2. The grace timer, before the floor, because retiring is not a repaint
+    //    and must not be rate-limited by one.
+    if let Some(expired) = self.overdue_partial(at, pending) {
+      return self.retire(out, pending, expired);
+    }
+
+    // 3. The repaint floor.
     if !self.admits(at) {
       return Ok(Repaint::Floored);
     }
 
+    // 4. Compose, and keep only a block composed at a size that was still the
+    //    size afterwards.
+    let Some((terminal, block)) = settled(composer) else {
+      return Ok(Repaint::Unsettled);
+    };
+
+    // 5. The rows the frame will occupy, which is the block's height only when
+    //    the region is holding no reservation. The fit is judged against this
+    //    and not against the block, because a terminal that lost rows while the
+    //    block was shrinking fits the block and does not fit the region. See
+    //    [`Terminal::admits`](crate::Terminal::admits).
+    let scrolled = u16::try_from(pending.queued().len()).unwrap_or(u16::MAX);
+    let occupies = self.occupancy(scrolled, block.height());
+
+    if let Err(why) = terminal.admits(&block, occupies) {
+      return self.retire(out, pending, why);
+    }
+
+    self.draw(out, at, pending, &block, occupies)
+  }
+
+  /// How many rows the next frame will occupy: the block's height, or
+  /// the reservation the log has not finished consuming, whichever is
+  /// larger.
+  ///
+  /// `scrolled` is counted in log lines and not in screen rows, and the
+  /// two differ when a line is wider than the terminal and wraps. The
+  /// error is one-directional and it is the safe direction: a wrapped
+  /// line scrolls more rows than it was counted for, so the frame
+  /// overshoots the bottom, and a terminal clamps an overshoot by
+  /// scrolling - the cursor still comes to rest on the bottom row,
+  /// which is the invariant. Undercounting the other way is what strands
+  /// the block, and this cannot undercount. The cost is that a very wide
+  /// log line gives back one freed row rather than the three it could
+  /// have, which the next line collects.
+  const fn occupancy(&self, scrolled: u16, body: u16) -> u16 {
+    let held = self.height.saturating_sub(scrolled);
+    if held > body { held } else { body }
+  }
+
+  /// Clear the block, record why, and append from here on.
+  ///
+  /// The erase is inside the same synchronised-update bracket a frame
+  /// would have used, because it is the same hazard: a half-erased block
+  /// with the cursor hidden is what an operator is left looking at if
+  /// the transaction is not closed. The cursor is shown again before the
+  /// bracket ends, so the one thing a retirement must not do - leave a
+  /// terminal without a cursor - cannot happen on this path either.
+  ///
+  /// # The one case where the erase is longer than the screen
+  ///
+  /// `self.height` was admitted against the terminal as it was measured
+  /// at the *last* frame. A window dragged shorter between that frame
+  /// and this one leaves a reservation taller than the screen, and the
+  /// upward erase then walks past row zero, where `CSI A` clamps: the
+  /// surplus erases repeat on the top row. The cost is bounded by the
+  /// number of rows the window lost and it is cosmetic - a row of
+  /// scrollback whose contents a reflow had already made unpredictable.
+  /// The alternative, not erasing, leaves a stale block on the screen
+  /// for the rest of the run, which is the outcome retirement exists to
+  /// avoid. Not conditioned on the terminal because the grace path
+  /// retires without having measured one, and a safeguard that behaves
+  /// differently depending on which of four reasons fired is a
+  /// safeguard with four behaviours.
+  fn retire(
+    &mut self,
+    out: &mut dyn fmt::Write,
+    pending: &mut Pending,
+    why: Retirement,
+  ) -> Result<Repaint, fmt::Error> {
+    self.retired = Some(why);
+    if self.height > 0 {
+      out.write_str(csi::SYNC_BEGIN)?;
+      out.write_str(csi::HIDE_CURSOR)?;
+      csi::erase_upward(out, self.height)?;
+      out.write_str(csi::SHOW_CURSOR)?;
+      out.write_str(csi::SYNC_END)?;
+      self.height = 0;
+    }
+    append(out, pending)
+  }
+
+  /// One frame: erase what is there, scroll the log past, redraw the
+  /// block at the bottom of the rows the region has reserved.
+  fn draw(
+    &mut self,
+    out: &mut dyn fmt::Write,
+    at: Duration,
+    pending: &mut Pending,
+    block: &Pinned,
+    occupies: u16,
+  ) -> Result<Repaint, fmt::Error> {
+    let lines = pending.take();
+    // The freed rows the log has not consumed yet, as blank rows above
+    // the block. See this module's documentation for the arithmetic.
+    let padding = occupies.saturating_sub(block.height());
+
     out.write_str(csi::SYNC_BEGIN)?;
     out.write_str(csi::HIDE_CURSOR)?;
     csi::erase_upward(out, self.height)?;
-    for line in pending.take() {
+    for line in lines {
       out.write_str(line.as_str())?;
     }
-    for (index, row) in pinned.rows().iter().enumerate() {
-      if index > 0 {
+    // `drawn` rows separated by `drawn - 1` terminators, the first
+    // `padding` of them empty. No trailing terminator: that is the
+    // cursor invariant this whole module rests on.
+    let mut written = 0_u16;
+    for _ in 0..padding {
+      if written > 0 {
         out.write_str("\n")?;
       }
+      written = written.saturating_add(1);
+    }
+    for row in block.rows() {
+      if written > 0 {
+        out.write_str("\n")?;
+      }
+      written = written.saturating_add(1);
       out.write_str(row)?;
     }
     out.write_str(csi::SHOW_CURSOR)?;
     out.write_str(csi::SYNC_END)?;
 
-    // The block's new height, taken as drawn. Holding a shrunken
-    // block's old height until log output has consumed the freed rows -
-    // "the block does not drift" - is task 6.2's, and anticipating it
-    // here with a `max` would have been a guess at which of the two
-    // heights the erase should then use.
-    self.height = pinned.height();
+    debug_assert_eq!(written, occupies, "the frame drew rows it did not claim");
+    self.height = occupies;
     self.last = Some(at);
     Ok(Repaint::Written)
+  }
+
+  /// The grace this tail has outlived, if it has.
+  ///
+  /// Observes rather than measures: the region is told the time once per
+  /// commit, so "when the tail started" is "when this region first saw
+  /// it", which lags the producer by at most one commit. Stated rather
+  /// than hidden, because the alternative is a clock inside
+  /// [`Pending`](crate::Pending) and the reason that type has none is
+  /// the reason nothing below the composition root has one.
+  fn overdue_partial(
+    &mut self,
+    at: Duration,
+    pending: &Pending,
+  ) -> Option<Retirement> {
+    if !pending.is_partial() {
+      self.partial = None;
+      return None;
+    }
+    let starts = pending.partial_starts();
+    match self.partial {
+      // The same half-written line this region has been timing.
+      Some((seen, since)) if seen == starts => {
+        let elapsed = at.checked_sub(since)?;
+        (elapsed >= self.grace)
+          .then_some(Retirement::PartialLine { grace: elapsed })
+      },
+      // A tail this region has not seen before, including the case
+      // where the one it was timing completed and another began between
+      // two commits. Its grace starts now; a tail is never overdue on
+      // the first commit that notices it.
+      _ => {
+        self.partial = Some((starts, at));
+        None
+      },
+    }
   }
 
   /// Whether `frame.interval` has passed since the last frame.
@@ -197,4 +497,51 @@ impl Region {
         .is_some_and(|since| since >= self.interval)
     })
   }
+}
+
+/// Compose until the terminal holds still, or give up after
+/// [`ATTEMPTS`].
+///
+/// The size is read, the block composed, and the size read again. A
+/// block is only usable if the second reading matches the first: a frame
+/// composed at 120 columns and written to an 80-column terminal wraps
+/// every row, and the wrapped rows occupy more screen rows than the
+/// region reserved, which walks the block up the screen exactly as a row
+/// containing a newline would.
+///
+/// A free function and not a method because it touches no region state.
+/// That is worth a line: it means a resize re-check cannot leave the
+/// region half-updated when it gives up, which is why
+/// [`Repaint::Unsettled`] can promise the queue is untouched.
+fn settled(composer: &dyn Composer) -> Option<(Terminal, Pinned)> {
+  for _ in 0..ATTEMPTS {
+    let before = composer.terminal();
+    let block = composer.compose(before);
+    if composer.terminal() == before {
+      return Some((before, block));
+    }
+  }
+  None
+}
+
+/// Write the queued lines as themselves and nothing else.
+///
+/// The whole of append-only: no synchronised-update bracket, no cursor
+/// movement, no erase. A retired region is indistinguishable from a
+/// program that never had one, which is the point - the operator is
+/// not shown a block flickering back for the one frame that fit.
+///
+/// The repaint floor does not apply here and is not consulted. It
+/// exists to stop a fast producer driving a *redraw*, and there is no
+/// redraw left to drive; flooring an append would hold the producer's
+/// own output back by up to `frame.interval` for nothing, which is the
+/// one thing a fallback must not do.
+fn append(
+  out: &mut dyn fmt::Write,
+  pending: &mut Pending,
+) -> Result<Repaint, fmt::Error> {
+  for line in pending.take() {
+    out.write_str(line.as_str())?;
+  }
+  Ok(Repaint::Appended)
 }

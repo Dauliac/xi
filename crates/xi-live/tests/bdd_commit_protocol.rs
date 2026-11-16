@@ -25,8 +25,8 @@
 
 use core::{fmt, time::Duration};
 
-use xi_live::{Pending, Pinned, Region, Repaint};
-use xi_tokens::{Capabilities, Environment, Redraw, Tier};
+use xi_live::{Composer, Pending, Pinned, Region, Repaint, Terminal};
+use xi_tokens::{Capabilities, Environment, Measure, Redraw, Tier};
 use xi_view::{Renderer, View, ViewName};
 
 // ---------------------------------------------------------------------------
@@ -78,6 +78,40 @@ fn block(drawn: &'static str) -> Pinned {
   Pinned::rendered(&Fixed(drawn), &any_view())
 }
 
+/// A composer whose terminal never changes and whose block is decided
+/// in advance.
+///
+/// `xi-live` ships no such type and says why in `src/terminal.rs`: an
+/// adapter that reports one unchanging size makes the resize re-check
+/// unable to fire, which is the safeguard failing silently on a terminal
+/// that really did resize. A test is the one caller for which the claim
+/// is true, in the same way `Fixed` above is a `Renderer` that really
+/// does draw the same thing every time. The resize scenarios in
+/// `bdd_safeguards.rs` use a composer that moves.
+struct Steady {
+  terminal: Terminal,
+  block:    Pinned,
+}
+
+impl Composer for Steady {
+  fn terminal(&self) -> Terminal {
+    self.terminal
+  }
+
+  fn compose(&self, _terminal: Terminal) -> Pinned {
+    self.block.clone()
+  }
+}
+
+/// Roomy enough that nothing in this file retires: every block here is
+/// a handful of short rows.
+fn wide(block: &Pinned) -> Steady {
+  Steady {
+    terminal: Terminal::of(Measure::FALLBACK, 24),
+    block:    block.clone(),
+  }
+}
+
 /// A region on a terminal that redraws. `expect` rather than a fallible
 /// return: if the cascade stops granting a region to kitty, every test
 /// in this file is meaningless and should say so loudly.
@@ -95,7 +129,7 @@ fn commit(
 ) -> (Repaint, String) {
   let mut out = String::new();
   let painted = region
-    .commit(&mut out, at, pending, pinned)
+    .commit(&mut out, at, pending, &wide(pinned))
     .expect("a String accepts writes");
   (painted, out)
 }
@@ -506,7 +540,11 @@ fn the_erase_matches_the_rows_the_last_frame_drew() {
   // frame looks correct while it happens.
   let mut region = region();
   let mut pending = Pending::new();
-  for (second, (drawn, rows)) in [("a", 1_u16), ("a\nb\nc\nd", 4), ("a\nb", 2)]
+  // The third block is two rows after a four-row one, with no log
+  // output to consume the two it freed, so the reservation stays at
+  // four. That is height anchoring, and `bdd_safeguards.rs` owns the
+  // argument; here it only has to be the number the erase then uses.
+  for (second, (drawn, rows)) in [("a", 1_u16), ("a\nb\nc\nd", 4), ("a\nb", 4)]
     .iter()
     .enumerate()
   {

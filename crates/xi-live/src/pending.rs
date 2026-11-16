@@ -27,8 +27,25 @@
 //! The tail is **kept**, not dropped: [`Pending::partial`] hands it back
 //! so the grace timer that retires it can be built on top without this
 //! type growing a clock. Deciding what to do about a tail that outlives
-//! `partial.grace` is task 6.2's, and a timer here would have had to
-//! guess the answer.
+//! `partial.grace` belongs to
+//! [`Region::commit`](crate::Region::commit), which is the only thing
+//! here that is told the time.
+//!
+//! # Why a counter, and not the tail's text
+//!
+//! The grace timer has to tell "the same half-written line, still
+//! half-written" from "that one finished and another began", and it
+//! only gets to look once per frame. The text cannot answer: a tail
+//! grows as the producer writes more of it, so `"half a li"` becoming
+//! `"half a line"` is the first case, while `"half a li"` becoming
+//! `"other"` is the second and both are just a different string. Two
+//! frames apart, a tail that completed and a fresh one that started can
+//! also leave the text unchanged outright.
+//!
+//! So [`Pending::partial_starts`] counts tails rather than describing
+//! one. A counter that only ever goes up is the smallest thing that
+//! makes "is this the tail I was timing?" answerable, and getting it
+//! wrong retires a healthy region a quarter of a second early.
 //!
 //! # The limit of "byte-exact", stated here rather than discovered
 //!
@@ -63,8 +80,9 @@ impl LogLine {
 /// Fed as often as the producer writes, drained once per frame.
 #[derive(Debug, Clone, Default)]
 pub struct Pending {
-  ready: Vec<LogLine>,
-  tail:  String,
+  ready:  Vec<LogLine>,
+  tail:   String,
+  starts: u64,
 }
 
 impl Pending {
@@ -72,8 +90,9 @@ impl Pending {
   #[must_use]
   pub const fn new() -> Self {
     Self {
-      ready: Vec::new(),
-      tail:  String::new(),
+      ready:  Vec::new(),
+      tail:   String::new(),
+      starts: 0,
     }
   }
 
@@ -91,6 +110,12 @@ impl Pending {
         line.push_str(part);
         self.ready.push(LogLine(line));
       } else {
+        if self.tail.is_empty() {
+          // A tail begins. `split_inclusive` never yields an empty
+          // segment, so reaching this arm with an empty tail is exactly
+          // the empty-to-occupied transition and nothing else.
+          self.starts = self.starts.saturating_add(1);
+        }
         self.tail.push_str(part);
       }
     }
@@ -125,5 +150,33 @@ impl Pending {
   #[must_use]
   pub const fn is_partial(&self) -> bool {
     !self.tail.is_empty()
+  }
+
+  /// How many unterminated tails have begun over this producer's life.
+  ///
+  /// Rises by one each time the tail goes from empty to occupied, and
+  /// never falls. Two observations of a non-empty tail belong to the
+  /// same half-written line if and only if this number is the same at
+  /// both, which is the question the grace timer in
+  /// [`Region::commit`](crate::Region::commit) asks and the one
+  /// [`partial`](Self::partial) cannot answer. See this module's
+  /// documentation for why the text does not serve.
+  ///
+  /// The limit, stated rather than discovered: this number identifies a
+  /// tail *within one `Pending`*. A caller that swaps in a different
+  /// `Pending` under a live region has swapped producers, and the
+  /// region's timer is then comparing two counters that were never the
+  /// same sequence. Nothing here can detect that, and nothing should
+  /// try: a region and the producer it is drawing for are one pairing
+  /// for the length of a run.
+  ///
+  /// Saturating at `u64::MAX`, which a producer reaches after writing
+  /// eighteen quintillion unterminated lines and which would then stop
+  /// the grace timer from ever restarting. Wrapping would instead stop
+  /// it from firing once, and a wrong answer that stays wrong is easier
+  /// to find than one that comes back.
+  #[must_use]
+  pub const fn partial_starts(&self) -> u64 {
+    self.starts
   }
 }

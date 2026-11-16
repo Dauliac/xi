@@ -25,7 +25,7 @@
 //! | --------- | ----------------------- | ------- |
 //! | `indicatif` | the whole of this crate | it owns the frame, the template, the glyphs and the colours. The design makes a fabricated progress fill unrepresentable and inks a bar from a component token; a crate whose `ProgressStyle` takes a template string gives both back. |
 //! | `crossterm` | the seven sequences in `src/csi.rs` | it brings an event loop, raw mode and an alternate screen with it, and the sequences are seven `&str` constants. The dependency would be carried for twelve lines of `write_str`. |
-//! | `terminal_size` | the re-check task 6.2 needs | the width belongs in the capability cascade with the tier, the colour and the redraw axis, not read a second time here. Reading it here would be the second answer this change exists to abolish. |
+//! | `terminal_size` | the `ioctl` behind the re-check task 6.2 needs | the size is a fact about the host, like the clock, and this crate reads neither. `Region::commit` is handed a `Composer` that answers for the terminal, exactly as it is handed the elapsed time; reading the host here would be the composition root smuggled a layer down. Task 6.1 wrote this row saying the width belonged in the capability cascade instead, and that half is now known to be wrong - a cascade value is detected once and the whole of the resize requirement is a size that changes between two statements of one frame. `src/terminal.rs` carries the argument. The dependency is still refused, which is what this row is for. |
 //!
 //! `xi-view` reached zero dependencies, `xi-tokens` one and `xi-ui` two.
 //! Every edge added here is an edge the workspace architecture gate must

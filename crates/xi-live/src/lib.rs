@@ -82,9 +82,23 @@
 //! ```
 //! use core::time::Duration;
 //!
-//! use xi_live::{Pending, Pinned, Region, Repaint};
-//! use xi_tokens::{Capabilities, Environment};
+//! use xi_live::{Composer, Pending, Pinned, Region, Repaint, Terminal};
+//! use xi_tokens::{Capabilities, Environment, Measure};
 //! use xi_view::{Block, KeyVal, Plain, Report, Value, View, ViewName};
+//!
+//! // The composition root's half: it reads the size and draws the block.
+//! // There is no such type in `xi-live` on purpose - see [`terminal`].
+//! struct Root(View);
+//!
+//! impl Composer for Root {
+//!   fn terminal(&self) -> Terminal {
+//!     Terminal::of(Measure::FALLBACK, 24)
+//!   }
+//!
+//!   fn compose(&self, _terminal: Terminal) -> Pinned {
+//!     Pinned::rendered(&Plain::new(), &self.0)
+//!   }
+//! }
 //!
 //! // A terminal that can synchronise an update, so a region may exist.
 //! let caps = Capabilities::detect(&Environment::tty("xterm-kitty"));
@@ -94,7 +108,7 @@
 //! let mut pending = Pending::new();
 //! pending.feed("building derivation\nhalf a li");
 //!
-//! let view = View::report(
+//! let root = Root(View::report(
 //!   ViewName::StatusReport,
 //!   Report::new().with(Block::KeyVal(KeyVal::new().with(
 //!     "built",
@@ -103,31 +117,48 @@
 //!       unit: "derivations".to_owned(),
 //!     },
 //!   ))),
-//! );
-//! let block = Pinned::rendered(&Plain::new(), &view);
+//! ));
 //!
 //! let mut out = String::new();
 //! let painted = region
-//!   .commit(&mut out, Duration::ZERO, &mut pending, &block)
+//!   .commit(&mut out, Duration::ZERO, &mut pending, &root)
 //!   .expect("a String accepts writes");
 //!
 //! assert_eq!(painted, Repaint::Written);
 //! assert!(out.contains("building derivation\n"));
-//! // The half-written line stayed behind, where task 6.2's grace timer
-//! // can find it.
+//! // The half-written line stayed behind, where the grace timer can
+//! // find it.
 //! assert!(!out.contains("half a li"));
 //! assert_eq!(pending.partial(), "half a li");
 //!
-//! // Immediately afterwards the floor refuses, and refusing costs the
-//! // caller nothing: the queue is still there to be written later.
-//! pending.feed("more\n");
+//! // The producer finishes that line, writes another, and starts a
+//! // third. Immediately afterwards the floor refuses, and refusing
+//! // costs the caller nothing: the queue is still there to be written
+//! // later.
+//! pending.feed("ne\nmore\nstill wr");
 //! let mut again = String::new();
 //! let second = region
-//!   .commit(&mut again, Duration::from_millis(1), &mut pending, &block)
+//!   .commit(&mut again, Duration::from_millis(1), &mut pending, &root)
 //!   .expect("a String accepts writes");
 //! assert_eq!(second, Repaint::Floored);
 //! assert!(again.is_empty());
-//! assert_eq!(pending.queued().len(), 1);
+//! assert_eq!(pending.queued().len(), 2);
+//!
+//! // A quarter of a second on, that third line is still half a line, so
+//! // the region clears and is append-only for the rest of the run.
+//! let mut retiring = String::new();
+//! let third = region
+//!   .commit(
+//!     &mut retiring,
+//!     Duration::from_millis(400),
+//!     &mut pending,
+//!     &root,
+//!   )
+//!   .expect("a String accepts writes");
+//! assert_eq!(third, Repaint::Appended);
+//! assert!(region.is_retired());
+//! assert!(retiring.contains("half a line\nmore\n"));
+//! assert_eq!(pending.partial(), "still wr");
 //! ```
 //!
 //! # The protocol is not nameable in pieces
@@ -165,17 +196,69 @@
 //! let _ = xi_live::Pending::new();
 //! ```
 //!
+//! # A frame cannot be committed without the means to re-check it
+//!
+//! [`Region::commit`] takes a [`Composer`] and not a [`Pinned`]. A
+//! caller holding a block it composed itself has composed it at a size
+//! the region cannot ask about again, so "re-check the size and retry"
+//! would have nothing to re-check; the type refuses the call rather than
+//! the region silently skipping the safeguard.
+//!
+//! ```compile_fail
+//! use core::time::Duration;
+//!
+//! use xi_live::{Pending, Pinned, Region};
+//! use xi_tokens::{Capabilities, Environment};
+//! use xi_view::{Plain, Report, View, ViewName};
+//!
+//! let caps = Capabilities::detect(&Environment::tty("xterm-kitty"));
+//! let mut region = Region::new(caps).unwrap();
+//! let view = View::report(ViewName::StatusReport, Report::new());
+//! let block = Pinned::rendered(&Plain::new(), &view);
+//! let mut out = String::new();
+//! // A `&Pinned` is not a `&dyn Composer`, and there is no impl that
+//! // makes one.
+//! let _ = region.commit(&mut out, Duration::ZERO, &mut Pending::new(), &block);
+//! ```
+//!
+//! Its control, identical but for the one argument, which must compile
+//! and must commit: a `compile_fail` whose control is not also exercised
+//! passes against a typo in the `use` list above it.
+//!
+//! ```
+//! use core::time::Duration;
+//!
+//! use xi_live::{Composer, Pending, Pinned, Region, Repaint, Terminal};
+//! use xi_tokens::{Capabilities, Environment, Measure};
+//! use xi_view::{Plain, Report, View, ViewName};
+//!
+//! struct Root;
+//!
+//! impl Composer for Root {
+//!   fn terminal(&self) -> Terminal {
+//!     Terminal::of(Measure::FALLBACK, 24)
+//!   }
+//!
+//!   fn compose(&self, _terminal: Terminal) -> Pinned {
+//!     let view = View::report(ViewName::StatusReport, Report::new());
+//!     Pinned::rendered(&Plain::new(), &view)
+//!   }
+//! }
+//!
+//! let caps = Capabilities::detect(&Environment::tty("xterm-kitty"));
+//! let mut region = Region::new(caps).unwrap();
+//! let mut out = String::new();
+//! let painted = region
+//!   .commit(&mut out, Duration::ZERO, &mut Pending::new(), &Root)
+//!   .unwrap();
+//! assert_eq!(painted, Repaint::Written);
+//! ```
+//!
 //! # What this crate asked for and did not get
 //!
 //! Recorded rather than worked around silently, for the reason `xi-ui`
 //! records its own: a workaround nobody wrote down becomes the design.
 //!
-//! * **No terminal size anywhere in the ladder.**
-//!   [`Capabilities`](xi_tokens::Capabilities) answers for the tier, the colour
-//!   and the redraw axis and for no width at all. So this crate cannot re-check
-//!   a frame against the terminal size, which is half of task 6.2, and cannot
-//!   decide that a block is too large to draw, which is the other half. Both
-//!   wait on a width reaching the cascade.
 //! * **`str`, not bytes.** Every renderer below the facade writes into a
 //!   [`core::fmt::Write`], so producer output arrives already decoded.
 //!   Passthrough is byte-exact over a decoded line - control codes and carriage
@@ -189,12 +272,25 @@
 //!   h` is therefore indistinguishable from one that honours it, and the design
 //!   answer is that the markers carry no content, so the difference is flicker
 //!   and nothing else.
+//! * **No width in the capability cascade, and that turned out to be right.**
+//!   Task 6.1 recorded the terminal size as owed by
+//!   [`Capabilities`](xi_tokens::Capabilities) and therefore as a thing this
+//!   crate was waiting for. It is not owed and the wait was mistaken: a cascade
+//!   value is detected once from an [`Environment`](xi_tokens::Environment),
+//!   and a size that is read once cannot be re-checked, which is the entire
+//!   content of the resize requirement. The size arrives through [`Composer`]
+//!   instead, on the same terms as the clock. [`terminal`] carries the
+//!   argument.
 
 mod csi;
 pub mod pending;
 pub mod pinned;
 pub mod region;
+pub mod retirement;
+pub mod terminal;
 
 pub use pending::{LogLine, Pending};
 pub use pinned::Pinned;
 pub use region::{Region, Repaint};
+pub use retirement::Retirement;
+pub use terminal::{Composer, Terminal};
