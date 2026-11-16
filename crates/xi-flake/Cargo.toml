@@ -25,6 +25,7 @@ tracing.workspace       = true
 walkdir.workspace       = true
 which.workspace         = true
 xi-core.workspace       = true
+xi-view.workspace       = true
 
 [dev-dependencies]
 tempfile.workspace = true

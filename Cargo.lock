@@ -3833,6 +3833,7 @@ dependencies = [
  "walkdir",
  "which",
  "xi-core",
+ "xi-view",
 ]
 
 [[package]]

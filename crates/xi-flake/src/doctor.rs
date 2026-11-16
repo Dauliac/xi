@@ -12,6 +12,7 @@ use xi_core::{
   glyph,
   sink::{Sink, Stream},
 };
+use xi_view::{Plain, Renderer as _};
 
 use crate::{
   args::DoctorArgs,
@@ -62,35 +63,14 @@ pub struct CheckResult {
 }
 
 impl CheckResult {
-  /// Write this check's verdict to `sink`.
-  ///
-  /// Monochrome since task 14.2: the green/yellow/red ink duplicated the
-  /// `ok` / `warn` / `FAIL` word that is still there, and the word is
-  /// what survives a pipe. The separator between the verdict and its
-  /// message is `glyph::ASIDE`, out of the one table, rather than a
-  /// character typed three times here.
-  fn print(&self, sink: &Sink) {
-    let (verdict, msg) = match &self.status {
-      CheckStatus::Ok(msg) => ("ok", msg),
-      CheckStatus::Warn(msg) => ("warn", msg),
-      CheckStatus::Fail(msg) => ("FAIL", msg),
-    };
-
-    sink.line(
-      Stream::Out,
-      format_args!(
-        "    {} {verdict} {} {msg} [{}]",
-        self.name,
-        glyph::ASIDE,
-        self.code,
-      ),
-    );
-  }
-
+  /// Whether this check warned.
+  #[must_use]
   pub const fn is_warn(&self) -> bool {
     matches!(self.status, CheckStatus::Warn(_))
   }
 
+  /// Whether this check failed.
+  #[must_use]
   pub const fn is_fail(&self) -> bool {
     matches!(self.status, CheckStatus::Fail(_))
   }
@@ -424,9 +404,13 @@ fn check_input_freshness(
     Some(CheckResult {
       code:   "input-freshness",
       name:   "Input freshness",
+      // The remedy is NOT in this sentence. It was, and that is why
+      // `xi doctor` printed "Run `xi update` to refresh" seven times on
+      // the xi flake: a message is per instance, and seven inputs are
+      // seven instances. `doctor_view::remedy_for` attaches it to the
+      // check, where one fold prints it once. See SC-ODS-017.
       status: CheckStatus::Warn(format!(
-        "input '{}' is {} days old (threshold: {}). Run `xi update` to \
-         refresh.",
+        "input '{}' is {} days old (threshold: {})",
         input.name, age_days, max_age_days
       )),
     })
@@ -1131,6 +1115,16 @@ fn check_nonstandard_output_keys(
 // ---------------------------------------------------------------------------
 
 /// Run all flake health checks and return results.
+///
+/// # Errors
+///
+/// Returns an error when the flake has no `flake.lock`, or when
+/// `nix flake metadata` / `nix flake show` cannot be evaluated.
+///
+/// # Panics
+///
+/// Panics if a check thread panics, which is a bug in that check
+/// rather than a condition a caller can handle.
 pub fn run_health_checks(
   flake_dir: &Path,
   flake_ref: &str,
@@ -1473,34 +1467,27 @@ impl DoctorArgs {
 
     let config = crate::project_config::load_project_config(Some(flake_dir));
 
-    sink.blank(Stream::Out);
-    sink.line(Stream::Out, format_args!("  Flake health ({flake_ref})"));
-    sink.blank(Stream::Out);
-
     let results = run_health_checks(flake_dir, flake_ref, &config.doctor)?;
+    let view = crate::doctor_view::view(flake_ref, &results);
 
-    for result in &results {
-      result.print(sink);
+    for line in Plain::bare().render_to_string(&view).lines() {
+      sink.line(Stream::Out, line);
     }
 
-    let warnings = results.iter().filter(|r| r.is_warn()).count();
-    let failures = results.iter().filter(|r| r.is_fail()).count();
-
-    sink.blank(Stream::Out);
-
-    if failures > 0 {
-      sink.line(
-        Stream::Out,
-        format_args!("  {failures} issue(s), {warnings} warning(s)"),
+    // The exit code comes from the view, not from a second count. The
+    // tally the operator reads and the status the shell reads are now
+    // the same fold, so they cannot disagree.
+    //
+    // The count is still named here: the tally on stdout states it, but
+    // a caller that reads only stderr would otherwise lose it, and the
+    // replaced code said `1 health check(s) failed`.
+    if view.is_failure() {
+      let failures = results.iter().filter(|r| r.is_fail()).count();
+      bail!(
+        "{failures} health check{} failed",
+        if failures == 1 { "" } else { "s" }
       );
-      bail!("{failures} health check(s) failed");
-    } else if warnings > 0 {
-      sink.line(Stream::Out, format_args!("  {warnings} warning(s)"));
-    } else {
-      sink.line(Stream::Out, "  All checks passed");
     }
-
-    sink.blank(Stream::Out);
     Ok(())
   }
 }

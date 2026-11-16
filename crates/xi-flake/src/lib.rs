@@ -1,6 +1,7 @@
 pub mod args;
 pub mod ci;
-pub(crate) mod doctor;
+pub mod doctor;
+pub mod doctor_view;
 pub mod flake_lib;
 pub(crate) mod locate;
 pub(crate) mod project_config;
