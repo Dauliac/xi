@@ -1,0 +1,7 @@
+xi 4.5.0 (unknown)
+scope: user (per-user)
+system deployment: system-manager
+  ▲ home-manager-juliendauliac.service embeds this scope's activation; a standalone `xi home switch` here runs independently of it
+sync mode: manual (gitops daemon not running; push or direct switch)
+
+● [sources] not configured for this scope (`xi deploy --scope user --adopt <remote-url>` to adopt one)

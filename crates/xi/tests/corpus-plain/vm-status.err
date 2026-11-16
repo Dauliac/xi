@@ -1,0 +1,4 @@
+warning: Git tree '/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research' is dirty
+Using saved setting for 'accept-flake-config = true' from ~/.local/share/nix/trusted-settings.json.
+error: flake 'git+file:///home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research' does not provide attribute 'packages.x86_64-linux.xi-vm-manifest', 'legacyPackages.x86_64-linux.xi-vm-manifest' or 'xi-vm-manifest'
+Error: nix build .#xi-vm-manifest failed

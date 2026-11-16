@@ -1,0 +1,17 @@
+subject: flake /home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research
+  flake id:   b2a8fbd3bbd7fd0d
+  trust:      trusted (ok)
+  session:    active (sync) (ok)
+  daemon:     ready (ok)
+  uptime:     9850 seconds
+  consumers:  11 attached shells
+  target:     default
+  packages:   43 packages
+  cache push: 0 paths
+  last eval:  66h ago
+  eval time:  2.1s
+  drv path:   /nix/store/lksp72zaxg7djf1pd2a8sidn1bv5mfm0-nix-shell-env
+  env file:   /home/juliendauliac/.local/state/xi/develop/b2a8fbd3bbd7fd0d/env-default.current.sh
+  eval cache: 086136b0a6f1cf53e046c53b537ca198 (lock mode)
+  watched:    7 files (flake.nix + flake.lock)
+  queue:      0 pending pushes
