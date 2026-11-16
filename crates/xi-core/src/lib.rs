@@ -50,6 +50,7 @@ pub mod sources;
 pub mod style;
 pub mod suggest;
 pub mod update;
+pub mod usage_view;
 pub mod util;
 
 #[cfg(test)] pub(crate) mod test_utils;

@@ -11,6 +11,7 @@ pub mod cache;
 pub mod clean;
 pub mod config;
 pub mod deploy;
+pub mod help;
 pub mod interface;
 pub mod logging;
 pub mod proxy;
@@ -162,6 +163,25 @@ pub fn main() -> Result<()> {
         && !has_known_subcommand_token() =>
     {
       xi_core::cli_help::print_styled(&crate::interface::grouped_help(), &sink);
+      std::process::exit(0)
+    },
+    // A subcommand's own `--help` / `-h`. clap already rendered its
+    // flat 326-line version into `err`; task 2.5 replaces it with the
+    // `help.usage` view, which leads with what the command is for, puts
+    // worked examples above the flags, and - for `-h` - states how many
+    // flag groups it held back rather than dropping them silently.
+    // Falls through to clap when the path resolves to nothing this
+    // owns.
+    Err(err)
+      if err.kind() == clap::error::ErrorKind::DisplayHelp
+        && let Some(rendered) = crate::help::render(
+          &std::env::args().skip(1).collect::<Vec<_>>(),
+        ) =>
+    {
+      for line in rendered.lines() {
+        sink.line(xi_core::sink::Stream::Out, line);
+      }
+      let _ = &err;
       std::process::exit(0)
     },
     // A required subcommand was missing, at ANY depth (`xi cache`, `xi

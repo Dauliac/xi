@@ -1,0 +1,253 @@
+//! `--help` as a `help.usage`.
+//!
+//! The sixth consumer port. It reads a [`clap::Command`] and returns a
+//! [`UsageBlock`]; clap stays the definition of the CLI, and stops being
+//! the definition of how the CLI *looks*.
+//!
+//! # Why the short about, not the long one
+//!
+//! `render_long_help` prints `long_about`, which for a `#[derive(Parser)]`
+//! command is the whole doc comment. `xi deploy --help` therefore opened
+//! with two paragraphs, the second of which reads:
+//!
+//! ```text
+//! `deploy-legacy` and `push` (xi-fxgx.5.2's other two deprecated verbs)
+//! are removed from the CLI entirely (xi-fxgx.5.4, past the deprecation
+//! window); ...
+//! ```
+//!
+//! Those are bead IDs. They are notes to whoever maintains the enum, and
+//! "internal spellings MUST NOT reach the screen" covers them exactly:
+//! an operator reading `--help` cannot act on `xi-fxgx.5.4`. [`about`]
+//! takes the short `about` - the doc comment's first paragraph, which is
+//! the sentence written for a reader - and leaves the rest to `rustdoc`,
+//! where it was always aimed.
+//!
+//! # Why the groups are clap's own headings
+//!
+//! `help_heading` is already how this CLI groups its flags ("Where",
+//! "How", "What"), and clap already knows which heading each argument
+//! carries. Re-deriving the grouping here would be a second answer to a
+//! question that already has one. The label is stored unbracketed and
+//! without its colon: the colon is punctuation the renderer adds at
+//! Tier 0, not part of the name.
+
+use core::fmt::Write as _;
+
+use xi_view::{
+  Elision,
+  ElisionReason,
+  Example,
+  FlagEntry,
+  FlagGroup,
+  UsageBlock,
+};
+
+/// The flag that reveals the groups a short help withholds.
+///
+/// Named here rather than at the call site because the elision states
+/// it: an inventory that hides something has to name the flag that
+/// shows it, and the name and the behaviour have to come from one
+/// place.
+pub const REVEAL_FLAG: &str = "--help";
+
+/// How many flag groups a short help shows before the rest become a
+/// stated count.
+///
+/// On the module rather than in [`usage_of`]'s signature, for the same
+/// reason `HealthCheck::FOLD_LIMIT` is on the component: every command's
+/// help has to collapse at the same point, or `xi deploy -h` and
+/// `xi build -h` become two behaviours.
+pub const GROUP_LIMIT: usize = 3;
+
+/// The groups a short help shows, and the count it withholds.
+///
+/// `-h` shows the first [`GROUP_LIMIT`] groups and states how many it
+/// held back; `--help` shows everything. The *count* is never silently
+/// dropped, which is the rule this shares with every other collapsing
+/// surface in the design.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Depth {
+  /// `-h`: the first few groups, with the rest counted.
+  Short,
+  /// `--help`: every group.
+  Full,
+}
+
+/// The one-line synopsis, as clap renders it.
+///
+/// clap prefixes its own `Usage: ` label, and the renderer adds the
+/// `usage: ` one. Keeping both produced `usage: Usage: xi deploy ...`.
+/// The label belongs to whichever layer draws it, so the model carries
+/// the synopsis alone.
+fn synopsis(cmd: &mut clap::Command) -> String {
+  let rendered = cmd.render_usage().to_string();
+  let rendered = rendered.trim();
+  rendered
+    .strip_prefix("Usage:")
+    .unwrap_or(rendered)
+    .trim()
+    .to_owned()
+}
+
+/// The sentence the command is for.
+///
+/// The short `about`, never `long_about`. See the module docs.
+fn about(cmd: &clap::Command) -> String {
+  cmd
+    .get_about()
+    .map(ToString::to_string)
+    .unwrap_or_default()
+    .trim()
+    .to_owned()
+}
+
+/// The label the subcommand list carries.
+///
+/// `Commands`, matching what clap called it, because that is the word
+/// operators have been reading. The group leads the block: for the
+/// twenty-six paths that do nothing but dispatch, the subcommand list
+/// *is* the help, and the flags are a footnote.
+pub const COMMANDS_LABEL: &str = "Commands";
+
+/// `cmd`'s subcommands, as a group.
+///
+/// Empty for a leaf command, which then simply has no such group.
+///
+/// This exists because the first cut of this module carried only flags,
+/// and `xi os --help` lost its `build` / `status` / `sources` listing
+/// entirely - a group command whose whole job is dispatching, rendered
+/// as though it had nothing to dispatch to. `UsageBlock`'s stated
+/// earning property is that "it groups commands and flags"; half of
+/// that is not the component.
+fn commands(cmd: &clap::Command) -> Option<FlagGroup> {
+  let entries: Vec<FlagEntry> = cmd
+    .get_subcommands()
+    .filter(|sub| !sub.is_hide_set())
+    .map(|sub| {
+      FlagEntry {
+        spelling: sub.get_name().to_owned(),
+        what:     sub
+          .get_about()
+          .map(ToString::to_string)
+          .unwrap_or_default()
+          .trim()
+          .to_owned(),
+      }
+    })
+    .collect();
+
+  (!entries.is_empty()).then(|| {
+    FlagGroup {
+      label: COMMANDS_LABEL.to_owned(),
+      flags: xi_view::Listing::all(entries),
+    }
+  })
+}
+
+/// Every flag of `cmd`, grouped by its clap `help_heading`.
+///
+/// Order is clap's own declaration order, and the ungrouped arguments
+/// keep clap's own default heading rather than being invented a new one.
+fn groups(cmd: &clap::Command) -> Vec<FlagGroup> {
+  let mut out: Vec<FlagGroup> = Vec::new();
+  let mut entries: Vec<(String, Vec<FlagEntry>)> = Vec::new();
+
+  for arg in cmd.get_arguments() {
+    if arg.is_hide_set() {
+      continue;
+    }
+    let heading = arg
+      .get_help_heading()
+      .unwrap_or("Options")
+      .trim_end_matches(':')
+      .to_owned();
+    let entry = FlagEntry {
+      spelling: spelling(arg),
+      what:     arg
+        .get_help()
+        .map(ToString::to_string)
+        .unwrap_or_default()
+        .trim()
+        .to_owned(),
+    };
+    match entries.iter_mut().find(|(label, _)| *label == heading) {
+      Some((_, flags)) => flags.push(entry),
+      None => entries.push((heading, vec![entry])),
+    }
+  }
+
+  for (label, flags) in entries {
+    out.push(FlagGroup {
+      label,
+      flags: xi_view::Listing::all(flags),
+    });
+  }
+  out
+}
+
+/// One argument's spelling, including its value placeholder.
+///
+/// Assembled from clap's own short, long and value names rather than
+/// from the rendered help text, so it cannot drift from what the parser
+/// accepts.
+fn spelling(arg: &clap::Arg) -> String {
+  let mut parts: Vec<String> = Vec::new();
+  if let Some(short) = arg.get_short() {
+    parts.push(format!("-{short}"));
+  }
+  if let Some(long) = arg.get_long() {
+    parts.push(format!("--{long}"));
+  }
+  if parts.is_empty() {
+    parts.push(arg.get_id().as_str().to_owned());
+  }
+  let mut spelling = parts.join(", ");
+  if arg.get_num_args().is_some_and(|n| n.takes_values())
+    && let Some(name) = arg.get_value_names().and_then(<[_]>::first)
+  {
+    // `write!` rather than `push_str(&format!(..))`: one allocation.
+    let _ = write!(spelling, " <{name}>");
+  }
+  spelling
+}
+
+/// Build the `help.usage` block for `cmd`.
+///
+/// `examples` are the caller's, because clap has nowhere to put a worked
+/// example and inventing one from the flag list would be fabrication.
+/// They are rendered above the flags, which is the order a reader needs
+/// them in: what the command is for, then what to type, then the knobs.
+#[must_use]
+pub fn usage_of(
+  cmd: &mut clap::Command,
+  examples: Vec<Example>,
+  depth: Depth,
+) -> UsageBlock {
+  let synopsis = synopsis(cmd);
+  let about = about(cmd);
+  // Commands first: a dispatching command's subcommand list is the
+  // answer, and being first also keeps it out of the short help's
+  // elision.
+  let mut groups: Vec<FlagGroup> =
+    commands(cmd).into_iter().chain(groups(cmd)).collect();
+
+  let hidden = match depth {
+    Depth::Full => None,
+    Depth::Short => {
+      let withheld = groups.len().saturating_sub(GROUP_LIMIT);
+      groups.truncate(GROUP_LIMIT);
+      Elision::of(withheld, ElisionReason::HiddenBehindFlag {
+        flag: REVEAL_FLAG.to_owned(),
+      })
+    },
+  };
+
+  UsageBlock {
+    synopsis,
+    about,
+    examples,
+    groups,
+    hidden,
+  }
+}

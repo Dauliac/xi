@@ -29,6 +29,7 @@ walkdir.workspace               = true
 xi-agent.workspace              = true
 xi-auth.workspace               = true
 xi-core.workspace               = true
+xi-view.workspace       = true
 xi-darwin.workspace             = true
 xi-deploy.workspace             = true
 xi-develop.workspace            = true

@@ -3669,6 +3669,7 @@ dependencies = [
  "xi-nixos",
  "xi-repl",
  "xi-search",
+ "xi-view",
  "xi-vm",
 ]
 
