@@ -220,9 +220,10 @@ fn seed(
 ///
 /// The limit, stated: the prelude is found by the last `ERASE_LINE`,
 /// which is sound because no producer line in this file contains one.
-/// A real producer's output can, and `bdd_commit_protocol.rs` is where
-/// passthrough is asserted; this helper is for frames whose log lines
-/// are known.
+/// A real producer's output can - `ESC[K` is in every one of the six
+/// captures in `tests/corpus/` - and `bdd_passthrough.rs` is where such
+/// output is fed through; this helper is for frames whose log lines are
+/// known.
 fn rows_drawn(out: &str, lines: usize) -> u16 {
   let body = out
     .strip_prefix(SYNC_BEGIN)

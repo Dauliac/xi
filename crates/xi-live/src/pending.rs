@@ -55,7 +55,21 @@
 //! before it reaches [`Pending::feed`], and the passthrough claim is
 //! "every byte of a decoded line, including its control codes and its
 //! carriage return, survives unexamined" rather than "every byte the
-//! producer wrote". Task 6.3 owns that claim and the corpus behind it.
+//! producer wrote".
+//!
+//! The difference is visible rather than theoretical, which is why the
+//! corpus carries it: the C1 CSI introducer is one byte, `0x9B`, on the
+//! wire and two bytes of UTF-8 by the time it arrives here. The decode
+//! above this crate has already changed the stream; this crate's promise
+//! is that it changes it no further. `tests/bdd_passthrough.rs` asserts
+//! it in `the_byte_claim_is_about_a_decoded_line`.
+//!
+//! [`feed`](Pending::feed) is therefore the whole of the entry point, it
+//! takes a `&str`, and there is no byte-shaped sibling beside it. That
+//! is not an omission: a `feed_bytes` would have to decide what to do
+//! about an invalid sequence, and every answer to that question -
+//! replace, drop, defer - is a reinterpretation of another program's
+//! output made one layer too low to be seen.
 
 /// One line that is known to be whole.
 ///

@@ -263,8 +263,8 @@
 //!   [`core::fmt::Write`], so producer output arrives already decoded.
 //!   Passthrough is byte-exact over a decoded line - control codes and carriage
 //!   returns included, because nothing here looks at them - and not over a
-//!   stream of invalid UTF-8. Task 6.3 owns the distinction and the corpus
-//!   behind it.
+//!   stream of invalid UTF-8. See "What passing through costs" below for what
+//!   that distinction turned out to be worth.
 //! * **The region cannot tell what the terminal did with a marker.** The
 //!   synchronised-output capability is a list of terminal names, stated in
 //!   `xi-tokens` as a list and not a probe because probing means blocking on a
@@ -281,6 +281,33 @@
 //!   content of the resize requirement. The size arrives through [`Composer`]
 //!   instead, on the same terms as the clock. [`terminal`] carries the
 //!   argument.
+//!
+//! # What passing through costs
+//!
+//! > "Producer bytes pass through unchanged, because xi never reinterprets
+//! > another program's control codes."
+//!
+//! That is a guarantee with two consequences, and both are asserted in
+//! `tests/bdd_passthrough.rs` rather than left to be met in the field.
+//!
+//! * **A line's screen height is unknowable.** [`Region::commit`] counts a
+//!   queued line as one row. A line that wraps occupies more, which a terminal
+//!   clamps harmlessly; a line carrying `CSI A`, `CSI H` or `ESC M` occupies
+//!   fewer, and the block ends up above the bottom of the screen and stays
+//!   there. Detecting it means scanning the producer's bytes to classify them,
+//!   which is the thing the requirement forbids in as many words, so this is a
+//!   cost and not a defect. [`region`] carries the arithmetic.
+//! * **Terminal state the producer leaves open is inherited.** A line ending
+//!   with SGR still set bleeds its ink into the block drawn after it. Nothing
+//!   here resets it, for the same reason: emitting `CSI 0 m` would be this
+//!   crate taking a position on what the producer's bytes meant. Measured
+//!   rather than assumed - across all six real captures in `tests/corpus`, nix
+//!   closes every sequence it opens, and not one line ends with SGR open.
+//!
+//! The honest summary is that this crate guarantees it does not touch the
+//! bytes, and guarantees nothing about what a terminal does with them. Those
+//! are different promises and only the first one is keepable by a renderer
+//! that never reads its input.
 
 mod csi;
 pub mod pending;

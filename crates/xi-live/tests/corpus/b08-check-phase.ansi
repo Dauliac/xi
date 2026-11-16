@@ -1,0 +1,24 @@
+[0m[Kcopying "/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake" to the store[0m[Kevaluating derivation 'path:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake#b08-check-phase'[0m[Kquerying [1mb08-check-phase-0.1.0[0m on https://cache.nixos.org[0m[K[[32;1m0[0m/1 built, [32;1m0.0[0m KiB DL] [0m[K[[34;1m1[0m/[32;1m0[0m/1 built, [32;1m0.0[0m KiB DL] building [1mb08-check-phase-0.1.0[0m[0m[K[[34;1m1[0m/[32;1m0[0m/1 built, [32;1m0.0[0m KiB DL] building [1mb08-check-phase-0.1.0[0m (configurePhase): Running phase: configurePhase[0m[K[K[31;1merror:[0m [0mbuilder for '[35;1m/nix/store/csk2wwy3q7bxiw4iqnpaz3xz6jfz1r6s-b08-check-phase-0.1.0.drv[0m' failed with exit code 1;
+       last 19 log lines:
+       > Running phase: patchPhase
+       > Running phase: updateAutotoolsGnuConfigScriptsPhase
+       > Running phase: configurePhase
+       > no configure script, doing nothing
+       > Running phase: buildPhase
+       > compiling 42 modules
+       > Running phase: checkPhase
+       > running 3 tests
+       > test config::parses_minimal ............ ok
+       > test config::rejects_bad_port .......... FAILED
+       > test config::roundtrips ................ ok
+       >
+       > failures:
+       >     config::rejects_bad_port
+       >       assertion failed: port <= 65535
+       >       left:  99999
+       >       right: 65535
+       >
+       > test result: FAILED. 2 passed; 1 failed
+       For full logs, run:
+               [1mnix log /nix/store/csk2wwy3q7bxiw4iqnpaz3xz6jfz1r6s-b08-check-phase-0.1.0.drv[0m[0m
+[0 built ([31;1m1 failed[0m), [32;1m0.0[0m KiB DL][0m[K[K

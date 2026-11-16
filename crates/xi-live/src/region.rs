@@ -346,15 +346,34 @@ impl Region {
   /// larger.
   ///
   /// `scrolled` is counted in log lines and not in screen rows, and the
-  /// two differ when a line is wider than the terminal and wraps. The
-  /// error is one-directional and it is the safe direction: a wrapped
-  /// line scrolls more rows than it was counted for, so the frame
-  /// overshoots the bottom, and a terminal clamps an overshoot by
-  /// scrolling - the cursor still comes to rest on the bottom row,
-  /// which is the invariant. Undercounting the other way is what strands
-  /// the block, and this cannot undercount. The cost is that a very wide
+  /// two differ whenever a line's bytes do something other than advance
+  /// the cursor one row.
+  ///
+  /// **Wrapping overcounts, and that is the safe direction.** A line
+  /// wider than the terminal scrolls more rows than it was counted for,
+  /// so the frame overshoots the bottom, and a terminal clamps an
+  /// overshoot by scrolling - the cursor still comes to rest on the
+  /// bottom row, which is the invariant. The cost is that a very wide
   /// log line gives back one freed row rather than the three it could
   /// have, which the next line collects.
+  ///
+  /// **Vertical cursor motion undercounts, and that is the unsafe
+  /// direction.** Task 6.1 wrote that this "cannot undercount", and that
+  /// is wrong: a line carrying `CSI A`, `CSI H` or `ESC M` occupies
+  /// fewer rows than one, the frame finishes above the bottom, and the
+  /// next erase starts from the new resting place - the block has moved
+  /// up for good. Nix does not emit any of them, which is why it went
+  /// unnoticed; ninja, cmake and docker all do.
+  ///
+  /// It is not detected, and the reason is the requirement rather than
+  /// the difficulty. "Producer bytes pass through unchanged, because xi
+  /// never reinterprets another program's control codes" forbids reading
+  /// them in order to classify them, and no requirement authorises a
+  /// fifth [`Retirement`]. So the undercount is the stated cost of the
+  /// passthrough guarantee rather than a defect to patch here.
+  /// `tests/bdd_passthrough.rs` pins both halves in
+  /// `a_line_that_moves_the_cursor_up_is_passed_through_and_miscounted`,
+  /// so the cost is a recorded property and not a surprise.
   const fn occupancy(&self, scrolled: u16, body: u16) -> u16 {
     let held = self.height.saturating_sub(scrolled);
     if held > body { held } else { body }
