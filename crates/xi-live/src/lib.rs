@@ -61,10 +61,20 @@
 //!   screen rows while claiming one cannot be built. That defect is invisible
 //!   per frame and walks the block up the screen over a minute of building,
 //!   which is the hardest kind to find from the symptom.
-//! * **A region on a pipe.** [`Region::new`] returns `None` under
+//! * **A region on a pipe.** [`Unopened::new`] returns `None` under
 //!   [`Redraw::AppendOnly`](xi_tokens::Redraw). There is no constructor that
 //!   skips the cascade, so the CI case cannot be reached by forgetting a branch
 //!   - it is reached by the type not existing.
+//! * **A frame drawn before the plan is known.** [`Unopened`] has no `commit`,
+//!   and [`Unopened::open`] is the only way to obtain a [`Region`]. "Do not
+//!   open early" is not a rule a caller follows, it is a method that is not
+//!   there; and because `open` takes the block the plan draws, the height the
+//!   region holds for the run is read off that drawing rather than asserted
+//!   beside it. [`opening`] carries the argument.
+//! * **A frame committed after the run ended.** [`Region::close`] consumes the
+//!   region. A commit afterwards would erase rows the region has already given
+//!   back to the terminal - on the failure path, the frozen crash frame itself
+//!   - so that call is a borrow error rather than a sentence in a doc comment.
 //! * **An escape sequence at a call site.** `csi` is a private module and
 //!   nothing in it is re-exported. A caller cannot hide the cursor without the
 //!   protocol that shows it again, which is the failure mode that leaves an
@@ -82,7 +92,7 @@
 //! ```
 //! use core::time::Duration;
 //!
-//! use xi_live::{Composer, Pending, Pinned, Region, Repaint, Terminal};
+//! use xi_live::{Composer, Pending, Pinned, Repaint, Terminal, Unopened};
 //! use xi_tokens::{Capabilities, Environment, Measure};
 //! use xi_view::{Block, KeyVal, Plain, Report, Value, View, ViewName};
 //!
@@ -100,14 +110,6 @@
 //!   }
 //! }
 //!
-//! // A terminal that can synchronise an update, so a region may exist.
-//! let caps = Capabilities::detect(&Environment::tty("xterm-kitty"));
-//! let mut region = Region::new(caps).expect("a tty at Tier 2 redraws");
-//!
-//! // The producer wrote one whole line and started a second.
-//! let mut pending = Pending::new();
-//! pending.feed("building derivation\nhalf a li");
-//!
 //! let root = Root(View::report(
 //!   ViewName::StatusReport,
 //!   Report::new().with(Block::KeyVal(KeyVal::new().with(
@@ -118,6 +120,20 @@
 //!     },
 //!   ))),
 //! ));
+//!
+//! // A terminal that can synchronise an update, so a region may exist.
+//! // It opens on the block the resolved plan draws, and holds that many
+//! // rows for the rest of the run.
+//! let caps = Capabilities::detect(&Environment::tty("xterm-kitty"));
+//! let plan = root.compose(root.terminal());
+//! let mut region = Unopened::new(caps)
+//!   .expect("a tty at Tier 2 redraws")
+//!   .open(&plan);
+//! assert_eq!(region.reserved(), plan.height());
+//!
+//! // The producer wrote one whole line and started a second.
+//! let mut pending = Pending::new();
+//! pending.feed("building derivation\nhalf a li");
 //!
 //! let mut out = String::new();
 //! let painted = region
@@ -207,14 +223,14 @@
 //! ```compile_fail
 //! use core::time::Duration;
 //!
-//! use xi_live::{Pending, Pinned, Region};
+//! use xi_live::{Pending, Pinned, Unopened};
 //! use xi_tokens::{Capabilities, Environment};
 //! use xi_view::{Plain, Report, View, ViewName};
 //!
 //! let caps = Capabilities::detect(&Environment::tty("xterm-kitty"));
-//! let mut region = Region::new(caps).unwrap();
 //! let view = View::report(ViewName::StatusReport, Report::new());
 //! let block = Pinned::rendered(&Plain::new(), &view);
+//! let mut region = Unopened::new(caps).unwrap().open(&block);
 //! let mut out = String::new();
 //! // A `&Pinned` is not a `&dyn Composer`, and there is no impl that
 //! // makes one.
@@ -228,7 +244,7 @@
 //! ```
 //! use core::time::Duration;
 //!
-//! use xi_live::{Composer, Pending, Pinned, Region, Repaint, Terminal};
+//! use xi_live::{Composer, Pending, Pinned, Repaint, Terminal, Unopened};
 //! use xi_tokens::{Capabilities, Environment, Measure};
 //! use xi_view::{Plain, Report, View, ViewName};
 //!
@@ -246,12 +262,164 @@
 //! }
 //!
 //! let caps = Capabilities::detect(&Environment::tty("xterm-kitty"));
-//! let mut region = Region::new(caps).unwrap();
+//! let plan = Root.compose(Root.terminal());
+//! let mut region = Unopened::new(caps).unwrap().open(&plan);
 //! let mut out = String::new();
 //! let painted = region
 //!   .commit(&mut out, Duration::ZERO, &mut Pending::new(), &Root)
 //!   .unwrap();
 //! assert_eq!(painted, Repaint::Written);
+//! ```
+//!
+//! # A region cannot draw before its plan or after its run
+//!
+//! > "The region MUST NOT open before the plan is known ... and on
+//! > failure MUST freeze its last frame into scrollback rather than
+//! > erasing it."
+//!
+//! Both halves are the same move twice. [`Unopened`] has no `commit`,
+//! so the first frame cannot be drawn before the caller has a plan to
+//! open on:
+//!
+//! ```compile_fail
+//! use core::time::Duration;
+//!
+//! use xi_live::{Composer, Pending, Pinned, Terminal, Unopened};
+//! use xi_tokens::{Capabilities, Environment, Measure};
+//! use xi_view::{Plain, Report, View, ViewName};
+//!
+//! struct Root;
+//!
+//! impl Composer for Root {
+//!   fn terminal(&self) -> Terminal {
+//!     Terminal::of(Measure::FALLBACK, 24)
+//!   }
+//!
+//!   fn compose(&self, _terminal: Terminal) -> Pinned {
+//!     Pinned::rendered(&Plain::new(), &View::report(
+//!       ViewName::StatusReport,
+//!       Report::new(),
+//!     ))
+//!   }
+//! }
+//!
+//! let caps = Capabilities::detect(&Environment::tty("xterm-kitty"));
+//! let waiting = Unopened::new(caps).unwrap();
+//! let mut out = String::new();
+//! // `Unopened` has no `commit`. The plan is not known yet, so there is
+//! // nothing to draw and no method that pretends otherwise.
+//! let _ = waiting.commit(&mut out, Duration::ZERO, &mut Pending::new(), &Root);
+//! ```
+//!
+//! Its control, identical but for the one call, which must compile and
+//! must draw a frame. The probe above fails to compile for exactly one
+//! reason and this is how that is known: everything else about the two
+//! blocks is the same text.
+//!
+//! ```
+//! use core::time::Duration;
+//!
+//! use xi_live::{Composer, Pending, Pinned, Repaint, Terminal, Unopened};
+//! use xi_tokens::{Capabilities, Environment, Measure};
+//! use xi_view::{Plain, Report, View, ViewName};
+//!
+//! struct Root;
+//!
+//! impl Composer for Root {
+//!   fn terminal(&self) -> Terminal {
+//!     Terminal::of(Measure::FALLBACK, 24)
+//!   }
+//!
+//!   fn compose(&self, _terminal: Terminal) -> Pinned {
+//!     Pinned::rendered(
+//!       &Plain::new(),
+//!       &View::report(ViewName::StatusReport, Report::new()),
+//!     )
+//!   }
+//! }
+//!
+//! let caps = Capabilities::detect(&Environment::tty("xterm-kitty"));
+//! let waiting = Unopened::new(caps).unwrap();
+//! let mut region = waiting.open(&Root.compose(Root.terminal()));
+//! let mut out = String::new();
+//! let painted = region
+//!   .commit(&mut out, Duration::ZERO, &mut Pending::new(), &Root)
+//!   .unwrap();
+//! assert_eq!(painted, Repaint::Written);
+//! ```
+//!
+//! And [`Region::close`] takes the region by value, so the frame it
+//! froze into the operator's scrollback cannot be erased by a commit
+//! that came afterwards:
+//!
+//! ```compile_fail
+//! use core::time::Duration;
+//!
+//! use xi_live::{Composer, Pending, Pinned, Terminal, Unopened};
+//! use xi_tokens::{Capabilities, Environment, Measure};
+//! use xi_view::{Outcome, Plain, Report, View, ViewName};
+//!
+//! struct Root;
+//!
+//! impl Composer for Root {
+//!   fn terminal(&self) -> Terminal {
+//!     Terminal::of(Measure::FALLBACK, 24)
+//!   }
+//!
+//!   fn compose(&self, _terminal: Terminal) -> Pinned {
+//!     Pinned::rendered(&Plain::new(), &View::report(
+//!       ViewName::StatusReport,
+//!       Report::new(),
+//!     ))
+//!   }
+//! }
+//!
+//! let caps = Capabilities::detect(&Environment::tty("xterm-kitty"));
+//! let mut region = Unopened::new(caps)
+//!   .unwrap()
+//!   .open(&Root.compose(Root.terminal()));
+//! let mut out = String::new();
+//! let mut pending = Pending::new();
+//! region.close(&mut out, &mut pending, Outcome::Fail).unwrap();
+//! // The region was consumed by `close`. This one is a borrow error.
+//! let _ = region.commit(&mut out, Duration::ZERO, &mut pending, &Root);
+//! ```
+//!
+//! Its control, the same text with the two calls in the other order,
+//! which must compile:
+//!
+//! ```
+//! use core::time::Duration;
+//!
+//! use xi_live::{Composer, Pending, Pinned, Terminal, Unopened};
+//! use xi_tokens::{Capabilities, Environment, Measure};
+//! use xi_view::{Outcome, Plain, Report, View, ViewName};
+//!
+//! struct Root;
+//!
+//! impl Composer for Root {
+//!   fn terminal(&self) -> Terminal {
+//!     Terminal::of(Measure::FALLBACK, 24)
+//!   }
+//!
+//!   fn compose(&self, _terminal: Terminal) -> Pinned {
+//!     Pinned::rendered(
+//!       &Plain::new(),
+//!       &View::report(ViewName::StatusReport, Report::new()),
+//!     )
+//!   }
+//! }
+//!
+//! let caps = Capabilities::detect(&Environment::tty("xterm-kitty"));
+//! let mut region = Unopened::new(caps)
+//!   .unwrap()
+//!   .open(&Root.compose(Root.terminal()));
+//! let mut out = String::new();
+//! let mut pending = Pending::new();
+//! let _ = region
+//!   .commit(&mut out, Duration::ZERO, &mut pending, &Root)
+//!   .unwrap();
+//! region.close(&mut out, &mut pending, Outcome::Fail).unwrap();
 //! ```
 //!
 //! # What this crate asked for and did not get
@@ -310,12 +478,14 @@
 //! that never reads its input.
 
 mod csi;
+pub mod opening;
 pub mod pending;
 pub mod pinned;
 pub mod region;
 pub mod retirement;
 pub mod terminal;
 
+pub use opening::Unopened;
 pub use pending::{LogLine, Pending};
 pub use pinned::Pinned;
 pub use region::{Region, Repaint};

@@ -25,7 +25,7 @@
 
 use core::{fmt, time::Duration};
 
-use xi_live::{Composer, Pending, Pinned, Region, Repaint, Terminal};
+use xi_live::{Composer, Pending, Pinned, Region, Repaint, Terminal, Unopened};
 use xi_tokens::{Capabilities, Environment, Measure, Redraw, Tier};
 use xi_view::{Renderer, View, ViewName};
 
@@ -115,9 +115,15 @@ fn wide(block: &Pinned) -> Steady {
 /// A region on a terminal that redraws. `expect` rather than a fallible
 /// return: if the cascade stops granting a region to kitty, every test
 /// in this file is meaningless and should say so loudly.
+///
+/// Opened on a block of no rows, so it reserves none. This file is about
+/// the protocol and not about the plan; the reservation an open takes out
+/// is asserted in `bdd_opening.rs`, and taking one out here would raise
+/// the row count of every frame below and assert the wrong requirement.
 fn region() -> Region {
-  Region::new(Capabilities::detect(&Environment::tty("xterm-kitty")))
+  Unopened::new(Capabilities::detect(&Environment::tty("xterm-kitty")))
     .expect("a tty at Tier 2 may redraw")
+    .open(&block(""))
 }
 
 /// Commit one frame and return the bytes.
@@ -394,7 +400,7 @@ fn a_live_region_implies_tier_two() {
             clicolor_force,
           };
           let caps = Capabilities::detect(&env);
-          let region = Region::new(caps);
+          let region = Unopened::new(caps);
           assert_eq!(
             region.is_some(),
             caps.redraw().is_allowed(),
@@ -424,8 +430,8 @@ fn a_pipe_gets_no_region_at_all() {
   // its cursor movement switched off.
   let caps = Capabilities::detect(&Environment::piped());
   assert!(matches!(caps.redraw(), Redraw::AppendOnly(_)));
-  assert!(Region::new(caps).is_none());
-  assert!(Region::new(Capabilities::plain()).is_none());
+  assert!(Unopened::new(caps).is_none());
+  assert!(Unopened::new(Capabilities::plain()).is_none());
 }
 
 // ---------------------------------------------------------------------------

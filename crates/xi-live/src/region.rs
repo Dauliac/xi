@@ -81,28 +81,57 @@
 //! > the screen."
 //!
 //! The arithmetic, once, because the symptom is a block one row off the
-//! bottom and the cause is three terms. The cursor rests at the end of
-//! the block's last row, which is the bottom of the screen. The erase
-//! walks up `reserved - 1` rows and leaves the cursor at the top of the
-//! erased area, which is `reserved - 1` rows above the bottom. Writing
-//! `n` log lines moves down `n`, writing `h` block rows moves down
-//! `h - 1`. The cursor ends back at the bottom only when `n + h` equals
-//! `reserved`.
+//! bottom and the cause is three terms. Call `d` the rows the last frame
+//! drew, which is [`Region::height`]. The cursor rests at the end of the
+//! block's last row, which is the bottom of the screen. The erase walks
+//! up `d - 1` rows and leaves the cursor at the top of the erased area,
+//! which is `d - 1` rows above the bottom. Writing `n` log lines moves
+//! down `n`, writing `h` block rows moves down `h - 1`. The cursor ends
+//! back at the bottom only when `n + h` equals `d`.
 //!
 //! So a block that shrinks from four rows to two, in a frame with no log
 //! output, finishes two rows above the bottom and stays there: the next
 //! erase starts from the new resting place and the whole region has
-//! moved up two rows for good. Holding the reservation means drawing
-//! `reserved - n` rows when the block wants fewer, the surplus being
-//! blank rows above it, so the block stays welded to the bottom and the
-//! freed rows are given up one per log line as the log consumes them.
-//! `tests/bdd_safeguards.rs` asserts `n + drawn >= reserved` over every
-//! frame rather than asserting the padding, because the inequality is
-//! the property and the padding is one way to get it.
+//! moved up two rows for good. Holding the old `d` means drawing `d - n`
+//! rows when the block wants fewer, the surplus being blank rows above
+//! it, so the block stays welded to the bottom and the freed rows are
+//! given up one per log line as the log consumes them.
+//! `tests/bdd_safeguards.rs` asserts `n + drawn >= d` over every frame
+//! rather than asserting the padding, because the inequality is the
+//! property and the padding is one way to get it.
+//!
+//! # Two reservations, which are not the same number
+//!
+//! The paragraph above is about rows the block *gave back* and the log
+//! has not spent yet. [`Region::reserved`] is a different reservation
+//! with a different lifetime: the height the plan asked for at open,
+//! held for the whole run. The first decays by one per log line and is
+//! gone within a frame or two; the second never moves.
+//!
+//! Both are floors on the same frame, so a commit takes whichever is
+//! higher and the block's own height when it is higher than either.
+//! Keeping them as one field was tried and is wrong in the direction
+//! that matters: a single number that the log can spend down is a final
+//! height the log erodes, and the block then drifts upward over a build
+//! exactly as it would with no anchoring at all. `src/opening.rs`
+//! carries the argument for the second one.
+//!
+//! # Where a region's life ends
+//!
+//! Three ways, and only one of them is a failure of the region.
+//! [`Region::retire`] is the safeguards' exit: the terminal stopped
+//! being able to hold a block, so the block goes and the log carries on.
+//! [`Region::close`] is the run's exit, and it is the one that takes an
+//! [`Outcome`], because a frame left on the screen is either evidence or
+//! litter depending on whether what it describes went wrong. The third
+//! is a process that dies without reaching either, and it is why this
+//! module emits `CSI ? 25 h` inside every bracket it opens rather than
+//! once at the end.
 
 use core::{fmt, time::Duration};
 
-use xi_tokens::{Capabilities, Motion};
+use xi_tokens::Motion;
+use xi_view::Outcome;
 
 use crate::{
   csi,
@@ -141,13 +170,18 @@ pub enum Repaint {
   /// retired because somebody resized their terminal would be gone for
   /// the rest of a build over a gesture that lasted a second.
   Unsettled,
-  /// The region is retired. The queue was written as plain lines with no
-  /// block, no cursor movement and no escape byte of any kind.
+  /// No block was drawn. The queue was written as plain lines with no
+  /// cursor movement and no escape byte of any kind.
   ///
   /// Returned by every commit from the retiring one onward, so a caller
   /// cannot distinguish "retired just now" from "retired a minute ago"
   /// by the return value, which is deliberate: there is nothing
   /// different to do about them. [`Region::retirement`] says why, once.
+  ///
+  /// Also what [`Unopened::append`](crate::Unopened::append) returns,
+  /// for the same reason in the other direction: before the plan is
+  /// known and after the region has given up are different situations
+  /// for the renderer and the same situation for the stream.
   Appended,
 }
 
@@ -192,6 +226,7 @@ impl Repaint {
 #[derive(Debug)]
 pub struct Region {
   height:   u16,
+  reserved: u16,
   interval: Duration,
   grace:    Duration,
   last:     Option<Duration>,
@@ -200,55 +235,63 @@ pub struct Region {
 }
 
 impl Region {
-  /// A region, if `capabilities` permit one.
+  /// A region that has not opened yet.
   ///
-  /// Returns `None` under [`Redraw::AppendOnly`](xi_tokens::Redraw),
-  /// which is the only condition. A pipe, a file and a CI log have no
-  /// cursor to move, and the append-only surface they get instead is
-  /// not a degraded region - it is a different renderer, and one that
-  /// would be worse for having a half-disabled region in it.
-  ///
-  /// # On the synchronised-update markers, which are not conditional
-  ///
-  /// [`commit`](Self::commit) emits `CSI ? 2026 h` and `CSI ? 2026 l`
-  /// around every frame without consulting the tier. That is sound and
-  /// it is not an assumption: the cascade returns
-  /// [`Redraw::Allowed`](xi_tokens::Redraw) only above
-  /// [`Tier::Synchronised`](xi_tokens::Tier), so a `Region` that exists
-  /// at Tier 0 or 1 cannot be constructed.
-  /// `tests/bdd_commit_protocol.rs` pins that implication against the
-  /// whole environment space rather than citing it, because it belongs
-  /// to another crate and could be relaxed there without anyone here
-  /// noticing.
-  ///
-  /// The markers are a hint either way. A terminal on the list that
-  /// ignores them - the list is a list and not a probe - loses nothing
-  /// but the absence of flicker, because neither marker carries any
-  /// content.
-  #[must_use]
-  pub fn new(capabilities: Capabilities) -> Option<Self> {
-    capabilities.redraw().is_allowed().then(|| {
-      Self {
-        height:   0,
-        interval: Motion::FRAME_INTERVAL.get(),
-        grace:    Motion::PARTIAL_GRACE.get(),
-        last:     None,
-        partial:  None,
-        retired:  None,
-      }
-    })
+  /// Not public, and that is the whole of "the region MUST NOT open
+  /// before the plan is known": the only way to reach a `Region` is
+  /// [`Unopened::open`](crate::Unopened::open), which needs the block
+  /// the resolved plan draws. `src/opening.rs` carries the argument,
+  /// and [`Unopened::new`](crate::Unopened::new) carries the capability
+  /// gate that used to be here.
+  pub(crate) const fn fresh() -> Self {
+    Self {
+      height:   0,
+      reserved: 0,
+      interval: Motion::FRAME_INTERVAL.get(),
+      grace:    Motion::PARTIAL_GRACE.get(),
+      last:     None,
+      partial:  None,
+      retired:  None,
+    }
   }
 
-  /// How many rows the region has reserved, and therefore how many the
-  /// next commit erases.
+  /// Hold `rows` for the rest of the run. Called once, at open.
+  pub(crate) const fn reserve(&mut self, rows: u16) {
+    self.reserved = rows;
+  }
+
+  /// How many rows are on the screen, and therefore how many the next
+  /// commit erases.
   ///
-  /// Not the same as the block's height once a lane has collapsed: the
-  /// reservation is held until log output consumes the freed rows. Zero
-  /// once the region has retired, because a retired region has erased
-  /// its block and owns no rows at all.
+  /// Three numbers meet here and they are not the same one. It is at
+  /// least [`reserved`](Self::reserved) while the region is live; it is
+  /// more than the block's own height whenever a lane has collapsed and
+  /// the log has not yet consumed the freed rows; and it is zero once
+  /// the region has retired, because a retired region has erased its
+  /// block and owns no rows at all.
   #[must_use]
   pub const fn height(&self) -> u16 {
     self.height
+  }
+
+  /// The final height, fixed when the region opened and never lowered.
+  ///
+  /// > "The region ... MUST open at its final height so nothing below it
+  /// > jumps."
+  ///
+  /// The fewest rows a frame may draw. A block that collapses below it
+  /// is padded with blank rows above rather than letting the region
+  /// shrink, so the log does not jump up when a derivation finishes and
+  /// back down when the next one starts. A block taller than it is still
+  /// drawn in full; `src/opening.rs` says why this is a floor and not a
+  /// ceiling.
+  ///
+  /// Unchanged by retirement. It is what the plan asked for rather than
+  /// what is on the screen, and [`height`](Self::height) is the one that
+  /// answers the second question.
+  #[must_use]
+  pub const fn reserved(&self) -> u16 {
+    self.reserved
   }
 
   /// Why this region retired, or `None` while it is still live.
@@ -341,6 +384,85 @@ impl Region {
     self.draw(out, at, pending, &block, occupies)
   }
 
+  /// End the run: leave the last frame behind on failure, take it away
+  /// on anything else.
+  ///
+  /// > "on failure MUST freeze its last frame into scrollback rather
+  /// > than erasing it, because the state at the moment of the crash is
+  /// > evidence an operator will scroll back to"
+  ///
+  /// Consuming, for the reason [`Unopened::open`](crate::Unopened::open)
+  /// is: a region that has closed has given its rows back to the
+  /// terminal, and a commit after that would erase rows it no longer
+  /// owns - which are now the operator's scrollback, including the
+  /// frozen frame itself. "Do not commit after closing" is therefore not
+  /// a rule written down anywhere; it is a borrow error.
+  ///
+  /// # Why freezing is not a redraw
+  ///
+  /// The frame is already on the screen. Freezing it is one line
+  /// terminator: the cursor rests at the end of the block's last row, a
+  /// `\n` moves it off that row, and the rows stop being a region and
+  /// become ordinary history. Nothing is erased, nothing is rewritten,
+  /// and no escape byte is emitted at all - which also means a failure
+  /// path that runs after the terminal has been through something
+  /// unexpected cannot make it worse.
+  ///
+  /// Recomposing the block here instead was the other candidate and it
+  /// is wrong twice: it needs a [`Composer`] at a moment when the thing
+  /// being composed has just failed, and "its **last** frame" is the
+  /// frame that was on the screen when it failed, not a fresh one drawn
+  /// afterwards from state that has since moved on.
+  ///
+  /// # What success does instead
+  ///
+  /// Erases, by the same bytes [`Retirement`] uses. A finished run's
+  /// live block is a progress display for work that is over: every
+  /// number in it has stopped moving and the summary the caller prints
+  /// next says the same thing better. Leaving it would put a stale
+  /// `building 142/142` above the real answer in everybody's scrollback
+  /// forever.
+  ///
+  /// The split is on [`Outcome::is_failure`], so `Warn` erases.
+  /// Deliberate, and it is the same line the live specification draws
+  /// for a stall: "the exit code is success, because the build may
+  /// simply have been slow". A run that warned still answered the
+  /// question it was asked.
+  ///
+  /// # The ordering this cannot fix
+  ///
+  /// Queued lines are written **after** the freeze, so a line the
+  /// producer wrote before the last frame can appear below it. The
+  /// alternative is to erase the block, write the lines and redraw -
+  /// which is the one thing this method exists not to do. The frame is
+  /// the evidence and it stays put; the stragglers follow it.
+  ///
+  /// A retired region has no frame to freeze and no rows to erase, so
+  /// close writes the queued lines and nothing else, on either outcome.
+  ///
+  /// # Errors
+  ///
+  /// Propagates whatever `out` returns.
+  pub fn close(
+    self,
+    out: &mut dyn fmt::Write,
+    pending: &mut Pending,
+    outcome: Outcome,
+  ) -> Result<(), fmt::Error> {
+    if self.height > 0 {
+      if outcome.is_failure() {
+        out.write_str("\n")?;
+      } else {
+        out.write_str(csi::SYNC_BEGIN)?;
+        out.write_str(csi::HIDE_CURSOR)?;
+        csi::erase_upward(out, self.height)?;
+        out.write_str(csi::SHOW_CURSOR)?;
+        out.write_str(csi::SYNC_END)?;
+      }
+    }
+    drain(out, pending)
+  }
+
   /// How many rows the next frame will occupy: the block's height, or
   /// the reservation the log has not finished consuming, whichever is
   /// larger.
@@ -376,7 +498,12 @@ impl Region {
   /// so the cost is a recorded property and not a surprise.
   const fn occupancy(&self, scrolled: u16, body: u16) -> u16 {
     let held = self.height.saturating_sub(scrolled);
-    if held > body { held } else { body }
+    let anchored = if held > body { held } else { body };
+    if self.reserved > anchored {
+      self.reserved
+    } else {
+      anchored
+    }
   }
 
   /// Clear the block, record why, and append from here on.
@@ -555,12 +682,27 @@ fn settled(composer: &dyn Composer) -> Option<(Terminal, Pinned)> {
 /// redraw left to drive; flooring an append would hold the producer's
 /// own output back by up to `frame.interval` for nothing, which is the
 /// one thing a fallback must not do.
-fn append(
+pub(crate) fn append(
   out: &mut dyn fmt::Write,
   pending: &mut Pending,
 ) -> Result<Repaint, fmt::Error> {
+  drain(out, pending)?;
+  Ok(Repaint::Appended)
+}
+
+/// The queued lines, and no answer about what that was.
+///
+/// Split out of [`append`] for [`Region::close`], which writes the same
+/// lines and has no [`Repaint`] to report: a closed region cannot be
+/// committed again, so "the queue was drained" is not news a caller can
+/// act on. Returning one anyway would be a `#[must_use]` value whose
+/// only correct use is to ignore it.
+fn drain(
+  out: &mut dyn fmt::Write,
+  pending: &mut Pending,
+) -> Result<(), fmt::Error> {
   for line in pending.take() {
     out.write_str(line.as_str())?;
   }
-  Ok(Repaint::Appended)
+  Ok(())
 }

@@ -65,7 +65,7 @@
 use core::{cell::Cell, fmt, time::Duration};
 use std::{fs, path::PathBuf};
 
-use xi_live::{Composer, Pending, Pinned, Region, Repaint, Terminal};
+use xi_live::{Composer, Pending, Pinned, Region, Repaint, Terminal, Unopened};
 use xi_tokens::{Capabilities, Environment, Measure, Motion};
 use xi_view::{Renderer, View, ViewName};
 
@@ -184,9 +184,13 @@ impl Composer for NeverSettles {
   }
 }
 
+/// Opened on a block of no rows, so it reserves none. This file is about
+/// what happens to the producer's bytes, not about the plan; see
+/// `bdd_opening.rs` for the reservation an open takes out.
 fn fresh() -> Region {
-  Region::new(Capabilities::detect(&Environment::tty("xterm-kitty")))
+  Unopened::new(Capabilities::detect(&Environment::tty("xterm-kitty")))
     .expect("a tty at Tier 2 may redraw")
+    .open(&block(""))
 }
 
 fn commit(

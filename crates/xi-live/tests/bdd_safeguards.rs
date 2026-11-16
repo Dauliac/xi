@@ -42,6 +42,7 @@ use xi_live::{
   Repaint,
   Retirement,
   Terminal,
+  Unopened,
 };
 use xi_tokens::{
   AlignedSurface,
@@ -182,9 +183,14 @@ impl Composer for Resizing {
 // Scaffolding
 // ---------------------------------------------------------------------------
 
+/// Opened on a block of no rows, so it reserves none. These tests are
+/// about the four safeguards and not about the plan; an open that
+/// reserved rows would raise the floor under every `rows_drawn`
+/// assertion below. `bdd_opening.rs` asserts the reservation.
 fn fresh() -> Region {
-  Region::new(Capabilities::detect(&Environment::tty("xterm-kitty")))
+  Unopened::new(Capabilities::detect(&Environment::tty("xterm-kitty")))
     .expect("a tty at Tier 2 may redraw")
+    .open(&block(""))
 }
 
 fn commit(
