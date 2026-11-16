@@ -193,6 +193,10 @@ pub enum Unit {
   Derivations,
   /// Declared pipeline steps.
   Steps,
+  /// Lines of a log or of a file.
+  Lines,
+  /// Trace frames.
+  Frames,
   /// Anything else countable, named by the caller.
   Items,
 }
@@ -207,6 +211,8 @@ impl Unit {
       Self::Paths => "paths",
       Self::Derivations => "derivations",
       Self::Steps => "steps",
+      Self::Lines => "lines",
+      Self::Frames => "frames",
       Self::Items => "items",
     }
   }
@@ -232,6 +238,13 @@ pub enum ElisionReason {
   },
   /// Folded beneath the finding they are instances of.
   FoldedUnderFinding,
+  /// Passed over because they did not match what was being looked for.
+  ///
+  /// The reason a *log window* drops a line. Selection is by matching
+  /// rather than by position, so the lines around the match are not
+  /// "capped" and not "collapsed": they simply did not match, and the
+  /// count of them is what tells a reader the window is a window.
+  Unmatched,
 }
 
 impl ElisionReason {
@@ -243,6 +256,7 @@ impl ElisionReason {
       Self::Collapsed { all_in_state } => format!("all {all_in_state}"),
       Self::HiddenBehindFlag { flag } => format!("`{flag}` shows them"),
       Self::FoldedUnderFinding => "folded under this finding".to_owned(),
+      Self::Unmatched => "did not match".to_owned(),
     }
   }
 }
@@ -327,6 +341,30 @@ impl<T> Listing<T> {
     Self {
       shown:  items,
       elided: Elision::of(dropped, reason),
+    }
+  }
+
+  /// Show only the items `keep` accepts, recording the rest with a
+  /// stated reason.
+  ///
+  /// The partitioning sibling of [`Self::capped_with`], and the second
+  /// truncating constructor. A fold is not a prefix: a trace's own
+  /// frames are interleaved with the foreign ones rather than sitting
+  /// in front of them, so a cap cannot express one. Like every
+  /// truncating constructor here it computes the [`Elision`] itself, so
+  /// a caller cannot drop content without the count and the reason
+  /// becoming part of the value.
+  #[must_use]
+  pub fn folding(
+    items: Vec<T>,
+    reason: ElisionReason,
+    keep: impl FnMut(&T) -> bool,
+  ) -> Self {
+    let total = items.len();
+    let shown: Vec<T> = items.into_iter().filter(keep).collect();
+    Self {
+      elided: Elision::of(total - shown.len(), reason),
+      shown,
     }
   }
 

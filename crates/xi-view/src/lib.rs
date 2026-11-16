@@ -112,6 +112,54 @@
 //!   block.key_width = 24;
 //!   ```
 //!
+//! - **A failure with no cause.** [`Failure::new`] takes the summary as a
+//!   parameter; there is no empty constructor and no setter, so a failure that
+//!   reached a renderer without its cause is not a value that exists. The cause
+//!   is held in one field and written before anything else, which is "the cause
+//!   is printed first" as a property rather than as a habit.
+//!
+//!   ```compile_fail
+//!   use xi_view::{Failure, FailureKind, Layer};
+//!   // There is no cause-free constructor.
+//!   let _ = Failure::new(Layer::Build, FailureKind::Rejected);
+//!   ```
+//!
+//! - **A folded frame nobody counted.** [`Failure::tracing`] is the only way to
+//!   set the trail, it partitions through [`Listing::folding`], which computes
+//!   the [`Elision`] itself, and it requires the flag that reveals what it
+//!   folded.
+//!
+//!   ```compile_fail
+//!   use xi_view::{Failure, FailureKind, Layer};
+//!   let mut failure =
+//!     Failure::new(Layer::Evaluation, FailureKind::Thrown, "nope");
+//!   // The field is private: frames cannot be assigned past the fold.
+//!   failure.frames = Vec::new();
+//!   ```
+//!
+//! - **A build failure that withholds its derivation.** [`BuildContext`] keeps
+//!   it in a private, non-optional field with no setter, because an operator
+//!   cannot ask for a verbosity flag once the build has failed.
+//!
+//!   ```compile_fail
+//!   use xi_view::{BuildContext, Origin};
+//!   // There is no constructor that omits the derivation.
+//!   let _ = BuildContext::new(Origin::Local);
+//!   ```
+//!
+//! - **A failure filed under another view.** [`View::failure`] takes no
+//!   [`ViewName`], so `report.failure` is the only name a failure can carry,
+//!   and [`View::report`] will not accept a [`Failure`] in place of a
+//!   [`Report`].
+//!
+//!   ```compile_fail
+//!   use xi_view::{Failure, FailureKind, Layer, View, ViewName};
+//!   let failure = Failure::new(Layer::Cli, FailureKind::Rejected, "nope");
+//!   // A failure is not a report, and `report` is the only named
+//!   // constructor.
+//!   let _ = View::report(ViewName::StatusReport, failure);
+//!   ```
+//!
 //! - **A `Debug`-spelled value in a plan.** [`PlanRow`] takes a [`Spelling`],
 //!   whose constructor rejects a bare `UpperCamel` identifier - a variant name
 //!   carries no separator and an operator-typed value almost always does. That
@@ -171,6 +219,7 @@
 //! ```
 
 pub mod components;
+pub mod failure;
 pub mod json;
 pub mod primitives;
 pub mod renderers;
@@ -198,6 +247,14 @@ pub use components::{
   TurnResult,
   UsageBlock,
   Verdict,
+};
+pub use failure::{
+  BuildContext,
+  Failure,
+  FailureKind,
+  Layer,
+  OutputSegment,
+  VerbatimOutput,
 };
 pub use json::Json;
 pub use primitives::{

@@ -18,19 +18,26 @@ use xi_view::{
   Block,
   Board,
   Body,
+  BuildContext,
+  Failure,
   Note,
+  Outcome,
+  OutputSegment,
   Remedies,
   Renderer,
   Report,
   Subject,
+  Unit,
+  VerbatimOutput,
   View,
 };
 
 use crate::{
   components::Component,
+  elide,
   primitives::Primitive,
   prose,
-  surface::{Pen, Surface, role_of},
+  surface::{Pen, Surface, role_of, show_origin, show_path, show_timing},
 };
 
 /// One drawable part of a view: a primitive or a component.
@@ -150,6 +157,7 @@ impl Renderer for Line {
     match &view.body {
       Body::Report(report) => write_report(&mut pen, report),
       Body::Board(board) => write_board(&mut pen, board),
+      Body::Failure(failure) => write_failure(&mut pen, failure),
     }
   }
 }
@@ -181,6 +189,113 @@ fn write_report(pen: &mut Pen<'_>, report: &Report) -> fmt::Result {
   if !remedies.is_empty() {
     pen.vertical(VerticalSpace::SECTION)?;
     write_remedies(pen, &remedies, Indent::NONE)?;
+  }
+  Ok(())
+}
+
+/// The cause, then the context it needs.
+///
+/// Note the order against `write_report`'s: a report's notes come after
+/// its blocks, and a failure's cause comes before everything. That is
+/// the whole reason a failure is a body of its own rather than a report
+/// with a frame in it.
+fn write_failure(pen: &mut Pen<'_>, failure: &Failure) -> fmt::Result {
+  let cause = Note::new(Outcome::Fail, failure.summary());
+  write_notes(pen, core::slice::from_ref(&cause), Indent::NONE)?;
+
+  // The stage and the sort, in the same place and the same order the
+  // reference renderer puts them. A fact the model carries and only one
+  // renderer prints is a fact that disappears depending on where the
+  // output is read.
+  write_margin(
+    pen,
+    &format!("in: {} ({})", failure.layer().word(), failure.kind().word()),
+  )?;
+
+  // The site is located evidence, so it takes the gutter every other
+  // piece of located evidence takes rather than a spelling of its own.
+  if let Some(site) = failure.site() {
+    Primitive::Frame(site).write(pen, Indent::ENTRY)?;
+  }
+
+  for frame in failure.frames().shown() {
+    Primitive::Frame(frame).write(pen, Indent::ENTRY)?;
+  }
+  // The foreign frames, counted rather than drawn, with the flag that
+  // shows them carried in the elision's own reason.
+  if let Some(elision) = failure.frames().elided() {
+    elide::write_elision(pen, elision, Indent::ENTRY, Unit::Frames)?;
+  }
+
+  if let Some(context) = failure.context() {
+    write_build_context(pen, context)?;
+  }
+  if let Some(output) = failure.output() {
+    write_output(pen, output)?;
+  }
+
+  let remedies = failure.remedies();
+  if !remedies.is_empty() {
+    pen.vertical(VerticalSpace::SECTION)?;
+    write_remedies(pen, remedies, Indent::NONE)?;
+  }
+  Ok(())
+}
+
+/// The build's facts, each as a `=` row at the margin.
+///
+/// The derivation is written unconditionally because the model has no
+/// way to omit it: an operator cannot ask for a verbosity flag once the
+/// build has already failed.
+fn write_build_context(
+  pen: &mut Pen<'_>,
+  context: &BuildContext,
+) -> fmt::Result {
+  write_margin(
+    pen,
+    &format!("derivation: {}", show_path(context.derivation())),
+  )?;
+  if let Some(phase) = context.phase() {
+    write_margin(pen, &format!("phase: {phase}"))?;
+  }
+  write_margin(pen, &format!("origin: {}", show_origin(context.origin())))?;
+  if let Some(timing) = context.timing() {
+    write_margin(pen, &format!("ran: {}", show_timing(timing)))?;
+  }
+  Ok(())
+}
+
+fn write_margin(pen: &mut Pen<'_>, text: &str) -> fmt::Result {
+  pen.indent(Indent::ENTRY)?;
+  pen.plain("= ")?;
+  pen.plain(text)?;
+  pen.newline()
+}
+
+/// The failing program's own output, with every gap it has stated.
+fn write_output(pen: &mut Pen<'_>, output: &VerbatimOutput) -> fmt::Result {
+  write_margin(
+    pen,
+    &format!(
+      "{}: {} of {} lines",
+      output.producer(),
+      output.shown(),
+      output.total()
+    ),
+  )?;
+  for segment in output.segments() {
+    match segment {
+      OutputSegment::Kept(lines) => {
+        for line in lines {
+          pen.indent(Indent::ENTRY)?;
+          pen.plain(&format!("{:>4} | {}", line.number, line.text))?;
+          pen.newline()?;
+        }
+      },
+      OutputSegment::Gap(elision) => {
+        elide::write_elision(pen, elision, Indent::ENTRY, Unit::Lines)?;
+      },
+    }
   }
   Ok(())
 }

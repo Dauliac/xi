@@ -98,7 +98,10 @@ impl Renderer for Sketch {
     write!(out, "{}", view.name)?;
     let blocks = match &view.body {
       Body::Report(report) => report.blocks.as_slice(),
-      Body::Board(_) => NONE,
+      // A failure is not made of blocks: its parts are the seven facts
+      // of the failure model, and the headline is one of them rather
+      // than a fifteenth block.
+      Body::Board(_) | Body::Failure(_) => NONE,
     };
     for block in blocks {
       let kind = match block {
@@ -221,13 +224,14 @@ fn a_huge_total_still_reports_the_fraction_it_actually_is() {
   assert_eq!(widest.permille(), 499);
 }
 
-/// Every block of a view, flattened across both bodies.
+/// Every block of a view, flattened across the bodies that have any.
 fn blocks_of(view: &View) -> Vec<&Block> {
   match &view.body {
     Body::Report(report) => report.blocks.iter().collect(),
     Body::Board(board) => {
       board.bands.iter().flat_map(|b| b.blocks.iter()).collect()
     },
+    Body::Failure(_) => Vec::new(),
   }
 }
 

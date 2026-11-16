@@ -1,4 +1,4 @@
-//! Named views, and the two bodies they are built from.
+//! Named views, and the three bodies they are built from.
 //!
 //! A view is named for the invocation and the conditions that produce it,
 //! never for how it looks: `status.report`, not "the wide tree layout".
@@ -20,6 +20,7 @@ use crate::{
     StepBoard,
     UsageBlock,
   },
+  failure::Failure,
   primitives::{Bar, Frame, KeyVal, StatusList, Summary, Tree},
   semantics::{Note, Outcome, Remedies, Remedy, Subject},
 };
@@ -343,12 +344,26 @@ impl Board {
 }
 
 /// What a view is made of.
+///
+/// Three, and the third is not a special [`Report`]. A failure's cause
+/// has to come first, and a `Report` has nowhere to put a headline: its
+/// notes hang below its blocks, which would print the cause last, which
+/// is the defect this change exists to remove. Giving the failure its
+/// own body also makes every renderer's match non-exhaustive until it
+/// handles one, so a renderer cannot quietly leave the cause out.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Body {
   /// A settled record.
   Report(Report),
   /// A set of bands over running work.
   Board(Board),
+  /// A failure.
+  ///
+  /// Boxed. A failure carries seven facts where a report carries four
+  /// fields, so holding it inline would make every `Body` - including
+  /// the sixteen views that never fail - four times the size of the
+  /// largest one that needs it.
+  Failure(Box<Failure>),
 }
 
 /// A named view, ready to render.
@@ -389,6 +404,21 @@ impl View {
     }
   }
 
+  /// A view whose body is a failure.
+  ///
+  /// It takes no [`ViewName`]. A failure is `report.failure` and there
+  /// is no parameter another name could arrive through, which is the
+  /// closed view set made structural for the one view every single
+  /// invocation can produce.
+  #[must_use]
+  pub fn failure(failure: Failure) -> Self {
+    Self {
+      name:    ViewName::ReportFailure,
+      variant: None,
+      body:    Body::Failure(Box::new(failure)),
+    }
+  }
+
   /// Mark this as a variant of its view.
   #[must_use]
   pub fn as_variant(mut self, variant: impl Into<String>) -> Self {
@@ -397,11 +427,17 @@ impl View {
   }
 
   /// Whether this view should make the invocation exit non-zero.
+  ///
+  /// A failure-bodied view always does. There is no field on a
+  /// [`Failure`] that could say otherwise, which is the same
+  /// arrangement [`Verdict`](crate::Verdict) uses to stop a refusal
+  /// exiting zero.
   #[must_use]
   pub fn is_failure(&self) -> bool {
     match &self.body {
       Body::Report(report) => report.is_failure(),
       Body::Board(board) => board.is_failure(),
+      Body::Failure(_) => true,
     }
   }
 }

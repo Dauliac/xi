@@ -58,6 +58,7 @@ mod reference {
       TurnResult,
       UsageBlock,
     },
+    failure::{Failure, OutputSegment, VerbatimOutput},
     primitives::{
       Bar,
       Frame,
@@ -72,6 +73,7 @@ mod reference {
       Elision,
       Note,
       Origin,
+      Outcome,
       PathKind,
       PathRef,
       Remedies,
@@ -132,6 +134,7 @@ mod reference {
       match &view.body {
         Body::Report(report) => write_report(out, report),
         Body::Board(board) => write_board(out, board),
+        Body::Failure(failure) => write_failure(out, failure),
       }
     }
   }
@@ -145,6 +148,76 @@ mod reference {
     }
     write_notes(out, &report.notes, 0)?;
     write_remedies(out, &report.all_remedies(), 0)
+  }
+
+  /// The cause, then everything that is context for it.
+  ///
+  /// The order is the requirement. Nix puts a median of 8 lines of trace
+  /// in front of the cause and leaves it on the last line in 15 of 39
+  /// captures; here the summary is written before anything else can be,
+  /// and it is written exactly once, from the one field that holds it.
+  fn write_failure(out: &mut dyn fmt::Write, failure: &Failure) -> fmt::Result {
+    writeln!(out, "{}: {}", Outcome::Fail.word(), failure.summary())?;
+    writeln!(
+      out,
+      "  in: {} ({})",
+      failure.layer().word(),
+      failure.kind().word()
+    )?;
+
+    // The site is a frame and is drawn as one, so the place the
+    // headline points at and the source under it cannot drift apart.
+    if let Some(site) = failure.site() {
+      write_frame(out, site, 2)?;
+    }
+
+    for frame in failure.frames().shown() {
+      write_frame(out, frame, 2)?;
+    }
+    if let Some(elision) = failure.frames().elided() {
+      write_elision(out, elision, 2)?;
+    }
+
+    if let Some(context) = failure.context() {
+      writeln!(out, "  = derivation: {}", show_path(context.derivation()))?;
+      if let Some(phase) = context.phase() {
+        writeln!(out, "  = phase: {phase}")?;
+      }
+      writeln!(out, "  = origin: {}", show_origin(context.origin()))?;
+      if let Some(timing) = context.timing() {
+        writeln!(out, "  = ran: {}", show_duration(timing))?;
+      }
+    }
+
+    if let Some(output) = failure.output() {
+      write_output(out, output)?;
+    }
+
+    write_remedies(out, failure.remedies(), 0)
+  }
+
+  fn write_output(
+    out: &mut dyn fmt::Write,
+    output: &VerbatimOutput,
+  ) -> fmt::Result {
+    writeln!(
+      out,
+      "  output: {} ({} of {} lines)",
+      output.producer(),
+      output.shown(),
+      output.total()
+    )?;
+    for segment in output.segments() {
+      match segment {
+        OutputSegment::Kept(lines) => {
+          for line in lines {
+            writeln!(out, "  {:>4} | {}", line.number, line.text)?;
+          }
+        },
+        OutputSegment::Gap(elision) => write_elision(out, elision, 2)?,
+      }
+    }
+    Ok(())
   }
 
   fn write_board(out: &mut dyn fmt::Write, board: &Board) -> fmt::Result {

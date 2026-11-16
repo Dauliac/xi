@@ -13,6 +13,7 @@ use crate::semantics::{
   Elision,
   Listing,
   Outcome,
+  PathKind,
   PathRef,
   RowState,
   Timing,
@@ -35,6 +36,22 @@ pub struct Frame {
   pub span:     Option<Span>,
   /// Trailing `=` notes.
   pub notes:    Vec<String>,
+}
+
+impl Frame {
+  /// Whether this frame sits in code the operator did not write.
+  ///
+  /// A flake input and the store belong to somebody else; the working
+  /// tree and the command line are the operator's own. The distinction
+  /// is made here, once, so that "fold the foreign frames" cannot mean
+  /// one thing on one surface and something else on the next.
+  #[must_use]
+  pub const fn is_foreign(&self) -> bool {
+    matches!(
+      self.location.path.kind,
+      PathKind::Input { .. } | PathKind::Store
+    )
+  }
 }
 
 /// A place in a file.
