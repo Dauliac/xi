@@ -3735,6 +3735,7 @@ dependencies = [
  "toml_edit",
  "tracing",
  "which",
+ "xi-view",
 ]
 
 [[package]]

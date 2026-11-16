@@ -116,9 +116,17 @@ fn status_json_reports_null_markers_before_any_activation() {
 /// The human-readable report names both markers too, not only the
 /// `--json` envelope.
 ///
-/// Printed inside the non-`Missing` branch, so the sources dir has to
-/// exist for the report to reach that branch at all - a bare
-/// `mkdir`, with no generation recorded, is enough for `Pending`.
+/// The labels are prose - `applied origin`, not `applied_origin` -
+/// since the task 2.1 port put every row in one `KeyVal` alongside
+/// `system deployment` and `sync mode`. The snake_case spellings were
+/// the JSON keys leaking into a human surface; they are still the JSON
+/// keys, and `status_json` above is what pins them. A machine reader
+/// wants `--json`, which this change does not touch.
+///
+/// The row set no longer depends on the sources state - an absent fact
+/// renders absent rather than being omitted - so the `mkdir` the
+/// replaced test needed to reach the non-`Missing` branch is gone, and
+/// what is asserted is that the seeded values arrive.
 #[test]
 fn status_human_reports_applied_origin_and_inventory_role() {
   let m = Machine::new();
@@ -131,12 +139,26 @@ fn status_human_reports_applied_origin_and_inventory_role() {
 
   let stdout = m.status_human();
 
+  // Matched on the row rather than on `label: value`: a `KeyVal` pads
+  // every label to a common column, so a single-space assertion here
+  // would be asserting the padding, not the fact.
   assert!(
-    stdout.contains("applied_origin: push:operator-host"),
-    "expected applied_origin in human output, got: {stdout}"
+    has_row(&stdout, "applied origin", "push:operator-host"),
+    "expected the applied origin row in human output, got: {stdout}"
   );
   assert!(
-    stdout.contains("inventory_role: web1"),
-    "expected inventory_role in human output, got: {stdout}"
+    has_row(&stdout, "inventory role", "web1"),
+    "expected the inventory role row in human output, got: {stdout}"
   );
+}
+
+/// Whether `rendered` carries a `label: value` row, ignoring the column
+/// padding a `KeyVal` inserts between the two.
+fn has_row(rendered: &str, label: &str, value: &str) -> bool {
+  rendered.lines().any(|line| {
+    line
+      .trim_start()
+      .split_once(':')
+      .is_some_and(|(found, rest)| found == label && rest.trim() == value)
+  })
 }
