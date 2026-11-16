@@ -10,6 +10,13 @@
 //! Integration paths that require `nix flake show` on a real flake are
 //! marked `#[ignore]`.
 
+#![allow(
+  clippy::unwrap_used,
+  clippy::expect_used,
+  clippy::panic,
+  clippy::missing_panics_doc
+)]
+
 use xi_agent::{
   args::OutputsArgs,
   outputs,

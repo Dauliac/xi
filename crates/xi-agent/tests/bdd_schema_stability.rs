@@ -4,6 +4,13 @@
 //! serde without loss of shape. Snapshot-quality — this suite catches
 //! accidental field renames or enum tag drift before release.
 
+#![allow(
+  clippy::unwrap_used,
+  clippy::expect_used,
+  clippy::panic,
+  clippy::missing_panics_doc
+)]
+
 use std::path::PathBuf;
 
 use chrono::TimeZone as _;

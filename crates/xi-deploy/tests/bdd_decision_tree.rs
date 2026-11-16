@@ -17,6 +17,13 @@
 //! fleet-existence, digest), plus the requirement's own two named
 //! scenarios.
 
+#![allow(
+  clippy::unwrap_used,
+  clippy::expect_used,
+  clippy::panic,
+  clippy::missing_panics_doc
+)]
+
 use std::{path::Path, sync::Mutex};
 
 use xi_deploy::decision::{

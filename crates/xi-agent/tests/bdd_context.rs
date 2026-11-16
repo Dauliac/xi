@@ -11,6 +11,13 @@
 //!     together with emit() writing only to stdout — is the library-level
 //!     guarantee behind the "exit 0 on any parseable response" contract.
 
+#![allow(
+  clippy::unwrap_used,
+  clippy::expect_used,
+  clippy::panic,
+  clippy::missing_panics_doc
+)]
+
 use std::fs;
 
 use xi_agent::{

@@ -9,6 +9,13 @@
 //! a real cache file on disk, then [`decision::resolve`] against the
 //! `Facts` it feeds into.
 
+#![allow(
+  clippy::unwrap_used,
+  clippy::expect_used,
+  clippy::panic,
+  clippy::missing_panics_doc
+)]
+
 use xi_deploy::{
   decision::{Decision, Facts, resolve},
   fleet_digest::{FleetDigestInput, resolve_fleet_digest_unchanged, store},

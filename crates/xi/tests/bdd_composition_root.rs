@@ -50,6 +50,13 @@
 //! genuinely needs the process's real streams is an integration test and
 //! belongs in `tests/`.
 
+#![allow(
+  clippy::unwrap_used,
+  clippy::expect_used,
+  clippy::panic,
+  clippy::missing_panics_doc
+)]
+
 use std::{
   fs,
   path::{Path, PathBuf},

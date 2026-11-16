@@ -20,6 +20,12 @@
 //! as the trigger at all) is already covered in-crate by
 //! `session::tests::strip_meta_command_*`; it is not re-tested here.
 
+#![allow(
+  clippy::unwrap_used,
+  clippy::expect_used,
+  clippy::panic,
+  clippy::missing_panics_doc
+)]
 #![expect(
   clippy::panic,
   reason = "Fine in tests - asserting a background thread's outcome"

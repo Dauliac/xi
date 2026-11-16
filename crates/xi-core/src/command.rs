@@ -1328,8 +1328,8 @@ impl Build {
       .with_required_env();
     for (key, value) in env {
       cmd = cmd.set_env(
-        key.to_string_lossy().into_owned(),
-        value.to_string_lossy().into_owned(),
+        key.to_string_lossy().as_ref(),
+        value.to_string_lossy().as_ref(),
       );
     }
     cmd.run()
