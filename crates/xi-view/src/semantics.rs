@@ -558,9 +558,10 @@ impl Value {
 
 /// What kind of path a reference names.
 ///
-/// The kind decides the spelling a renderer gives it (a `./` prefix for a
-/// working-tree path, the input name for a path from an input), which is
-/// exactly why the model carries the kind rather than a prefixed string.
+/// The kind decides the one rooting claim the path is spelled with, which
+/// is exactly why the model carries the kind rather than a prefixed
+/// string: see [`PathRef::spelled`], which is the only place that claim
+/// is written.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum PathKind {
   /// A path inside the operator's working tree.
@@ -577,21 +578,59 @@ pub enum PathKind {
 }
 
 /// A path, with what kind of path it is.
+///
+/// # One rooting claim, never two
+///
+/// Every spelling a path can take answers the same question: *relative
+/// to what?* A working-tree path answers "to where you are standing" and
+/// says so with `./`. A path from an input answers "to that input's
+/// root" and says so with `nixpkgs:/`. A store path and an absolute path
+/// already carry their root in the text. A span of argv is rooted in the
+/// command line, and says `argv:`.
+///
+/// Exactly one of those claims is made, which is why the fields are
+/// private: the prefix is a *spelling*, applied by
+/// [`spelled`](Self::spelled), and never part of the value. The
+/// constructors strip any claim a caller wrote into the path, so
+/// `nixpkgs:./lib/modules.nix` - an input path that also claims to be
+/// the local tree - has no way to be built, rather than being a mistake
+/// each renderer is trusted not to make.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct PathRef {
   /// What kind of path this is.
-  pub kind: PathKind,
-  /// The path itself, unprefixed.
-  pub path: String,
+  kind: PathKind,
+  /// The path itself, with no rooting claim on it.
+  path: String,
 }
 
 impl PathRef {
   /// A working-tree path.
+  ///
+  /// A `./` the caller wrote is dropped: it is the spelling this type
+  /// applies, so storing it too would print `.//modules/base.nix`.
   #[must_use]
   pub fn worktree(path: impl Into<String>) -> Self {
+    let path = path.into();
     Self {
+      path: unclaimed(&path).to_owned(),
       kind: PathKind::Worktree,
-      path: path.into(),
+    }
+  }
+
+  /// A path inside a flake input.
+  ///
+  /// The path is stored relative to the input's root, with any `./` or
+  /// leading `/` a caller wrote removed. `./` would claim the local
+  /// tree, which is the one claim this kind must never make, and the
+  /// `/` is re-applied by the spelling.
+  #[must_use]
+  pub fn input(input: impl Into<String>, path: impl Into<String>) -> Self {
+    let path = path.into();
+    Self {
+      path: at_input_root(&path).to_owned(),
+      kind: PathKind::Input {
+        input: input.into(),
+      },
     }
   }
 
@@ -616,6 +655,80 @@ impl PathRef {
       kind: PathKind::Argv,
       path: path.into(),
     }
+  }
+
+  /// What kind of path this is.
+  #[must_use]
+  pub const fn kind(&self) -> &PathKind {
+    &self.kind
+  }
+
+  /// The path, with no rooting claim on it.
+  ///
+  /// This is the value. What an operator reads is
+  /// [`spelled`](Self::spelled), and the difference between the two is
+  /// the whole of the prefix rule.
+  #[must_use]
+  pub fn path(&self) -> &str {
+    &self.path
+  }
+
+  /// The path as an operator reads it, carrying its one rooting claim.
+  ///
+  /// The only place a path prefix is written. Both renderers call it,
+  /// so a working-tree path cannot be spelled `./modules/base.nix` on
+  /// one surface and `modules/base.nix` on the next - which is a second
+  /// vocabulary for one rule, and the way the two drift apart.
+  ///
+  /// Unrelated to [`Spelling`], which is a guard rather than a
+  /// rendering: that type refuses a bare `UpperCamel` identifier so a
+  /// `Debug`-printed variant cannot reach a plan row. This is how one
+  /// path is written.
+  #[must_use]
+  pub fn spelled(&self) -> String {
+    match &self.kind {
+      // `./` says "relative to where you are standing", which is a
+      // claim rather than decoration, so it is made only where it is
+      // true. An absolute path already names its own root, and `.//etc`
+      // opens nothing.
+      PathKind::Worktree if self.path.starts_with('/') => self.path.clone(),
+      PathKind::Worktree => format!("./{}", self.path),
+      // Rooted at the input rather than at the operator, and never
+      // given a `./`, which would claim it is the local tree.
+      PathKind::Input { input } => format!("{input}:/{}", self.path),
+      PathKind::Store => self.path.clone(),
+      PathKind::Argv => format!("argv:{}", self.path),
+    }
+  }
+}
+
+/// A path with any `./` a caller wrote stripped off.
+///
+/// The claim is the renderer's to make, so carrying it in the value as
+/// well is how `.//modules/base.nix` gets printed.
+fn unclaimed(path: &str) -> &str {
+  let mut rest = path;
+  while let Some(stripped) = rest.strip_prefix("./") {
+    rest = stripped;
+  }
+  rest
+}
+
+/// A path spelled relative to an input's root, with every rooting claim
+/// stripped off.
+///
+/// Both `./lib/modules.nix` and `/lib/modules.nix` name the same file
+/// inside the input; only the second survives, as the `/` the spelling
+/// re-applies.
+fn at_input_root(path: &str) -> &str {
+  let mut rest = path;
+  loop {
+    let Some(stripped) =
+      rest.strip_prefix("./").or_else(|| rest.strip_prefix('/'))
+    else {
+      return rest;
+    };
+    rest = stripped;
   }
 }
 

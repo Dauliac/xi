@@ -50,7 +50,7 @@
 //!   an absolute path was actually known. A relative path plus a guessed
 //!   working directory is a link that opens the wrong file, or nothing.
 
-use crate::semantics::{PathKind, PathRef};
+use crate::semantics::PathRef;
 
 /// A place in a file.
 ///
@@ -102,7 +102,10 @@ impl Location {
       };
     }
     Self {
-      path: PathRef::worktree(path.trim_start_matches("./")),
+      // The `./` a caller may have written is stripped by the
+      // constructor, which is the one place that knows the prefix is a
+      // spelling rather than part of the path.
+      path: PathRef::worktree(path),
       line,
       column,
       store: None,
@@ -144,10 +147,7 @@ impl Location {
     match store_inside(store_path) {
       Some(inside) if !inside.is_empty() => {
         Self {
-          path: PathRef {
-            kind: PathKind::Input { input },
-            path: inside.to_owned(),
-          },
+          path: PathRef::input(input, inside),
           line,
           column,
           store: Some(PathRef::store(store_path)),
@@ -158,10 +158,7 @@ impl Location {
       // is no second spelling, so there is nothing to print twice.
       _ => {
         Self {
-          path: PathRef {
-            kind: PathKind::Input { input },
-            path: store_path.to_owned(),
-          },
+          path: PathRef::input(input, store_path),
           line,
           column,
           store: None,

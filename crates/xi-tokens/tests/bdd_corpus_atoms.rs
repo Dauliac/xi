@@ -49,7 +49,7 @@ use xi_tokens::{
   Scheme,
   molecules::ElidedCount,
 };
-use xi_view::{ElisionReason, Origin, PathKind, PathRef, Unit};
+use xi_view::{ElisionReason, Origin, PathRef, Unit};
 
 /// The captures this file reads.
 const CAPTURES: &[&str] = &["atom-spans.tsv"];
@@ -289,14 +289,8 @@ fn across_the_corpus_no_store_path_outshines_an_openable_one() {
 fn the_same_path_resolves_differently_as_a_field_and_as_an_argument() {
   let path = "/nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/x.nix";
 
-  let as_field = PathAtom::of(&PathRef {
-    kind: PathKind::Store,
-    path: path.to_owned(),
-  });
-  let as_argument = PathAtom::of(&PathRef {
-    kind: PathKind::Argv,
-    path: path.to_owned(),
-  });
+  let as_field = PathAtom::of(&PathRef::store(path));
+  let as_argument = PathAtom::of(&PathRef::argv(path));
 
   assert_eq!(as_field.token(), Some(ComponentToken::AtPathStore));
   assert_eq!(as_argument.token(), None);
@@ -471,21 +465,112 @@ fn every_facade_variant_reaches_a_decision_here() {
   );
 
   let kinds = [
-    (PathKind::Worktree, Some(ComponentToken::AtPathWork)),
     (
-      PathKind::Input {
-        input: "nixpkgs".to_owned(),
-      },
+      PathRef::worktree("lib/modules.nix"),
+      Some(ComponentToken::AtPathWork),
+    ),
+    (
+      PathRef::input("nixpkgs", "lib/modules.nix"),
       Some(ComponentToken::AtPathInput),
     ),
-    (PathKind::Store, Some(ComponentToken::AtPathStore)),
-    (PathKind::Argv, None),
+    (
+      PathRef::store("lib/modules.nix"),
+      Some(ComponentToken::AtPathStore),
+    ),
+    (PathRef::argv("lib/modules.nix"), None),
   ];
-  for (kind, expected) in kinds {
-    let reference = PathRef {
-      kind,
-      path: "lib/modules.nix".to_owned(),
-    };
+  for (reference, expected) in kinds {
     assert_eq!(PathAtom::of(&reference).token(), expected);
   }
+}
+
+// ---------------------------------------------------------------------
+// Task 8.3: the prefix the document prints is the prefix xi prints
+// ---------------------------------------------------------------------
+
+/// Scenario: every path the document prints round-trips through the
+/// speller that prints xi's own.
+///
+/// `the_gated_atoms_accept_what_the_corpus_prints` already holds the
+/// two prefix rules against the reference document: an `at-path-work`
+/// span starts with `./`, an `at-path-input` span is prefixed by its
+/// input and never by `./`. It held them against the *document* only,
+/// so the document could pass while the renderer spelled
+/// `nixpkgs:lib/modules.nix` - which is what it did.
+///
+/// This closes the loop: the facade's `PathRef::spelled` is handed the
+/// value behind each corpus span and must return the span.
+#[test]
+fn the_speller_reproduces_every_path_the_document_prints() {
+  let mut seen = 0_usize;
+  for occurrence in occurrences() {
+    let (class, text) = (occurrence.class.as_str(), occurrence.text.as_str());
+    let rebuilt = match class {
+      "at-path-work" => PathRef::worktree(text),
+      "at-path-input" => {
+        let (input, path) = text
+          .split_once(':')
+          .unwrap_or_else(|| panic!("an input span names its input: {text}"));
+        PathRef::input(input, path)
+      },
+      "at-path-store" => PathRef::store(text),
+      _ => continue,
+    };
+    seen += 1;
+    assert_eq!(
+      rebuilt.spelled(),
+      text,
+      "{class} is spelled one way by the document and another by xi"
+    );
+  }
+  // The corpus is the measurement, so an empty one would pass vacuously.
+  assert!(seen > 30, "only {seen} path spans found in the corpus");
+}
+
+/// Scenario: the token's own example is what the speller prints.
+///
+/// `example()` is the row a reader looks a token up by, which makes it
+/// a second statement of the prefix rule. It said
+/// `nixpkgs:/lib/modules.nix` while the renderers said
+/// `nixpkgs:lib/modules.nix`, and nothing compared the two.
+#[test]
+fn the_documented_example_is_what_the_speller_prints() {
+  assert_eq!(
+    ComponentToken::AtPathWork.example(),
+    PathRef::worktree("modules/base.nix").spelled()
+  );
+  assert_eq!(
+    ComponentToken::AtPathInput.example(),
+    PathRef::input("nixpkgs", "lib/modules.nix").spelled()
+  );
+  assert_eq!(
+    ComponentToken::AtPathStore.example(),
+    PathRef::store("/nix/store/0rw4gdh428ad-source/modules/base.nix").spelled()
+  );
+}
+
+/// Scenario: an atom carries the facade's spelling, not a reassembled one.
+///
+/// The leak this closes: `PathInput` exposes `input()` beside `path()`,
+/// so a caller holding an atom can write `format!("{}:{}", ..)` and get
+/// `nixpkgs:lib/modules.nix` - the input prefix without the `/` that
+/// roots the path at the input. The same shape as `xi-ui` re-exporting
+/// the bar-cell glyphs so a caller could draw a fabricated fill by hand.
+#[test]
+fn an_atom_spells_a_path_the_way_the_facade_does() {
+  for reference in [
+    PathRef::worktree("modules/base.nix"),
+    PathRef::input("nixpkgs", "lib/modules.nix"),
+    PathRef::store("/nix/store/0rw4-source/modules/base.nix"),
+  ] {
+    assert_eq!(
+      PathAtom::of(&reference).spelled().as_deref(),
+      Some(reference.spelled().as_str()),
+      "an atom must not have a spelling of its own"
+    );
+  }
+
+  // AND argv has none to offer: the atom keeps no text for it, because
+  // the enclosing command line is already printing it.
+  assert_eq!(PathAtom::of(&PathRef::argv("xi buidl")).spelled(), None);
 }

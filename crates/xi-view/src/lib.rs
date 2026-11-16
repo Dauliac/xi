@@ -202,6 +202,33 @@
 //!   let _ = Location::in_store("/nix/store/aaa-source/flake.nix", 1, None);
 //!   ```
 //!
+//! - **A path wearing two rooting claims.** `./` says "relative to where you
+//!   are standing" and `nixpkgs:/` says "relative to that input's root".
+//!   [`PathRef`]'s fields are private and its constructors strip any claim a
+//!   caller wrote into the path, so `nixpkgs:./lib/modules.nix` - a file in the
+//!   input *and* in the local tree - has no value behind it.
+//!
+//!   ```compile_fail
+//!   use xi_view::{PathKind, PathRef};
+//!   // The prefix is a spelling, and there is no field to write one into.
+//!   let _ = PathRef {
+//!     kind: PathKind::Input { input: "nixpkgs".to_owned() },
+//!     path: "./lib/modules.nix".to_owned(),
+//!   };
+//!   ```
+//!
+//!   ```compile_fail
+//!   use xi_view::PathRef;
+//!   let mut reference = PathRef::worktree("modules/base.nix");
+//!   // Nor one to write it into afterwards.
+//!   reference.path = "./modules/base.nix".to_owned();
+//!   ```
+//!
+//! - **A second spelling of a path.** [`PathRef::spelled`] is the only place a
+//!   prefix is written, and both renderers call it. A surface that wanted its
+//!   own prefix table would have to rebuild the value, and the value carries no
+//!   prefix.
+//!
 //! - **A fabricated `file://` link.** [`Location::open_uri`] answers from an
 //!   absolute path the rewrite actually knew. A link built from the printed
 //!   `./` spelling resolves against the terminal emulator's working directory,

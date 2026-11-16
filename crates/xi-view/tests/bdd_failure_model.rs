@@ -393,8 +393,8 @@ fn a_derivation_is_a_store_path_or_it_is_not_a_derivation() {
   // The constructor takes text and builds the `PathRef` itself, so a
   // working-tree path cannot be passed off as a derivation.
   let context = BuildContext::new("/nix/store/x-y.drv", Origin::Local);
-  assert_eq!(context.derivation().kind, PathKind::Store);
-  assert_eq!(context.derivation().path, "/nix/store/x-y.drv");
+  assert_eq!(context.derivation().kind(), &PathKind::Store);
+  assert_eq!(context.derivation().path(), "/nix/store/x-y.drv");
 }
 
 #[test]

@@ -50,7 +50,7 @@ impl Frame {
   #[must_use]
   pub const fn is_foreign(&self) -> bool {
     matches!(
-      self.location.path().kind,
+      self.location.path().kind(),
       PathKind::Input { .. } | PathKind::Store
     )
   }

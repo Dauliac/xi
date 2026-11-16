@@ -214,3 +214,94 @@ fn a_foreign_frame_is_counted_rather_than_drawn() {
     );
   }
 }
+
+// ---------------------------------------------------------------------
+// Task 8.3: the prefix rule, which is one rule and not one per surface
+// ---------------------------------------------------------------------
+
+/// A path's prefix is the model's, so both surfaces print the same one.
+///
+/// The same defect this file was written for, pointed at spellings
+/// instead of facts. `show_path` existed twice, once in `xi-view`'s
+/// reference renderer and once here, and the two had already drifted: a
+/// span of argv printed `argv:xi buidl` through `Plain` and `xi buidl`
+/// through `Line`, so whether a location was the command line at all
+/// depended on where the output was read.
+#[test]
+fn a_path_is_prefixed_the_same_way_on_every_surface() {
+  let cases = [
+    Location::on_disk("modules/base.nix", 1, None),
+    Location::in_input(
+      "nixpkgs",
+      "/nix/store/1111111111111111111111111111111z-source/lib/x.nix",
+      1,
+      None,
+    ),
+    Location::in_argv("xi buidl", Some(4)),
+    StoreRewrite::local_tree("/home/op/nix-error-dx").locate(
+      "/nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/flake.nix",
+      1,
+      None,
+    ),
+  ];
+
+  for location in cases {
+    // The one spelling, from the one place that decides it.
+    let spelling = location.path().spelled();
+    let view = View::failure(
+      Failure::new(Layer::Evaluation, FailureKind::Rejected, "it failed").at(
+        Frame {
+          location,
+          lines: Listing::all(vec![SourceLine {
+            number: 1,
+            text:   "{ }".to_owned(),
+          }]),
+          span: None,
+          notes: Vec::new(),
+        },
+      ),
+    );
+
+    for (who, rendered) in [
+      ("Line", Line::plain().render_to_string(&view)),
+      ("Plain", Plain::bare().render_to_string(&view)),
+    ] {
+      assert!(
+        rendered.contains(&spelling),
+        "{who} must print the model's spelling {spelling:?}:\n{rendered}"
+      );
+      assert!(
+        !rendered.contains(".//"),
+        "{who} made the relative claim twice:\n{rendered}"
+      );
+      assert!(
+        !rendered.contains(":./"),
+        "{who} gave an input path the local tree's claim:\n{rendered}"
+      );
+    }
+  }
+}
+
+/// The spelling rule is not re-exported as parts a caller could
+/// reassemble.
+///
+/// `show_path` here is a delegation, and that is the whole of what this
+/// crate may do with the rule: the previous round of this change found
+/// `xi-ui` re-exporting the bar-cell glyphs so a caller could draw a
+/// fabricated progress fill by hand. A second copy of the prefix table
+/// is the same shape of leak.
+#[test]
+fn the_surface_restates_no_part_of_the_prefix_rule() {
+  for reference in [
+    xi_view::PathRef::worktree("modules/base.nix"),
+    xi_view::PathRef::input("nixpkgs", "lib/x.nix"),
+    xi_view::PathRef::store("/nix/store/0rw4-source/x.nix"),
+    xi_view::PathRef::argv("xi buidl"),
+  ] {
+    assert_eq!(
+      xi_ui::show_path(&reference),
+      reference.spelled(),
+      "the surface must not spell a path its own way"
+    );
+  }
+}

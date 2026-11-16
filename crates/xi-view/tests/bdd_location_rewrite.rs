@@ -107,20 +107,20 @@ fn both_never_one() {
   let location = StoreRewrite::local_tree(ROOT).locate(&store, 11, Some(7));
 
   // The actionable path: what the operator opens.
-  assert_eq!(location.path().kind, PathKind::Worktree);
-  assert_eq!(location.path().path, "cases/eval/e07-throw.nix");
+  assert_eq!(location.path().kind(), &PathKind::Worktree);
+  assert_eq!(location.path().path(), "cases/eval/e07-throw.nix");
   assert_eq!(location.line(), 11);
   assert_eq!(location.column(), Some(7));
 
   // And the store path, in the same value. Not beside it, not optional
   // at the call site, not recomputed by whoever renders it.
   assert_eq!(
-    location.store().map(|p| p.path.as_str()),
+    location.store().map(xi_view::PathRef::path),
     Some(store.as_str()),
     "the rewrite must keep what it rewrote from"
   );
   assert_eq!(
-    location.store().map(|p| p.kind.clone()),
+    location.store().map(|p| p.kind().clone()),
     Some(PathKind::Store)
   );
 }
@@ -160,7 +160,7 @@ fn a_location_with_no_store_identity_is_not_given_one() {
   // path could enter through.
   let argv = Location::in_argv("xi buidl", Some(4));
   assert!(argv.store().is_none());
-  assert_eq!(argv.path().kind, PathKind::Argv);
+  assert_eq!(argv.path().kind(), &PathKind::Argv);
   assert!(
     !render(argv).contains(":::"),
     "argv has no store copy to name"
@@ -182,7 +182,7 @@ fn an_unrewritable_store_path_is_not_printed_twice() {
   // in miniature.
   let store = captured_store_path();
   let location = StoreRewrite::fetched().locate(&store, 11, Some(7));
-  assert_eq!(location.path().kind, PathKind::Store);
+  assert_eq!(location.path().kind(), &PathKind::Store);
   assert!(location.store().is_none());
 
   let rendered = render(location);
@@ -204,12 +204,12 @@ fn a_store_path_never_loses_its_identity() {
     for path in [store.as_str(), entry.as_str()] {
       let located = rewrite.locate(path, 1, None);
       let named = located.store().map_or_else(
-        || located.path().path.clone(),
-        |store| store.path.clone(),
+        || located.path().path().to_owned(),
+        |store| store.path().to_owned(),
       );
       assert_eq!(named, path, "{rewrite:?} dropped the store path for {path}");
       assert!(
-        located.store().is_some() || located.path().kind == PathKind::Store,
+        located.store().is_some() || *located.path().kind() == PathKind::Store,
         "{rewrite:?} rewrote {path} away from the store without keeping it"
       );
     }
@@ -227,8 +227,8 @@ fn the_store_entry_itself_has_no_subpath_to_rewrite() {
   // `<root>` as the answer, which is a different file entirely.
   let entry = "/nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source";
   let located = StoreRewrite::local_tree(ROOT).locate(entry, 1, None);
-  assert_eq!(located.path().kind, PathKind::Store);
-  assert_eq!(located.path().path, entry);
+  assert_eq!(located.path().kind(), &PathKind::Store);
+  assert_eq!(located.path().path(), entry);
 }
 
 #[test]
@@ -239,8 +239,8 @@ fn a_path_nix_already_reported_as_real_is_left_alone() {
   let rewrite = StoreRewrite::local_tree(ROOT);
   let inside =
     rewrite.locate(&format!("{ROOT}/cases/eval/e07-throw.nix"), 11, Some(7));
-  assert_eq!(inside.path().kind, PathKind::Worktree);
-  assert_eq!(inside.path().path, "cases/eval/e07-throw.nix");
+  assert_eq!(inside.path().kind(), &PathKind::Worktree);
+  assert_eq!(inside.path().path(), "cases/eval/e07-throw.nix");
   assert!(
     inside.store().is_none(),
     "nix named no store copy, and one computed from the root would be \
@@ -258,7 +258,7 @@ fn a_neighbouring_directory_is_not_inside_the_root() {
     1,
     None,
   );
-  assert_eq!(outside.path().path, "/home/op/nix-error-dx-old/flake.nix");
+  assert_eq!(outside.path().path(), "/home/op/nix-error-dx-old/flake.nix");
 }
 
 #[test]
@@ -283,8 +283,8 @@ fn a_store_path_cannot_be_smuggled_past_the_rewrite() {
   let store = captured_store_path();
   let smuggled = Location::on_disk(&store, 11, Some(7));
   assert_eq!(
-    smuggled.path().kind,
-    PathKind::Store,
+    smuggled.path().kind(),
+    &PathKind::Store,
     "a store path spelled as the operator's own file"
   );
   let rendered = render(smuggled);
@@ -301,8 +301,8 @@ fn a_root_that_answers_for_nothing_rewrites_nothing() {
   for root in ["", "relative/root", "/"] {
     let located = StoreRewrite::local_tree(root).locate(&store, 11, None);
     assert_eq!(
-      located.path().kind,
-      PathKind::Store,
+      located.path().kind(),
+      &PathKind::Store,
       "root {root:?} answered for a store copy it cannot reach"
     );
     assert_eq!(
@@ -353,15 +353,15 @@ fn a_path_from_an_input_keeps_its_store_copy() {
     42,
     None,
   );
-  assert_eq!(located.path().kind, PathKind::Input {
+  assert_eq!(located.path().kind(), &PathKind::Input {
     input: "nixpkgs".to_owned(),
   });
-  assert_eq!(located.path().path, "lib/trivial.nix");
+  assert_eq!(located.path().path(), "lib/trivial.nix");
   assert!(located.store().is_some());
 
   let rendered = render(located);
   assert!(
-    rendered.contains("--> nixpkgs:lib/trivial.nix:42"),
+    rendered.contains("--> nixpkgs:/lib/trivial.nix:42"),
     "{rendered}"
   );
   assert!(!rendered.contains("./nixpkgs"), "{rendered}");

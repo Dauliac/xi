@@ -66,8 +66,6 @@ mod reference {
       Note,
       Origin,
       Outcome,
-      PathKind,
-      PathRef,
       Remedies,
       Rung,
       Timing,
@@ -171,7 +169,7 @@ mod reference {
     }
 
     if let Some(context) = failure.context() {
-      writeln!(out, "  = derivation: {}", show_path(context.derivation()))?;
+      writeln!(out, "  = derivation: {}", context.derivation().spelled())?;
       if let Some(phase) = context.phase() {
         writeln!(out, "  = phase: {phase}")?;
       }
@@ -291,22 +289,8 @@ mod reference {
     )
   }
 
-  fn show_path(path: &PathRef) -> String {
-    match &path.kind {
-      // The `./` says "relative to where you are standing", which is a
-      // claim rather than decoration, so it is made only where it is
-      // true. An absolute path is already unambiguous and prefixing it
-      // would spell a path nobody can open.
-      PathKind::Worktree if path.path.starts_with('/') => path.path.clone(),
-      PathKind::Worktree => format!("./{}", path.path.trim_start_matches("./")),
-      PathKind::Input { input } => format!("{input}:{}", path.path),
-      PathKind::Store => path.path.clone(),
-      PathKind::Argv => format!("argv:{}", path.path),
-    }
-  }
-
   fn show_location(location: &Location) -> String {
-    let base = show_path(location.path());
+    let base = location.path().spelled();
     location.column().map_or_else(
       || format!("{base}:{}", location.line()),
       |column| format!("{base}:{}:{column}", location.line()),
@@ -339,7 +323,7 @@ mod reference {
       Value::Count { n, unit } => format!("{n} {unit}"),
       Value::Absent(absence) => format!("absent -- {}", absence.because),
       Value::State { outcome, text } => format!("{text} ({})", outcome.word()),
-      Value::Path(path) => show_path(path),
+      Value::Path(path) => path.spelled(),
       Value::Origin(origin) => show_origin(origin),
     }
   }
@@ -351,7 +335,7 @@ mod reference {
   ) -> fmt::Result {
     writeln!(out, "{:indent$}--> {}", "", show_location(&frame.location))?;
     if let Some(store) = frame.location.store() {
-      writeln!(out, "{:indent$}::: {}", "", show_path(store))?;
+      writeln!(out, "{:indent$}::: {}", "", store.spelled())?;
     }
     for line in frame.lines.shown() {
       writeln!(out, "{:indent$}{:>4} | {}", "", line.number, line.text)?;
