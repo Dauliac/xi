@@ -45,6 +45,7 @@ use xi_live::{
   Region,
   Repaint,
   Retirement,
+  Stall,
   Terminal,
   Unopened,
 };
@@ -134,7 +135,7 @@ impl Composer for Changing {
   /// `Region::commit` composes once per settled attempt, so one call
   /// here is one frame. The counter advances on compose and not on
   /// `terminal`, which is asked twice per attempt.
-  fn compose(&self, _terminal: Terminal) -> Pinned {
+  fn compose(&self, _terminal: Terminal, _stall: Option<Stall>) -> Pinned {
     let drawn = self.upcoming().clone();
     self.composed.set(self.composed.get() + 1);
     drawn

@@ -97,6 +97,7 @@ pub struct Pending {
   ready:  Vec<LogLine>,
   tail:   String,
   starts: u64,
+  fed:    u64,
 }
 
 impl Pending {
@@ -107,6 +108,7 @@ impl Pending {
       ready:  Vec::new(),
       tail:   String::new(),
       starts: 0,
+      fed:    0,
     }
   }
 
@@ -118,6 +120,8 @@ impl Pending {
   /// finished one line and started another, and nothing here can tell
   /// which.
   pub fn feed(&mut self, text: &str) {
+    let written = u64::try_from(text.len()).unwrap_or(u64::MAX);
+    self.fed = self.fed.saturating_add(written);
     for part in text.split_inclusive('\n') {
       if part.ends_with('\n') {
         let mut line = core::mem::take(&mut self.tail);
@@ -192,5 +196,47 @@ impl Pending {
   #[must_use]
   pub const fn partial_starts(&self) -> u64 {
     self.starts
+  }
+
+  /// How many bytes the producer has written over its life.
+  ///
+  /// Rises by the length of every [`feed`](Self::feed) and never falls.
+  /// Silence is this number holding still between two commits, and that
+  /// is the whole of why it exists: the stall timer in
+  /// [`Region::commit`](crate::Region::commit) gets to look once per
+  /// frame, and none of the other observables here can answer it.
+  /// [`queued`](Self::queued) empties when a frame drains it, so a quiet
+  /// producer and a busy one both show an empty queue the commit after
+  /// a draw. [`partial_starts`](Self::partial_starts) counts tails
+  /// beginning, so a producer writing one enormous unterminated line for
+  /// a minute never moves it, and a build that is talking would be
+  /// reported as stalled.
+  ///
+  /// **Bytes rather than feeds.** A `feed("")` is not output and must not
+  /// reset the clock, and counting calls would let a caller polling an
+  /// empty pipe hold a stall off forever. Counting bytes makes "the
+  /// producer wrote something" the exact condition, which is the
+  /// condition the requirement names.
+  ///
+  /// **A length rather than the text.** The same argument
+  /// [`partial_starts`](Self::partial_starts) makes: two observations of
+  /// the same bytes are indistinguishable from a producer that wrote the
+  /// same line twice, and the second one is not silence.
+  ///
+  /// The same limit [`partial_starts`](Self::partial_starts) states
+  /// applies: this counts *this* `Pending`'s life. A caller that swaps
+  /// a different one in under a live region has swapped producers, and
+  /// the region is then comparing two counters that were never the same
+  /// sequence. Nothing here can detect it and nothing should try.
+  ///
+  /// Saturating at `u64::MAX`, where a producer arrives after writing
+  /// sixteen exabytes, and where the counter would then stop moving and
+  /// every later frame would read as a stall. Stated rather than hidden,
+  /// on the same terms as the other counter here: the failure is a
+  /// warning that is wrong and stays wrong, which is the kind that gets
+  /// found.
+  #[must_use]
+  pub const fn fed(&self) -> u64 {
+    self.fed
   }
 }

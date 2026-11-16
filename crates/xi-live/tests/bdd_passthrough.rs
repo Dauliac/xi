@@ -65,7 +65,16 @@
 use core::{cell::Cell, fmt, time::Duration};
 use std::{fs, path::PathBuf};
 
-use xi_live::{Composer, Pending, Pinned, Region, Repaint, Terminal, Unopened};
+use xi_live::{
+  Composer,
+  Pending,
+  Pinned,
+  Region,
+  Repaint,
+  Stall,
+  Terminal,
+  Unopened,
+};
 use xi_tokens::{Capabilities, Environment, Measure, Motion};
 use xi_view::{Renderer, View, ViewName};
 
@@ -157,7 +166,7 @@ impl Composer for Steady {
     Terminal::of(Measure::FALLBACK, 24)
   }
 
-  fn compose(&self, _terminal: Terminal) -> Pinned {
+  fn compose(&self, _terminal: Terminal, _stall: Option<Stall>) -> Pinned {
     self.0.clone()
   }
 }
@@ -179,7 +188,7 @@ impl Composer for NeverSettles {
     Terminal::of(Measure::columns(width), 24)
   }
 
-  fn compose(&self, _terminal: Terminal) -> Pinned {
+  fn compose(&self, _terminal: Terminal, _stall: Option<Stall>) -> Pinned {
     block(SENTINEL)
   }
 }

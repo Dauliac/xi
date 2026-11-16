@@ -25,7 +25,16 @@
 
 use core::{fmt, time::Duration};
 
-use xi_live::{Composer, Pending, Pinned, Region, Repaint, Terminal, Unopened};
+use xi_live::{
+  Composer,
+  Pending,
+  Pinned,
+  Region,
+  Repaint,
+  Stall,
+  Terminal,
+  Unopened,
+};
 use xi_tokens::{Capabilities, Environment, Measure, Redraw, Tier};
 use xi_view::{Renderer, View, ViewName};
 
@@ -98,7 +107,7 @@ impl Composer for Steady {
     self.terminal
   }
 
-  fn compose(&self, _terminal: Terminal) -> Pinned {
+  fn compose(&self, _terminal: Terminal, _stall: Option<Stall>) -> Pinned {
     self.block.clone()
   }
 }

@@ -51,7 +51,7 @@
 
 use xi_tokens::{AmbiguousPolicy, Measure, columns};
 
-use crate::{pinned::Pinned, retirement::Retirement};
+use crate::{pinned::Pinned, retirement::Retirement, stall::Stall};
 
 /// The terminal, as measured at one instant.
 ///
@@ -188,6 +188,22 @@ pub trait Composer {
   /// is one `ioctl` per frame against a 100ms repaint floor.
   fn terminal(&self) -> Terminal;
 
-  /// The block, drawn for a terminal of this size.
-  fn compose(&self, terminal: Terminal) -> Pinned;
+  /// The block, drawn for a terminal of this size, telling the
+  /// composer what the region knows about time that it cannot.
+  ///
+  /// `stall` is `Some` once the producer has been quiet for longer than
+  /// `stall.hint`, carrying how long and what it last said. It is an
+  /// argument rather than something the composer could read off the
+  /// region for the reason the whole trait exists in this direction:
+  /// the region is the only thing here that is told the clock, the
+  /// composer is the only thing that draws rows, and the requirement
+  /// says the marker MUST appear. A value handed over is one an
+  /// implementation has to decide about; a value available beside it is
+  /// one an implementation forgets. See [`crate::stall`].
+  ///
+  /// Which row wears the marker is this method's decision and not the
+  /// region's. `xi-live` sees a stream of lines and no model, so it can
+  /// say the producer went quiet and what it last said, and cannot say
+  /// which derivation that was.
+  fn compose(&self, terminal: Terminal, stall: Option<Stall>) -> Pinned;
 }

@@ -86,13 +86,34 @@
 //!   [`Region::commit`], not in a `Cadence` beside it that a caller is trusted
 //!   to consult. A rule nothing enforces is a preference, which is the finding
 //!   this whole change started from.
+//! * **A stall a caller invented, and a stall that names nothing.** [`Stall`]
+//!   has one constructor, it is crate-private, and it requires a [`LogLine`] -
+//!   which has no public constructor either. So a marker cannot be drawn onto a
+//!   build that is talking, and cannot be drawn without the one fact an
+//!   operator needs from it, which is what the producer was doing when it went
+//!   quiet. [`stall`] carries the argument and states what that costs.
+//! * **A stall that reaches the exit code.** [`Stall::severity`] takes no
+//!   arguments, so no condition selects a failure; [`Stall`] is not an
+//!   [`Error`](core::error::Error), so no `?` promotes one; and
+//!   [`Region::close`] has no parameter by which a stall could arrive at the
+//!   place the outcome is decided. Three refusals rather than one assertion,
+//!   because "a warning that exits non-zero" is the failure an operator cannot
+//!   work around.
 //!
 //! # Committing a frame, with no terminal
 //!
 //! ```
 //! use core::time::Duration;
 //!
-//! use xi_live::{Composer, Pending, Pinned, Repaint, Terminal, Unopened};
+//! use xi_live::{
+//!   Composer,
+//!   Pending,
+//!   Pinned,
+//!   Repaint,
+//!   Stall,
+//!   Terminal,
+//!   Unopened,
+//! };
 //! use xi_tokens::{Capabilities, Environment, Measure};
 //! use xi_view::{Block, KeyVal, Plain, Report, Value, View, ViewName};
 //!
@@ -105,7 +126,7 @@
 //!     Terminal::of(Measure::FALLBACK, 24)
 //!   }
 //!
-//!   fn compose(&self, _terminal: Terminal) -> Pinned {
+//!   fn compose(&self, _terminal: Terminal, _stall: Option<Stall>) -> Pinned {
 //!     Pinned::rendered(&Plain::new(), &self.0)
 //!   }
 //! }
@@ -125,7 +146,7 @@
 //! // It opens on the block the resolved plan draws, and holds that many
 //! // rows for the rest of the run.
 //! let caps = Capabilities::detect(&Environment::tty("xterm-kitty"));
-//! let plan = root.compose(root.terminal());
+//! let plan = root.compose(root.terminal(), None);
 //! let mut region = Unopened::new(caps)
 //!   .expect("a tty at Tier 2 redraws")
 //!   .open(&plan);
@@ -244,7 +265,15 @@
 //! ```
 //! use core::time::Duration;
 //!
-//! use xi_live::{Composer, Pending, Pinned, Repaint, Terminal, Unopened};
+//! use xi_live::{
+//!   Composer,
+//!   Pending,
+//!   Pinned,
+//!   Repaint,
+//!   Stall,
+//!   Terminal,
+//!   Unopened,
+//! };
 //! use xi_tokens::{Capabilities, Environment, Measure};
 //! use xi_view::{Plain, Report, View, ViewName};
 //!
@@ -255,14 +284,14 @@
 //!     Terminal::of(Measure::FALLBACK, 24)
 //!   }
 //!
-//!   fn compose(&self, _terminal: Terminal) -> Pinned {
+//!   fn compose(&self, _terminal: Terminal, _stall: Option<Stall>) -> Pinned {
 //!     let view = View::report(ViewName::StatusReport, Report::new());
 //!     Pinned::rendered(&Plain::new(), &view)
 //!   }
 //! }
 //!
 //! let caps = Capabilities::detect(&Environment::tty("xterm-kitty"));
-//! let plan = Root.compose(Root.terminal());
+//! let plan = Root.compose(Root.terminal(), None);
 //! let mut region = Unopened::new(caps).unwrap().open(&plan);
 //! let mut out = String::new();
 //! let painted = region
@@ -284,7 +313,7 @@
 //! ```compile_fail
 //! use core::time::Duration;
 //!
-//! use xi_live::{Composer, Pending, Pinned, Terminal, Unopened};
+//! use xi_live::{Composer, Pending, Pinned, Stall, Terminal, Unopened};
 //! use xi_tokens::{Capabilities, Environment, Measure};
 //! use xi_view::{Plain, Report, View, ViewName};
 //!
@@ -295,7 +324,7 @@
 //!     Terminal::of(Measure::FALLBACK, 24)
 //!   }
 //!
-//!   fn compose(&self, _terminal: Terminal) -> Pinned {
+//!   fn compose(&self, _terminal: Terminal, _stall: Option<Stall>) -> Pinned {
 //!     Pinned::rendered(&Plain::new(), &View::report(
 //!       ViewName::StatusReport,
 //!       Report::new(),
@@ -319,7 +348,15 @@
 //! ```
 //! use core::time::Duration;
 //!
-//! use xi_live::{Composer, Pending, Pinned, Repaint, Terminal, Unopened};
+//! use xi_live::{
+//!   Composer,
+//!   Pending,
+//!   Pinned,
+//!   Repaint,
+//!   Stall,
+//!   Terminal,
+//!   Unopened,
+//! };
 //! use xi_tokens::{Capabilities, Environment, Measure};
 //! use xi_view::{Plain, Report, View, ViewName};
 //!
@@ -330,7 +367,7 @@
 //!     Terminal::of(Measure::FALLBACK, 24)
 //!   }
 //!
-//!   fn compose(&self, _terminal: Terminal) -> Pinned {
+//!   fn compose(&self, _terminal: Terminal, _stall: Option<Stall>) -> Pinned {
 //!     Pinned::rendered(
 //!       &Plain::new(),
 //!       &View::report(ViewName::StatusReport, Report::new()),
@@ -340,7 +377,7 @@
 //!
 //! let caps = Capabilities::detect(&Environment::tty("xterm-kitty"));
 //! let waiting = Unopened::new(caps).unwrap();
-//! let mut region = waiting.open(&Root.compose(Root.terminal()));
+//! let mut region = waiting.open(&Root.compose(Root.terminal(), None));
 //! let mut out = String::new();
 //! let painted = region
 //!   .commit(&mut out, Duration::ZERO, &mut Pending::new(), &Root)
@@ -355,7 +392,7 @@
 //! ```compile_fail
 //! use core::time::Duration;
 //!
-//! use xi_live::{Composer, Pending, Pinned, Terminal, Unopened};
+//! use xi_live::{Composer, Pending, Pinned, Stall, Terminal, Unopened};
 //! use xi_tokens::{Capabilities, Environment, Measure};
 //! use xi_view::{Outcome, Plain, Report, View, ViewName};
 //!
@@ -366,7 +403,7 @@
 //!     Terminal::of(Measure::FALLBACK, 24)
 //!   }
 //!
-//!   fn compose(&self, _terminal: Terminal) -> Pinned {
+//!   fn compose(&self, _terminal: Terminal, _stall: Option<Stall>) -> Pinned {
 //!     Pinned::rendered(&Plain::new(), &View::report(
 //!       ViewName::StatusReport,
 //!       Report::new(),
@@ -377,7 +414,7 @@
 //! let caps = Capabilities::detect(&Environment::tty("xterm-kitty"));
 //! let mut region = Unopened::new(caps)
 //!   .unwrap()
-//!   .open(&Root.compose(Root.terminal()));
+//!   .open(&Root.compose(Root.terminal(), None));
 //! let mut out = String::new();
 //! let mut pending = Pending::new();
 //! region.close(&mut out, &mut pending, Outcome::Fail).unwrap();
@@ -391,7 +428,7 @@
 //! ```
 //! use core::time::Duration;
 //!
-//! use xi_live::{Composer, Pending, Pinned, Terminal, Unopened};
+//! use xi_live::{Composer, Pending, Pinned, Stall, Terminal, Unopened};
 //! use xi_tokens::{Capabilities, Environment, Measure};
 //! use xi_view::{Outcome, Plain, Report, View, ViewName};
 //!
@@ -402,7 +439,7 @@
 //!     Terminal::of(Measure::FALLBACK, 24)
 //!   }
 //!
-//!   fn compose(&self, _terminal: Terminal) -> Pinned {
+//!   fn compose(&self, _terminal: Terminal, _stall: Option<Stall>) -> Pinned {
 //!     Pinned::rendered(
 //!       &Plain::new(),
 //!       &View::report(ViewName::StatusReport, Report::new()),
@@ -413,13 +450,56 @@
 //! let caps = Capabilities::detect(&Environment::tty("xterm-kitty"));
 //! let mut region = Unopened::new(caps)
 //!   .unwrap()
-//!   .open(&Root.compose(Root.terminal()));
+//!   .open(&Root.compose(Root.terminal(), None));
 //! let mut out = String::new();
 //! let mut pending = Pending::new();
 //! let _ = region
 //!   .commit(&mut out, Duration::ZERO, &mut pending, &Root)
 //!   .unwrap();
 //! region.close(&mut out, &mut pending, Outcome::Fail).unwrap();
+//! ```
+//!
+//! # A stall is a warning that cannot become a verdict
+//!
+//! > "After `stall.hint` with no output, a stall marker MUST appear
+//! > naming the last thing seen. A stall is a warning and MUST NOT
+//! > change the exit code."
+//!
+//! The second half is the one worth making structural, because the way
+//! it fails is a build that goes red for being slow. [`Stall`] is
+//! therefore not an [`Error`](core::error::Error), so a `?` on the path
+//! that computes an exit status cannot promote it:
+//!
+//! ```compile_fail
+//! fn only_errors<E: core::error::Error>() {}
+//! only_errors::<xi_live::Stall>();
+//! ```
+//!
+//! Its control, the same two lines against a type that **is** an
+//! `Error` and therefore must compile. [`Refusal`](xi_tokens::Refusal)
+//! is the deliberate contrast `retirement` draws: a string that cannot
+//! be aligned is a question with a right answer the caller must handle,
+//! and silence is not.
+//!
+//! ```
+//! fn only_errors<E: core::error::Error>() {}
+//! only_errors::<xi_tokens::Refusal>();
+//! ```
+//!
+//! And the other half, the marker that cannot be fabricated: the only
+//! constructor is crate-private, so a caller cannot put a stall on a
+//! build that is talking.
+//!
+//! ```compile_fail
+//! let _ = xi_live::Stall::new;
+//! ```
+//!
+//! Its control, naming the same type the same way against an
+//! associated function that is public, which must compile. Without it
+//! the probe above would pass just as happily against `Stal::new`.
+//!
+//! ```
+//! let _ = xi_live::Stall::severity;
 //! ```
 //!
 //! # What this crate asked for and did not get
@@ -483,6 +563,7 @@ pub mod pending;
 pub mod pinned;
 pub mod region;
 pub mod retirement;
+pub mod stall;
 pub mod terminal;
 
 pub use opening::Unopened;
@@ -490,4 +571,5 @@ pub use pending::{LogLine, Pending};
 pub use pinned::Pinned;
 pub use region::{Region, Repaint};
 pub use retirement::Retirement;
+pub use stall::Stall;
 pub use terminal::{Composer, Terminal};

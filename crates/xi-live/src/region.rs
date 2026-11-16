@@ -135,9 +135,10 @@ use xi_view::Outcome;
 
 use crate::{
   csi,
-  pending::Pending,
+  pending::{LogLine, Pending},
   pinned::Pinned,
   retirement::Retirement,
+  stall::Stall,
   terminal::{Composer, Terminal},
 };
 
@@ -229,8 +230,11 @@ pub struct Region {
   reserved: u16,
   interval: Duration,
   grace:    Duration,
+  hint:     Duration,
   last:     Option<Duration>,
   partial:  Option<(u64, Duration)>,
+  quiet:    Option<(u64, Duration)>,
+  spoken:   Option<LogLine>,
   retired:  Option<Retirement>,
 }
 
@@ -249,8 +253,11 @@ impl Region {
       reserved: 0,
       interval: Motion::FRAME_INTERVAL.get(),
       grace:    Motion::PARTIAL_GRACE.get(),
+      hint:     Motion::STALL_HINT.get(),
       last:     None,
       partial:  None,
+      quiet:    None,
+      spoken:   None,
       retired:  None,
     }
   }
@@ -352,24 +359,32 @@ impl Region {
       return append(out, pending);
     }
 
-    // 2. The grace timer, before the floor, because retiring is not a repaint
+    // 2. The silence timer, below the retirement check and above everything
+    //    else that can return early. Below, because a retired region has no row
+    //    for a marker to appear in and asks its composer for nothing at all.
+    //    Above, because this is the one step here that must run on every commit
+    //    rather than on every frame: a floored commit writes nothing and is
+    //    still an observation that the producer said nothing.
+    let stall = self.observe_silence(at, pending);
+
+    // 3. The grace timer, before the floor, because retiring is not a repaint
     //    and must not be rate-limited by one.
     if let Some(expired) = self.overdue_partial(at, pending) {
       return self.retire(out, pending, expired);
     }
 
-    // 3. The repaint floor.
+    // 4. The repaint floor.
     if !self.admits(at) {
       return Ok(Repaint::Floored);
     }
 
-    // 4. Compose, and keep only a block composed at a size that was still the
+    // 5. Compose, and keep only a block composed at a size that was still the
     //    size afterwards.
-    let Some((terminal, block)) = settled(composer) else {
+    let Some((terminal, block)) = settled(composer, stall.as_ref()) else {
       return Ok(Repaint::Unsettled);
     };
 
-    // 5. The rows the frame will occupy, which is the block's height only when
+    // 6. The rows the frame will occupy, which is the block's height only when
     //    the region is holding no reservation. The fit is judged against this
     //    and not against the block, because a terminal that lost rows while the
     //    block was shrinking fits the block and does not fit the region. See
@@ -631,6 +646,89 @@ impl Region {
     }
   }
 
+  /// The silence this producer has outlived, if it has outlived
+  /// `stall.hint`.
+  ///
+  /// > "After `stall.hint` with no output, a stall marker MUST appear
+  /// > naming the last thing seen."
+  ///
+  /// Observes rather than measures, on exactly the terms
+  /// [`overdue_partial`](Self::overdue_partial) does: the region is told
+  /// the time once per commit, so the silence runs from when this region
+  /// first saw [`Pending::fed`] holding still rather than from the
+  /// producer's actual last write. It therefore reports *less* silence
+  /// than elapsed, by up to one frame interval. That is the right
+  /// direction for a warning - it fires no sooner than it has earned -
+  /// and the wrong direction is the one that would announce a stall on a
+  /// build that is talking.
+  ///
+  /// # Why the byte count and not the queue
+  ///
+  /// [`Pending::queued`] is drained by every frame that draws, so a
+  /// producer that wrote ten lines and a producer that wrote none both
+  /// present an empty queue on the commit after a draw. Judging silence
+  /// on it would start the clock afresh every time a frame succeeded and
+  /// the marker would never appear at all. [`Pending::fed`] is monotonic
+  /// and is the only observable here that distinguishes the two.
+  ///
+  /// # Why the last line is latched and not read at the end
+  ///
+  /// By the time the silence is long enough to report, the line that
+  /// preceded it has been written to the terminal and taken out of the
+  /// queue, so there is nothing left to read it from. It is kept on each
+  /// commit *before* the draw that would consume it, which is why this
+  /// runs at the top of [`commit`](Self::commit) and not beside the
+  /// composition.
+  ///
+  /// A tail is output too, and a half-written line keeps the producer
+  /// out of silence, because [`Pending::fed`] counts the bytes of a feed
+  /// whether or not they ended a line. It does not become the latched
+  /// line: "the last line seen" is a complete line, and the region has
+  /// no business showing an operator half of one in a marker when the
+  /// whole reason [`LogLine`] has no public constructor is that half a
+  /// line is not a line.
+  fn observe_silence(
+    &mut self,
+    at: Duration,
+    pending: &Pending,
+  ) -> Option<Stall> {
+    let fed = pending.fed();
+    match self.quiet {
+      // The same silence this region has been timing.
+      Some((seen, since)) if seen == fed => {
+        let elapsed = at.checked_sub(since)?;
+        if elapsed < self.hint {
+          return None;
+        }
+        self.spoken.clone().map(|last| Stall::new(elapsed, last))
+      },
+      // The producer has written since the last commit, or this is the
+      // first commit and there is no silence to compare against yet.
+      // Either way the clock starts here, and nothing is ever stalled on
+      // the first commit that notices it.
+      //
+      // Latching the line is inside this arm rather than above the
+      // match, and that is not only thrift. The queue can hold lines
+      // while the producer is silent - a floored or unsettled frame
+      // leaves them there - so re-reading it every commit would be
+      // copying the same line over itself for as long as the silence
+      // lasts. New bytes are the only way a new complete line can
+      // exist, so this arm is every moment the answer can have changed.
+      //
+      // A feed that added only a tail leaves `spoken` alone, which is
+      // the behaviour the field's name asks for: the last *line* seen
+      // is a complete one, and half of one is not a line anywhere else
+      // in this crate either.
+      _ => {
+        if let Some(line) = pending.queued().last() {
+          self.spoken = Some(line.clone());
+        }
+        self.quiet = Some((fed, at));
+        None
+      },
+    }
+  }
+
   /// Whether `frame.interval` has passed since the last frame.
   ///
   /// The first frame of a run is always admitted: there is nothing to
@@ -655,14 +753,24 @@ impl Region {
 /// region reserved, which walks the block up the screen exactly as a row
 /// containing a newline would.
 ///
+/// Every attempt is given the *same* stall, which is why it is passed in
+/// rather than observed here. One commit is one statement about one
+/// instant: the region was told the time once, so the silence is one
+/// number, and re-observing it per attempt would let a block composed on
+/// the third try disagree with the one composed on the first about how
+/// long the producer had been quiet.
+///
 /// A free function and not a method because it touches no region state.
 /// That is worth a line: it means a resize re-check cannot leave the
 /// region half-updated when it gives up, which is why
 /// [`Repaint::Unsettled`] can promise the queue is untouched.
-fn settled(composer: &dyn Composer) -> Option<(Terminal, Pinned)> {
+fn settled(
+  composer: &dyn Composer,
+  stall: Option<&Stall>,
+) -> Option<(Terminal, Pinned)> {
   for _ in 0..ATTEMPTS {
     let before = composer.terminal();
-    let block = composer.compose(before);
+    let block = composer.compose(before, stall.cloned());
     if composer.terminal() == before {
       return Some((before, block));
     }

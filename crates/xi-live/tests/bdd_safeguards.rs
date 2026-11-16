@@ -41,6 +41,7 @@ use xi_live::{
   Region,
   Repaint,
   Retirement,
+  Stall,
   Terminal,
   Unopened,
 };
@@ -125,7 +126,7 @@ impl Composer for Steady {
     self.terminal
   }
 
-  fn compose(&self, _terminal: Terminal) -> Pinned {
+  fn compose(&self, _terminal: Terminal, _stall: Option<Stall>) -> Pinned {
     self.block.clone()
   }
 }
@@ -174,7 +175,7 @@ impl Composer for Resizing {
   /// The block is drawn to the width it was handed, which is what makes
   /// "the frame is recomposed at the new width" observable: the row is
   /// as many dashes as there are columns.
-  fn compose(&self, terminal: Terminal) -> Pinned {
+  fn compose(&self, terminal: Terminal, _stall: Option<Stall>) -> Pinned {
     block(&"-".repeat(usize::from(terminal.columns().get())))
   }
 }
