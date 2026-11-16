@@ -1,0 +1,26 @@
+[package]
+name                   = "xi-timings"
+description            = "The duration history: keyed by package, system and builder, stored outside the nix store"
+version.workspace      = true
+publish                = true
+edition.workspace      = true
+license.workspace      = true
+rust-version.workspace = true
+
+[dependencies]
+# The semantic vocabulary already landed in the facade. A builder is an
+# `Origin` there - `Local` or `Remote(name)` - with the same justification
+# this crate needs it for, and `xi-nixlog` already produces one from a build
+# start's machine field. A second spelling here would mean two vocabularies
+# for one fact. `tests/bdd_manifest_discipline.rs` fails the build if
+# anything else appears in this table.
+xi-view = { workspace = true }
+
+# Deliberately empty. This crate is a consumer, and a consumer may name
+# `xi-view` and nothing else in the UI; the architecture gate reads
+# dev-dependencies too, so a test that reached for `xi-nixlog` would be an
+# edge like any other.
+[dev-dependencies]
+
+[lints]
+workspace = true
