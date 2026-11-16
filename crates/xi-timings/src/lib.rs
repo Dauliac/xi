@@ -10,6 +10,18 @@
 //! rate equal to the rate at which the comparison was not needed. The
 //! key is [`HistoryKey`], and it is `(pname, system, builder)`.
 //!
+//! # The rule that follows from it
+//!
+//! **An invalid comparison is suppressed, not shown.**
+//!
+//! Keeping the concurrency out of the key is what makes the history
+//! accumulate enough samples to have a median, and it is also what
+//! makes a sample comparable to a run it should not be compared to.
+//! The concurrency is therefore recorded *alongside* each [`Sample`],
+//! and [`Sample::compared_at`] withholds the delta when it differs: the
+//! previous duration is shown bare instead. A confident wrong delta is
+//! worse than an absent one.
+//!
 //! # Where it sits
 //!
 //! ```text
@@ -111,6 +123,71 @@
 //!   home.0 = PathBuf::from("/nix/store/abc");
 //!   ```
 //!
+//! - **A sample without its concurrency.** [`Sample::recorded`] takes both, and
+//!   there is no constructor taking a bare duration. A run whose job limit was
+//!   never recorded still *states* that, as [`Concurrency::Unknown`].
+//!
+//!   ```compile_fail
+//!   use core::time::Duration;
+//!
+//!   use xi_timings::Sample;
+//!
+//!   // There is no sample that is only a duration.
+//!   let _ = Sample::recorded(Duration::from_secs(64));
+//!   ```
+//!
+//! - **Two concurrencies compared with `==`.** [`Concurrency`] has no
+//!   [`PartialEq`], because a derived one answers `true` for two unknowns and
+//!   an unrecorded limit is not evidence that the limit held still.
+//!   [`Concurrency::agrees_with`] is the comparison.
+//!
+//!   ```compile_fail
+//!   use xi_timings::Concurrency;
+//!
+//!   // `Unknown == Unknown` would be the one confident wrong answer.
+//!   let _ = Concurrency::Unknown == Concurrency::Unknown;
+//!   ```
+//!
+//! - **A delta from a suppressed comparison.** The two outcomes of the
+//!   concurrency gate are different types. Whatever computes a delta takes a
+//!   [`Basis`], and [`Suppressed`] is not one.
+//!
+//!   ```compile_fail
+//!   use core::time::Duration;
+//!
+//!   use xi_timings::{Basis, Concurrency, Sample};
+//!
+//!   let sample =
+//!     Sample::recorded(Duration::from_secs(64), Concurrency::Jobs(16));
+//!   let comparison = sample.compared_at(Concurrency::Jobs(1));
+//!
+//!   fn delta_against(_: Basis, _: Duration) {}
+//!
+//!   // A suppressed comparison carries a `Suppressed`, not a `Basis`.
+//!   let xi_timings::Comparison::Suppressed(bare) = comparison else {
+//!     return;
+//!   };
+//!   delta_against(bare, Duration::from_secs(70));
+//!   ```
+//!
+//! - **A basis minted from a duration the gate withheld.** [`Basis`] has a
+//!   private field and a crate-private constructor, so the only way to hold one
+//!   is to have been handed it by [`Sample::compared_at`].
+//!
+//!   ```compile_fail
+//!   use core::time::Duration;
+//!
+//!   use xi_timings::{Basis, Concurrency, Sample};
+//!
+//!   let sample =
+//!     Sample::recorded(Duration::from_secs(64), Concurrency::Jobs(16));
+//!   let suppressed = sample.compared_at(Concurrency::Jobs(1));
+//!
+//!   // The duration is readable, because it is shown bare. Calling it a
+//!   // basis is not.
+//!   let _ = Basis(suppressed.previous());
+//!   ```
+//!
 //! # What is refused rather than made unspellable
 //!
 //! Two rules could not be put in the type system, so they are
@@ -157,10 +234,37 @@
 //! assert_eq!(key.pname().as_str(), "hello");
 //! assert_eq!(key.builder(), &Origin::Local);
 //! ```
+//!
+//! # Comparing against what it took last time
+//!
+//! ```
+//! use core::time::Duration;
+//!
+//! use xi_timings::{Comparison, Concurrency, Sample};
+//!
+//! // What it took last time, and what that run was given.
+//! let last = Sample::recorded(Duration::from_secs(64), Concurrency::Jobs(16));
+//!
+//! // The same limit: the previous duration is a basis for a delta.
+//! let comparable = last.compared_at(Concurrency::Jobs(16));
+//! assert!(matches!(comparable, Comparison::Comparable(_)));
+//! assert!(comparable.basis().is_some());
+//!
+//! // A different limit: the duration is shown bare and there is
+//! // nothing to compute a delta from.
+//! let alone = last.compared_at(Concurrency::Jobs(1));
+//! assert!(alone.is_suppressed());
+//! assert_eq!(alone.basis(), None);
+//! assert_eq!(alone.previous(), Duration::from_secs(64));
+//! ```
 #![forbid(unsafe_code)]
 
+pub mod compare;
 pub mod home;
 pub mod key;
+pub mod sample;
 
+pub use compare::{Basis, Comparison, Suppressed};
 pub use home::HistoryHome;
 pub use key::{HistoryKey, Pname, System};
+pub use sample::{Concurrency, Sample};

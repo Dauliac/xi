@@ -50,8 +50,11 @@ const BANNED: &[&str] = &[
 ///   `Elision`, `Origin`, `Outcome`, `Ink`, `Part` and `SyncMode` each cost
 ///   once already.
 ///
-/// Nothing else. The on-disk format arrives with the sample shape in
-/// task 7.2, and `serde` arrives with it rather than ahead of it.
+/// Nothing else. Task 7.2 added the sample shape and the concurrency
+/// gate and needed no dependency at all: both are a duration, a number
+/// and a decision. `serde` still has not arrived, because nothing here
+/// reads or writes a file yet; it belongs with the reader that has to
+/// tolerate a corrupt one, which is task 7.5.
 const ALLOWED: &[&str] = &["xi-view"];
 
 /// The UI definition. A consumer may name the facade and none of these,

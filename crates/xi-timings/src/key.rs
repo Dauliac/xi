@@ -18,10 +18,10 @@
 //!
 //! Concurrency is deliberately **not** here. A derivation built at
 //! `max-jobs 16` contends for cores against fifteen siblings and is
-//! legitimately slower, so concurrency is recorded against a sample and
-//! suppresses the delta when it differs, rather than splitting the
-//! history into buckets that never accumulate enough samples to have a
-//! median.
+//! legitimately slower, so it is recorded against a
+//! [`Sample`](crate::Sample) and suppresses the delta when it differs,
+//! rather than splitting the history into buckets that never accumulate
+//! enough samples to have a median.
 
 use core::fmt;
 
@@ -196,10 +196,12 @@ impl HistoryKey {
 /// Whether `value` is a single thing that can be filed under.
 ///
 /// Both key components become a directory or a file name the moment
-/// anything persists the key, and task 7.2 is what persists it. The
-/// refusal is here, where the types are defined, rather than at the
-/// first writer, because the alternative is an invariant that holds in
-/// this crate and has to be re-established in the next one.
+/// anything persists the key. The refusal is here, where the types are
+/// defined, rather than at the first writer, because the alternative is
+/// an invariant that holds in this crate and has to be re-established
+/// in the next one. Nothing writes yet: task 7.2 added the sample shape
+/// and the concurrency gate in memory, and the writer arrives with the
+/// reader that has to tolerate a corrupt file.
 ///
 /// `..` is not hypothetical: `<hash>-...drv` is a syntactically valid
 /// store path whose name component is exactly two dots, and it reached
