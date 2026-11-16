@@ -11,6 +11,7 @@ pub mod backend;
 pub mod decision;
 pub mod fleet_digest;
 pub mod plan;
+pub mod plan_view;
 pub mod push;
 pub mod scope;
 pub mod target;

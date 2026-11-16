@@ -3771,6 +3771,7 @@ dependencies = [
  "which",
  "xi-core",
  "xi-sources-daemon",
+ "xi-view",
 ]
 
 [[package]]

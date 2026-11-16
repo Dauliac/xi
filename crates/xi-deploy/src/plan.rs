@@ -10,7 +10,7 @@
 
 use std::collections::BTreeSet;
 
-use color_eyre::Result;
+use color_eyre::{Result, eyre::bail};
 use xi_core::{
   sink::{Sink, Stream},
   sources::{
@@ -18,9 +18,11 @@ use xi_core::{
     deployment::SystemDeploymentKind,
   },
 };
+use xi_view::{Plain, Renderer as _};
 
 use crate::{
   decision::{Decision, Facts, apply_override, resolve},
+  plan_view,
   push::args::{PushBackend, PushMode},
   unified_args::{DeployArgs, DeployMechanism, DeployScope},
 };
@@ -128,6 +130,33 @@ pub fn resolve_plan(
   }
 }
 
+/// Which rung supplied each of the plan's resolved values.
+///
+/// Read off `args` because that is where the answer is: `--scope`,
+/// `--mechanism` and `--mode` are `Option`, so "the operator said so"
+/// and "nothing said so" are already distinguishable without consulting
+/// clap's `ValueSource`. The mechanism's non-flag rung is host state,
+/// not a default: `resolve_mechanism` probes the host when no flag
+/// overrides it.
+#[must_use]
+pub fn provenance(args: &DeployArgs) -> plan_view::Provenance {
+  plan_view::Provenance {
+    scope:      args.scope.map_or(plan_view::Source::Default, |_| {
+      plan_view::Source::Flag("--scope")
+    }),
+    mechanism:  args.mechanism.map_or(plan_view::Source::HostState, |_| {
+      plan_view::Source::Flag("--mechanism")
+    }),
+    // `--backend` is not an Option: clap fills its default in, so the
+    // two cases are indistinguishable here and the row says the honest
+    // thing rather than claiming a flag that may not have been typed.
+    backend:    plan_view::Source::Default,
+    build_mode: args.mode.map_or(plan_view::Source::Default, |_| {
+      plan_view::Source::Flag("--mode")
+    }),
+  }
+}
+
 /// Render `plan` as `--dry`'s human-readable preview.
 #[must_use]
 pub fn format_plan(plan: &DeployPlan) -> String {
@@ -172,8 +201,17 @@ pub fn format_plan(plan: &DeployPlan) -> String {
 ///
 /// Takes the sink rather than building one (task 15.3), so a test reads
 /// the plan back out of a [`Sink::capture`] with no terminal.
-pub fn print_plan(plan: &DeployPlan, sink: &Sink) {
-  sink.line(Stream::Out, format_plan(plan));
+pub fn print_plan(
+  plan: &DeployPlan,
+  provenance: plan_view::Provenance,
+  sink: &Sink,
+) {
+  for line in Plain::bare()
+    .render_to_string(&plan_view::view(plan, provenance))
+    .lines()
+  {
+    sink.line(Stream::Out, line);
+  }
 }
 
 /// Print `plan`, then run `dispatch` unless `args.dry`.
@@ -199,7 +237,16 @@ pub fn run_or_preview(
   sink: &Sink,
   dispatch: impl FnOnce() -> Result<()>,
 ) -> Result<()> {
-  print_plan(plan, sink);
+  print_plan(plan, provenance(args), sink);
+
+  // SC-ODS-022: "a plan that cannot run is not a successful outcome".
+  // `xi deploy -n` printed `destination: refuse (NotAdopted)` and
+  // exited 0, describing a run that would not happen and calling that
+  // success. The refusal is read off the same `Verdict` the operator
+  // just read, so the sentence and the exit code cannot disagree.
+  if plan_view::would_refuse(plan) {
+    bail!("{}", plan_view::verdict(&plan.decision).statement());
+  }
   if args.dry {
     return Ok(());
   }

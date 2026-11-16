@@ -58,6 +58,7 @@ use xi_deploy::{
   backend::DeployBackend,
   decision::{Decision, Facts},
   plan::{self, resolve_plan},
+  plan_view,
   push::{
     args::{CopyVia, PushBackend, PushMode},
     engine::{Outcome, RemoteCommand, TargetAddr, Transport},
@@ -146,17 +147,22 @@ fn the_resolved_plan_lands_on_stdout_in_a_sink_a_test_owns() {
   let sink = Sink::capture();
 
   // WHEN the plan is printed
-  plan::print_plan(&plan, &sink);
+  plan::print_plan(&plan, a_provenance(), &sink);
 
   // THEN the test reads the bytes back off stdout
+  //
+  // The spellings are the flag's, not the variant's: task 2.4 moved
+  // this surface onto `plan.dry`, where `scope: System` became
+  // `scope: system` (matching `--scope system`) and the destination
+  // became the verdict, stated first because the rest is moot.
   let out = sink.captured(Stream::Out);
   assert!(
-    out.contains("scope: System"),
+    has_row(&out, "scope", "system"),
     "the plan names its scope; got {out:?}"
   );
   assert!(
-    out.contains("destination: activate locally"),
-    "the plan names its destination; got {out:?}"
+    out.contains("would activate this host locally"),
+    "the plan states its verdict; got {out:?}"
   );
   assert!(out.ends_with('\n'), "a line write ends the line: {out:?}");
 
@@ -186,11 +192,14 @@ fn a_dry_run_prints_the_plan_through_the_sink_and_dispatches_nothing() {
     dispatched = true;
     Ok(())
   })
-  .expect("a dry run never fails");
+  // A dry run of a plan that *would run* succeeds. A plan that would
+  // refuse now exits non-zero (SC-ODS-022), which the fixture below
+  // covers; this one activates locally.
+  .expect("a dry run of a runnable plan succeeds");
 
   // THEN the plan was written and the dispatch closure never ran
   assert!(
-    sink.captured(Stream::Out).contains("scope: System"),
+    has_row(&sink.captured(Stream::Out), "scope", "system"),
     "`--dry`'s whole visible effect is the plan"
   );
   assert!(!dispatched, "`--dry` previews without dispatching");
@@ -558,6 +567,36 @@ fn the_manifest_names_no_styling_dependency() {
 
 /// A plan that resolves to local activation, built the way `xi deploy`
 /// builds one rather than assembled field by field, so the printed shape
+/// Whether `rendered` carries a `label: value` row.
+///
+/// Matched on the row rather than on `label: value`, because a resolved
+/// plan pads its labels to a common column: a single-space assertion
+/// would be asserting the padding instead of the fact.
+fn has_row(rendered: &str, label: &str, value: &str) -> bool {
+  rendered.lines().any(|line| {
+    line
+      .trim_start()
+      .split_once(':')
+      .is_some_and(|(found, rest)| {
+        found == label && rest.trim().starts_with(value)
+      })
+  })
+}
+
+/// A provenance for the fixtures: every value at its default rung.
+///
+/// `print_plan` takes one because every resolved row carries the rung
+/// that decided it - "a value with no provenance is a value nobody can
+/// change" - so there is no call that omits it.
+fn a_provenance() -> plan_view::Provenance {
+  plan_view::Provenance {
+    scope:      plan_view::Source::Default,
+    mechanism:  plan_view::Source::HostState,
+    backend:    plan_view::Source::Default,
+    build_mode: plan_view::Source::Default,
+  }
+}
+
 /// stays the real one.
 fn a_local_plan() -> xi_deploy::plan::DeployPlan {
   let args = parse_deploy_args(&[]);
@@ -816,19 +855,30 @@ fn the_printed_plan_names_its_backend_and_build_mode() {
   let sink = Sink::capture();
 
   // WHEN it is printed
-  plan::print_plan(&plan, &sink);
+  plan::print_plan(&plan, a_provenance(), &sink);
   let out = sink.captured(Stream::Out);
 
   // THEN every field of the plan is named in the output, so a reader can
-  // see the whole resolution rather than the half that changed
-  for field in [
-    "scope:",
-    "mechanism:",
-    "destination:",
-    "backend:",
-    "build strategy:",
-  ] {
+  // see the whole resolution rather than the half that changed.
+  //
+  // `destination:` is no longer a row: it is the verdict, which leads
+  // the block. The other four are rows, each now carrying the rung
+  // that decided it.
+  for field in ["scope:", "mechanism:", "backend:", "build strategy:"] {
     assert!(out.contains(field), "the plan names {field}; got {out:?}");
+  }
+  assert!(
+    out.contains("would activate this host locally"),
+    "the verdict replaces the destination row; got {out:?}"
+  );
+
+  // SC-ODS-018: no row is spelled the way Rust spells it.
+  for variant in ["System", "SystemManager", "Closure", "FleetMember"] {
+    assert!(
+      !out.contains(variant),
+      "{variant} is a Rust variant name, not a value an operator could type; \
+       got {out:?}"
+    );
   }
   assert_eq!(
     plan.backend,
