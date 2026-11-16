@@ -3670,7 +3670,6 @@ dependencies = [
  "xi-repl",
  "xi-search",
  "xi-vm",
- "yansi",
 ]
 
 [[package]]
@@ -3909,7 +3908,6 @@ dependencies = [
  "thiserror 2.0.19",
  "xi-core",
  "xi-develop",
- "yansi",
 ]
 
 [[package]]

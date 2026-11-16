@@ -262,37 +262,28 @@ struct Exemption {
 }
 
 /// The deferrals, visible in code rather than only in a tracker.
-const EXEMPTIONS: &[Exemption] = &[
-  Exemption {
-    path:   "crates/xi-repl/src/theme.rs",
-    symbol: "CURRENT",
-    bead:   "xi-bi97",
-    why:    "A `OnceLock<Palette>`: the clearest instance of the thing 15.4 \
-             forbids, and deliberately not deleted here. xi-bi97 ports the \
-             REPL's palette onto `xi-tokens`, which replaces the global with \
-             a value threaded from the composition root; deleting it first \
-             would leave a working themed REPL with no theme.",
-  },
-  Exemption {
-    path:   "crates/xi-search/src/render/common.rs",
-    symbol: "HYPERLINKS_SUPPORTED",
-    bead:   "task 4.3 (the capability cascade, xi-tokens)",
-    why:    "A `OnceLock<bool>` caching `supports_hyperlinks()`: not a \
-             palette, but the same shape of mistake - a terminal capability \
-             decided inside a library instead of received from the root. It \
-             cannot be threaded yet, because the thing that would carry the \
-             decision is the capability cascade, and the cascade does not \
-             exist. Its own doc comment already says it stays until the \
-             cascade owns the decision.",
-  },
-];
+const EXEMPTIONS: &[Exemption] = &[Exemption {
+  path:   "crates/xi-search/src/render/common.rs",
+  symbol: "HYPERLINKS_SUPPORTED",
+  bead:   "task 4.3 (the capability cascade, xi-tokens)",
+  why:    "A `OnceLock<bool>` caching `supports_hyperlinks()`: not a palette, \
+           but the same shape of mistake - a terminal capability decided \
+           inside a library instead of received from the root. It cannot be \
+           threaded yet, because the thing that would carry the decision is \
+           the capability cascade, and the cascade does not exist. Its own \
+           doc comment already says it stays until the cascade owns the \
+           decision.",
+}];
 
 /// Type and symbol names that make a global a presentation decision.
 ///
 /// Matched against both the declared name and the declared type, because
-/// the two offenders in the workspace are each caught by only one of them:
-/// `CURRENT: OnceLock<Palette>` by its type, `HYPERLINKS_SUPPORTED:
-/// OnceLock<bool>` by its name.
+/// the two offenders this was written against were each caught by only
+/// one of them: `xi-repl`'s `CURRENT: OnceLock<Palette>` by its type, and
+/// `HYPERLINKS_SUPPORTED: OnceLock<bool>` by its name. The first of those
+/// is gone (bead xi-bi97 made the repl's palette a threaded value), and
+/// both halves of the match stay: dropping the type half the day its only
+/// subject goes away is how a gate stops catching the next one.
 ///
 /// The second block is the renderers the capability names by hand -
 /// `Line`, `Tui`, `Json`, `Plain` - plus `View` and `Report`. Fitting the

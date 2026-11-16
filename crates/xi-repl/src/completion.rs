@@ -83,13 +83,17 @@
 //! would need a `reedline` API change (or forking the crate) to expose the
 //! menu's visible range to the completer.
 //!
-//! The preview itself also can't carry `yansi` color codes as `reedline`
+//! The preview itself also can't carry colour codes as `reedline`
 //! renders it: `IdeMenu`'s description box measures line width with
 //! `unicode_width`, which doesn't know about ANSI escapes and would
 //! miscount them as visible columns, corrupting the box's wrapping/padding.
-//! [`strip_ansi`] in [`crate::render`] strips them back out before the text
-//! reaches `Suggestion::description`, so the preview pane is the shared
-//! renderer's *text*, not its color.
+//! The lever for that is `Palette::plain`, which resolves every role and
+//! emits no escape byte, so the preview pane is the shared renderer's
+//! *text* and not its colour. `crate::render::strip_ansi` still runs over
+//! the result, but it is a belt and not the braces: against a plain
+//! palette it has nothing left to strip, and it is kept only so a future
+//! renderer that reaches past the palette cannot corrupt the box
+//! silently.
 
 use std::{path::PathBuf, sync::mpsc, thread};
 
@@ -426,7 +430,10 @@ impl AttrCompleter {
               &value,
             )
           } else {
-            crate::render::strip_ansi(&crate::render::render(&value))
+            crate::render::strip_ansi(&crate::render::render(
+              crate::theme::Palette::plain(),
+              &value,
+            ))
           });
       }
 
@@ -530,7 +537,10 @@ fn doc_preview_or_fallback(
     });
 
   let result = doc.unwrap_or_else(|| {
-    crate::render::strip_ansi(&crate::render::render(fallback))
+    crate::render::strip_ansi(&crate::render::render(
+      crate::theme::Palette::plain(),
+      fallback,
+    ))
   });
   doc_cache
     .lock()
@@ -1316,17 +1326,12 @@ mod tests {
     let settle = |completer: &mut AttrCompleter| {
       let deadline =
         std::time::Instant::now() + std::time::Duration::from_secs(5);
-      loop {
-        match completer.poll_completion() {
-          CompletionStatus::Idle => break,
-          _ => {
-            assert!(
-              std::time::Instant::now() < deadline,
-              "enrichment never settled"
-            );
-            thread::sleep(std::time::Duration::from_millis(5));
-          },
-        }
+      while !matches!(completer.poll_completion(), CompletionStatus::Idle) {
+        assert!(
+          std::time::Instant::now() < deadline,
+          "enrichment never settled"
+        );
+        thread::sleep(std::time::Duration::from_millis(5));
       }
     };
 

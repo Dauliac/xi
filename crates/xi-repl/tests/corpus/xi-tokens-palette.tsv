@@ -1,0 +1,20 @@
+# A vendored snapshot of `xi_tokens::palette`'s sixteen entries.
+# Columns: name, 24-bit value, nearest 256-colour entry, nearest 16-colour entry.
+# Regenerate at the source (crates/xi-tokens/src/palette.rs); do not edit here.
+name	rgb	ansi_256	ansi_16
+p-red-l	C62828	124	1
+p-red-d	FF6B6B	203	9
+p-amber-l	B26A00	136	3
+p-amber-d	FFB340	215	11
+p-green-l	1F8A56	29	2
+p-green-d	3DDC97	79	10
+p-cyan-l	0B6EA8	25	6
+p-cyan-d	5AD8FF	81	14
+p-grey-900	0F1A18	233	0
+p-grey-700	2C3A36	236	0
+p-grey-500	5F6D6A	59	8
+p-grey-400	8A9A96	245	8
+p-ash-100	EEF4F2	255	15
+p-ash-300	B9C6C2	252	7
+p-ash-500	7E8D89	245	8
+p-ash-700	55635F	240	8

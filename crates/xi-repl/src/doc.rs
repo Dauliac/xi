@@ -8,11 +8,16 @@
 
 use std::path::Path;
 
-use xi_core::nix_value::{self, VersionInfo};
+use xi_core::{
+  nix_value::{self, VersionInfo},
+  sink::{Sink, Stream},
+};
 use xi_develop::daemon::protocol_v3::ExprEvalResult;
-use yansi::{Color, Paint};
 
-use crate::session;
+use crate::{
+  session,
+  theme::{Palette, Role},
+};
 
 /// `:doc` on an expression that isn't derivation-shaped: explains the v1
 /// scope rather than printing nothing (task 7.1's explicit requirement).
@@ -37,7 +42,19 @@ const NO_META_MESSAGE: &str =
 /// `xi_develop::daemon::protocol_v3::reply`'s doc comment), so it is
 /// fetched with one extra, narrowly-scoped `ExprEval` call rather than
 /// widening the daemon protocol for a field only this one command needs.
-pub fn run(socket_path: &Path, flake_root: &Path, expr: &str) {
+///
+/// `palette` and `sink` are both values threaded down from
+/// [`crate::args::ReplArgs::run`]. The answer goes to
+/// [`Stream::Out`] and everything *about* the lookup to [`Stream::Err`],
+/// which is the split the `println!`/`eprintln!` pair this replaced had
+/// already made.
+pub fn run(
+  socket_path: &Path,
+  flake_root: &Path,
+  palette: Palette,
+  sink: &Sink,
+  expr: &str,
+) {
   match session::eval(socket_path, flake_root, expr) {
     Ok(ExprEvalResult::Derivation {
       name,
@@ -46,25 +63,31 @@ pub fn run(socket_path: &Path, flake_root: &Path, expr: &str) {
     }) => {
       let long_description =
         fetch_long_description(socket_path, flake_root, expr);
-      println!(
-        "{}",
+      sink.line(
+        Stream::Out,
         render_package_doc(
+          palette,
           name.as_deref(),
           version.as_deref(),
           description.as_deref(),
           long_description.as_deref(),
-        )
+        ),
       );
     },
     // A genuine evaluation failure is not a doc-scope question - surface
     // it exactly like the main loop does for any other eval error.
     Ok(ExprEvalResult::Error { message }) => {
-      eprintln!("{}", Paint::new(message).fg(Color::Red));
+      sink.line(Stream::Err, palette.inked(Role::Error, &message));
     },
     Ok(_) => {
-      eprintln!("{}", Paint::new(OUT_OF_SCOPE_MESSAGE).fg(Color::Yellow));
+      sink.line(
+        Stream::Err,
+        palette.inked(Role::Warning, OUT_OF_SCOPE_MESSAGE),
+      );
     },
-    Err(err) => eprintln!("{}", Paint::new(err.to_string()).fg(Color::Red)),
+    Err(err) => {
+      sink.line(Stream::Err, palette.inked(Role::Error, &err.to_string()));
+    },
   }
 }
 
@@ -93,6 +116,7 @@ fn fetch_long_description(
 /// the eval round-trips and I/O stay there.
 #[must_use]
 fn render_package_doc(
+  palette: Palette,
   name: Option<&str>,
   version: Option<&str>,
   description: Option<&str>,
@@ -110,12 +134,12 @@ fn render_package_doc(
   let mut out = nix_value::render_entry(name, version_info.as_ref(), false);
 
   if description.is_none() && long_description.is_none() {
-    let _ = write!(out, "\n{}", Paint::new(NO_META_MESSAGE).dim());
+    let _ = write!(out, "\n{}", palette.inked(Role::Dim, NO_META_MESSAGE));
     return out;
   }
 
   if let Some(desc) = description {
-    let _ = write!(out, "\n{}", Paint::new(desc).dim());
+    let _ = write!(out, "\n{}", palette.inked(Role::Dim, desc));
   }
 
   // Nixpkgs convention often repeats `description` as `longDescription`'s
@@ -133,11 +157,16 @@ fn render_package_doc(
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::render::strip_ansi;
+  use crate::{render::strip_ansi, theme::ThemeName};
+
+  fn palette() -> Palette {
+    Palette::of(ThemeName::Default)
+  }
 
   #[test]
   fn package_with_full_meta_shows_name_version_and_both_descriptions() {
     let rendered = render_package_doc(
+      palette(),
       Some("hello"),
       Some("2.12"),
       Some("a friendly program"),
@@ -152,7 +181,8 @@ mod tests {
 
   #[test]
   fn package_with_no_meta_says_so_explicitly() {
-    let rendered = render_package_doc(Some("hello"), Some("2.12"), None, None);
+    let rendered =
+      render_package_doc(palette(), Some("hello"), Some("2.12"), None, None);
     let stripped = strip_ansi(&rendered);
     assert!(stripped.contains("no meta.description"));
   }
@@ -160,6 +190,7 @@ mod tests {
   #[test]
   fn duplicate_long_description_is_not_repeated() {
     let rendered = render_package_doc(
+      palette(),
       Some("hello"),
       None,
       Some("same text"),
@@ -171,7 +202,19 @@ mod tests {
 
   #[test]
   fn unnamed_derivation_falls_back_to_placeholder() {
-    let rendered = render_package_doc(None, None, Some("desc"), None);
+    let rendered =
+      render_package_doc(palette(), None, None, Some("desc"), None);
     assert!(strip_ansi(&rendered).contains("<unnamed derivation>"));
+  }
+
+  #[test]
+  fn the_description_recedes_rather_than_asking_for_the_dim_attribute() {
+    let palette = palette();
+    let rendered =
+      render_package_doc(palette, Some("hello"), None, Some("a note"), None);
+    assert!(
+      rendered.contains(&palette.inked(Role::Dim, "a note")),
+      "the description takes the dim role: {rendered:?}"
+    );
   }
 }

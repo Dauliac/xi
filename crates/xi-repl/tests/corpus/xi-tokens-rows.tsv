@@ -1,0 +1,42 @@
+# A vendored snapshot of the two tables a crate outside `xi-tokens` can
+# reach an intention through: `ComponentToken::class() -> intention()`
+# and `GlyphRole::row() -> intention()`.
+# Columns: kind (component|glyph), row key, intention name.
+# Regenerate at the source (crates/xi-tokens/src/{component,glyph}.rs);
+# do not edit here.
+kind	row	intention
+component	at-dur	ink-3
+component	at-dur-pred	ink-3
+component	at-rate	ink-3
+component	at-rev	ink-3
+component	at-origin-local	ink-3
+component	at-origin-remote	accent
+component	at-path-work	accent
+component	at-path-input	accent
+component	at-path-store	ink-4
+component	at-installable	accent
+component	at-remote	ink-2
+component	mol-elision	ink-4
+component	mol-remain	ink-4
+component	mol-inflight	accent
+component	mol-delta-over	warning
+component	mol-delta-under	success
+glyph	outcome-ok	success
+glyph	outcome-failed	danger
+glyph	outcome-in-flight	accent
+glyph	needs-attention	warning
+glyph	state-stated	ink-2
+glyph	transition	ink-3
+glyph	elision	ink-4
+glyph	rule	ink-4
+glyph	tree-last-child	ink-4
+glyph	aside	ink-3
+glyph	field-separator	ink-4
+glyph	delta-added	success
+glyph	delta-removed	danger
+glyph	delta-changed	warning
+glyph	work-waiting	ink-4
+glyph	delta-faster	success
+glyph	transfer-pull	accent
+glyph	transfer-push	accent
+glyph	elision-column	ink-4

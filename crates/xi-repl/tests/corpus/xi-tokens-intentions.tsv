@@ -1,0 +1,12 @@
+# A vendored snapshot of `xi_tokens::Intention::inventory()`.
+# Columns: name, is_hue, recession (- for a hue), light entry, dark entry.
+# Regenerate at the source (crates/xi-tokens/src/intention.rs); do not edit here.
+name	is_hue	recession	light	dark
+danger	yes	-	p-red-l	p-red-d
+warning	yes	-	p-amber-l	p-amber-d
+success	yes	-	p-green-l	p-green-d
+accent	yes	-	p-cyan-l	p-cyan-d
+ink-1	no	1	p-grey-900	p-ash-100
+ink-2	no	2	p-grey-700	p-ash-300
+ink-3	no	3	p-grey-500	p-ash-500
+ink-4	no	4	p-grey-400	p-ash-700

@@ -25,6 +25,7 @@ use reedline::{
   ReedlineMenu,
   Signal,
 };
+use xi_core::sink::{Sink, Stream};
 use xi_develop::{
   daemon::{
     client_v3::{self, QueryOutcome},
@@ -33,7 +34,6 @@ use xi_develop::{
   },
   dirs,
 };
-use yansi::{Color, Paint};
 
 use crate::{
   completion::AttrCompleter,
@@ -43,6 +43,7 @@ use crate::{
   raw,
   render,
   suggest,
+  theme::{Palette, Role},
 };
 
 /// Name the completion menu is registered under, shared between
@@ -191,6 +192,7 @@ pub fn eval(
 fn build_line_editor(
   socket_path: &Path,
   flake_root: &Path,
+  palette: Palette,
 ) -> Result<Reedline> {
   let completer = Box::new(AttrCompleter::new(socket_path.to_path_buf()));
 
@@ -232,7 +234,7 @@ fn build_line_editor(
       .with_completer(completer)
       .with_menu(ReedlineMenu::EngineCompleter(completion_menu))
       .with_edit_mode(edit_mode)
-      .with_highlighter(Box::new(NixHighlighter))
+      .with_highlighter(Box::new(NixHighlighter::new(palette)))
       .with_history(history)
       // Without this, a pasted multi-line blob arrives as the same raw
       // keystroke stream as typing it character by character - each
@@ -322,8 +324,13 @@ fn flake_left_prompt_segment(flake_root: &Path) -> DefaultPromptSegment {
 /// Returns an error only if the terminal itself cannot be read from (raw
 /// mode setup failure, etc)  -  a failed evaluation is printed in red and the
 /// loop continues.
-pub fn run_loop(socket_path: &Path, flake_root: &Path) -> Result<()> {
-  let mut line_editor = build_line_editor(socket_path, flake_root)?;
+pub fn run_loop(
+  socket_path: &Path,
+  flake_root: &Path,
+  palette: Palette,
+  sink: &Sink,
+) -> Result<()> {
+  let mut line_editor = build_line_editor(socket_path, flake_root, palette)?;
   let prompt = DefaultPrompt::new(
     flake_left_prompt_segment(flake_root),
     DefaultPromptSegment::Empty,
@@ -338,12 +345,12 @@ pub fn run_loop(socket_path: &Path, flake_root: &Path) -> Result<()> {
         }
 
         if let Some(rest) = strip_meta_command(input, ":doc") {
-          handle_doc(socket_path, flake_root, rest);
+          handle_doc(socket_path, flake_root, palette, sink, rest);
           continue;
         }
 
         if let Some(rest) = strip_meta_command(input, ":raw") {
-          handle_raw(flake_root, rest);
+          handle_raw(flake_root, palette, sink, rest);
           continue;
         }
 
@@ -351,6 +358,8 @@ pub fn run_loop(socket_path: &Path, flake_root: &Path) -> Result<()> {
           for sub in input.lines().map(str::trim).filter(|s| !s.is_empty()) {
             report_eval_outcome(
               socket_path,
+              palette,
+              sink,
               sub,
               eval(socket_path, flake_root, sub),
             );
@@ -358,6 +367,8 @@ pub fn run_loop(socket_path: &Path, flake_root: &Path) -> Result<()> {
         } else {
           report_eval_outcome(
             socket_path,
+            palette,
+            sink,
             input,
             eval(socket_path, flake_root, input),
           );
@@ -370,7 +381,7 @@ pub fn run_loop(socket_path: &Path, flake_root: &Path) -> Result<()> {
       // anything else as a no-op rather than matching it by name.
       Ok(_) => {},
       Err(err) => {
-        eprintln!("xi repl: input error: {err}");
+        sink.line(Stream::Err, format_args!("xi repl: input error: {err}"));
         break;
       },
     }
@@ -398,6 +409,8 @@ fn looks_like_independent_lines(input: &str) -> bool {
 /// per-line retry after a multi-line buffer turned out not to be that.
 fn report_eval_outcome(
   socket_path: &Path,
+  palette: Palette,
+  sink: &Sink,
   input: &str,
   outcome: Result<ExprEvalResult>,
 ) {
@@ -411,13 +424,17 @@ fn report_eval_outcome(
     // escape hatch for when the user actually wants a real `nix repl`
     // session, never automatic.
     Ok(ExprEvalResult::Error { message }) => {
-      eprintln!("{}", Paint::new(&message).fg(Color::Red));
+      sink.line(Stream::Err, palette.inked(Role::Error, &message));
       if let Some(hint) = suggest::did_you_mean(socket_path, input, &message) {
-        eprintln!("{}", Paint::new(hint).fg(Color::Yellow));
+        sink.line(Stream::Err, palette.inked(Role::Warning, &hint));
       }
     },
-    Ok(result) => println!("{}", render::render(&result)),
-    Err(err) => eprintln!("{}", Paint::new(err.to_string()).fg(Color::Red)),
+    Ok(result) => {
+      sink.line(Stream::Out, render::render(palette, &result));
+    },
+    Err(err) => {
+      sink.line(Stream::Err, palette.inked(Role::Error, &err.to_string()));
+    },
   }
 }
 
@@ -439,37 +456,169 @@ fn strip_meta_command<'a>(input: &'a str, name: &str) -> Option<&'a str> {
 /// of the `:doc` prefix; an empty `expr` ("the user typed `:doc` alone") is
 /// a usage error, not a doc-scope one, so it gets its own message rather
 /// than [`doc::run`]'s "not a package" wording.
-fn handle_doc(socket_path: &Path, flake_root: &Path, expr: &str) {
+fn handle_doc(
+  socket_path: &Path,
+  flake_root: &Path,
+  palette: Palette,
+  sink: &Sink,
+  expr: &str,
+) {
   if expr.is_empty() {
-    eprintln!(
-      "{}",
-      Paint::new(":doc needs an expression, e.g. `:doc pkgs.hello`")
-        .fg(Color::Yellow)
+    sink.line(
+      Stream::Err,
+      palette.inked(
+        Role::Warning,
+        ":doc needs an expression, e.g. `:doc pkgs.hello`",
+      ),
     );
     return;
   }
-  doc::run(socket_path, flake_root, expr);
+  doc::run(socket_path, flake_root, palette, sink, expr);
 }
 
 /// Dispatch the `:raw` meta-command (task 7.3). `rest` is already trimmed
 /// of the `:raw` prefix; an empty `rest` means "just open a real
 /// `nix repl`", a non-empty one is echoed as the expression to retype once
 /// inside it (see [`raw`]'s doc comment for why it can't be ghost-typed).
-fn handle_raw(flake_root: &Path, rest: &str) {
+fn handle_raw(flake_root: &Path, palette: Palette, sink: &Sink, rest: &str) {
   let trigger = if rest.is_empty() { None } else { Some(rest) };
-  if let Err(err) = raw::enter(flake_root, trigger) {
-    eprintln!(
-      "{}",
-      Paint::new(format!("xi repl: nix repl failed: {err}")).fg(Color::Red)
+  if let Err(err) = raw::enter(flake_root, palette, sink, trigger) {
+    sink.line(
+      Stream::Err,
+      palette.inked(Role::Error, &format!("xi repl: nix repl failed: {err}")),
     );
   }
 }
 
 #[cfg(test)]
+#[expect(clippy::expect_used, reason = "Fine in tests")]
 mod tests {
   use reedline::Prompt as _;
 
   use super::*;
+  use crate::theme::ThemeName;
+
+  /// Every write below goes through a capturing sink: no terminal, no
+  /// process stream, no environment variable, and two tests running at
+  /// once cannot see each other's bytes.
+  fn capture() -> (Sink, Palette) {
+    (Sink::capture(), Palette::of(ThemeName::Default))
+  }
+
+  #[test]
+  fn an_answer_goes_to_stdout_and_nothing_else_does() {
+    let (sink, palette) = capture();
+    report_eval_outcome(
+      Path::new("/nonexistent/socket"),
+      palette,
+      &sink,
+      "1 + 1",
+      Ok(ExprEvalResult::Scalar(serde_json::json!(2))),
+    );
+    assert_eq!(
+      sink.captured(Stream::Out),
+      format!("{}\n", palette.inked(Role::Text, "2")),
+      "a result is the answer the invocation was asked for"
+    );
+    assert_eq!(
+      sink.captured(Stream::Err),
+      "",
+      "and nothing about the run is written beside it"
+    );
+  }
+
+  #[test]
+  fn an_evaluation_error_goes_to_stderr_and_leaves_stdout_empty() {
+    // The split this port had to preserve exactly: something downstream
+    // of `xi repl` reads stdout as the answer, so a failed evaluation
+    // must not land in it. `infinite recursion` is deliberately a shape
+    // `suggest::did_you_mean` declines, so no daemon is reached for.
+    let (sink, palette) = capture();
+    report_eval_outcome(
+      Path::new("/nonexistent/socket"),
+      palette,
+      &sink,
+      "let x = x; in x",
+      Ok(ExprEvalResult::Error {
+        message: "infinite recursion encountered".to_owned(),
+      }),
+    );
+    assert_eq!(sink.captured(Stream::Out), "");
+    assert_eq!(
+      sink.captured(Stream::Err),
+      format!(
+        "{}\n",
+        palette.inked(Role::Error, "infinite recursion encountered")
+      )
+    );
+  }
+
+  #[test]
+  fn a_transport_failure_goes_to_stderr_as_an_error() {
+    let (sink, palette) = capture();
+    report_eval_outcome(
+      Path::new("/nonexistent/socket"),
+      palette,
+      &sink,
+      "pkgs.hello",
+      Err(
+        ReplError::UnexpectedReply {
+          detail: "replied Missing".to_owned(),
+        }
+        .into(),
+      ),
+    );
+    assert_eq!(sink.captured(Stream::Out), "");
+    assert!(sink.captured(Stream::Err).contains("replied Missing"));
+  }
+
+  #[test]
+  fn a_usage_complaint_is_a_warning_on_stderr() {
+    // `:doc` with no expression never reaches the daemon, so this is the
+    // one dispatch path that can be driven with no fixture at all.
+    let (sink, palette) = capture();
+    handle_doc(
+      Path::new("/nonexistent/socket"),
+      Path::new("/nonexistent/flake"),
+      palette,
+      &sink,
+      "",
+    );
+    assert_eq!(sink.captured(Stream::Out), "");
+    assert!(
+      sink
+        .captured(Stream::Err)
+        .contains(":doc needs an expression")
+    );
+    assert_eq!(
+      sink.captured(Stream::Err),
+      format!(
+        "{}\n",
+        palette.inked(
+          Role::Warning,
+          ":doc needs an expression, e.g. `:doc pkgs.hello`"
+        )
+      ),
+      "a usage complaint is something to look at, not a failed outcome"
+    );
+  }
+
+  #[test]
+  fn two_sinks_do_not_see_one_another() {
+    // The property a `println!` could not have had and the reason the
+    // writes moved: the buffer lives in the value the test owns.
+    let (first, palette) = capture();
+    let (second, _) = capture();
+    report_eval_outcome(
+      Path::new("/nonexistent/socket"),
+      palette,
+      &first,
+      "1",
+      Ok(ExprEvalResult::Scalar(serde_json::json!(1))),
+    );
+    assert!(!first.captured(Stream::Out).is_empty());
+    assert_eq!(second.captured(Stream::Out), "");
+  }
 
   #[test]
   fn independent_one_liners_each_parse_cleanly_alone() {

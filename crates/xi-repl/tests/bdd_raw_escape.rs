@@ -34,7 +34,11 @@
 use std::{path::Path, process::Stdio, sync::mpsc, thread, time::Duration};
 
 use nix_command::{CommandKind, NixCommand};
-use xi_repl::raw;
+use xi_core::sink::Sink;
+use xi_repl::{
+  raw,
+  theme::{Palette, ThemeName},
+};
 
 /// `repl_command` must build exactly `nix repl <flake_root>` - no extra
 /// flags smuggled in, no flags dropped. `nix repl`'s `CommandSpec` has
@@ -163,7 +167,12 @@ fn enter_does_not_silently_no_op() {
 
   let (tx, rx) = mpsc::channel();
   thread::spawn(move || {
-    let _ = tx.send(raw::enter(&path, None));
+    // A capturing sink and the default palette: the hint line `enter`
+    // writes before spawning is not what this test is about, and a
+    // capture keeps it off the harness's own stdout.
+    let sink = Sink::capture();
+    let palette = Palette::of(ThemeName::Default);
+    let _ = tx.send(raw::enter(&path, palette, &sink, None));
   });
 
   match rx.recv_timeout(Duration::from_secs(20)) {

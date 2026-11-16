@@ -720,7 +720,7 @@ impl XiCommand {
       Self::Deploy(args) => crate::deploy::run(&args, &elevation, sink),
       Self::Agent(args) => xi_agent::run(args),
       Self::Search(args) => args.run(sink),
-      Self::Repl(args) => args.run(),
+      Self::Repl(args) => args.run(sink),
       Self::Vm(args) => xi_vm::vm::run(args, sink),
       Self::Auth(args) => xi_auth::run(&args),
       Self::Switch => crate::sources::verbless_switch(),

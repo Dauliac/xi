@@ -26,7 +26,9 @@ use std::path::Path;
 
 use color_eyre::{Result, eyre::bail};
 use nix_command::{CommandKind, NixCommand};
-use yansi::{Color, Paint};
+use xi_core::sink::{Sink, Stream};
+
+use crate::theme::{Palette, Role};
 
 /// Build the `nix repl` invocation [`enter`] runs for `flake_root`.
 ///
@@ -51,14 +53,25 @@ pub fn repl_command(flake_root: &Path) -> NixCommand {
 /// see the module doc comment for why it is never fed into the child's
 /// stdin.
 ///
+/// The hint stays on [`Stream::Out`], which is where the `println!` this
+/// replaced put it. It arguably belongs on `Stream::Err` - it is a note
+/// *about* the run rather than the run's answer - but moving it is a
+/// behaviour change for anything reading `xi repl`'s stdout, and this
+/// bead is a port. The question is recorded on bead `xi-bi97` instead.
+///
 /// # Errors
 ///
 /// Returns an error if the `nix repl` subprocess cannot be spawned or
 /// waited on, or if it exits with a non-success status.
-pub fn enter(flake_root: &Path, trigger: Option<&str>) -> Result<()> {
-  println!(
-    "{}",
-    Paint::new(hint_message(flake_root, trigger)).fg(Color::Yellow)
+pub fn enter(
+  flake_root: &Path,
+  palette: Palette,
+  sink: &Sink,
+  trigger: Option<&str>,
+) -> Result<()> {
+  sink.line(
+    Stream::Out,
+    palette.inked(Role::Warning, &hint_message(flake_root, trigger)),
   );
 
   let status = repl_command(flake_root).run_with_logs()?;
@@ -70,8 +83,8 @@ pub fn enter(flake_root: &Path, trigger: Option<&str>) -> Result<()> {
   Ok(())
 }
 
-/// Build [`enter`]'s pre-launch hint line - split out from the `println!`
-/// so its wording is testable without spawning the real subprocess.
+/// Build [`enter`]'s pre-launch hint line - split out from the write so
+/// its wording is testable without spawning the real subprocess.
 fn hint_message(flake_root: &Path, trigger: Option<&str>) -> String {
   let retype = trigger.map_or_else(String::new, |expr| {
     format!(" - retype `{expr}` once inside it")

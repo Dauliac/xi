@@ -11,11 +11,16 @@ publish                = true
 clap.workspace        = true
 color-eyre.workspace  = true
 nix-command.workspace = true
-# Not a workspace dependency: `reedline`'s `Highlighter` trait requires
-# `nu_ansi_term::Style`/`Color` for its `StyledText` buffer (a different
-# ANSI-coloring crate than the rest of the workspace's `yansi`), and no
-# other crate in the workspace needs it directly. Version pinned to what
-# `reedline 0.52.1` already resolves to in Cargo.lock.
+# Not a workspace dependency, and the ONE colour crate this crate carries
+# since bead xi-bi97: `reedline`'s `Highlighter` trait requires
+# `nu_ansi_term::Style`/`Color` for its `StyledText` buffer, so the typed
+# line's colour must be expressed in that type whatever else we do. The
+# `yansi` edge that used to sit beside it is gone, and with it the second
+# palette that had to be kept in step with the first; `nu_ansi_term` is now
+# reached at exactly one seam (`theme::Ink::style`) and carries no colour
+# decision of its own. See `crates/xi-repl/src/theme.rs` and bead xi-56va.
+# Version pinned to what `reedline 0.52.1` already resolves to in
+# Cargo.lock.
 nu-ansi-term          = "0.50.3"
 reedline.workspace    = true
 rnix-parser.workspace = true
@@ -24,7 +29,6 @@ strsim.workspace      = true
 thiserror.workspace   = true
 xi-core.workspace     = true
 xi-develop.workspace  = true
-yansi.workspace       = true
 
 [dev-dependencies]
 tempfile.workspace = true
