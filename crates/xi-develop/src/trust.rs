@@ -19,11 +19,7 @@ pub fn is_trusted(flake_root: &Path) -> bool {
 /// # Errors
 ///
 /// Returns an error if the trust marker cannot be written.
-pub fn trust_flake(
-  flake_ref: &str,
-  _target: &str,
-  sink: &Sink,
-) -> Result<()> {
+pub fn trust_flake(flake_ref: &str, _target: &str, sink: &Sink) -> Result<()> {
   let canonical = fs::canonicalize(flake_ref).map_err(|e| {
     color_eyre::eyre::eyre!("Cannot resolve flake path '{}': {}", flake_ref, e)
   })?;

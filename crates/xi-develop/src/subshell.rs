@@ -13,12 +13,12 @@
 //!
 //! Exit code convention:
 //! - 200: "left flake directory" → parent stays alive (cd-out)
-//! - Any other, top-level spawn: user explicitly exited the devshell that
-//!   was spawned directly off the real terminal shell → that shell exits
-//!   too, closing the terminal instead of popping back to a bare prompt.
+//! - Any other, top-level spawn: user explicitly exited the devshell that was
+//!   spawned directly off the real terminal shell → that shell exits too,
+//!   closing the terminal instead of popping back to a bare prompt.
 //! - Any other, nested spawn: user explicitly exited a *nested* child-flake
-//!   devshell → the parent flake's shell stays alive and sets a suppress
-//!   flag (prevents re-entry loop without killing the terminal).
+//!   devshell → the parent flake's shell stays alive and sets a suppress flag
+//!   (prevents re-entry loop without killing the terminal).
 //!
 //! Nesting:
 //! - `__XI_DEPTH` increments per level (parent=1, child=2, …)

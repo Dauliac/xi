@@ -3800,6 +3800,7 @@ dependencies = [
  "ulid",
  "xi-core",
  "xi-diff",
+ "xi-view",
 ]
 
 [[package]]
@@ -3984,6 +3985,14 @@ dependencies = [
 name = "xi-tokens"
 version = "4.5.0"
 dependencies = [
+ "xi-view",
+]
+
+[[package]]
+name = "xi-ui"
+version = "4.5.0"
+dependencies = [
+ "xi-tokens",
  "xi-view",
 ]
 

@@ -6,20 +6,19 @@
 //! all three are visible in one screen:
 //!
 //! * **14.4, one sink.** Every function took `eprintln!`. They now take a
-//!   [`Sink`] and write through it, so the write is countable and task 15.3
-//!   can replace the payload rather than hunt for the writer. Nothing in
-//!   this module constructs a sink: it is always handed one, which is what
-//!   makes the crate's output capturable without a terminal.
+//!   [`Sink`] and write through it, so the write is countable and task 15.3 can
+//!   replace the payload rather than hunt for the writer. Nothing in this
+//!   module constructs a sink: it is always handed one, which is what makes the
+//!   crate's output capturable without a terminal.
 //! * **14.2, no ink.** The module docs used to annotate each line with the
-//!   colour it printed in. There is no colour any more; output is
-//!   deliberately monochrome for the duration, because `Plain` is the
-//!   renderer specified first and this is the baseline it gets measured
-//!   against.
+//!   colour it printed in. There is no colour any more; output is deliberately
+//!   monochrome for the duration, because `Plain` is the renderer specified
+//!   first and this is the baseline it gets measured against.
 //! * **14.5, one glyph table.** The character on each line comes from
-//!   [`xi_core::glyph`] by way of [`Icon`], never from a literal typed
-//!   here. The old module docs drew the five glyphs in prose, which made
-//!   this file a second place the vocabulary was written down; they now
-//!   name the row instead.
+//!   [`xi_core::glyph`] by way of [`Icon`], never from a literal typed here.
+//!   The old module docs drew the five glyphs in prose, which made this file a
+//!   second place the vocabulary was written down; they now name the row
+//!   instead.
 //!
 //! # The five lines
 //!

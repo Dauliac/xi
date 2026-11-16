@@ -30,6 +30,7 @@ tracing           = { workspace = true }
 ulid              = "1"
 xi-core           = { workspace = true }
 xi-diff           = { workspace = true }
+xi-view           = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }

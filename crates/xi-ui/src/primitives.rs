@@ -1,0 +1,678 @@
+//! The six layout primitives: `Frame`, `Tree`, `StatusList`, `Bar`,
+//! `KeyVal`, `Summary`.
+//!
+//! The inventory is **closed at six**, and [`Primitive`] is that closure
+//! as a type: a seventh surface part is a seventh variant, which is an
+//! edit to this file and to [`Primitive::NAMES`], not something a call
+//! site can introduce.
+//!
+//! `Elision` is deliberately not among them. It owns no alignment, no
+//! wrapping and no tier fallback, so by the level rule it is a molecule;
+//! every primitive here that truncates owns one through [`Drawn`], which
+//! is composition rather than peerage.
+//!
+//! # What "owns its own alignment" means here
+//!
+//! Each primitive computes its columns from **its own rows and nothing
+//! else**. A [`KeyVal`] pads to the widest key in that block; a
+//! [`StatusList`] pads to the widest name in that list. There is no
+//! shared width, no settable field, and no handle on a sibling - the
+//! facade already makes the first two unrepresentable, and this file is
+//! where the third would have had to be written down to exist at all.
+
+use core::fmt;
+
+use xi_tokens::{Gap, Indent, Measure, Motion};
+use xi_view::{
+  Bar,
+  DeterminateBar,
+  Frame,
+  IndeterminateBar,
+  KeyVal,
+  Location,
+  StatusList,
+  Summary,
+  Tree,
+  TreeNode,
+  Unit,
+  Value,
+};
+
+use crate::{
+  elide::Drawn,
+  glyphs,
+  prose,
+  surface::{
+    Pen,
+    role_of,
+    role_of_state,
+    show_origin,
+    show_path,
+    show_timing,
+    token_of_origin,
+    token_of_path,
+    token_of_timing,
+  },
+};
+
+/// The closed set of six.
+///
+/// Borrowed rather than owned: a primitive is a *way of drawing* a model
+/// value, never a second copy of one. A renderer that owned its input
+/// could diverge from it, and then "the model is the single source of
+/// what happened" would be true of one of the two.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Primitive<'a> {
+  /// A located diagnostic.
+  Frame(&'a Frame),
+  /// A hierarchy of named work.
+  Tree(&'a Tree),
+  /// Rows of named work with their states.
+  StatusList(&'a StatusList),
+  /// Progress against a measured total.
+  Bar(&'a Bar),
+  /// A record of labelled values.
+  KeyVal(&'a KeyVal),
+  /// A tally.
+  Summary(&'a Summary),
+}
+
+impl Primitive<'_> {
+  /// Every primitive, by name, in the order the specification lists
+  /// them.
+  ///
+  /// Six, and the test that asserts it is the test that the inventory
+  /// is closed rather than merely small.
+  pub const NAMES: [&'static str; 6] =
+    ["Frame", "Tree", "StatusList", "Bar", "KeyVal", "Summary"];
+
+  /// This primitive's name.
+  #[must_use]
+  pub const fn name(&self) -> &'static str {
+    match self {
+      Self::Frame(_) => "Frame",
+      Self::Tree(_) => "Tree",
+      Self::StatusList(_) => "StatusList",
+      Self::Bar(_) => "Bar",
+      Self::KeyVal(_) => "KeyVal",
+      Self::Summary(_) => "Summary",
+    }
+  }
+
+  /// Draw it at `indent`.
+  ///
+  /// # Errors
+  ///
+  /// Propagates whatever the pen's writer returns.
+  pub fn write(&self, pen: &mut Pen<'_>, indent: Indent) -> fmt::Result {
+    match self {
+      Self::Frame(frame) => write_frame(pen, frame, indent),
+      Self::Tree(tree) => write_tree(pen, tree, indent),
+      Self::StatusList(list) => write_status_list(pen, list, indent),
+      Self::Bar(bar) => write_bar(pen, bar, indent),
+      Self::KeyVal(block) => write_keyval(pen, block, indent),
+      Self::Summary(summary) => write_summary(pen, summary, indent),
+    }
+  }
+}
+
+// -- Bar ----------------------------------------------------------------
+
+/// How many cells a bar is drawn in.
+///
+/// On the primitive, not in its signature, for the reason every other
+/// threshold in this design is: a width passed per call site is one
+/// width per call site.
+pub const BAR_CELLS: usize = 20;
+
+/// A drawn fill.
+///
+/// **The only constructor takes a [`DeterminateBar`].** That is task 5.2's
+/// rendering half, and it is the half a type can actually hold: the facade
+/// already makes a fabricated total unrepresentable in the model
+/// ([`Bar::measured`] takes a `NonZeroU64`, and "no total yet" is a
+/// distinct variant), and this makes a fill drawn from anything else
+/// unreachable in the renderer.
+///
+/// A prediction has no path here at all, because a prediction is a
+/// [`Timing`](xi_view::Timing) and this takes a bar:
+///
+/// ```compile_fail
+/// use core::time::Duration;
+///
+/// use xi_tokens::DurationPredicted;
+/// use xi_ui::Fill;
+/// // E0308: a predicted quantity is not a measured total.
+/// let _ = Fill::of(&DurationPredicted::of(Duration::from_secs(130)), 20);
+/// ```
+///
+/// and neither has a bar whose total never arrived:
+///
+/// ```compile_fail
+/// use xi_view::{Bar, Unit};
+/// use xi_ui::Fill;
+/// let bar = Bar::unmeasured(Unit::StoreBytes, 4096);
+/// let Bar::Indeterminate(inner) = bar else { panic!() };
+/// // E0308: an indeterminate bar carries no proportion to fill with.
+/// let _ = Fill::of(&inner, 20);
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Fill {
+  filled: usize,
+  cells:  usize,
+}
+
+impl Fill {
+  /// The fill `bar` draws in `cells` cells.
+  ///
+  /// The arithmetic is [`DeterminateBar::filled_cells`], in the facade,
+  /// which ratchets the fraction so a denominator revised upward cannot
+  /// make the bar go backwards, and withholds the last cell until the
+  /// work is actually complete.
+  #[must_use]
+  pub fn of(bar: &DeterminateBar, cells: usize) -> Self {
+    Self {
+      filled: bar.filled_cells(cells),
+      cells,
+    }
+  }
+
+  /// How many cells are filled.
+  #[must_use]
+  pub const fn filled(self) -> usize {
+    self.filled
+  }
+
+  /// How many cells there are.
+  #[must_use]
+  pub const fn cells(self) -> usize {
+    self.cells
+  }
+}
+
+/// An indeterminate sweep: one cell, advancing one step per frame.
+///
+/// It carries **no proportion at all**, and there is no method on it
+/// that could produce one. "A transfer that has moved bytes but
+/// reported no total" is not a transfer that is zero percent done, and
+/// a bar drawn empty would say it was.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Sweep {
+  cell:  usize,
+  cells: usize,
+}
+
+impl Sweep {
+  /// How long one step lasts: `spin.frame`, from `xi-tokens`.
+  pub const FRAME: Motion = Motion::SPIN_FRAME;
+
+  /// The sweep at `frame`, in `cells` cells.
+  ///
+  /// Taking the frame number rather than reading a clock is what makes
+  /// a live surface's bytes reproducible in a test.
+  #[must_use]
+  pub const fn at(frame: u64, cells: usize) -> Self {
+    let cells = if cells == 0 { 1 } else { cells };
+    // `frame % cells` in `usize`: the modulus is at most `cells`, which
+    // is a `usize`, so the cast cannot truncate the result.
+    #[expect(
+      clippy::cast_possible_truncation,
+      reason = "the remainder is bounded by `cells`, which is a usize"
+    )]
+    let cell = (frame % cells as u64) as usize;
+    Self { cell, cells }
+  }
+
+  /// Which cell is lit.
+  #[must_use]
+  pub const fn cell(self) -> usize {
+    self.cell
+  }
+
+  /// How many cells there are.
+  #[must_use]
+  pub const fn cells(self) -> usize {
+    self.cells
+  }
+}
+
+fn write_bar(pen: &mut Pen<'_>, bar: &Bar, indent: Indent) -> fmt::Result {
+  pen.indent(indent)?;
+  match bar {
+    Bar::Determinate(inner) => write_determinate(pen, inner),
+    Bar::Indeterminate(inner) => write_indeterminate(pen, inner),
+  }
+}
+
+fn write_determinate(pen: &mut Pen<'_>, bar: &DeterminateBar) -> fmt::Result {
+  let fill = Fill::of(bar, BAR_CELLS);
+  pen.plain("[")?;
+  for cell in 0..fill.cells() {
+    let glyph = if cell < fill.filled() {
+      glyphs::BAR_FILLED
+    } else {
+      glyphs::BAR_EMPTY
+    };
+    pen.plain(glyph)?;
+  }
+  pen.plain("] ")?;
+  pen.inked(
+    xi_tokens::ComponentToken::AtRate,
+    &format!("{}/{} {}", bar.done(), bar.total(), bar.unit().word()),
+  )?;
+  pen.newline()
+}
+
+fn write_indeterminate(
+  pen: &mut Pen<'_>,
+  bar: &IndeterminateBar,
+) -> fmt::Result {
+  // Frame zero: a settled report draws one still frame of the sweep. A
+  // *moving* one belongs to the live region, which owns the clock.
+  let sweep = Sweep::at(0, BAR_CELLS);
+  pen.plain("[")?;
+  for cell in 0..sweep.cells() {
+    let glyph = if cell == sweep.cell() {
+      glyphs::BAR_FILLED
+    } else {
+      glyphs::BAR_EMPTY
+    };
+    pen.plain(glyph)?;
+  }
+  pen.plain("] ")?;
+  pen.inked(
+    xi_tokens::ComponentToken::AtRate,
+    &format!("{} {}", bar.done(), bar.unit().word()),
+  )?;
+  pen.plain(", total not reported")?;
+  pen.newline()
+}
+
+// -- KeyVal -------------------------------------------------------------
+
+/// Write one value.
+///
+/// # Errors
+///
+/// Propagates whatever the pen's writer returns.
+pub fn write_value(pen: &mut Pen<'_>, value: &Value) -> fmt::Result {
+  match value {
+    Value::Text(text) => pen.plain(text),
+    Value::Count { n, unit } => pen.plain(&format!("{n} {unit}")),
+    Value::Absent(absence) => {
+      // Absent facts render absent rather than being omitted: a dropped
+      // row and an unsupported one look the same to a reader who does
+      // not know the schema.
+      //
+      // No glyph leads this one, and the omission is deliberate: the
+      // vocabulary has no row meaning "a fact that is not there", and
+      // borrowing the waiting glyph would say the value is coming,
+      // which is a different claim. The word `absent` carries it, and
+      // the crate documentation records the missing row.
+      pen.plain("absent ")?;
+      pen.glyph(xi_tokens::GlyphRole::Aside)?;
+      pen.plain(&format!(" {}", absence.because))
+    },
+    Value::State { outcome, text } => {
+      pen.glyph(role_of(*outcome))?;
+      pen.plain(" ")?;
+      pen.roled(role_of(*outcome), &format!("{text} ({})", outcome.word()))
+    },
+    Value::Path(path) => {
+      let spelling = show_path(path);
+      match token_of_path(path) {
+        // A path inside a runnable command line takes no token: the
+        // enclosing construct owns the ink.
+        None => pen.plain(&spelling),
+        Some(token) => pen.inked(token, &spelling),
+      }
+    },
+    Value::Origin(origin) => {
+      pen.inked(token_of_origin(origin), &show_origin(origin))
+    },
+  }
+}
+
+fn write_keyval(
+  pen: &mut Pen<'_>,
+  block: &KeyVal,
+  indent: Indent,
+) -> fmt::Result {
+  // The widest key in **this** block. `KeyVal::key_width` counts
+  // `char`s, which is the facade declining to own a display-column
+  // question; the column count is this crate's, and it is the one that
+  // is right for a label carrying a combining mark.
+  let width = block
+    .rows()
+    .iter()
+    .map(|row| pen.surface().columns(&row.key))
+    .max()
+    .unwrap_or(0);
+  for row in block.rows() {
+    pen.indent(indent)?;
+    pen.plain(&row.key)?;
+    pen.plain(":")?;
+    pen.pad_to(pen.surface().columns(&row.key), width)?;
+    pen.gap(Gap::FACT)?;
+    write_value(pen, &row.value)?;
+    pen.newline()?;
+  }
+  Ok(())
+}
+
+// -- StatusList ---------------------------------------------------------
+
+fn write_status_list(
+  pen: &mut Pen<'_>,
+  list: &StatusList,
+  indent: Indent,
+) -> fmt::Result {
+  let drawn = Drawn::paired(list.rows(), list.elided());
+  let width = drawn
+    .shown()
+    .iter()
+    .map(|row| pen.surface().columns(&row.name))
+    .max()
+    .unwrap_or(0);
+  for row in drawn.shown() {
+    pen.indent(indent)?;
+    pen.glyph(role_of_state(&row.state))?;
+    pen.plain(" ")?;
+    pen.plain(&row.name)?;
+    pen.pad_to(pen.surface().columns(&row.name), width)?;
+    pen.gap(Gap::COLUMN)?;
+    // The severity word, always: "severity never depends on hue alone".
+    // For a skipped row this is where the cause arrives, so a row that
+    // did not run says why without the renderer deciding to ask.
+    let word = row.state.word();
+    pen.roled(role_of_state(&row.state), &word)?;
+    // The glyph, its separator, the padded name column, the gap and the
+    // severity word. Counted rather than guessed, because what is left
+    // for the note is what the surface has minus exactly this.
+    let mut used = usize::from(indent.get())
+      + 2
+      + width
+      + usize::from(Gap::COLUMN.get())
+      + pen.surface().columns(&word);
+    if let Some(timing) = row.timing {
+      pen.gap(Gap::FACT)?;
+      let spelled = show_timing(timing);
+      pen.inked(token_of_timing(timing), &spelled)?;
+      used += usize::from(Gap::FACT.get()) + pen.surface().columns(&spelled);
+    }
+    if let Some(note) = &row.note {
+      pen.plain(" ")?;
+      pen.glyph(xi_tokens::GlyphRole::Aside)?;
+      pen.plain(" ")?;
+      // A space, the aside glyph and a space.
+      used += 3;
+      // The one caller-supplied run of text on this row, and the only
+      // one that can be any length. It is fitted into what the surface
+      // has left rather than written whole: a row that overhangs is the
+      // defect this crate exists to end, and a row that was cut without
+      // saying so is the other one.
+      pen.fitted(note, used)?;
+    }
+    pen.newline()?;
+  }
+  drawn.write_elision(pen, indent, Unit::Items)
+}
+
+// -- Tree ---------------------------------------------------------------
+
+/// Where a node sits among its siblings.
+///
+/// Three cases and not a `bool`, because the root is neither a last
+/// child nor a non-last one and a `bool` has to lie about it. The two
+/// child cases occupy the **same two columns**: the last child spends
+/// them on the one structural glyph the vocabulary carries, and its
+/// siblings spend them on nothing. Spending them on one row only is what
+/// put a tree's final row two cells right of every other row at its
+/// depth, which is a component failing the alignment property this crate
+/// claims to own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Branch {
+  /// The single root, which has no siblings and no branch column.
+  Root,
+  /// The last child drawn at this depth.
+  Last,
+  /// A child with more siblings after it.
+  More,
+}
+
+fn write_tree(pen: &mut Pen<'_>, tree: &Tree, indent: Indent) -> fmt::Result {
+  write_tree_into(pen, tree, indent)
+}
+
+/// Draw a hierarchy at `indent`.
+///
+/// Crate-visible because a `StepBoard`'s build step expands into "the
+/// same `Tree` a build draws; there is no second tree layout". A
+/// component reaching for the primitive is the reuse the matrix claims;
+/// a component with its own tree code would be the claim quietly
+/// failing.
+///
+/// # Errors
+///
+/// Propagates whatever the pen's writer returns.
+pub(crate) fn write_tree_into(
+  pen: &mut Pen<'_>,
+  tree: &Tree,
+  indent: Indent,
+) -> fmt::Result {
+  write_tree_node(pen, &tree.root, indent, Branch::Root)
+}
+
+fn write_tree_node(
+  pen: &mut Pen<'_>,
+  node: &TreeNode,
+  indent: Indent,
+  branch: Branch,
+) -> fmt::Result {
+  pen.indent(indent)?;
+  match branch {
+    Branch::Root => {},
+    // The one structural glyph the vocabulary carries for a hierarchy.
+    // There is no row for a non-final child or for a continuation bar,
+    // so neither is drawn: inventing one here would be a second glyph
+    // vocabulary, which is the drift the table exists to prevent.
+    Branch::Last => {
+      pen.glyph(xi_tokens::GlyphRole::TreeLastChild)?;
+      pen.plain(" ")?;
+    },
+    // The same two columns, left blank. Every sibling at one depth
+    // starts its glyph in the same column, which is the whole of "a
+    // component owns its alignment" applied downward instead of across.
+    Branch::More => pen.pad_to(0, 2)?,
+  }
+  pen.glyph(role_of_state(&node.state))?;
+  pen.plain(&format!(" {} ", node.label))?;
+  pen.roled(role_of_state(&node.state), &node.state.word())?;
+  if let Some(origin) = &node.origin {
+    pen.gap(Gap::FACT)?;
+    pen.inked(token_of_origin(origin), &show_origin(origin))?;
+  }
+  if let Some(timing) = node.timing {
+    pen.gap(Gap::FACT)?;
+    pen.inked(token_of_timing(timing), &show_timing(timing))?;
+  }
+  pen.newline()?;
+
+  let children = Drawn::of(&node.children);
+  let shown = children.shown();
+  let nested = indent.nested();
+  for (index, child) in shown.iter().enumerate() {
+    let last = index + 1 == shown.len() && !children.is_truncated();
+    let branch = if last { Branch::Last } else { Branch::More };
+    write_tree_node(pen, child, nested, branch)?;
+  }
+  children.write_elision(pen, nested, Unit::Derivations)
+}
+
+// -- Frame --------------------------------------------------------------
+
+fn show_location(location: &Location) -> String {
+  let base = show_path(&location.path);
+  location.column.map_or_else(
+    || format!("{base}:{}", location.line),
+    |column| format!("{base}:{}:{column}", location.line),
+  )
+}
+
+fn write_frame(
+  pen: &mut Pen<'_>,
+  frame: &Frame,
+  indent: Indent,
+) -> fmt::Result {
+  // The gutter grammar is `-->`, `:::`, `|` and `=`. There is no
+  // four-sided box in this design, and the model offers nothing to draw
+  // one from.
+  pen.indent(indent)?;
+  pen.plain("--> ")?;
+  let spelled = show_location(&frame.location);
+  match token_of_path(&frame.location.path) {
+    None => pen.plain(&spelled)?,
+    Some(token) => {
+      // The tier fallback with bytes behind it: at Tier 3 the operator
+      // can open the file from the diagnostic, and below it the same
+      // text is printed plainly. A fallback makes a surface plainer,
+      // never quieter.
+      let uri = format!("file://{}", frame.location.path.path);
+      pen.linked(token, &uri, &spelled)?;
+    },
+  }
+  pen.newline()?;
+
+  if let Some(store) = &frame.location.store {
+    // Always printed when it exists, and deliberately recessed: it
+    // survives a rebuild, which is why it is shown, and it cannot be
+    // opened, which is why it never competes with the path above it.
+    pen.indent(indent)?;
+    pen.plain("::: ")?;
+    pen.inked(xi_tokens::ComponentToken::AtPathStore, &show_path(store))?;
+    pen.newline()?;
+  }
+
+  let lines = Drawn::of(&frame.lines);
+  let mut underlined = false;
+  for line in lines.shown() {
+    pen.indent(indent)?;
+    pen.plain(&format!("{:>4} | {}", line.number, line.text))?;
+    pen.newline()?;
+    // The caret row goes directly under **the line the span names**, not
+    // under whichever line happened to be drawn last. `Span::line` is a
+    // field on the model and a diagnostic that underlines a different
+    // line than the one it points at misdirects more than one that
+    // underlines nothing.
+    if let Some(span) = &frame.span
+      && span.line == line.number
+    {
+      write_carets(pen, span, &line.text, indent)?;
+      underlined = true;
+    }
+  }
+  lines.write_elision(pen, indent, Unit::Items)?;
+
+  // The line the span names was not drawn - it was elided, or the frame
+  // carries no source at all. The message is still news, so it is stated
+  // with its line number and **no carets**: carets with nothing above
+  // them are an underline of the elision note.
+  if let Some(span) = &frame.span
+    && !underlined
+  {
+    pen.indent(indent)?;
+    pen.plain("     | ")?;
+    pen.roled(
+      xi_tokens::GlyphRole::OutcomeFailed,
+      &format!("line {}: {}", span.line, span.message),
+    )?;
+    pen.newline()?;
+  }
+
+  // Trailing `=` notes, wrapped: a frame is the widest surface xi
+  // *may* draw, and its notes are prose - but never wider than the
+  // surface actually is, which is what `Surface::fitting` decides.
+  let limit = pen.surface().fitting(Measure::FRAME);
+  // `= ` on the first line and two spaces on every continuation. The
+  // gutter is the caller's to write and therefore the caller's to
+  // subtract: `prose::wrap` guarantees the *line* fits the limit, and it
+  // is this addition that makes the gutter plus the line fit it too.
+  let gutter = Indent::cells(indent.get().saturating_add(2));
+  for note in &frame.notes {
+    for (index, line) in
+      prose::wrap(note, limit, gutter, pen.surface().policy())
+        .into_iter()
+        .enumerate()
+    {
+      pen.indent(indent)?;
+      pen.plain(if index == 0 { "= " } else { "  " })?;
+      pen.plain(&line)?;
+      pen.newline()?;
+    }
+  }
+  Ok(())
+}
+
+/// Underline `span` beneath `text`, counted in display columns.
+///
+/// `Span::start` and `Span::width` are documented by the facade as
+/// counts of **characters**, and every other column in this crate is a
+/// display column. The conversion is possible here and only here,
+/// because this is the one place that holds the source line the span
+/// indexes into: the offset is the width of the first `start`
+/// characters and the underline is the width of the next `width` of
+/// them. Spending one space per `char` instead puts the carets three
+/// columns left of their target on a line beginning with three CJK
+/// characters, which is exactly the silent miscount
+/// [`Surface::columns`](crate::Surface::columns) exists to prevent.
+fn write_carets(
+  pen: &mut Pen<'_>,
+  span: &xi_view::Span,
+  text: &str,
+  indent: Indent,
+) -> fmt::Result {
+  let before: String = text.chars().take(span.start).collect();
+  let under: String = text.chars().skip(span.start).take(span.width).collect();
+  let offset = pen.surface().columns(&before);
+  // A span can run past the end of the line it names (a truncated
+  // capture, a span on a line that was trimmed). Falling back to the
+  // character count keeps an underline of at least one column, because
+  // an underline nobody can see is a message nobody can place.
+  let measured = pen.surface().columns(&under);
+  let width = if measured == 0 {
+    span.width.max(1)
+  } else {
+    measured
+  };
+
+  pen.indent(indent)?;
+  pen.plain("     | ")?;
+  pen.pad_to(0, offset)?;
+  pen.roled(xi_tokens::GlyphRole::OutcomeFailed, &"^".repeat(width))?;
+  pen.plain(&format!(" {}", span.message))?;
+  pen.newline()
+}
+
+// -- Summary ------------------------------------------------------------
+
+fn write_summary(
+  pen: &mut Pen<'_>,
+  summary: &Summary,
+  indent: Indent,
+) -> fmt::Result {
+  pen.indent(indent)?;
+  for (index, tally) in summary.tallies().iter().enumerate() {
+    if index > 0 {
+      pen.plain(" ")?;
+      pen.glyph(xi_tokens::GlyphRole::FieldSeparator)?;
+      pen.plain(" ")?;
+    }
+    pen.glyph(role_of(tally.outcome))?;
+    pen.plain(" ")?;
+    pen.roled(
+      role_of(tally.outcome),
+      &format!("{} {}", tally.n, tally.label),
+    )?;
+  }
+  pen.newline()
+}

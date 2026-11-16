@@ -123,7 +123,7 @@ pub fn stop(flake_root: &Path, sink: &Sink) -> Result<()> {
     sink.line(
       Stream::Err,
       crate::daemon::protocol::Notification::info(
-        "devshell daemon stopping..."
+        "devshell daemon stopping...",
       )
       .render(),
     );

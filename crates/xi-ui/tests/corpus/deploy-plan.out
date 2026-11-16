@@ -1,0 +1,5 @@
+scope: System
+mechanism: SystemManager
+destination: refuse (NotAdopted)
+backend: auto
+build strategy: Closure

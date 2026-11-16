@@ -170,11 +170,7 @@ impl PackageDiff {
       let ver = pkg.version.as_deref().unwrap_or("");
       sink.line(
         Stream::Err,
-        format_args!(
-          "         {} {:<28} {ver}",
-          glyph::DELTA_ADDED,
-          pkg.name
-        ),
+        format_args!("         {} {:<28} {ver}", glyph::DELTA_ADDED, pkg.name),
       );
     }
 

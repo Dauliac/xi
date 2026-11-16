@@ -1,0 +1,8 @@
+[1m/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research[0m
+  flake id: [2mb2a8fbd3bbd7fd0d[0m
+  [33m▲[0m untrusted — run [1mxi develop trust[0m
+  session:  [33m▲ not active[0m
+  daemon:   [33m● not running — will start when entering flake dir[0m
+  last eval: [2mnone[0m
+  watched:  7 files (flake.nix + flake.lock)
+  queue:    [33m▲ 3 pending pushes[0m — run [1mxi cache retry[0m to flush

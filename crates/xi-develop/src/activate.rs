@@ -13,10 +13,7 @@ use crate::shell::ShellType;
 /// # Errors
 ///
 /// Returns an error if the shell type is not recognized.
-pub fn generate_activation_script(
-  shell_str: &str,
-  sink: &Sink,
-) -> Result<()> {
+pub fn generate_activation_script(shell_str: &str, sink: &Sink) -> Result<()> {
   let shell = ShellType::parse(shell_str)?;
   let script = match shell {
     ShellType::Bash => BASH_ACTIVATION,

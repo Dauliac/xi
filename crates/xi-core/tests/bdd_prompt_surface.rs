@@ -43,14 +43,16 @@ const DEFINITION_MODULE: &str = "src/prompt.rs";
 
 /// Crates whose job is to *name* the banned vocabulary, and which would
 /// therefore report themselves: `xtask` is the inventory gate, which has
-/// to spell out every symbol it counts, and `xi-view`, `xi-nixlog` and
-/// `xi-tokens` each carry the same banned list in their own
+/// to spell out every symbol it counts, and `xi-view`, `xi-ui`,
+/// `xi-nixlog` and `xi-tokens` each carry the same banned list in their own
 /// `tests/bdd_manifest_discipline.rs`. The exemption is from this source
 /// scan and from nothing else: each crate's own
 /// `no_source_line_names_a_presentation_crate` scans its `src/` against a
 /// strictly larger banned set, and the inventory and arch gates already
-/// exempt the same four names, where both new crates measure zero.
-const EXEMPT_CRATES: &[&str] = &["xtask", "xi-view", "xi-nixlog", "xi-tokens"];
+/// exempt the same five names, where every crate beside the facade
+/// measures zero.
+const EXEMPT_CRATES: &[&str] =
+  &["xtask", "xi-view", "xi-ui", "xi-nixlog", "xi-tokens"];
 
 /// `inquire`'s public surface. A source line naming any of these is a
 /// prompt site. Kept in step with the lift: every one of them draws
