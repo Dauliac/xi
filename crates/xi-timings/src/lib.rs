@@ -20,7 +20,9 @@
 //! The concurrency is therefore recorded *alongside* each [`Sample`],
 //! and [`Sample::compared_at`] withholds the delta when it differs: the
 //! previous duration is shown bare instead. A confident wrong delta is
-//! worse than an absent one.
+//! worse than an absent one. [`History::compared_at`] applies the same
+//! rule to a series, and applies it *before* the median rather than
+//! after, so an incomparable sample is gone rather than averaged in.
 //!
 //! # The rule that follows from that one
 //!
@@ -36,6 +38,19 @@
 //! tight, and the values stay private to [`floor`] for the reason
 //! `xi-output-components` gives: a threshold restated at six call sites
 //! is six behaviours.
+//!
+//! # The rule about what those two are applied to
+//!
+//! **A single previous run may itself have been the outlier.**
+//!
+//! Both gates above take a previous duration as given. [`History`] is
+//! what produces one: it retains the last few samples for a key, and
+//! [`History::compared_at`] hands back the median over those the
+//! concurrency rule admits, so one cold cache does not become what the
+//! derivation takes. The median is the lower of the two middle samples
+//! for an even count rather than their mean, which keeps every basis a
+//! duration some run really measured; and the window is private to
+//! [`history`] for the reason [`floor`]'s two values are.
 //!
 //! # Where it sits
 //!
@@ -263,6 +278,69 @@
 //!   let _ = basis.clears_absolute(Duration::from_millis(240));
 //!   ```
 //!
+//! - **A basis over one run, while holding a history.** [`History`] hands out
+//!   no samples. A caller that could take them back could pick one, ask it for
+//!   a basis and have the single previous duration the median exists to
+//!   replace.
+//!
+//!   ```compile_fail
+//!   use core::time::Duration;
+//!
+//!   use xi_timings::{Concurrency, History, Sample};
+//!
+//!   let history = History::of([
+//!     Sample::recorded(Duration::from_secs(64), Concurrency::Jobs(16)),
+//!     Sample::recorded(Duration::from_secs(600), Concurrency::Jobs(16)),
+//!   ]);
+//!
+//!   // The samples go in and a decision comes out.
+//!   let _ = history.samples();
+//!   ```
+//!
+//! - **A history longer than its window.** The field is private and there is no
+//!   struct literal, so the retention cannot be filled in from outside with
+//!   however many samples a reader happened to find on disk.
+//!
+//!   ```compile_fail
+//!   use core::time::Duration;
+//!
+//!   use xi_timings::{Concurrency, History, Sample};
+//!
+//!   // There is no field to put twenty samples in.
+//!   let _ = History {
+//!     samples: vec![
+//!       Sample::recorded(Duration::from_secs(64), Concurrency::Jobs(16));
+//!       20
+//!     ],
+//!   };
+//!   ```
+//!
+//! - **The window restated at a call site.** How many samples are retained is
+//!   private to [`history`], for the reason [`floor`]'s values are: a retention
+//!   trimmed to a different length by the caller that writes the file is a
+//!   second window.
+//!
+//!   ```compile_fail
+//!   // A caller gets the decision, not the constant it was taken with.
+//!   let _ = xi_timings::history::RETAINED;
+//!   ```
+//!
+//! - **A sample's duration, read straight out.** [`Sample`] has no public
+//!   accessor for what the build took. The median needs the raw durations and
+//!   is inside this crate; a caller is not.
+//!
+//!   ```compile_fail
+//!   use core::time::Duration;
+//!
+//!   use xi_timings::{Concurrency, Sample};
+//!
+//!   let sample =
+//!     Sample::recorded(Duration::from_secs(64), Concurrency::Jobs(16));
+//!
+//!   // The way out is `compared_at`, which is the gate.
+//!   let _ = sample.taken();
+//!   ```
+//!
 //! # What is refused rather than made unspellable
 //!
 //! Two rules could not be put in the type system, so they are
@@ -333,6 +411,45 @@
 //! assert_eq!(alone.previous(), Duration::from_secs(64));
 //! ```
 //!
+//! # What it usually takes, over one run that went wrong
+//!
+//! ```
+//! use core::time::Duration;
+//!
+//! use xi_timings::{Concurrency, History, Sample};
+//!
+//! let at_sixteen =
+//!   |secs| Sample::recorded(Duration::from_secs(secs), Concurrency::Jobs(16));
+//!
+//! // Four typical runs and one cold cache.
+//! let history = History::of([
+//!   at_sixteen(62),
+//!   at_sixteen(63),
+//!   at_sixteen(600),
+//!   at_sixteen(65),
+//!   at_sixteen(66),
+//! ]);
+//!
+//! let comparison = history
+//!   .compared_at(Concurrency::Jobs(16))
+//!   .expect("five samples are a history");
+//! let basis = comparison.basis().expect("the same limit is comparable");
+//!
+//! // The median, so the outlier did not become the usual. A mean would
+//! // have put the basis at 171s.
+//! assert_eq!(basis.previous(), Duration::from_secs(65));
+//!
+//! // And an ordinary run against it is not news.
+//! assert!(basis.against(Duration::from_secs(64)).is_noise());
+//!
+//! // An empty history is not a suppression: there is no number at all.
+//! assert!(
+//!   History::empty()
+//!     .compared_at(Concurrency::Jobs(16))
+//!     .is_none()
+//! );
+//! ```
+//!
 //! # Deciding whether the change is news
 //!
 //! ```
@@ -363,12 +480,14 @@
 
 pub mod compare;
 pub mod floor;
+pub mod history;
 pub mod home;
 pub mod key;
 pub mod sample;
 
 pub use compare::{Basis, Comparison, Suppressed};
 pub use floor::{Movement, Noise, Notable};
+pub use history::History;
 pub use home::HistoryHome;
 pub use key::{HistoryKey, Pname, System};
 pub use sample::{Concurrency, Sample};

@@ -145,6 +145,49 @@ refuses a strict subset of what these floors refuse, so the two cannot
 disagree. A floor added there would be the thing that made them
 disagree.
 
+## The basis is a median over the retained samples
+
+Both gates above take a previous duration as given. `History` is what
+produces one. It holds the last **five** samples for a key, and
+`History::compared_at` hands back the median over those the concurrency
+rule admits, so a single cold cache does not become what the derivation
+takes.
+
+A mean is moved by an outlier in proportion to how far out it is, which
+is the opposite of what is wanted: the worse the anomaly, the more it
+corrupts the basis. Four runs near 64s and one at 600s have a mean of
+171s, against which the next ordinary 64s run is a 62% improvement that
+clears both floors and gets printed. The median of the same five is 65s,
+and the next ordinary run is correctly nothing at all.
+
+For an even count the **lower** of the two middle samples is taken,
+rather than their mean. Averaging mints a duration no run ever took and
+then files it as the thing this derivation takes, which is the same
+defect `Concurrency::of_max_jobs` refuses one layer down when it declines
+to invent a job limit. Every basis this crate hands out was measured.
+
+Five, because the requirement's scenario is four typical samples and one
+outlier, so a shorter window could not hold the case it is about; odd, so
+the median is a sample and not a choice between two; and no longer,
+because a window of `n` only adopts a genuine step change, a faster
+builder or a new compiler, once it is the majority, so after `n / 2 + 1`
+runs. At five that is three runs. At twenty-one it would be eleven runs
+each reported as notable, which is the "cries wolf" failure arriving by a
+different road. The number is private for the same reason the floors are.
+
+The concurrency gate runs **before** the median, not after it. Taking the
+median first and gating afterwards would mix durations measured under
+different contention into one number and then compare against it, which
+is the delta the gate exists to withhold, laundered through an average.
+When no retained sample is comparable the delta is suppressed and the
+number shown bare is the median over everything retained; showing the
+most recent sample instead would reintroduce "one slow run becomes the
+usual" in the one place the operator still reads a number.
+
+An empty history is not a suppression. A suppression has a number and
+withholds the delta; an empty history returns nothing at all, which is
+what "no history means no estimate" needs to be able to tell apart.
+
 ## The traps, made unrepresentable
 
 | trap                                        | what makes it unspellable                                                        |
@@ -154,7 +197,10 @@ disagree.
 | the empty-string-means-local rule, twice    | this crate never interprets the machine field. `Remote("")` and `Local` stay two keys, which is the test that the rule lives only at the event |
 | a home talked back into the store           | `HistoryHome` wraps its path privately, so the refusal cannot be undone after resolution |
 | a sample without its concurrency            | `Sample::recorded` takes both; there is no constructor from a bare duration, and an unrecorded limit is the stated `Concurrency::Unknown` |
-| a previous duration read around the gate    | `Sample` has no duration accessor. The only way to a previous duration is `compared_at`, which is the function that applies the rule |
+| a previous duration read around the gate    | `Sample` has no public duration accessor. The only way out for a caller is `compared_at`, which is the function that applies the rule; the crate-private `taken` exists because a median is a decision over a series and has to sort the durations together |
+| a basis over one run, while holding a history | `History` hands out no samples. A caller that could take them back could pick one and ask it for a basis, which is the single previous duration the median exists to replace |
+| a history longer than its window            | the field is private and there is no struct literal, so a reader cannot fill the retention in with however many samples it found on disk |
+| the window restated at a call site          | how many samples are retained is private, for the reason the floors' values are: a retention trimmed to a different length by the writer is a second window |
 | a basis minted from a withheld duration     | `Basis` has a private field, and the one constructor that mints it is crate-private so a caller cannot pass itself two concurrencies it invented |
 | a notable change minted by hand             | `Notable` has private fields and a crate-private constructor; the only way to hold one is to have been handed it by `Basis::against` after both floors passed |
 | a delta drawn from a change that is noise   | `Noise` names the floor that held the change back and carries no duration at all, so the refused branch has nothing in it to subtract |
@@ -193,16 +239,22 @@ corrected path is a path nobody asked for.
 
 ## Scope
 
-Tasks 7.1, 7.2 and 7.3 of `xi-output-design-system`: the key, the
-location, the sample shape, the concurrency gate and the two floors. The
-median basis (7.4) and the corruption tolerance (7.5) are separate
-tasks. A single sample is still what a delta is measured against; 7.4
-replaces that with a median over the retained samples, and it replaces
-what `compared_at` reads rather than anything the floors do.
+Tasks 7.1 through 7.4 of `xi-output-design-system`: the key, the
+location, the sample shape, the concurrency gate, the two floors and the
+median basis. The corruption tolerance (7.5) is a separate task.
+
+7.4 changed what a delta is measured against and nothing about the two
+decisions taken over it. `Sample::compared_at` is still the concurrency
+gate and still answers for one sample, because that is what 7.2's
+requirement is about and the median of a single sample is itself;
+`History::compared_at` is the entry point a store will use, and it is the
+one that cannot be stepped around, because a history hands out no samples
+to ask individually.
 
 Nothing here reads or writes a file yet, which is why `serde` is still
-not a dependency. 7.1 deferred it to "the on-disk format"; 7.2 and 7.3
-are the shape of a sample and the two decisions taken over it, all in
-memory, and none of them needs an encoding. The encoding belongs with the reader that has
-to degrade a corrupt file to silence, which is 7.5's requirement and has
-7.5's test.
+not a dependency. 7.1 deferred it to "the on-disk format"; 7.2, 7.3 and
+7.4 are the shape of a sample and the three decisions taken over it, all
+in memory, and none of them needs an encoding. Sorting five durations to
+find their median needs no numeric crate either. The encoding belongs
+with the reader that has to degrade a corrupt file to silence, which is
+7.5's requirement and has 7.5's test.

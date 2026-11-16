@@ -16,6 +16,11 @@
 //! keeps every sample in one series and costs only the runs whose limit
 //! moved.
 //!
+//! That median is [`history`](crate::history)'s, and it applies this
+//! rule before taking it rather than after: the samples at a limit this
+//! run was not given are dropped first, so the one series does not
+//! become one average over incomparable runs.
+//!
 //! # What this module cannot see
 //!
 //! `--cores` is a second axis of contention and is not modelled here.
@@ -109,10 +114,17 @@ impl Concurrency {
 ///
 /// # Why the duration is not readable
 ///
-/// There is no accessor for it. A sample's duration is reachable only
-/// through [`Sample::compared_at`], which is the function that applies
-/// the concurrency rule, so the rule cannot be stepped around by a
-/// caller who holds a sample and subtracts.
+/// There is no public accessor for it. A sample's duration leaves this
+/// type through [`Sample::compared_at`], which is the function that
+/// applies the concurrency rule, so the rule cannot be stepped around by
+/// a caller who holds a sample and subtracts.
+///
+/// [`Sample::taken`] is the one other way out and is crate-private,
+/// because [`History`](crate::History) has to sort the retained
+/// durations to find their median and a median cannot be taken through a
+/// per-sample gate. It is behind the same two gates by construction:
+/// what it feeds is the thing that mints the basis, and that still reads
+/// a concurrency off a sample rather than taking one from a caller.
 ///
 /// This is not a claim that two durations cannot be subtracted, which
 /// no type system prevents. It is the narrower and achievable one: a
@@ -143,6 +155,19 @@ impl Sample {
   #[must_use]
   pub const fn concurrency(self) -> Concurrency {
     self.concurrency
+  }
+
+  /// What the build took.
+  ///
+  /// Crate-private, and the only reader is
+  /// [`History::compared_at`](crate::History::compared_at): a median is
+  /// a decision over a *series*, so the durations have to be sorted
+  /// together and cannot each pass through
+  /// [`Sample::compared_at`](Self::compared_at) on the way. Public, it
+  /// would be the per-sample duration accessor this type exists not to
+  /// have.
+  pub(crate) const fn taken(self) -> Duration {
+    self.taken
   }
 
   /// What this sample permits the current run to say.

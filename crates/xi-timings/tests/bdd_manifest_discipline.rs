@@ -51,10 +51,12 @@ const BANNED: &[&str] = &[
 ///   once already.
 ///
 /// Nothing else. Task 7.2 added the sample shape and the concurrency
-/// gate and needed no dependency at all, and task 7.3 added the two
-/// floors and needed none either: all three are a duration, a number
-/// and a decision. The floors in particular are integer arithmetic on
-/// nanoseconds, so not even a numeric crate appears. `serde` still has
+/// gate and needed no dependency at all, task 7.3 added the two floors
+/// and needed none either, and task 7.4 added the retained samples and
+/// the median over them and needed none either: all four are a
+/// duration, a number and a decision. The floors in particular are
+/// integer arithmetic on nanoseconds, and a median is a sort of five
+/// `Duration`s, so not even a numeric crate appears. `serde` still has
 /// not arrived, because nothing here reads or writes a file yet; it
 /// belongs with the reader that has to tolerate a corrupt one, which is
 /// task 7.5.
