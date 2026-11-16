@@ -565,6 +565,20 @@ impl PathRef {
       path: path.into(),
     }
   }
+
+  /// A token of the command line.
+  ///
+  /// What `report.failure · usage` frames: the variant "whose only
+  /// difference is that the frame spans argv rather than a file".
+  /// [`PathKind::Argv`] existed from the first draft with no way to
+  /// build one, which left the variant describable and unreachable.
+  #[must_use]
+  pub fn argv(path: impl Into<String>) -> Self {
+    Self {
+      kind: PathKind::Argv,
+      path: path.into(),
+    }
+  }
 }
 
 /// Where a piece of work ran.

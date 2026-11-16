@@ -48,9 +48,12 @@ fn run(args: &[&str]) -> (String, bool) {
 fn there_is_no_top_level_sources_command() {
   let (out, ok) = run(&["sources", "status"]);
   assert!(!ok, "a top-level `xi sources` must not exist");
+  // Task 2.6 changed the wording, not the fact: clap's "unrecognized
+  // subcommand 'sources'" is now "there is no `xi sources` command",
+  // rendered as `report.failure · usage`. The exit code is unchanged.
   assert!(
-    out.contains("unrecognized subcommand"),
-    "expected clap's unrecognised-subcommand error, got: {out}"
+    out.contains("there is no `xi sources` command"),
+    "expected an unknown-command error, got: {out}"
   );
 }
 
@@ -73,8 +76,10 @@ fn the_scope_flag_is_rejected() {
   for verb in ["home", "system", "nixos", "darwin"] {
     let (out, ok) = run(&[verb, "sources", "status", "--scope", "user"]);
     assert!(!ok, "`xi {verb} sources status --scope` must be rejected");
+    // Same wording change: clap's "unexpected argument '--scope'" is
+    // now "`--scope` is not a flag this command takes".
     assert!(
-      out.contains("unexpected argument"),
+      out.contains("`--scope` is not a flag this command takes"),
       "expected an unknown-flag error for {verb}, got: {out}"
     );
   }

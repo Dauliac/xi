@@ -5,6 +5,7 @@ use xi_core::{
   command::{ElevationStrategy, ElevationStrategyArg},
   sink::{Sink, Stream},
 };
+use xi_view::{Plain, Renderer as _};
 
 pub mod bootstrap;
 pub mod cache;
@@ -14,6 +15,7 @@ pub mod deploy;
 pub mod help;
 pub mod interface;
 pub mod logging;
+pub mod parse_error;
 pub mod proxy;
 pub mod sources;
 pub mod system;
@@ -193,6 +195,23 @@ pub fn main() -> Result<()> {
         .unwrap_or_else(crate::interface::grouped_help);
       xi_core::cli_help::print_styled(&help, &sink);
       std::process::exit(err.exit_code())
+    },
+    // A parse error, drawn as `report.failure · usage`: the headline,
+    // a frame spanning the offending argv token, the did-you-mean as a
+    // remedy, and `xi help`. The exit code is clap's own, so a parse
+    // error stays a parse error however it is drawn (task 2.6).
+    // Anything this does not own - a missing required argument, a
+    // conflict - keeps reaching clap's handling untouched.
+    Err(err)
+      if let Some(view) = crate::parse_error::view(
+        &err,
+        &std::env::args().skip(1).collect::<Vec<_>>(),
+      ) =>
+    {
+      for line in Plain::bare().render_to_string(&view).lines() {
+        sink.line(xi_core::sink::Stream::Err, line);
+      }
+      std::process::exit(crate::parse_error::exit_code(&err))
     },
     Err(err) => err.exit(),
   };

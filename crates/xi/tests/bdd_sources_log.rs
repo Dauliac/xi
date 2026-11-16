@@ -76,7 +76,11 @@ fn log_tail_does_not_create_a_top_level_command_either() {
   let tmp = fixture();
   let (out, ok) = run(tmp.path(), &["sources", "log", "tail"]);
   assert!(!ok, "a top-level `xi sources log tail` must not exist");
-  assert!(out.contains("unrecognized subcommand"), "got: {out}");
+  // Task 2.6 reworded clap's rejection; the fact of it is unchanged.
+  assert!(
+    out.contains("there is no `xi sources` command"),
+    "got: {out}"
+  );
 }
 
 // -- Requirement: Operator readout verbs -----------------------------------

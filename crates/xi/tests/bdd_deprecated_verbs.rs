@@ -3,7 +3,13 @@
 //! CLI past the deprecation window, from
 //! `openspec/changes/xi-deploy-unified-verb/specs/xi-deploy-unified-verb/spec.
 //! md`'s "The five superseded verbs deprecate before removal" requirement
-//! (xi-fxgx.5.4): each now exits non-zero as an unrecognized subcommand
+//! (xi-fxgx.5.4): each now exits non-zero as an unrecognized subcommand.
+//!
+//! Task 2.6 changed the *wording* of that rejection, not the fact of
+//! it: clap's "unrecognized subcommand 'push'" became
+//! "there is no `xi push` command", rendered as `report.failure ·
+//! usage` with a frame under the offending token. The exit code is
+//! still non-zero, which is what these scenarios are about.
 //! instead of dispatching with a deprecation notice.
 //!
 //! `os`/`home`/`darwin`/`system` stay as scope verbs (`build`, `status`,
@@ -54,8 +60,8 @@ fn scope_switches_are_unrecognized_subcommands() {
 
     assert!(!ok, "`xi {verb} switch` must fail: {out}");
     assert!(
-      out.contains("unrecognized subcommand"),
-      "`xi {verb} switch` must be rejected by clap as unrecognized, not \
+      out.contains(&format!("there is no `xi {verb} switch` command")),
+      "`xi {verb} switch` must be rejected as an unknown command, not \
        dispatch anywhere, got: {out}"
     );
   }
@@ -69,8 +75,8 @@ fn push_is_an_unrecognized_subcommand() {
 
   assert!(!ok, "`xi push` must fail: {out}");
   assert!(
-    out.contains("unrecognized subcommand"),
-    "`xi push` must be rejected by clap as unrecognized, got: {out}"
+    out.contains("there is no `xi push` command"),
+    "`xi push` must be rejected as an unknown command, got: {out}"
   );
 }
 
@@ -82,8 +88,8 @@ fn deploy_legacy_is_an_unrecognized_subcommand() {
 
   assert!(!ok, "`xi deploy-legacy` must fail: {out}");
   assert!(
-    out.contains("unrecognized subcommand"),
-    "`xi deploy-legacy` must be rejected by clap as unrecognized, got: {out}"
+    out.contains("there is no `xi deploy-legacy` command"),
+    "`xi deploy-legacy` must be rejected as an unknown command, got: {out}"
   );
 }
 
