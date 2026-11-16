@@ -39,7 +39,6 @@ xi-nixos.workspace              = true
 xi-repl.workspace               = true
 xi-search.workspace             = true
 xi-vm.workspace                 = true
-yansi.workspace                 = true
 
 [dev-dependencies]
 # Task 14.2 took the ink out of this crate's own output, so `anstream` is

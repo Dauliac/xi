@@ -287,6 +287,7 @@ impl OsRebuildActivateArgs {
       actual_store_path.as_deref(),
       elevate,
       elevation,
+      sink,
     )?;
 
     // Only a local `switch` establishes *this* machine's generation:
@@ -311,6 +312,7 @@ impl OsRebuildActivateArgs {
     actual_store_path: Option<&Path>,
     elevate: bool,
     elevation: ElevationStrategy,
+    sink: &Sink,
   ) -> Result<()> {
     use OsRebuildVariant::{Boot, Switch, Test};
 
@@ -419,6 +421,7 @@ impl OsRebuildActivateArgs {
             show_logs: self.show_activation_logs,
             elevation: elevate.then_some(elevation.clone()),
           },
+          sink,
         )
         .wrap_err(format!(
           "Activation ({}) failed",
@@ -460,6 +463,7 @@ impl OsRebuildActivateArgs {
             show_logs:          false,
             elevation:          elevate.then_some(elevation),
           },
+          sink,
         )
         .wrap_err("Bootloader activation failed")?;
       } else {

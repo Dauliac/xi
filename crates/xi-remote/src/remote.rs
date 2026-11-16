@@ -30,6 +30,7 @@ use xi_core::{
   },
   installable::Installable,
   prompt,
+  sink::{Sink, Stream},
   util::NixVariant,
 };
 
@@ -1154,9 +1155,12 @@ pub fn activate_remote(
   host: &RemoteHost,
   system_profile: &Path,
   config: &ActivateRemoteConfig,
+  sink: &Sink,
 ) -> Result<()> {
   match config.platform {
-    Platform::NixOS => activate_nixos_remote(host, system_profile, config),
+    Platform::NixOS => {
+      activate_nixos_remote(host, system_profile, config, sink)
+    },
     // TODO:
     // Platform::Darwin => activate_darwin_remote(host, system_profile, config),
     // Platform::HomeManager => activate_home_remote(host, system_profile,
@@ -1182,6 +1186,7 @@ fn activate_nixos_remote(
   host: &RemoteHost,
   system_profile: &Path,
   config: &ActivateRemoteConfig,
+  sink: &Sink,
 ) -> Result<()> {
   let ssh_opts = get_ssh_opts();
 
@@ -1254,7 +1259,11 @@ fn activate_nixos_remote(
         .wrap_err("Failed to activate NixOS configuration")?;
 
       if config.show_logs {
-        println!("{}", capture.stdout_str());
+        // Task 14.4: the activation's own stdout, relayed through the sink
+        // the caller was handed rather than this crate reaching for the
+        // process's stream. It stays on Out: it is the remote command's
+        // answer, not a diagnostic about it.
+        sink.line(Stream::Out, capture.stdout_str());
       }
 
       if !capture.exit_status.success() {

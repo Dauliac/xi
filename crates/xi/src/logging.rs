@@ -7,7 +7,6 @@ use tracing_subscriber::{
   prelude::*,
   registry::LookupSpan,
 };
-use yansi::{Color, Paint};
 
 use crate::Result;
 
@@ -39,25 +38,23 @@ where
       let m = (secs % 3600) / 60;
       let s = secs % 60;
       let ms = now.subsec_millis();
-      write!(
-        writer,
-        "{} ",
-        Paint::new(format!("{h:02}:{m:02}:{s:02}.{ms:03}")).fg(Color::Fixed(8))
-      )?;
+      write!(writer, "{h:02}:{m:02}:{s:02}.{ms:03} ")?;
     }
 
+    // Task 14.2: the ink is gone and the text is untouched. The levels are
+    // still told apart, because each marker differs from the others as
+    // TEXT - which is the tokens spec's rule that severity may never depend
+    // on hue alone, and the reason stripping the colour here loses nothing.
+    //
+    // `!` and `>` are terser than `WARN` and `INFO` would be. That is a
+    // legibility question for the failure surfaces of section 8, not a
+    // styling decision, so it is deliberately not changed here.
     match *level {
-      Level::ERROR => {
-        write!(writer, "{} ", Paint::new("ERROR").fg(Color::Red))?;
-      },
-      Level::WARN => write!(writer, "{} ", Paint::new("!").fg(Color::Yellow))?,
-      Level::INFO => write!(writer, "{} ", Paint::new(">").fg(Color::Green))?,
-      Level::DEBUG => {
-        write!(writer, "{} ", Paint::new("DEBUG").fg(Color::Blue))?;
-      },
-      Level::TRACE => {
-        write!(writer, "{} ", Paint::new("TRACE").fg(Color::Cyan))?;
-      },
+      Level::ERROR => write!(writer, "ERROR ")?,
+      Level::WARN => write!(writer, "! ")?,
+      Level::INFO => write!(writer, "> ")?,
+      Level::DEBUG => write!(writer, "DEBUG ")?,
+      Level::TRACE => write!(writer, "TRACE ")?,
     }
 
     ctx.field_format().format_fields(writer.by_ref(), event)?;
