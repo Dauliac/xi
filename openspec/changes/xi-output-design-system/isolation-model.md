@@ -127,9 +127,10 @@ proceed on the `cwd` class now and stays blocked on xi-g0rd only for `host`.
 ## The proof, and its controls
 
 An untested containment claim reads as a guarantee and behaves as a hope, so
-the model has a self-test with **38 passing assertions** that runs against the
-real script rather than a copy. Five groups, four of them with a control
-proving the check can fail:
+the model has a self-test with **42 passing assertions** that runs against the
+real script rather than a copy. Six groups, four of them with a separate
+control proving the check can fail, and two whose assertions are themselves
+paired positive and negative cases:
 
 - **A** the 21 `ro` captures are byte-identical to captures taken by the
   pre-isolation script, which is kept frozen as `cli_probe.ro-baseline.sh`.
@@ -247,3 +248,43 @@ surfaces, which is the SC-ODS-015 target met there. It is not an effect of task
 13.4, and the error surfaces still print real errors with real remedies, so it
 is a genuine improvement from the merged rendering work rather than output
 going quiet.
+
+### Two ways the measurement nearly lied, both found by re-running it
+
+**The leak detector was narrowed into uselessness, and that looked like
+success.** Widening the check to stdout produced a false positive: `xi agent
+stage` prints git working-tree status as its payload, so a source path appears
+on its stdout as data rather than as a diagnostic. The fix was to require the
+line number, because a source location carries `:<line>` and a file listing
+does not. That fix then reported **zero leaks against a corpus known to hold
+seven**, because the reporter colourises the path and the raw bytes are
+`auth.rs<ESC>[0m:16`, so `.rs:` is never adjacent. The pattern now runs on
+ANSI-stripped text.
+
+Both failure modes print the same line: `leaking xi's source : 0`. It is
+indistinguishable from the surfaces being genuinely clean. So the pre-13.4
+captures are kept as `logs/_cli.pre-13.4` and the self-test asserts the pattern
+still finds all seven of them, reads that pattern out of `cli_probe.sh` rather
+than restating it, and checks both that a bare path is ignored and a real
+location is caught.
+
+**A canary that counted too much would have reported a breach that never
+happened.** The first version of assertion E counted every file under the real
+`~/.claude`. On this machine `~/.claude/projects` holds roughly twelve thousand
+files that the operator's coding agent writes continuously, so the count moved
+between runs for reasons having nothing to do with xi. Counting more looked
+more thorough and was strictly worse. The canary now counts
+`~/.claude/skills/xi-*`, which is exactly what the install creates, and asserts
+that count is zero so that it would notice one appearing.
+
+The general shape of both: a check is only as good as its demonstrated ability
+to fail, and "more" is not the same as "sharper".
+
+### Correct cwd matters, and the header already said so
+
+The sweep that produced these numbers must run from a directory that is a
+flake, which the script header states. Run from `lab/nix-error-dx` instead, two
+`ro` rows change: `doctor` moves from exit 0 to exit 1, and `agent stage`
+reports the other worktree's modified files, because `lab/` is a symlink into
+the integration lane. Neither is an xi defect and both would have been recorded
+as one. The canonical corpus is regenerated from the repo root.
