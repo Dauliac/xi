@@ -235,7 +235,27 @@ impl Driver {
   /// which is byte-for-byte what every invocation did before.
   #[must_use]
   pub fn open(out: &Sink) -> Option<Self> {
-    let caps = Capabilities::detect(&environment());
+    Self::with(out, Capabilities::detect(&environment()))
+  }
+
+  /// [`Driver::open`], over capabilities somebody else decided.
+  ///
+  /// The seam exists so the `Some` arm is reachable from a test. Without
+  /// it every test run takes the `None` arm by construction, because
+  /// `cargo test` is piped and [`environment`] reads the real process, so
+  /// the half of this type that actually paints would never execute under
+  /// any gate. `a_terminal_opens_a_region_and_paints_a_frame` is what
+  /// this is for.
+  ///
+  /// This is **not** the fabricated environment refused earlier in this
+  /// change. The distinction is which direction the value flows:
+  /// production still calls [`environment`] and reads the host, and a
+  /// `Capabilities` handed in is precisely the unit `xi-tokens` says the
+  /// root collects and passes down, which is what makes "every scenario
+  /// below a plain unit test with no environment to restore". What would
+  /// be dishonest is a path that lets the *binary* skip the cascade, and
+  /// there is none: [`Driver::open`] is the only caller outside tests.
+  fn with(out: &Sink, caps: Capabilities) -> Option<Self> {
     let waiting = Unopened::new(caps)?;
     let host = Host::new();
     // The region opens on the block the plan draws and holds that height
@@ -376,12 +396,89 @@ mod tests {
     );
   }
 
+  /// Capabilities for a terminal that can synchronise an update, which
+  /// is the only kind a region may open on.
+  fn on_a_terminal() -> Capabilities {
+    Capabilities::detect(&with(&[("TERM", "xterm-kitty")], true))
+  }
+
+  #[test]
+  fn a_terminal_opens_a_region_and_paints_a_frame() {
+    // THE POSITIVE CONTROL for `a_pipe_opens_no_region`, and the only
+    // test in this crate that reaches the half of `Driver` which draws.
+    //
+    // It needs the seam because `Driver::open` reads the real process and
+    // `cargo test` is piped, so without it the `Some` arm never executes
+    // under any gate, here or in CI, and "the region opens and paints"
+    // would rest on an absence assertion plus an inference.
+    let sink = Sink::capture();
+    let mut driver = Driver::with(&sink, on_a_terminal())
+      .expect("a tty that can synchronise opens a region");
+
+    driver.line("building derivation hello");
+
+    let painted = sink.captured(Stream::Err);
+
+    // The commit protocol, in the order `xi-live` documents it: one
+    // frame is one transaction.
+    let begin = painted.find("\u{1b}[?2026h").expect("begin sync");
+    let hide = painted.find("\u{1b}[?25l").expect("hide cursor");
+    let show = painted.find("\u{1b}[?25h").expect("show cursor");
+    let end = painted.find("\u{1b}[?2026l").expect("end sync");
+    assert!(
+      begin < hide && hide < show && show < end,
+      "the frame is not a well formed transaction: {painted:?}"
+    );
+
+    // The producer's line scrolled past, and the block was drawn.
+    assert!(painted.contains("building derivation hello"), "{painted:?}");
+    assert!(painted.contains("band: building"), "{painted:?}");
+    assert!(painted.contains("1 seen"), "{painted:?}");
+  }
+
+  #[test]
+  fn closing_after_a_failure_leaves_the_last_frame_behind() {
+    // "The crash frame is evidence": on failure the region freezes its
+    // last frame into scrollback rather than erasing it. The two
+    // outcomes are asserted against each other, because an assertion
+    // about one erase sequence in isolation says nothing.
+    let erased = {
+      let sink = Sink::capture();
+      let mut driver = Driver::with(&sink, on_a_terminal()).expect("a region");
+      driver.line("step one");
+      driver.finish(false);
+      sink.captured(Stream::Err)
+    };
+    let frozen = {
+      let sink = Sink::capture();
+      let mut driver = Driver::with(&sink, on_a_terminal()).expect("a region");
+      driver.line("step one");
+      driver.finish(true);
+      sink.captured(Stream::Err)
+    };
+
+    // Both saw the same producer line; only the ending differs.
+    assert!(erased.contains("step one"), "{erased:?}");
+    assert!(frozen.contains("step one"), "{frozen:?}");
+    assert_ne!(
+      erased, frozen,
+      "a failed run must not close the same way a successful one does"
+    );
+  }
+
   #[test]
   fn a_pipe_opens_no_region() {
     // The guard that keeps every other test honest: with no terminal
     // there is no region, so nothing below can draw by accident.
     let caps = Capabilities::detect(&with(&[], false));
     assert!(xi_live::Unopened::new(caps).is_none());
+
+    // And the type the binary actually constructs refuses too, so the
+    // fallback path is the one a pipe takes. Its counterpart is
+    // `a_terminal_opens_a_region_and_paints_a_frame`; neither is worth
+    // much without the other.
+    let sink = Sink::capture();
+    assert!(Driver::with(&sink, caps).is_none());
 
     // Control: the same call on a terminal that can synchronise does
     // open one. Without this the assertion above would pass against an
