@@ -712,8 +712,10 @@ fn census() -> Vec<(&'static str, bool, String)> {
         rendered:  "\"x86_64-linux\"".to_owned(),
       },
     })),
-    report(Block::Envelope(Envelope::new(
-      "xi.agent/v1",
+    report(Block::Envelope(Envelope::ok(
+      "agent.context",
+      "2026-11-17T00:00:00Z",
+      12,
       Json::Obj(vec![("ok".to_owned(), Json::Bool(true))]),
     ))),
     (

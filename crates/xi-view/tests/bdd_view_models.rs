@@ -1079,8 +1079,10 @@ fn rendering_the_same_model_twice_is_byte_identical() {
 fn an_envelope_does_not_consult_the_tier_at_all() {
   let view = View::report(
     ViewName::MachineJson,
-    Report::new().with(Block::Envelope(Envelope::new(
-      "xi.agent/v1",
+    Report::new().with(Block::Envelope(Envelope::ok(
+      "agent.context",
+      "2026-11-17T00:00:00Z",
+      12,
       Json::obj([
         ("ok", Json::Bool(true)),
         ("count", Json::Uint(2)),
@@ -1102,8 +1104,12 @@ fn an_envelope_does_not_consult_the_tier_at_all() {
 
 #[test]
 fn a_view_made_of_one_component_is_still_a_view() {
-  let report = Report::new()
-    .with(Block::Envelope(Envelope::new("xi.agent/v1", Json::Null)));
+  let report = Report::new().with(Block::Envelope(Envelope::ok(
+    "agent.context",
+    "2026-11-17T00:00:00Z",
+    12,
+    Json::Null,
+  )));
   assert_eq!(report.blocks.len(), 1);
   let view = View::report(ViewName::MachineJson, report);
   assert_eq!(view.name.as_str(), "machine.json");

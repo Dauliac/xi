@@ -39,7 +39,6 @@ use xi_view::{
   Gutter,
   HealthCheck,
   Inventory,
-  Json,
   ReplTurn,
   ResolvedPlan,
   StepBoard,
@@ -167,12 +166,10 @@ pub fn write_envelope(
   out: &mut dyn fmt::Write,
   envelope: &Envelope,
 ) -> fmt::Result {
-  writeln!(
-    out,
-    "{{\"schema\":{},\"payload\":{}}}",
-    Json::str(envelope.schema.as_str()),
-    envelope.payload
-  )
+  // The model builds the object, in wire order, including which
+  // members are omitted when empty. Reassembling it here would be a
+  // second encoder of one schema, and the two could drift.
+  writeln!(out, "{}", envelope.to_json())
 }
 
 // -- HealthCheck --------------------------------------------------------

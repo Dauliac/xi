@@ -389,8 +389,10 @@ fn every_block() -> Vec<Block> {
         summary: "undefined variable".to_owned(),
       },
     }),
-    Block::Envelope(Envelope::new(
-      "xi.agent/v1",
+    Block::Envelope(Envelope::ok(
+      "agent.context",
+      "2026-11-17T00:00:00Z",
+      12,
       Json::obj([("ok", Json::Bool(true))]),
     )),
   ]

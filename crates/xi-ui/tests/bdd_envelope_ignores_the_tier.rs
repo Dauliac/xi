@@ -31,8 +31,10 @@ use xi_ui::{Line, Surface, write_envelope};
 use xi_view::{Block, Envelope, Json, Renderer, Report, View, ViewName};
 
 fn payload() -> Envelope {
-  Envelope::new(
-    "xi.agent/v1",
+  Envelope::ok(
+    "agent.context",
+    "2026-11-17T00:00:00Z",
+    12,
     Json::obj([
       ("ok", Json::Bool(true)),
       ("host", Json::str("builder-01")),
@@ -132,7 +134,7 @@ fn an_envelope_is_one_json_object_per_line() {
     "a machine payload ends its line: {out:?}"
   );
   assert!(
-    out.starts_with(r#"{"schema":"xi.agent/v1","payload":{"#),
+    out.starts_with(r#"{"schema":"xi.agent/v1","command":"#),
     "{out}"
   );
   // Control characters are escaped rather than emitted, which is what
@@ -167,7 +169,7 @@ fn an_envelope_is_deterministic() {
 /// The payload has always gone through `Json`'s escaping, and so does
 /// the schema now, so there is one escaping rule rather than two.
 #[test]
-fn a_schema_cannot_inject_a_member_or_a_line() {
+fn a_caller_string_cannot_inject_a_member_or_a_line() {
   for hostile in [
     "xi.agent/v1\" , \"injected\":\"yes",
     "xi.agent\nv1",
@@ -178,7 +180,12 @@ fn a_schema_cannot_inject_a_member_or_a_line() {
     let mut out = String::new();
     write_envelope(
       &mut out,
-      &Envelope::new(hostile, Json::obj([("ok", Json::Bool(true))])),
+      &Envelope::ok(
+        hostile,
+        "2026-11-17T00:00:00Z",
+        12,
+        Json::obj([("ok", Json::Bool(true))]),
+      ),
     )
     .expect("a String cannot fail");
 
@@ -196,7 +203,7 @@ fn a_schema_cannot_inject_a_member_or_a_line() {
     // the two members it is supposed to have.
     assert!(out.starts_with(r#"{"schema":""#), "{hostile:?} -> {out:?}");
     assert_eq!(
-      out.matches(r#","payload":"#).count(),
+      out.matches(r#","data":"#).count(),
       1,
       "{hostile:?} -> {out:?}"
     );
@@ -204,14 +211,22 @@ fn a_schema_cannot_inject_a_member_or_a_line() {
       !out.contains(r#""injected""#),
       "{hostile:?} injected a member: {out}"
     );
-    // AND nothing was dropped: the schema is still recoverable, with
-    // every escape spelled the way `Json` spells it.
+    // AND nothing was dropped: the hostile text is still recoverable,
+    // with every escape spelled the way `Json` spells it.
+    //
+    // Assembled from parts rather than written as one long format
+    // string: rustfmt wraps a long literal, and a wrap that lands on
+    // the `\n` escape silently changes what is being asserted.
+    let expected = [
+      r#"{"schema":"xi.agent/v1","command":"#.to_owned(),
+      Json::str(hostile).to_string(),
+      r#","generated":"2026-11-17T00:00:00Z","#.to_owned(),
+      r#""duration_ms":12,"data":{"ok":true}}"#.to_owned(),
+      "\n".to_owned(),
+    ]
+    .concat();
     assert_eq!(
-      out,
-      format!(
-        "{{\"schema\":{},\"payload\":{{\"ok\":true}}}}\n",
-        Json::str(hostile)
-      ),
+      out, expected,
       "{hostile:?} is not escaped the way every other string is"
     );
   }

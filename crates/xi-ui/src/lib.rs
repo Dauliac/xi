@@ -141,6 +141,7 @@
 pub mod components;
 pub mod elide;
 pub mod glyphs;
+pub mod json;
 pub mod line;
 pub mod primitives;
 pub mod prose;

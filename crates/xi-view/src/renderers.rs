@@ -784,7 +784,11 @@ mod reference {
     indent: usize,
   ) -> fmt::Result {
     writeln!(out, "{:indent$}schema: {}", "", envelope.schema)?;
-    writeln!(out, "{:indent$}{}", "", envelope.payload)
+    writeln!(out, "{:indent$}command: {}", "", envelope.command)?;
+    // The whole envelope, in wire order, from the model rather than
+    // reassembled here: `machine.json` is the Envelope component and
+    // nothing else, so the component's members are the whole view.
+    writeln!(out, "{:indent$}{}", "", envelope.to_json())
   }
 }
 

@@ -628,19 +628,109 @@ pub struct ReplTurn {
 /// environment.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Envelope {
-  /// The schema name, for example `xi.agent/v1`.
-  pub schema:  String,
-  /// The payload.
-  pub payload: Json,
+  /// The schema name. Always [`Envelope::SCHEMA`].
+  pub schema:      String,
+  /// Which invocation produced this, as its argv path with spaces
+  /// replaced by dots: `develop.status`, not `devshell`.
+  pub command:     String,
+  /// When it was produced, as an RFC 3339 string.
+  ///
+  /// A string rather than a timestamp type: the facade takes no
+  /// dependency, and the one caller that knows the clock already has
+  /// `chrono`.
+  pub generated:   String,
+  /// How long the invocation took.
+  pub duration_ms: u64,
+  /// The payload, keyed by `command`. `None` renders as a literal
+  /// `null`, which is what a hard error emits.
+  pub data:        Option<Json>,
+  /// Errors. Omitted from the rendering when empty.
+  pub errors:      Vec<Json>,
+  /// Warnings. Omitted from the rendering when empty.
+  pub warnings:    Vec<Json>,
 }
 
 impl Envelope {
-  /// An envelope for a schema.
+  /// The one schema name, spelled exactly.
+  ///
+  /// `decision-agent-envelope.md`'s obligation 2: widening the
+  /// `command` domain to every `--json` surface is a `v1` extension,
+  /// so there is no second version member and no `kind` discriminator
+  /// beside `command`. Renaming or re-typing any of the five required
+  /// members is what would force `v2`.
+  pub const SCHEMA: &'static str = "xi.agent/v1";
+
+  /// A successful envelope.
   #[must_use]
-  pub fn new(schema: impl Into<String>, payload: Json) -> Self {
+  pub fn ok(
+    command: impl Into<String>,
+    generated: impl Into<String>,
+    duration_ms: u64,
+    data: Json,
+  ) -> Self {
     Self {
-      schema: schema.into(),
-      payload,
+      schema: Self::SCHEMA.to_owned(),
+      command: command.into(),
+      generated: generated.into(),
+      duration_ms,
+      data: Some(data),
+      errors: Vec::new(),
+      warnings: Vec::new(),
     }
+  }
+
+  /// An envelope for an invocation that produced no data.
+  ///
+  /// `data` is a literal `null` rather than an omitted member: the five
+  /// required keys are always emitted, which is the shape both corpus
+  /// captures show.
+  #[must_use]
+  pub fn failed(
+    command: impl Into<String>,
+    generated: impl Into<String>,
+    duration_ms: u64,
+    errors: Vec<Json>,
+  ) -> Self {
+    Self {
+      schema: Self::SCHEMA.to_owned(),
+      command: command.into(),
+      generated: generated.into(),
+      duration_ms,
+      data: None,
+      errors,
+      warnings: Vec::new(),
+    }
+  }
+
+  /// Attach warnings.
+  #[must_use]
+  pub fn warning(mut self, warnings: Vec<Json>) -> Self {
+    self.warnings = warnings;
+    self
+  }
+
+  /// The envelope as one `Json` object, in wire order.
+  ///
+  /// The five required members always, `errors` and `warnings` only
+  /// when non-empty. Building the object here rather than in the
+  /// renderer is what keeps the ordering a property of the model: a
+  /// second renderer cannot emit the same envelope with its members in
+  /// a different order.
+  #[must_use]
+  pub fn to_json(&self) -> Json {
+    let mut pairs: Vec<(String, Json)> = vec![
+      ("schema".to_owned(), Json::str(&self.schema)),
+      ("command".to_owned(), Json::str(&self.command)),
+      ("generated".to_owned(), Json::str(&self.generated)),
+      ("duration_ms".to_owned(), Json::Uint(self.duration_ms)),
+      ("data".to_owned(), self.data.clone().unwrap_or(Json::Null)),
+    ];
+    if !self.errors.is_empty() {
+      pairs.push(("errors".to_owned(), Json::Arr(self.errors.clone())));
+    }
+    if !self.warnings.is_empty() {
+      pairs.push(("warnings".to_owned(), Json::Arr(self.warnings.clone())));
+    }
+    Json::Obj(pairs)
   }
 }
