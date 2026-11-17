@@ -32,16 +32,27 @@ const FORMER_DEFINITION_SITE: &str = "xi-core";
 /// Crates whose job is to *name* the banned vocabulary, and which would
 /// therefore report themselves. `xtask` is the inventory gate, which has to
 /// spell out every symbol it counts; `xi-view` is the facade, and `xi-ui`,
-/// `xi-nixlog` and `xi-tokens` sit beside it, each carrying the same banned
-/// list in its own `tests/bdd_manifest_discipline.rs`. They are exempt from
-/// this source scan and from nothing else - the manifest scenarios still
-/// cover them, and each crate's own `no_source_line_names_a_presentation_crate`
-/// scans its `src/` against a strictly larger banned set than this file's.
-/// The same five names are already exempt by name in the inventory gate and
-/// the arch gate, where every crate beside the facade currently measures
-/// zero.
-const EXEMPT_CRATES: &[&str] =
-  &["xtask", "xi-view", "xi-ui", "xi-nixlog", "xi-tokens"];
+/// `xi-nixlog`, `xi-tokens` and `xi-live` sit beside it, each carrying the
+/// same banned list in its own `tests/bdd_manifest_discipline.rs`. They are
+/// exempt from this source scan and from nothing else - the manifest
+/// scenarios still cover them, and each crate's own
+/// `no_source_line_names_a_presentation_crate` scans its `src/` against a
+/// strictly larger banned set than this file's. The same six names are
+/// already exempt by name in the inventory gate and the arch gate, where
+/// every crate beside the facade currently measures zero.
+///
+/// `xi-live` joined the list when it was created, in task 6.1. It is the
+/// crate with the strongest case for an `indicatif` dependency of any in
+/// the workspace, which is precisely why its own discipline test has to be
+/// allowed to write the word down and argue against it.
+const EXEMPT_CRATES: &[&str] = &[
+  "xtask",
+  "xi-view",
+  "xi-ui",
+  "xi-nixlog",
+  "xi-tokens",
+  "xi-live",
+];
 
 /// `indicatif`'s public surface. A source line naming any of these is a bar
 /// site. Kept in step with `INDICATIF_SYMBOLS` in
