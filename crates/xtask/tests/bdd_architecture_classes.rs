@@ -24,6 +24,7 @@
 #![expect(clippy::expect_used, reason = "Fine in tests")]
 
 use std::{
+  collections::BTreeMap,
   fs,
   path::{Path, PathBuf},
   process::Command,
@@ -763,16 +764,105 @@ fn the_two_gates_agree_about_which_crates_write() {
     .filter_map(|origin| origin.split('/').nth(1).map(ToOwned::to_owned))
     .collect();
 
-  // THEN every crate the inventory says prints is a crate this gate says
-  // writes. Two gates reading the same roots with the same lexer have no
-  // excuse to disagree, and if they ever do, one of them has a bug.
-  assert!(!macro_crates.is_empty(), "{inventory:#}");
+  // THEN no crate outside the exempt set reaches a stream through a
+  // print macro.
+  //
+  // This assertion read `!macro_crates.is_empty()` until bead xi-esk8.
+  // When it was written there were 384 print macros across 47 files, and
+  // the thing worth checking was that both gates saw the same ones. Task
+  // 0.1 and section 14 took that count to zero, which made the old
+  // spelling unsatisfiable by construction: no tree can ever pass it
+  // again, and a gate that cannot pass is a gate that gets deleted
+  // rather than read.
+  //
+  // What this does NOT say is that one `Sink` is the only writer. The
+  // handle half of this very class still finds writes outside the
+  // composition root, in several crates, each allowlisted against the
+  // bead that removes it - `the_live_tree_has_no_unallowed_violation` is
+  // where that is measured. Pinning "nothing writes" here would put a
+  // claim in the build that the same binary's own report contradicts,
+  // and the allowlist would be the thing holding the contradiction
+  // open. The narrower fact is the one the demolition actually
+  // delivered, it is exactly what `macro_crates` measures, and it
+  // regresses one `println!` at a time, which is what a gate is for.
+  assert!(
+    macro_crates.is_empty(),
+    "a print macro is back outside the exempt set; the demolition took this \
+     to zero and nothing else catches the first one returning: {inventory:#}"
+  );
   for krate in &macro_crates {
     assert!(
       writing.contains(krate),
       "the inventory counts print macros in {krate}; this gate does not        see them: {payload:#}"
     );
   }
+
+  // AND the two gates agree about the writes they can both still see.
+  //
+  // The loop above is the agreement this test is named for, and with
+  // `macro_crates` empty it runs zero times, so inverting the assertion
+  // alone would leave the name unsupported. The exemption accounting is
+  // the half that still carries a live number: `inventory` builds it in
+  // `rules::scan` and `arch` builds it in `streams::check`, from
+  // separate walks and separate exemption lists, and the two have the
+  // same excuse to disagree as the macro lists did, which is none.
+  let inventory_streams: BTreeMap<String, u64> = inventory["exempt_size"]
+    .as_array()
+    .expect("the inventory sizes every exemption")
+    .iter()
+    .filter_map(|entry| {
+      Some((
+        entry["name"].as_str()?.to_owned(),
+        entry["streams"].as_u64()?,
+      ))
+    })
+    .collect();
+  let arch_streams: BTreeMap<String, u64> = payload["reported_not_gated"]
+    ["stream_exemptions"]
+    .as_array()
+    .expect("this gate sizes every exemption")
+    .iter()
+    .filter_map(|entry| {
+      Some((
+        entry["what"].as_str()?.to_owned(),
+        entry["writes"].as_u64()?,
+      ))
+    })
+    .collect();
+
+  let mut compared = 0_usize;
+  let mut non_zero = 0_usize;
+  for (name, counted) in &inventory_streams {
+    // `what` is a crate name for every exemption but the composition
+    // root, which is a pair of paths and has no inventory counterpart.
+    let Some(found) = arch_streams.get(name) else {
+      continue;
+    };
+    compared = compared.saturating_add(1);
+    if *counted > 0 {
+      non_zero = non_zero.saturating_add(1);
+    }
+    assert_eq!(
+      counted, found,
+      "the two gates disagree about how much {name} writes: the inventory \
+       counts {counted}, this gate counts {found}. They read the same roots \
+       with the same lexer, so one of them has a bug: {payload:#}"
+    );
+  }
+  assert!(
+    compared > 0,
+    "the two gates name no exemption in common, so nothing was compared: \
+     {inventory:#}"
+  );
+  // The control. Every count above being zero would make the agreement
+  // an equality between two empty measurements, which is what the macro
+  // half has already become. `xtask` is build tooling and prints by
+  // design, so this stays live.
+  assert!(
+    non_zero > 0,
+    "every exemption counted zero writes, so the two gates agreed about \
+     nothing measurable: {inventory:#}"
+  );
 
   // AND this gate sees strictly more, because it also counts the direct
   // handles the inventory names in its own blind-spot list as task 15.5's
