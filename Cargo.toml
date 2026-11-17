@@ -15,6 +15,7 @@ xi-agent    = { path = "crates/xi-agent", version = "4.5.0" }
 xi-auth     = { path = "crates/xi-auth", version = "4.5.0" }
 xi-core     = { path = "crates/xi-core", version = "4.5.0" }
 xi-darwin   = { path = "crates/xi-darwin", version = "4.5.0" }
+xi-debug    = { path = "crates/xi-debug", version = "4.5.0" }
 xi-deploy   = { path = "crates/xi-deploy", version = "4.5.0" }
 xi-develop  = { path = "crates/xi-develop", version = "4.5.0" }
 xi-diff     = { path = "crates/xi-diff", version = "4.5.0" }

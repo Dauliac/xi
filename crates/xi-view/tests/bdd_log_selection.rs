@@ -29,7 +29,7 @@
   reason = "a test must be allowed to insist on the shape it set up"
 )]
 
-use std::{fs, path::PathBuf};
+use std::{fs, num::NonZeroUsize, path::PathBuf};
 
 use xi_view::{
   ElisionReason,
@@ -458,4 +458,176 @@ fn the_all_caps_marker_is_broad_on_purpose() {
     LogSelection::reading("cc -c src/error_level.c"),
     Outcome::Info
   );
+}
+
+// ---------------------------------------------------------------------
+// A budget bounds the window without restoring the position
+// ---------------------------------------------------------------------
+
+/// A budget of one line, which is the smallest a selection can be given.
+const fn one() -> NonZeroUsize {
+  NonZeroUsize::MIN
+}
+
+/// The trailing gap of a window, which is the only one a budget changes.
+fn tail(output: &VerbatimOutput) -> &ElisionReason {
+  match output.segments().last() {
+    Some(OutputSegment::Gap(elision)) => elision.reason(),
+    other => panic!("expected a trailing gap; got {other:?}"),
+  }
+}
+
+#[test]
+fn a_budget_of_one_keeps_the_cause_where_nix_keeps_the_tail() {
+  // GIVEN the capture, and the line nix's own window misses
+  let lines = capture();
+  let at = error_line(&lines);
+  let text = lines[at - 1].clone();
+
+  // WHEN the window is given a budget of exactly one line
+  let output = LogSelection::failures().bounded("build", lines.clone(), one());
+
+  // THEN the one line it spends it on is the cause, not a context line
+  // and not the last line of the log.
+  assert_eq!(output.shown(), 1, "the budget is a line count");
+  assert_eq!(shown_numbers(&output), vec![u32::try_from(at).unwrap()]);
+
+  // AND nix, given the same single line of budget, reproduces the last
+  // line of the log and not the cause. The defect is measured here, in
+  // the same test, so this is a diff rather than a preference.
+  let nix_keeps = lines.last().expect("the capture is not empty");
+  assert_ne!(
+    nix_keeps, &text,
+    "the capture's last line would be nix's answer"
+  );
+}
+
+#[test]
+fn a_budget_spends_itself_on_matches_before_context() {
+  // GIVEN one match with context on both sides of it
+  let lines: Vec<String> = (1..=9)
+    .map(|n| {
+      if n == 5 {
+        "src/link.c:118:7: error: undefined reference".to_owned()
+      } else {
+        format!("[{n}/9] CC src/module_{n}.o")
+      }
+    })
+    .collect();
+
+  // WHEN the budget grows one line at a time
+  let shown = |budget: usize| {
+    let limit = NonZeroUsize::new(budget).expect("a budget is not zero");
+    shown_numbers(&LogSelection::failures().bounded(
+      "build",
+      lines.clone(),
+      limit,
+    ))
+  };
+
+  // THEN the match comes first, and the context arrives around it a
+  // radius at a time rather than in line order.
+  assert_eq!(shown(1), vec![5]);
+  assert_eq!(shown(2), vec![4, 5]);
+  assert_eq!(shown(3), vec![4, 5, 6]);
+  assert_eq!(shown(4), vec![3, 4, 5, 6]);
+  assert_eq!(shown(5), vec![3, 4, 5, 6, 7]);
+}
+
+#[test]
+fn a_budget_that_nothing_exceeds_changes_nothing() {
+  // GIVEN a log whose whole window is five lines
+  let lines: Vec<String> = (1..=9)
+    .map(|n| {
+      if n == 5 {
+        "error: nope".to_owned()
+      } else {
+        format!("line {n}")
+      }
+    })
+    .collect();
+  let unbounded = LogSelection::failures().window("build", lines.clone());
+  assert_eq!(unbounded.shown(), 5);
+
+  // WHEN a budget larger than that window is applied
+  let limit = NonZeroUsize::new(100).expect("a budget is not zero");
+  let bounded = LogSelection::failures().bounded("build", lines, limit);
+
+  // THEN the window is the same value, down to the reason on its gaps:
+  // a bounded window with nothing to bound is not distinguishable from
+  // an unbounded one, because nothing was capped.
+  assert_eq!(bounded, unbounded);
+  assert_eq!(tail(&bounded), &ElisionReason::Unmatched);
+}
+
+#[test]
+fn a_budget_that_bites_says_so_and_names_itself() {
+  // GIVEN a log with more matched lines than the budget allows
+  let lines: Vec<String> = (1..=9).map(|n| format!("error: {n}")).collect();
+
+  // WHEN a budget of three is applied
+  let limit = NonZeroUsize::new(3).expect("a budget is not zero");
+  let output = LogSelection::failures().bounded("build", lines, limit);
+
+  // THEN the trailing gap names the cap rather than claiming the lines
+  // did not match, which is what they would be accused of if the
+  // unbounded reason were reused.
+  assert_eq!(output.shown(), 3);
+  assert_eq!(tail(&output), &ElisionReason::Capped { limit: 3 });
+
+  // AND every line is still accounted for.
+  assert_eq!(output.total(), 9);
+  assert_eq!(output.shown() + output.elided(), output.total());
+}
+
+#[test]
+fn a_log_with_no_match_is_bounded_too() {
+  // The positive control for the budget: a log the selection matched
+  // nothing in is handed over whole by `window`, and a recap with a
+  // screen budget cannot print 2 002 lines of it above a prompt.
+  let lines = capture();
+  let whole = LogSelection::failures().window("build", lines.clone());
+
+  // GIVEN a selection that matches nothing in the capture
+  let selection = LogSelection::at_least(Outcome::Fail);
+  let quiet: Vec<String> = lines
+    .iter()
+    .map(|_| "[x/y] CC src/m.o".to_owned())
+    .collect();
+  assert_eq!(
+    selection.window("build", quiet.clone()).shown(),
+    quiet.len(),
+    "an unbounded window over an unmatched log is the whole log"
+  );
+
+  // WHEN it is given a budget
+  let limit = NonZeroUsize::new(4).expect("a budget is not zero");
+  let output = selection.bounded("build", quiet.clone(), limit);
+
+  // THEN the budget still holds, and the cap is still named.
+  assert_eq!(output.shown(), 4);
+  assert_eq!(tail(&output), &ElisionReason::Capped { limit: 4 });
+  assert_eq!(output.shown() + output.elided(), quiet.len());
+
+  // AND the matched capture is still windowed by matching rather than
+  // by this fallback: the two paths are not the same path.
+  assert!(whole.shown() < lines.len());
+}
+
+#[test]
+fn a_budget_never_reproduces_more_than_it_was_given() {
+  // Over every budget from one to twenty, against the real capture.
+  let lines = capture();
+  for budget in 1..=20 {
+    let limit = NonZeroUsize::new(budget).expect("a budget is not zero");
+    let output =
+      LogSelection::failures().bounded("build", lines.clone(), limit);
+    assert!(
+      output.shown() <= budget,
+      "budget {budget} reproduced {} lines",
+      output.shown()
+    );
+    assert_eq!(output.total(), lines.len());
+    assert_eq!(output.shown() + output.elided(), output.total());
+  }
 }

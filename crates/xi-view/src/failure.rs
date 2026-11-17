@@ -61,6 +61,9 @@
 //!   it answers `None` for everything that is not an `abort`. A caller cannot
 //!   obtain it to attach it to a failure that did not earn it.
 
+use core::num::NonZeroUsize;
+use std::collections::BTreeSet;
+
 use crate::{
   location::Location,
   primitives::{Frame, SourceLine},
@@ -490,6 +493,31 @@ impl VerbatimOutput {
     total: usize,
     kept: Vec<SourceLine>,
   ) -> Self {
+    Self::windowed_with(producer, total, kept, ElisionReason::Unmatched)
+  }
+
+  /// A window onto `total` lines, showing `kept`, whose *trailing* gap is
+  /// `tail` rather than [`ElisionReason::Unmatched`].
+  ///
+  /// Private, and the only reason it exists is that one caller stops the
+  /// window early for a reason of its own.
+  /// [`LogSelection::bounded`] holds a line budget, and when the budget
+  /// is what ends the window the lines past it were not "passed over
+  /// because they did not match": some of them matched and were dropped
+  /// anyway. Reporting them as unmatched would be the model lying about
+  /// why they are missing, which is the one thing [`Elision`] exists to
+  /// prevent.
+  ///
+  /// The gaps *between* kept runs keep [`ElisionReason::Unmatched`] in
+  /// every case, because a line between two kept lines is missing for
+  /// exactly that reason whatever ended the window.
+  #[must_use]
+  fn windowed_with(
+    producer: impl Into<String>,
+    total: usize,
+    kept: Vec<SourceLine>,
+    tail: ElisionReason,
+  ) -> Self {
     let mut kept = kept;
     kept.sort_by_key(|line| line.number);
     kept.dedup_by_key(|line| line.number);
@@ -514,9 +542,7 @@ impl VerbatimOutput {
     if !run.is_empty() {
       segments.push(OutputSegment::Kept(run));
     }
-    if let Some(elision) =
-      Elision::of(total.saturating_sub(last), ElisionReason::Unmatched)
-    {
+    if let Some(elision) = Elision::of(total.saturating_sub(last), tail) {
       segments.push(OutputSegment::Gap(elision));
     }
 
@@ -1011,6 +1037,77 @@ impl LogSelection {
       .collect()
   }
 
+  /// The one-based numbers of the lines a window over `matched` keeps,
+  /// within a budget of `budget` reproduced lines.
+  ///
+  /// One definition of "what a window is", so [`Self::window`] and
+  /// [`Self::bounded`] cannot answer differently; the unbounded one
+  /// passes [`usize::MAX`] and is the same walk with nothing to ration.
+  ///
+  /// When nothing matched, the window is the whole output: the build has
+  /// already failed and an operator cannot ask for a verbosity flag
+  /// retroactively, so a log xi could not find a cause in is a log xi
+  /// hands over. A budget still applies to it, and in that one case it
+  /// is spent in line order, because with no match there is no cause to
+  /// centre the window on. That is not nix's window arrived at by
+  /// another route: nix keeps the *last* lines of a log it has not read,
+  /// here there is nothing to read and the lines that are dropped are
+  /// counted with the cap named as the reason.
+  ///
+  /// When something did, **the matches are taken first and their context
+  /// afterwards**, radius by radius. That order is the whole of what
+  /// makes a budget safe. Filling the budget in line order would spend
+  /// it on the two context lines that precede the first match, so a
+  /// budget of one would reproduce `[1959/2000] CC   src/module_1959.o`
+  /// and drop the line that says what went wrong - which is nix's defect
+  /// arrived at from the other end.
+  fn window_numbers(
+    matched: &[usize],
+    total: usize,
+    budget: usize,
+  ) -> BTreeSet<usize> {
+    if matched.is_empty() {
+      return (1..=total).take(budget).collect();
+    }
+
+    let mut keep = BTreeSet::new();
+    for at in matched {
+      if keep.len() >= budget {
+        return keep;
+      }
+      keep.insert(*at);
+    }
+    for radius in 1..=Self::CONTEXT {
+      for at in matched {
+        if !keep.contains(at) {
+          continue;
+        }
+        let neighbours =
+          [at.checked_sub(radius), at.checked_add(radius)].into_iter();
+        for neighbour in neighbours.flatten() {
+          if neighbour == 0 || neighbour > total || keep.contains(&neighbour) {
+            continue;
+          }
+          if keep.len() >= budget {
+            return keep;
+          }
+          keep.insert(neighbour);
+        }
+      }
+    }
+    keep
+  }
+
+  /// The lines of `lines` whose numbers are in `keep`, numbered from one.
+  fn reproduce(lines: Vec<String>, keep: &BTreeSet<usize>) -> Vec<SourceLine> {
+    lines
+      .into_iter()
+      .enumerate()
+      .filter(|(index, _)| keep.contains(&index.saturating_add(1)))
+      .map(|(index, text)| numbered_line(index, text))
+      .collect()
+  }
+
   /// The window this selection makes onto `lines`, everything it did not
   /// keep counted rather than dropped.
   ///
@@ -1024,24 +1121,76 @@ impl LogSelection {
     producer: impl Into<String>,
     lines: Vec<String>,
   ) -> VerbatimOutput {
-    let matched = self.matches(&lines);
-    if matched.is_empty() {
-      return VerbatimOutput::whole(producer, lines);
-    }
-
     let total = lines.len();
-    let kept = lines
-      .into_iter()
-      .enumerate()
-      .filter(|(index, _)| {
-        let number = index.saturating_add(1);
-        matched
-          .iter()
-          .any(|at| at.abs_diff(number) <= Self::CONTEXT)
-      })
-      .map(|(index, text)| numbered_line(index, text))
-      .collect();
+    let matched = self.matches(&lines);
+    let keep = Self::window_numbers(&matched, total, usize::MAX);
+    VerbatimOutput::windowed(producer, total, Self::reproduce(lines, &keep))
+  }
 
-    VerbatimOutput::windowed(producer, total, kept)
+  /// [`Self::window`], stopped at `limit` reproduced lines, with the rest
+  /// counted and the cap named as the reason.
+  ///
+  /// # Why a budget is not a position
+  ///
+  /// The rule this type exists for is "lines are selected by matching,
+  /// not by position", and the measured defect is nix keeping the *last*
+  /// twenty-five lines: `b07-long-log`'s only real error sits at line
+  /// 1 961 of 2 002 and falls outside that window, so the twenty-five
+  /// lines nix prints are twenty-five lines of `[1999/2000] CC`.
+  ///
+  /// A budget does not reintroduce that. The matching happens first and
+  /// decides *which* lines are candidates; the budget decides only *how
+  /// many* of them fit, and the matches are served before their context,
+  /// so the first thing that went wrong is the last thing to be dropped.
+  /// Under a budget of one, `b07-long-log` reproduces line 1 961 and
+  /// nothing else, where nix reproduces lines 1 978 to 2 002 and not the
+  /// cause. `tests/bdd_log_selection.rs` measures that difference rather
+  /// than asserting it.
+  ///
+  /// The budget is a parameter of the operation and not a field of the
+  /// selection, which is what keeps "a selection holds no position"
+  /// true: there is still nowhere on a [`LogSelection`] to write an
+  /// offset, a head count or a tail count, and a caller holding one
+  /// cannot cut a log with it.
+  ///
+  /// # Who needs one
+  ///
+  /// A surface with a screen budget rather than a report's budget: the
+  /// recap a debug session prints above its first prompt, which has to
+  /// leave room for the prompt. A failure report has no such constraint
+  /// and uses [`Self::window`].
+  ///
+  /// # What the trailing gap says
+  ///
+  /// [`ElisionReason::Capped`], naming the limit, but only when the
+  /// budget is what shortened the window. When the whole window fits,
+  /// the trailing gap is [`ElisionReason::Unmatched`] exactly as it is
+  /// for [`Self::window`], because nothing was capped. The reason is
+  /// derived from what happened rather than from which method was
+  /// called, so a bounded window that had nothing to bound is
+  /// indistinguishable from an unbounded one - which is the truth.
+  #[must_use]
+  pub fn bounded(
+    self,
+    producer: impl Into<String>,
+    lines: Vec<String>,
+    limit: NonZeroUsize,
+  ) -> VerbatimOutput {
+    let total = lines.len();
+    let budget = limit.get();
+    let matched = self.matches(&lines);
+    let keep = Self::window_numbers(&matched, total, budget);
+    let whole = Self::window_numbers(&matched, total, usize::MAX);
+    let tail = if whole.len() > keep.len() {
+      ElisionReason::Capped { limit: budget }
+    } else {
+      ElisionReason::Unmatched
+    };
+    VerbatimOutput::windowed_with(
+      producer,
+      total,
+      Self::reproduce(lines, &keep),
+      tail,
+    )
   }
 }
