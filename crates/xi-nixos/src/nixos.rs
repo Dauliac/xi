@@ -1424,7 +1424,7 @@ impl OsReplArgs {
       .with_required_env()
       .run_with_logs()?;
     if !status.success() {
-      bail!("nix repl failed (exit status {status:?})");
+      bail!("nix repl failed ({status})");
     }
 
     Ok(())
