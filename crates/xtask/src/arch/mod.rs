@@ -180,6 +180,16 @@ pub fn run(root: &Path, json: bool, bless: bool) -> Result<bool, String> {
       "renderers_present": &edges.renderers_present,
       "renderers_absent": &edges.renderers_absent,
       "facade_present": edges.facade_present,
+      // The crates holding `Role::Root`, as a list because the report
+      // states what it found rather than what it expected. A length other
+      // than one is a fact worth seeing: zero means the binary is absent
+      // from this tree, and more than one cannot happen while `ROOT` is a
+      // single name, so if it ever does the membership test has changed.
+      "composition_root": graph
+        .with_role(Role::Root)
+        .iter()
+        .map(|node| node.name.clone())
+        .collect::<Vec<_>>(),
       "reported_not_gated": {
         "facade_adoption": &edges.adoption,
         "presentation_dev_only": &presentation.dev_only,
@@ -372,7 +382,7 @@ fn print_report(
 
   println!("\nroles, by name rather than by detection:");
   println!(
-    "  {:<10} {FACADE} ({})",
+    "  {:<18} {FACADE} ({})",
     format!("{}:", Role::Facade.label()),
     if edges.facade_present {
       "in the tree"
@@ -381,13 +391,24 @@ fn print_report(
     }
   );
   println!(
-    "  {:<10} in the tree {}; named and not yet in the tree {}",
+    "  {:<18} {} (the one crate that may name a renderer)",
+    format!("{}:", Role::Root.label()),
+    list(
+      &graph
+        .with_role(Role::Root)
+        .iter()
+        .map(|node| node.name.clone())
+        .collect::<Vec<_>>()
+    )
+  );
+  println!(
+    "  {:<18} in the tree {}; named and not yet in the tree {}",
     format!("{}:", Role::Renderer.label()),
     list(&edges.renderers_present),
     list(&edges.renderers_absent)
   );
   println!(
-    "  {:<10} {} ({})",
+    "  {:<18} {} ({})",
     format!("{}:", Role::Consumer.label()),
     edges.adoption.consumers,
     list(

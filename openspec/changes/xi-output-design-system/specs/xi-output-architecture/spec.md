@@ -56,6 +56,16 @@ nothing else. A consumer MUST depend on `xi-view` alone among the UI crates.
 `xi-tokens`, `xi-ui` and `xi-live` are the UI definition and MUST NOT appear
 in any consumer's manifest.
 
+The prohibition is on a **consumer's** manifest, and the composition root is
+not a consumer: the scenario "A consumer cannot write to a stream" above
+defines that set as "any crate that is not the composition root or the
+renderer". The root MUST name whichever renderer it constructs, because
+"Composition happens once, at the binary's root" requires the concrete
+renderer to be chosen in exactly one place and that choice cannot be made
+without naming the crate that defines it. The three scenarios under that
+requirement bound the permission; in particular it runs one way only, and no
+renderer may name the root.
+
 `xi-nixlog` was named in that list until bead xi-w0ie and is deliberately
 not any more. The membership test is the one the gate's own prose already
 states: these are the crates **where presentation is allowed to live**.
@@ -169,6 +179,37 @@ receives it, or receives nothing and returns a model.
 - **WHEN** renderer construction is searched for
 - **THEN** it occurs once, in the binary's entry point, where the capability
   cascade has already resolved the tier, the colour decision and the stream
+
+#### Scenario: The root may name a renderer and a consumer still may not
+
+- **GIVEN** the composition root and an ordinary consumer, each naming the
+  same renderer in the same dependency table
+- **WHEN** the architecture gate runs
+- **THEN** the root's edge is permitted and the consumer's fails, because
+  choosing the concrete renderer in exactly one place is what this
+  requirement asks for and it cannot be done without naming the crate that
+  defines it
+- **AND** the prohibition it is an exception to is written against a
+  *consumer's* manifest, and the consumer set is defined elsewhere in this
+  capability as "any crate that is not the composition root or the
+  renderer", so the root was never inside it
+
+#### Scenario: Rootness is one name and cannot be claimed by resemblance
+
+- **GIVEN** a crate whose name merely contains the root's, and a crate
+  sitting in a directory named after the root
+- **WHEN** the gate runs
+- **THEN** both are refused the renderer edge, because the role is decided
+  by one package name compared for equality rather than by a prefix, a
+  directory or a list, and a role that switches off the inversion must not
+  be grantable by resemblance or by editing a list
+
+#### Scenario: A renderer naming the composition root fails the gate
+
+- **GIVEN** a renderer that names the binary
+- **WHEN** the gate runs
+- **THEN** it is refused, because the root's permission runs one way only:
+  it may choose a renderer, and no renderer may reach back into it
 
 #### Scenario: A library crate holds no global renderer
 

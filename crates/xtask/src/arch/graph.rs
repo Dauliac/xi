@@ -47,6 +47,30 @@ use crate::inventory::rules::UI_DEFINITION_CRATES;
 /// else. The one UI crate a consumer may name.
 pub const FACADE: &str = "xi-view";
 
+/// The composition root: the binary's entry point, and the only crate that
+/// may name a renderer.
+///
+/// **One name, compared with `==`.** Not a list, not a path prefix, not a
+/// marker a manifest can set. Rootness is the single most powerful
+/// permission this gate hands out, because it switches off the
+/// [`ConsumerNamesRenderer`](super::edges::Class::ConsumerNamesRenderer)
+/// class for its holder. A list would let rootness be granted by editing
+/// the list, and a prefix would hand it to `xi-anything`, which is the hole
+/// that class exists to close reopened under a friendlier name.
+///
+/// Why this crate and not another: `crates/xi/src/lib.rs` is where
+/// `Sink::stdio()` is constructed, `crates/xi/tests/bdd_composition_root.rs`
+/// fails the build if a second construction appears anywhere, and
+/// [`streams::COMPOSITION_ROOT`](super::streams::COMPOSITION_ROOT) already
+/// names `crates/xi/src/` for the stream-write class. The concept was
+/// already in this gate, in one direction only.
+///
+/// `xtask` is **not** a root even though it is also a binary. It generates
+/// man pages and completions; it chooses no renderer and constructs no
+/// sink, and the spec's requirement is about the composition root, not
+/// about every crate with a `main`.
+pub const ROOT: &str = "xi";
+
 /// The renderer crates: the UI definition minus the facade.
 ///
 /// Derived from [`UI_DEFINITION_CRATES`] rather than written out again, so
@@ -69,6 +93,30 @@ pub fn renderers() -> Vec<&'static str> {
 pub enum Role {
   /// `xi-view`. Both sides point at it.
   Facade,
+  /// [`ROOT`]: the binary's entry point, where composition happens.
+  ///
+  /// The one role that may name a renderer. That is not an exception
+  /// carved out of the edge rule, it is the rule's own scope: the
+  /// requirement "Composition happens once, at the binary's root" says
+  /// "the concrete renderer MUST be chosen in exactly one place", and the
+  /// scenario "A consumer cannot write to a stream" defines the consumer
+  /// set as "any crate that is **not** the composition root or the
+  /// renderer". The prohibition is on a *consumer's* manifest, and by the
+  /// spec's own words the root was never in that set.
+  ///
+  /// Until bead xi-ksbh this variant did not exist, so [`Role::of`]
+  /// classified the root as a [`Consumer`](Self::Consumer) and refused the
+  /// one edge the requirement above makes mandatory. A renderer cannot be
+  /// chosen without naming the crate that defines it, so the gate was not
+  /// merely missing a case: it forbade what a MUST requires.
+  ///
+  /// What rootness does **not** relax, because removing a crate from the
+  /// consumer list removes it from both directions of the edge rule at
+  /// once: a renderer still may not name the root. See
+  /// [`RendererNamesConsumer`](super::edges::Class::RendererNamesConsumer),
+  /// which counts the root alongside the consumers for exactly that
+  /// reason.
+  Root,
   /// A crate where presentation is allowed to live.
   ///
   /// That sentence is the membership test, and it is the one
@@ -119,9 +167,16 @@ pub enum Role {
 
 impl Role {
   /// Classify `name` by the UI-definition list.
+  ///
+  /// [`ROOT`] is tested first and by equality. The order is not load
+  /// bearing today, because package names are unique in a workspace and
+  /// `xi` is on neither the facade nor the UI-definition list, but stating
+  /// it first keeps the most powerful role the one a reader meets first.
   #[must_use]
   pub fn of(name: &str) -> Self {
-    if name == FACADE {
+    if name == ROOT {
+      Self::Root
+    } else if name == FACADE {
       Self::Facade
     } else if UI_DEFINITION_CRATES.contains(&name) {
       Self::Renderer
@@ -135,6 +190,7 @@ impl Role {
   pub const fn label(self) -> &'static str {
     match self {
       Self::Facade => "facade",
+      Self::Root => "composition root",
       Self::Renderer => "renderer",
       Self::Consumer => "consumer",
     }

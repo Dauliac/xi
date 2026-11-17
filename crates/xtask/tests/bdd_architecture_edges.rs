@@ -60,6 +60,13 @@ use serde_json::Value;
 /// below assert the outcome rather than the list.
 const RENDERERS: &[&str] = &["xi-ui", "xi-tokens", "xi-live"];
 
+/// The composition root: the one crate that may name a renderer.
+///
+/// Spelled here as well as in `graph.rs` for the reason `RENDERERS` is:
+/// this file is the test's independent statement of the rule, so a typo in
+/// one place shows up as a failure rather than as agreement.
+const ROOT: &str = "xi";
+
 /// The crate that left [`RENDERERS`], and the edge that move was for.
 const MODEL: &str = "xi-nixlog";
 
@@ -244,6 +251,16 @@ fn no_consumer_manifest_names_a_renderer() {
     if name == FACADE || RENDERERS.contains(&name.as_str()) {
       continue;
     }
+    // The composition root is allowed to name a renderer: the requirement
+    // "Composition happens once, at the binary's root" says the concrete
+    // renderer MUST be chosen in exactly one place, and it cannot be
+    // chosen without naming the crate that defines it. Bead xi-ksbh.
+    // `the_root_may_name_a_renderer_and_a_consumer_still_may_not` is the
+    // scenario that keeps this exemption honest, with the control that
+    // fails.
+    if name == ROOT {
+      continue;
+    }
     let text = fs::read_to_string(&manifest).expect("a manifest is readable");
 
     // WHEN its source is searched for a renderer
@@ -255,6 +272,138 @@ fn no_consumer_manifest_names_a_renderer() {
       );
     }
   }
+}
+
+#[test]
+fn the_root_may_name_a_renderer_and_a_consumer_still_may_not() {
+  // GIVEN the workspace the requirement "Composition happens once, at the
+  // binary's root" describes: the root picks a concrete renderer, and an
+  // ordinary consumer does not.
+  let names_renderer =
+    ["[dependencies]", "xi-view = \"0.1.0\"", "xi-ui = \"0.1.0\""];
+
+  let fixture = Fixture::new("root-names-renderer");
+  fixture.crate_named("xi-ui", &["[dependencies]", "xi-view = \"0.1.0\""]);
+  fixture.crate_named(ROOT, &names_renderer);
+
+  // WHEN the gate runs
+  let (code, payload) = run_json(&fixture.root);
+
+  // THEN the edge is permitted.
+  assert_eq!(
+    broken(&payload, "consumer-names-renderer"),
+    0,
+    "{payload:#}"
+  );
+  assert_eq!(code, 0, "{payload:#}");
+
+  // AND THE CONTROL, which is the whole value of this scenario. A test
+  // that only proves the root MAY name a renderer passes just as happily
+  // against a gate that stopped checking the class at all, or against
+  // `ROOT` misspelled so that nothing matched it. The same fixture, the
+  // same renderer, the same table, one crate that is not the root: it
+  // must FAIL.
+  let control = Fixture::new("root-control-consumer");
+  control.crate_named("xi-ui", &["[dependencies]", "xi-view = \"0.1.0\""]);
+  control.crate_named("xi-core", &names_renderer);
+
+  let (control_code, control_payload) = run_json(&control.root);
+  assert_eq!(
+    broken(&control_payload, "consumer-names-renderer"),
+    1,
+    "a crate that is not the root must still be refused the edge: \
+     {control_payload:#}"
+  );
+  assert_eq!(control_code, 1, "{control_payload:#}");
+}
+
+#[test]
+fn rootness_is_one_name_and_cannot_be_claimed_by_resemblance() {
+  // GIVEN three crates that are not the root but look like it from
+  // different angles: a prefix match, a suffix match, and the root's
+  // own name used as a DIRECTORY around a differently named package.
+  //
+  // This is the trap a list or a path prefix would walk into. Rootness
+  // switches off the class that the whole inversion rests on, so the
+  // membership test has to be one name compared with `==`.
+  let fixture = Fixture::new("root-resemblance");
+  fixture.crate_named("xi-ui", &["[dependencies]", "xi-view = \"0.1.0\""]);
+  fixture.crate_named("xi-core", &["[dependencies]", "xi-ui = \"0.1.0\""]);
+  fixture.crate_named("my-xi", &["[dependencies]", "xi-ui = \"0.1.0\""]);
+  // Directory `xi`, package `impostor`: cargo links by package name, so
+  // the gate must too. A rule keyed on the directory would hand rootness
+  // out with `mv`.
+  fixture
+    .crate_in_dir(ROOT, "impostor", &["[dependencies]", "xi-ui = \"0.1.0\""]);
+
+  // WHEN the gate runs
+  let (code, payload) = run_json(&fixture.root);
+
+  // THEN all three are refused, and none of them inherited the root's
+  // permission.
+  assert_eq!(
+    broken(&payload, "consumer-names-renderer"),
+    3,
+    "{payload:#}"
+  );
+  assert_eq!(code, 1, "{payload:#}");
+  let (_, text) = run(&fixture.root, &[]);
+  assert!(text.contains("crates/xi-core/Cargo.toml"), "{text}");
+  assert!(text.contains("crates/my-xi/Cargo.toml"), "{text}");
+  assert!(text.contains("crates/xi/Cargo.toml"), "{text}");
+}
+
+#[test]
+fn a_renderer_naming_the_composition_root_fails_the_gate() {
+  // GIVEN a renderer that reaches back into the binary.
+  //
+  // This is the half of the root permission that is easy to lose. The
+  // class that forbids the reverse edge was written as "renderers x
+  // consumers", so the moment the root stopped being a consumer it would
+  // have dropped out of that product too, and a renderer could have named
+  // the binary with nothing to say so. Nothing about "the root may choose
+  // a renderer" implies the converse.
+  let fixture = Fixture::new("renderer-names-root");
+  fixture.crate_named(ROOT, &[]);
+  fixture.crate_named("xi-ui", &[
+    "[dependencies]",
+    "xi-view = \"0.1.0\"",
+    "xi = \"0.1.0\"",
+  ]);
+
+  // WHEN the gate runs
+  let (code, payload) = run_json(&fixture.root);
+
+  // THEN it is refused, exactly as naming any other crate on that side
+  // would be.
+  assert_eq!(
+    broken(&payload, "renderer-names-consumer"),
+    1,
+    "{payload:#}"
+  );
+  assert_eq!(code, 1, "{payload:#}");
+}
+
+#[test]
+fn the_live_workspace_root_is_classified_as_the_root() {
+  // GIVEN this workspace, not a fixture: the synthetic scenarios above
+  // prove the rule decides correctly, and this proves it is deciding
+  // about the crate everyone means by "the binary".
+  let (code, payload) = run_json(&workspace_root());
+
+  // WHEN the report names the composition root
+  // THEN it is `xi`, and the gate still passes.
+  assert_eq!(
+    payload["composition_root"],
+    serde_json::json!([ROOT]),
+    "{payload:#}"
+  );
+  assert_eq!(code, 0, "{payload:#}");
+
+  // AND the root is not counted among the consumers, because the two
+  // roles are what this bead separated.
+  let (_, text) = run(&workspace_root(), &[]);
+  assert!(text.contains("composition root:"), "{text}");
 }
 
 #[test]
