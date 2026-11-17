@@ -24,8 +24,10 @@ an accident.
 | `cwd`  | Writes no further than a directory and user state  | Fresh scratch cwd, 12 state paths redirected into it, 30 target and credential variables cleared, destroyed on exit. |
 | `host` | Needs a system manager, a remote, or the real store | Refused. Exit 126, reason written to the capture. |
 
-Current table: **21 `ro`**, **0 `cwd`**, **0 `host`**. The classes exist ahead
-of their first use on purpose.
+Current table: **21 `ro`**, **4 `cwd`**, **0 `host`**. The `cwd` probes were
+added by task 13.4, which is what this model existed to unblock. `host` is
+still empty and belongs to bead xi-g0rd; its candidates are `os switch`,
+`home switch`, `deploy` without `-n`, `cache posthook` and `cache retry`.
 
 Exit codes the runner itself produces, distinct from the ones xi produces:
 
@@ -108,8 +110,9 @@ the two classes fail in different ways.
 The `cwd` class is contained by redirection: the blast radius genuinely is a
 directory plus user state, so pointing those at a temp directory is sufficient
 and a VM would only add minutes per probe. This is the class that covers `xi
-init`, `xi update`, `xi agent install --scope project`, and a `xi cache push`
-to a `file://` cache.
+init`, `xi update`, and `xi agent install` in both its scopes. The fourth
+example this paragraph originally gave, a `xi cache push` to a `file://` cache,
+does not exist; see the amendment below.
 
 The `host` class cannot be contained by redirection at all, because the thing
 it mutates is the machine: a system manager generation, a bootloader entry, a
@@ -124,12 +127,14 @@ proceed on the `cwd` class now and stays blocked on xi-g0rd only for `host`.
 ## The proof, and its controls
 
 An untested containment claim reads as a guarantee and behaves as a hope, so
-the model has a self-test with **31 passing assertions** that runs against the
-real script rather than a copy. Four groups, each with a control proving the
-check can fail:
+the model has a self-test with **38 passing assertions** that runs against the
+real script rather than a copy. Five groups, four of them with a control
+proving the check can fail:
 
 - **A** the 21 `ro` captures are byte-identical to captures taken by the
   pre-isolation script, which is kept frozen as `cli_probe.ro-baseline.sh`.
+  The `ro` names are read out of the live probe table, so adding a probe
+  cannot quietly shrink what this compares.
   Compared under a deterministic stand-in for xi, because the real xi prints
   durations and the diff would otherwise measure its clock. Control: a one-byte
   mutation makes the comparison fail.
@@ -165,3 +170,80 @@ A related inconsistency was fixed in `lab/nix-error-dx/harness/cli_claims.py`,
 which counted any non-zero exit as a failing probe. That would have read a
 refused `host` probe as a defect in xi. It now excludes 126, matching the
 runner's own tally.
+
+## Amendment, 2026-11-17: what the first four cwd probes corrected
+
+Task 13.4 used this model to add the first probes beyond read-only. Four
+claims above did not survive contact, and they are corrected here rather than
+worked around.
+
+**`xi cache push` does not exist.** The paragraph on the `cwd` class offered it
+as an example, inherited from the bead text. `xi cache` has five subcommands:
+`status`, `retry`, `clear`, `doctor`, `posthook`. There is no direct
+push-a-path verb. The two that do push are both `host`, not `cwd`:
+`cache posthook` registers xi as the Nix daemon's `post-build-hook`, which
+rewires the machine, and `cache retry` drains the queue to configured remotes.
+So the example was wrong about the command and about the class.
+
+Related, and worth recording because the error surface is what this change is
+about: `xi cache push` fails with a remedy suggesting `xi posthook push`, which
+is also not a command. Filed separately.
+
+**`xi init` reaches the network.** It fetches
+`github:NixOS/templates` and writes nix's own fetcher and eval caches. The
+redirection holds, and those caches landed inside the box rather than in the
+real `~/.cache`, which is independent evidence that the `XDG_CACHE_HOME` leg of
+the audit was load bearing. But the `cwd` class is contained on disk, not
+hermetic: a probe here can fail for want of a network rather than for anything
+about xi.
+
+**`cwd` captures are not byte-comparable across runs.** A `cwd` capture embeds
+its box path, which is a fresh `mktemp` name every time. The `ro` corpus can be
+diffed against a baseline; this set cannot, and assertion A in the self-test
+was narrowed to the `ro` names, read out of the live table, for exactly this
+reason.
+
+**An empty `HOME` is unsafe for a second, independent reason.** The note above
+derives it from `xdg_dir` falling back to `/tmp/xi`. The `directories` crate
+reaches the real home by a different route: `dirs-sys` 0.4.1 `home_dir()` reads
+`$HOME`, and when it is empty falls back to `getpwuid`, which no environment
+variable can redirect. Since `InstallScope::User` resolves through
+`base_dirs.home_dir()`, an empty `HOME` would have sent the install straight
+into the operator's real dotfiles. `HOME` must point somewhere, not nowhere.
+
+### The containment, demonstrated rather than argued
+
+`xi agent install` on its **default** scope is the invocation that proves the
+model or exposes it. Measured through the harness, with the real binary:
+
+```
+envelope scope          : user          <- the default, not a safe override
+entries                 : 10
+action "wrote"          : 10            <- it did its whole job
+paths under real $HOME  : 0
+real ~/.claude          : 25493 files before, 25493 after
+real ~/.codex           : absent before, absent after
+repo working tree       : unchanged
+```
+
+The `~/.codex` line is the sharpest of these. It did not exist before the
+probe and does not exist after, and an uncontained install creates it. Both
+halves matter: a probe that silently failed would pass "touched nothing real"
+perfectly, so the self-test asserts all ten files were written inside the box
+before it asserts none were written outside it.
+
+### One harness defect found while measuring
+
+The leak check read `.err` only, so it could not see a crate path printed to
+stdout. Once such a check reports zero it keeps reporting zero through exactly
+the regression it exists to catch. It now greps both streams. Measured at the
+time of the change: zero crate paths on either stream across all 25 probes, so
+widening it did not change the count, it stopped the count from being able to
+lie.
+
+That zero is itself a change. The recorded claim was 7 leaking probes; the
+re-measurement at the integration tip finds 0 on the same 21 read-only
+surfaces, which is the SC-ODS-015 target met there. It is not an effect of task
+13.4, and the error surfaces still print real errors with real remedies, so it
+is a genuine improvement from the merged rendering work rather than output
+going quiet.
