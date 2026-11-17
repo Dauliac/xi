@@ -193,6 +193,22 @@ impl History {
     self.samples.is_empty()
   }
 
+  /// The retained samples, oldest first.
+  ///
+  /// Crate-private, and for the same reason
+  /// [`Sample::taken`](crate::Sample::taken) is: the one reader is
+  /// [`store`](crate::store), which has to write the window back out
+  /// and cannot do that through a per-sample gate. Public, this would
+  /// be the accessor the type's own documentation explains it does not
+  /// have, and a caller could pick one sample, ask it for a basis and
+  /// have the single previous duration the median exists to replace.
+  ///
+  /// It is also what keeps the window in one place: the writer emits
+  /// what is retained rather than trimming to a `RETAINED` of its own.
+  pub(crate) fn samples(&self) -> &[Sample] {
+    &self.samples
+  }
+
   /// What this history permits the run that just finished to say.
   ///
   /// [`None`] is an empty history: there is no previous duration at all,

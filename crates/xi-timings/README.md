@@ -205,6 +205,11 @@ what "no history means no estimate" needs to be able to tell apart.
 | a notable change minted by hand             | `Notable` has private fields and a crate-private constructor; the only way to hold one is to have been handed it by `Basis::against` after both floors passed |
 | a delta drawn from a change that is noise   | `Noise` names the floor that held the change back and carries no duration at all, so the refused branch has nothing in it to subtract |
 | one floor asked on its own                  | both are applied by `Basis::against`, and there is no public predicate for either, so "both required" is a property of the API rather than of the call sites that remember to check twice |
+| a failed write propagated with `?`          | `Filing` is not a `Result` and implements no `Try`, so the shortest spelling of "fail the build because the history did not get written" does not compile |
+| a write refusal treated as an error         | `Unwritten` does not implement `Error`, and the orphan rule means no crate downstream can give it the implementation, so there is no `From` into a caller's error type |
+| a read that can fail                        | `HistoryStore::load` returns a `History` and not a `Result<History, _>`; a state directory the operator cannot read has nowhere to become an exit code |
+| a store pointed at a bare path              | `HistoryStore::at` takes a `HistoryHome`, the type that already refused to resolve inside the nix store, and holds it rather than copying the path out |
+| a clamped duration filed as measured        | a duration too large for the format is `Unwritten::Unmeasurable` and the whole write is abandoned, because a clamped duration is a number no run took |
 
 Two further rules could not be put in the type system and are
 constructor refusals instead, each with its own test:
@@ -237,11 +242,97 @@ there could not be appended to and would vanish at the next collection.
 A resolution that lands inside the store is refused, not relocated: a
 corrected path is a path nobody asked for.
 
+## A missing or corrupt history degrades to silence
+
+The four rules above are in memory, and a history that does not outlive
+the process predicts nothing. `HistoryStore` is the file behind them,
+and it is the only place in this crate where something outside the
+process can be wrong. So neither of its entry points has an error arm:
+
+| entry point | returns | why not a `Result` |
+| --- | --- | --- |
+| `HistoryStore::load` | `History` | every way a read can fail means the same thing to a caller, which is that there is no previous duration. An empty history already says that, so the failure path and the cold-start path are one path rather than two that have to be kept agreeing |
+| `HistoryStore::record` | `Filing` | `Result` has a `?`. `store.record(key, sample)?` inside a `main` that returns `Result` is one keystroke, reads as diligence, and makes a read-only state directory end a build that had already succeeded |
+
+`Filing` is `Kept` or `Dropped(Unwritten)`, and `Unwritten` carries a
+`std::io::ErrorKind` rather than an `io::Error`. That is the
+load-bearing part: `io::Error` implements `Error`, so it converts into
+whatever error type the composition root's `main` returns, and a `?`
+would be one `From` away. `ErrorKind` implements no such trait, and by
+the orphan rule no crate downstream of this one can give it one. Neither
+can `Unwritten`. "History is never the reason a build fails" is
+therefore a property of the types rather than a convention.
+
+There is deliberately no `Outcome` on a refusal. The requirement caps
+the consequence of a failed write at "a debug-level note", the facade's
+severities start at `Info`, and a consumer that attached one would be
+asserting a loudness the spec forbids. It hands a value back and the
+composition root decides whether anything is written down.
+
+### The format
+
+```text
+xi-timings 1
+64000000000 16
+63000000000 -
+```
+
+A magic word and a format number, then one line per sample, oldest
+first: a duration in nanoseconds and the job limit the run was given,
+with `-` for a limit nobody recorded.
+
+No dependency parses it, which is why the dependency table is still one
+crate. `serde` was expected here and the reason it did not arrive is the
+requirement rather than thrift: the contract is that a malformed file
+degrades to silence and never to a wrong number, so what "malformed"
+means is load-bearing and has to be this crate's answer rather than a
+third party's.
+
+| rule | what it catches |
+| --- | --- |
+| the file must end in a newline | a write cut off mid-line. `64000000000 16` truncated to `6400000000 1` **parses**: it is 6.4s at a job limit of 1, an order of magnitude out. The newline is the only thing that sees it |
+| one bad line discards the whole file | salvage is how a corrupt file becomes a wrong number, since the truncated line above is also a well-formed one |
+| a byte cap before the read | "never blocks a build" has to survive a four-gigabyte file under this crate's own name, and reading it to discover it is malformed is the block the contract forbids |
+| digits only, so one spelling per value | `u64::from_str` accepts a leading `+`, which the writer never writes. A format with two spellings is one whose round trip can pass while the bytes differ |
+| the format number is part of the magic | a later format read by this reader is a wrong number, not an unknown one |
+
+A file truncated exactly at a line boundary is the limit of this, and it
+cannot be detected: what it costs is a shorter window, and every sample
+that survived was still measured. Nothing calls `fsync`, for the same
+trade. Two runs recording one key at once both read, both append and
+both rename, so one sample is lost and none is invented.
+
+### Where a key lands
+
+```text
+<home>/<system>/local/<pname>.timings
+<home>/<system>/remote/<builder>/<pname>.timings
+```
+
+`local` and `remote` are two directories rather than one namespace, so a
+remote builder literally called `local` cannot be filed where the local
+builds are. The `.timings` suffix does the same job one level down: a
+write renames from `<pname>.timings.<pid>`, and no history file ends in
+digits, so the two names cannot collide however a package is spelled.
+
+`Origin::Remote` carries an **unvalidated** `String`, because
+`xi-nixlog` reads it verbatim out of a build start's machine field and a
+validator narrower than the thing it validates turns a working machine
+into a silent one. A machine field of `../../..` is therefore
+representable, and joining it would file this key on top of another one:
+a *hit* against a history belonging to a different derivation, which is
+the one outcome worse than no history at all. So the builder passes the
+same `is_one_filing_component` test `pname` and `system` already pass,
+at the store rather than on the key: a builder that fails it has no path,
+and a key with no path reads empty and writes `Unwritten::Unfilable`.
+The refusal is not on `HistoryKey` because that would have made the key
+fallible for a reason the key does not have.
+
 ## Scope
 
-Tasks 7.1 through 7.4 of `xi-output-design-system`: the key, the
-location, the sample shape, the concurrency gate, the two floors and the
-median basis. The corruption tolerance (7.5) is a separate task.
+Tasks 7.1 through 7.5 of `xi-output-design-system`: the key, the
+location, the sample shape, the concurrency gate, the two floors, the
+median basis and the corruption tolerance. Section 7 is complete.
 
 7.4 changed what a delta is measured against and nothing about the two
 decisions taken over it. `Sample::compared_at` is still the concurrency
@@ -251,10 +342,16 @@ requirement is about and the median of a single sample is itself;
 one that cannot be stepped around, because a history hands out no samples
 to ask individually.
 
-Nothing here reads or writes a file yet, which is why `serde` is still
-not a dependency. 7.1 deferred it to "the on-disk format"; 7.2, 7.3 and
-7.4 are the shape of a sample and the three decisions taken over it, all
-in memory, and none of them needs an encoding. Sorting five durations to
-find their median needs no numeric crate either. The encoding belongs
-with the reader that has to degrade a corrupt file to silence, which is
-7.5's requirement and has 7.5's test.
+7.5 is the one that reads and writes a file, and it is where `serde` was
+deferred to by each of the four before it. It still did not arrive, for
+the reason the format section gives: the decisions a deserialiser would
+own are the requirement. The dependency table is one crate, and the test
+suite is thirteen committed files under `tests/corrupt/`, one per kind of
+damage, plus a well-formed one.
+
+That well-formed file is the point of the suite rather than a detail of
+it. Every other fixture asserts that the reader produced *nothing*, and a
+reader that always produced nothing would pass all of them; the control
+is what fails when it does. The same reasoning is why each guard above
+was checked by breaking it on purpose and confirming a named test
+noticed.

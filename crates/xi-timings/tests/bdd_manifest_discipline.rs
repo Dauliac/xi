@@ -56,10 +56,24 @@ const BANNED: &[&str] = &[
 /// the median over them and needed none either: all four are a
 /// duration, a number and a decision. The floors in particular are
 /// integer arithmetic on nanoseconds, and a median is a sort of five
-/// `Duration`s, so not even a numeric crate appears. `serde` still has
-/// not arrived, because nothing here reads or writes a file yet; it
-/// belongs with the reader that has to tolerate a corrupt one, which is
-/// task 7.5.
+/// `Duration`s, so not even a numeric crate appears.
+///
+/// Task 7.5 is where `serde` was expected, because it is the one that
+/// reads and writes a file. It did not arrive, and the reason is the
+/// requirement rather than thrift. The contract is that a malformed
+/// file degrades to silence and never to a wrong number, so what
+/// "malformed" means is load-bearing and has to be this crate's answer:
+/// the trailing newline that catches a truncation, the whole-file
+/// refusal that forbids salvaging the good lines out of a bad one, the
+/// byte cap that keeps a huge file from being read at all. A
+/// deserialiser would own all three decisions and spell none of them
+/// the same way. What is left is a `split_once` and a `parse` over a
+/// format with one spelling per value, and
+/// `tests/bdd_history_tolerance.rs` is thirteen committed files saying
+/// what it does with each kind of damage.
+///
+/// No temporary-directory crate either: that suite writes under
+/// `CARGO_TARGET_TMPDIR`, which cargo sets for integration tests.
 const ALLOWED: &[&str] = &["xi-view"];
 
 /// The UI definition. A consumer may name the facade and none of these,

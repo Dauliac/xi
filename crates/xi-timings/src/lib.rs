@@ -52,6 +52,24 @@
 //! duration some run really measured; and the window is private to
 //! [`history`] for the reason [`floor`]'s two values are.
 //!
+//! # The rule that lets the other four survive a restart
+//!
+//! **A missing or corrupt history degrades every prediction to silence,
+//! never to a wrong number.**
+//!
+//! Everything above is in memory, and a history that does not outlive
+//! the process predicts nothing. [`HistoryStore`] is the file behind
+//! it, and it is the one place in this crate where something outside
+//! the process can be wrong. So neither of its two entry points has an
+//! error arm: [`HistoryStore::load`] returns a [`History`], where every
+//! way a read can fail is already spelled "empty"; and
+//! [`HistoryStore::record`] returns a [`Filing`], which is not a
+//! `Result`, so the one-character way to turn a failed write into a
+//! failed build does not compile. [`Unwritten`] carries an
+//! [`ErrorKind`](std::io::ErrorKind) rather than an
+//! [`io::Error`](std::io::Error) for the same reason, and the orphan
+//! rule is what makes that stick.
+//!
 //! # Where it sits
 //!
 //! ```text
@@ -297,6 +315,13 @@
 //!   let _ = history.samples();
 //!   ```
 //!
+//!   The accessor exists and is crate-private, because
+//!   [`HistoryStore`] has to write the retained window back to disk and
+//!   cannot do that one sample at a time through a gate. That is the
+//!   same privacy `Sample::taken` has and for the same reason: the
+//!   readers are both inside this crate, and both are the thing the
+//!   gate protects rather than a way around it.
+//!
 //! - **A history longer than its window.** The field is private and there is no
 //!   struct literal, so the retention cannot be filled in from outside with
 //!   however many samples a reader happened to find on disk.
@@ -339,6 +364,107 @@
 //!
 //!   // The way out is `compared_at`, which is the gate.
 //!   let _ = sample.taken();
+//!   ```
+//!
+//! - **A failed write, propagated with `?`.** [`Filing`] is not a `Result` and
+//!   implements no [`Try`](core::ops::Try). The shortest spelling of "make the
+//!   build fail because the history did not get written" is not available.
+//!
+//!   ```compile_fail
+//!   use core::time::Duration;
+//!   use std::path::Path;
+//!
+//!   use xi_timings::{
+//!     Concurrency,
+//!     HistoryHome,
+//!     HistoryKey,
+//!     HistoryStore,
+//!     Sample,
+//!     System,
+//!   };
+//!   use xi_view::Origin;
+//!
+//!   fn main() -> Result<(), Box<dyn std::error::Error>> {
+//!     let Some(home) = HistoryHome::under(
+//!       Path::new("/var/empty/xi-timings-doctest"),
+//!       Path::new("/nix/store"),
+//!     ) else {
+//!       return Ok(());
+//!     };
+//!     let Some(system) = System::new("x86_64-linux") else { return Ok(()) };
+//!     let Some(key) = HistoryKey::of_derivation(
+//!       "/nix/store/0123456789abcdfghijklmnpqrsvwxyz-hello-2.12.1.drv",
+//!       system,
+//!       Origin::Local,
+//!     ) else {
+//!       return Ok(());
+//!     };
+//!     let store = HistoryStore::at(&home);
+//!
+//!     // A history that could not be written is not this build's failure.
+//!     store.record(
+//!       &key,
+//!       Sample::recorded(Duration::from_secs(64), Concurrency::Jobs(16)),
+//!     )?;
+//!     Ok(())
+//!   }
+//!   ```
+//!
+//! - **A write refusal treated as an error.** [`Unwritten`] does not implement
+//!   [`Error`](std::error::Error), and the orphan rule means no crate
+//!   downstream of this one can give it the implementation. There is therefore
+//!   no `From` that would convert it into a caller's error type.
+//!
+//!   ```compile_fail
+//!   use xi_timings::Unwritten;
+//!
+//!   fn as_error(_: impl std::error::Error) {}
+//!
+//!   // A refusal is a value to write down, not a failure to raise.
+//!   as_error(Unwritten::Unfilable);
+//!   ```
+//!
+//! - **A read that can fail.** [`HistoryStore::load`] returns a [`History`] and
+//!   not a `Result<History, _>`, so a state directory the operator cannot read
+//!   has nowhere to become a build's exit code.
+//!
+//!   ```compile_fail
+//!   use std::path::Path;
+//!
+//!   use xi_timings::{History, HistoryHome, HistoryKey, HistoryStore, System};
+//!   use xi_view::Origin;
+//!
+//!   let Some(home) = HistoryHome::under(
+//!     Path::new("/var/empty/xi-timings-doctest"),
+//!     Path::new("/nix/store"),
+//!   ) else {
+//!     return;
+//!   };
+//!   let Some(system) = System::new("x86_64-linux") else { return };
+//!   let Some(key) = HistoryKey::of_derivation(
+//!     "/nix/store/0123456789abcdfghijklmnpqrsvwxyz-hello-2.12.1.drv",
+//!     system,
+//!     Origin::Local,
+//!   ) else {
+//!     return;
+//!   };
+//!   let store = HistoryStore::at(&home);
+//!
+//!   // There is no error arm, because every read failure is one answer.
+//!   let _: Result<History, std::io::Error> = store.load(&key);
+//!   ```
+//!
+//! - **A store pointed at a bare path.** [`HistoryStore::at`] takes a
+//!   [`HistoryHome`], which is the type that already refused to resolve inside
+//!   the nix store. There is no constructor that skips that refusal.
+//!
+//!   ```compile_fail
+//!   use std::path::Path;
+//!
+//!   use xi_timings::HistoryStore;
+//!
+//!   // A path is not a home, and a home is what carries the refusal.
+//!   let _ = HistoryStore::at(Path::new("/nix/store/abc"));
 //!   ```
 //!
 //! # What is refused rather than made unspellable
@@ -476,6 +602,43 @@
 //! };
 //! assert_eq!(notable.by(), Duration::from_millis(400));
 //! ```
+//!
+//! # A history that is not there
+//!
+//! ```
+//! use std::path::Path;
+//!
+//! use xi_timings::{
+//!   Concurrency,
+//!   HistoryHome,
+//!   HistoryKey,
+//!   HistoryStore,
+//!   System,
+//! };
+//! use xi_view::Origin;
+//!
+//! let Some(home) = HistoryHome::under(
+//!   Path::new("/var/empty/xi-timings-that-does-not-exist"),
+//!   Path::new("/nix/store"),
+//! ) else {
+//!   panic!("a state home outside the store resolves")
+//! };
+//! let Some(system) = System::new("x86_64-linux") else {
+//!   panic!("a system double is one word")
+//! };
+//! let Some(key) = HistoryKey::of_derivation(
+//!   "/nix/store/0123456789abcdfghijklmnpqrsvwxyz-hello-2.12.1.drv",
+//!   system,
+//!   Origin::Local,
+//! ) else {
+//!   panic!("a store path carries a name")
+//! };
+//!
+//! // Nothing on disk, and nothing to say about it.
+//! let history = HistoryStore::at(&home).load(&key);
+//! assert!(history.is_empty());
+//! assert!(history.compared_at(Concurrency::Jobs(16)).is_none());
+//! ```
 #![forbid(unsafe_code)]
 
 pub mod compare;
@@ -484,6 +647,7 @@ pub mod history;
 pub mod home;
 pub mod key;
 pub mod sample;
+pub mod store;
 
 pub use compare::{Basis, Comparison, Suppressed};
 pub use floor::{Movement, Noise, Notable};
@@ -491,3 +655,4 @@ pub use history::History;
 pub use home::HistoryHome;
 pub use key::{HistoryKey, Pname, System};
 pub use sample::{Concurrency, Sample};
+pub use store::{Filing, HistoryStore, Unwritten};

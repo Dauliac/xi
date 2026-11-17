@@ -199,14 +199,22 @@ impl HistoryKey {
 /// anything persists the key. The refusal is here, where the types are
 /// defined, rather than at the first writer, because the alternative is
 /// an invariant that holds in this crate and has to be re-established
-/// in the next one. Nothing writes yet: task 7.2 added the sample shape
-/// and the concurrency gate in memory, and the writer arrives with the
-/// reader that has to tolerate a corrupt file.
+/// in the next one. [`store`](crate::store) is that writer, and it
+/// reuses this function rather than restating it.
 ///
 /// `..` is not hypothetical: `<hash>-...drv` is a syntactically valid
 /// store path whose name component is exactly two dots, and it reached
 /// `Pname("..")` before this check existed.
-fn is_one_filing_component(value: &str) -> bool {
+///
+/// Crate-visible rather than private, because [`store`](crate::store)
+/// asks the same question of the third component. `builder` is an
+/// [`Origin`] carrying a [`String`] that `xi-nixlog` read verbatim out
+/// of a build start's machine field, so `../../..` is representable
+/// there and would file one key on top of another. A second copy of
+/// this test next to the writer is a second answer to "can this be a
+/// file name", which is the shape of defect the `Elision`, `Origin` and
+/// `Outcome` duplications each cost once already.
+pub(crate) fn is_one_filing_component(value: &str) -> bool {
   !value.is_empty()
     && value != "."
     && value != ".."
