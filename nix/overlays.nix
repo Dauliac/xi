@@ -17,7 +17,7 @@
   # --- overlays.nixWrapper ---
   # Replaces `pkgs.nix` with an xi-wrapped version.
   #
-  # The `nix` binary goes through `xi nix` (enhanced UX, nom, etc.),
+  # The `nix` binary goes through `xi nix` (enhanced UX, etc.),
   # while all other binaries (nix-build, nix-env, nix-daemon, …) and
   # libraries are preserved from the original package.
   #

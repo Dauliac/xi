@@ -34,11 +34,8 @@ pub fn enter(args: &DevelopArgs, sink: &Sink) -> Result<()> {
   ensure_flake_locked(flake_ref, sink)?;
 
   // The build still happens; what went in task 10.1 is the pipe into
-  // nom. `no_nom` no longer gates it, because a flag that suppressed
-  // the pipe now has no pipe to suppress, and gating the *build* on it
-  // would be a different behaviour wearing the same flag.
+  // nom, and the flag that suppressed it went with the integration.
   {
-    let _ = args.no_nom;
     ui::loading(sink, format!("building devshell \"{installable}\""));
     let build_cmd = NixCommand::new(CommandKind::Build)
       .print_build_logs(false)

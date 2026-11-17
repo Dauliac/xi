@@ -350,7 +350,6 @@ fn run_check_builds(
   flake_ref: &str,
   filter: Option<&str>,
   checks_filter: &str,
-  no_nom: bool,
   passthrough_args: &[String],
 ) -> BackendResults {
   let start = Instant::now();
@@ -382,7 +381,7 @@ fn run_check_builds(
       .arg("--no-link")
       .args(passthrough_args);
 
-    let build_result = crate::execute_build(&cmd, no_nom, false);
+    let build_result = crate::execute_build(&cmd, false);
     let check_duration = check_start.elapsed();
 
     let status = match build_result {
@@ -704,7 +703,6 @@ impl TestArgs {
     let review_mode = self.review;
     let watch_mode = self.watch;
     let filter = self.filter;
-    let no_nom = self.no_nom;
 
     let run_once = |backends: &[ResolvedBackend]| -> Result<bool> {
       let mut all_results = Vec::new();
@@ -722,7 +720,6 @@ impl TestArgs {
               flake_ref,
               filter.as_deref(),
               checks_filter,
-              no_nom,
               &passthrough_args,
             )
           },

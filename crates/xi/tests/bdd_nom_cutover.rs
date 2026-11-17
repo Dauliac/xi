@@ -163,36 +163,54 @@ fn the_build_builder_has_no_nom_knob() {
 // Task 10.4: the flag is accepted and ignored, not removed
 // ---------------------------------------------------------------------
 
-/// `--no-nom` still parses everywhere it used to.
+/// The flag is gone, not merely ignored.
 ///
-/// "accepted and ignored, so no script and no `.xi.toml` breaks". A
-/// flag that became an error would break every script that passes it,
-/// which is the opposite of what the cutover is for.
+/// Task 10.4 deliberately kept `--no-nom` accepted-and-ignored, so no
+/// script would break on the release that still shipped nom. Bead
+/// xi-1mo7 removed the integration outright, and a flag that names a
+/// feature which no longer exists is worse than one that errors: it
+/// tells an operator the knob still does something.
+///
+/// This is a user-visible break, and it belongs in task 10.5's
+/// migration note beside the stdout break.
 #[test]
-fn the_no_nom_flag_is_still_accepted() {
+fn the_no_nom_flag_is_gone() {
   let mut carriers = Vec::new();
 
   for path in rust_sources() {
     let Ok(text) = fs::read_to_string(&path) else {
       continue;
     };
-    if text.contains("pub no_nom: bool") {
+    if text.contains("pub no_nom: bool") || text.contains("XI_NO_NOM") {
       carriers.push(path.display().to_string());
     }
   }
 
   assert!(
-    carriers.len() >= 3,
-    "the flag survives on every args struct that had it, found: {carriers:#?}"
+    carriers.is_empty(),
+    "no crate still declares the flag or its env var: {carriers:#?}"
   );
 }
 
-/// The one backend where the flag is NOT a no-op.
+/// The config key went with it. `[build] nom` would otherwise sit in
+/// every operator's `.xi.toml` naming a feature xi no longer has.
+#[test]
+fn the_build_nom_config_key_is_gone() {
+  let config = crates_dir().join("xi/src/config.rs");
+  let text = fs::read_to_string(&config).expect("xi's config.rs");
+  assert!(
+    !text.contains("nom"),
+    "the [build] nom key is gone from the config model"
+  );
+}
+
+/// The one `--no-nom` xi still passes, and it is not xi's own.
 ///
-/// nix-fast-build links nom itself. Forwarding xi's now-ignored
-/// `--no-nom` would leave nom drawing on a default run, which is the
-/// second live view this whole change removes, on `xi ci` and
-/// `xi test`. So xi passes `--no-nom` unconditionally there.
+/// nix-fast-build links nom itself, so `--no-nom` there is a DIFFERENT
+/// tool's flag suppressing that tool's embedded monitor. It stays, and
+/// stays unconditional: without it nix-fast-build draws its own live
+/// view on `xi ci` and `xi test`, which is the second rendering this
+/// change exists to remove.
 ///
 /// `decision-nom.md`: "A no-op flag that silently re-enables nom on one
 /// backend is the flag this decision rejected, arrived at by accident."

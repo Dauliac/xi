@@ -24,7 +24,6 @@
       xi = {
         enable = true;
         binPath = "./target/debug/xi";
-        nom.enable = true;
         nixFastBuild.enable = true;
         shellHook = {
           enable = true;

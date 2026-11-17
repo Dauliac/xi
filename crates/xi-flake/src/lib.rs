@@ -151,16 +151,7 @@ fn installable_to_args(
 /// Execute a nix build command, choosing between nom pipeline and streaming.
 ///
 /// This is the shared build flow used by `build`, `check`, and `ci`.
-pub(crate) fn execute_build(
-  cmd: &NixCommand,
-  no_nom: bool,
-  dry: bool,
-) -> Result<()> {
-  // `no_nom` is accepted and ignored since task 10.1: nom is gone from
-  // xi's pipeline entirely, so there is no pipe left for the flag to
-  // suppress. Kept in the signature so no script and no `.xi.toml`
-  // breaks; `dry` still routes, because a dry run really does differ.
-  let _ = no_nom;
+pub(crate) fn execute_build(cmd: &NixCommand, dry: bool) -> Result<()> {
   let base = cmd.to_exec();
   let _ = dry;
   run_exec_streaming(base)
@@ -245,7 +236,7 @@ impl BuildArgs {
       cmd = cmd.arg("--dry-run");
     }
 
-    let result = execute_build(&cmd, self.no_nom, self.dry);
+    let result = execute_build(&cmd, self.dry);
 
     if result.is_err()
       && let Some(ref attr) = suggest_attr
@@ -287,7 +278,6 @@ impl BuildArgs {
         &flake_ref,
         &self.passthrough.to_nix_args(),
         &self.extra_args,
-        self.no_nom,
         self.dry,
         false,
       )
@@ -297,7 +287,6 @@ impl BuildArgs {
         &flake_ref,
         &self.passthrough.to_nix_args(),
         &self.extra_args,
-        self.no_nom,
         self.dry,
       )
     }
@@ -342,7 +331,6 @@ impl BuildArgs {
         &flake_ref,
         &passthrough_args,
         &self.extra_args,
-        self.no_nom,
         self.dry,
       ) {
         errors.push((flake_ref, e));
@@ -394,7 +382,7 @@ impl CheckArgs {
         .args(&passthrough_args)
         .args(&self.extra_args);
 
-      return execute_flake_check(&cmd, self.no_nom);
+      return execute_flake_check(&cmd);
     };
 
     // Split on '#' to separate flake ref from attribute
@@ -436,7 +424,7 @@ impl CheckArgs {
         .args(&passthrough_args)
         .args(&self.extra_args);
 
-      let result = execute_build(&cmd, self.no_nom, false);
+      let result = execute_build(&cmd, false);
       if result.is_err() {
         xi_core::suggest::print_suggestions_on_failure(
           &suggest_ref,
@@ -457,7 +445,7 @@ impl CheckArgs {
         .args(&passthrough_args)
         .args(&self.extra_args);
 
-      execute_flake_check(&cmd, self.no_nom)
+      execute_flake_check(&cmd)
     }
   }
 }
@@ -630,7 +618,6 @@ impl RunArgs {
       &command,
       &self.extra_args,
       &passthrough_args,
-      self.no_nom,
       cache_level,
       self.shell,
       self.install,
@@ -700,7 +687,7 @@ impl FmtArgs {
       .args(passthrough_args)
       .arg("--no-link");
 
-    execute_build(&build_cmd, self.no_nom, false)?;
+    execute_build(&build_cmd, false)?;
 
     // Phase 2: run fmt (instant, formatter is cached)
     info!("Formatting");
@@ -1218,14 +1205,11 @@ pub(crate) fn ensure_flake_locked(flake_dir: Option<PathBuf>) -> Result<()> {
 /// When nom is enabled, the build output goes through nom for pretty progress.
 /// When nom is disabled, stderr is filtered to suppress the noisy
 /// "incompatible systems" warning that nix emits.
-fn execute_flake_check(cmd: &NixCommand, no_nom: bool) -> Result<()> {
+fn execute_flake_check(cmd: &NixCommand) -> Result<()> {
   use std::{
     io::{BufRead, BufReader, Write},
     process::Stdio,
   };
-
-  // `no_nom` accepted and ignored: see `execute_build`.
-  let _ = no_nom;
 
   let mut child = cmd
     .to_std_command()
@@ -1512,7 +1496,6 @@ pub(crate) fn build_all_for_flake_ref(
   flake_ref: &str,
   passthrough_args: &[String],
   extra_args: &[String],
-  no_nom: bool,
   dry: bool,
 ) -> Result<()> {
   let local_dir = resolve_local_flake_dir(Some(flake_ref));
@@ -1541,7 +1524,7 @@ pub(crate) fn build_all_for_flake_ref(
     cmd = cmd.arg("--dry-run");
   }
 
-  execute_build(&cmd, no_nom, dry)
+  execute_build(&cmd, dry)
 }
 
 /// Discover all directories containing `flake.nix` under `base_dir`.
@@ -1656,7 +1639,6 @@ pub(crate) fn build_all_nix_fast_build(
   flake_ref: &str,
   passthrough_args: &[String],
   extra_args: &[String],
-  no_nom: bool,
   dry: bool,
   no_ifd: bool,
 ) -> Result<()> {
@@ -1679,7 +1661,6 @@ pub(crate) fn build_all_nix_fast_build(
   // on `xi ci` and `xi test`. decision-nom.md: "A no-op flag that
   // silently re-enables nom on one backend is the flag this decision
   // rejected, arrived at by accident."
-  let _ = no_nom;
   cmd.arg("--no-nom");
 
   if dry {

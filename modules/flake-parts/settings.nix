@@ -15,8 +15,8 @@
       Corresponds to the [build], [cache], [develop], etc. sections
       of xi's config.toml.  Any key supported by xi can be set here.
 
-      Note: build.nom and build.ci_backend are auto-managed by
-      xi.nom.enable and xi.nixFastBuild.enable.
+      Note: build.ci_backend is auto-managed by
+      xi.nixFastBuild.enable.
       Only set them here to override the auto-generated values.
 
       Example:

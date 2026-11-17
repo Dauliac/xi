@@ -135,7 +135,6 @@ impl DarwinRebuildArgs {
       let config = RemoteBuildConfig {
         build_host,
         target_host: None,
-        use_nom: !self.common.no_nom,
         use_substitutes: self.common.passthrough.use_substitutes,
         extra_args: self
           .extra_args

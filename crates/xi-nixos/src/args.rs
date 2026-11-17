@@ -285,21 +285,6 @@ impl HasBuildArgs for OsArgs {
       | OsSubcommand::Rollback(_) => None,
     }
   }
-
-  fn no_nom_mut(&mut self) -> Option<&mut bool> {
-    match &mut self.subcommand {
-      OsSubcommand::Switch(a)
-      | OsSubcommand::Boot(a)
-      | OsSubcommand::Test(a) => Some(&mut a.rebuild.common.no_nom),
-      OsSubcommand::Build(a) => Some(&mut a.common.no_nom),
-      OsSubcommand::BuildVm(a) => Some(&mut a.common.common.no_nom),
-      OsSubcommand::BuildImage(a) => Some(&mut a.common.common.no_nom),
-      OsSubcommand::Sources(_)
-      | OsSubcommand::Repl(_)
-      | OsSubcommand::Info(_)
-      | OsSubcommand::Rollback(_) => None,
-    }
-  }
 }
 
 #[derive(Debug, Args)]
@@ -349,10 +334,6 @@ pub struct CommonRebuildArgs {
 
   #[command(flatten)]
   pub sources: xi_core::sources::switch::SwitchSourcesArgs,
-
-  /// Don't use nix-output-monitor for the build process
-  #[arg(long, env = "XI_NO_NOM", value_parser = clap::builder::BoolishValueParser::new())]
-  pub no_nom: bool,
 
   /// Path to save the result link, defaults to using a temporary directory
   #[arg(long, short)]

@@ -387,10 +387,6 @@ pub struct CommonRebuildArgs {
   #[command(flatten)]
   pub sources: crate::sources::switch::SwitchSourcesArgs,
 
-  /// Don't use nix-output-monitor for the build process
-  #[arg(long, env = "XI_NO_NOM", value_parser = clap::builder::BoolishValueParser::new())]
-  pub no_nom: bool,
-
   /// Path to save the result link, defaults to using a temporary directory
   #[arg(long, short)]
   pub out_link: Option<PathBuf>,
@@ -749,10 +745,6 @@ impl HasBuildArgs for CommonRebuildArgs {
   fn build_passthrough_mut(&mut self) -> Option<&mut NixBuildPassthroughArgs> {
     Some(&mut self.passthrough)
   }
-
-  fn no_nom_mut(&mut self) -> Option<&mut bool> {
-    Some(&mut self.no_nom)
-  }
 }
 
 /// Trait for command args that contain cache push configuration.
@@ -769,16 +761,12 @@ pub trait HasCacheArgs {
 /// Trait for command args that accept Nix build passthrough flags.
 ///
 /// Implement this on any args struct that embeds
-/// [`NixBuildPassthroughArgs`] and/or a `no_nom` toggle so that
-/// config-file build defaults can be applied generically.
+/// [`NixBuildPassthroughArgs`], so that config-file build defaults can
+/// be applied generically.
 pub trait HasBuildArgs {
   /// Return a mutable reference to the embedded passthrough args, or
   /// `None` if this command variant doesn't support build passthroughs.
   fn build_passthrough_mut(&mut self) -> Option<&mut NixBuildPassthroughArgs>;
-
-  /// Return a mutable reference to the `no_nom` flag, or `None` if
-  /// this command variant doesn't have one.
-  fn no_nom_mut(&mut self) -> Option<&mut bool>;
 }
 
 /// Trait for command args that accept an [`InstallableArgs`].

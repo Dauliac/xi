@@ -420,7 +420,6 @@ fn step_eval_lib(flake_ref: &str) -> StepResult {
 fn build_extra_outputs(
   extra_paths: &[String],
   passthrough_args: &[String],
-  no_nom: bool,
   dry: bool,
 ) -> StepResult {
   if extra_paths.is_empty() {
@@ -446,7 +445,7 @@ fn build_extra_outputs(
     cmd = cmd.arg("--dry-run");
   }
 
-  match execute_build(&cmd, no_nom, dry) {
+  match execute_build(&cmd, dry) {
     Ok(()) => {
       StepResult {
         name:     "Extra outputs",
@@ -716,7 +715,6 @@ impl CiArgs {
               flake_ref,
               &passthrough_args,
               &self.extra_args,
-              self.no_nom,
               self.dry,
               self.no_ifd,
             ),
@@ -729,7 +727,6 @@ impl CiArgs {
               flake_ref,
               &passthrough_args,
               &self.extra_args,
-              self.no_nom,
               self.dry,
             ),
           )
@@ -766,12 +763,8 @@ impl CiArgs {
       // Extra outputs — only needed for devour-flake (nix-fast-build
       // already discovers and builds all outputs)
       if !using_nfb && !extra_paths.is_empty() {
-        let extra_step = build_extra_outputs(
-          &extra_paths,
-          &passthrough_args,
-          self.no_nom,
-          self.dry,
-        );
+        let extra_step =
+          build_extra_outputs(&extra_paths, &passthrough_args, self.dry);
         print_step_result(&extra_step, sink);
         let extra_failed = extra_step.is_failure();
         all_results.push(extra_step);
@@ -862,7 +855,6 @@ impl CiArgs {
         no_lib_eval:         self.no_lib_eval,
         current_system_only: self.current_system_only,
         recursive:           false,
-        no_nom:              self.no_nom,
         dry:                 self.dry,
         continue_on_error:   self.continue_on_error,
         backend:             self.backend.clone(),

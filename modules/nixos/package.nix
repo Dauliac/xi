@@ -41,14 +41,6 @@ in
       '';
     };
 
-    nom = lib.mkOption {
-      type = config._xi.types.tool;
-      default = {
-        enable = true;
-        package = pkgs.nix-output-monitor;
-      };
-      description = "nix-output-monitor — pretty build output for xi.";
-    };
 
     nixFastBuild = lib.mkOption {
       type = config._xi.types.tool;
@@ -89,9 +81,6 @@ in
       }
 
       # Auto-set settings from tool enable flags
-      (lib.mkIf (!cfg.nom.enable) {
-        programs.xi.settings.build.nom = false;
-      })
       (lib.mkIf cfg.nixFastBuild.enable {
         programs.xi.settings.build.ci_backend = "nix-fast-build";
       })

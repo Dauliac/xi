@@ -238,10 +238,6 @@ pub struct BuildArgs {
   #[command(flatten)]
   pub installable: InstallableArgs,
 
-  /// Don't use nix-output-monitor for the build process
-  #[arg(long, env = "XI_NO_NOM", value_parser = clap::builder::BoolishValueParser::new())]
-  pub no_nom: bool,
-
   /// Path to save the result link
   #[arg(long, short)]
   pub out_link: Option<PathBuf>,
@@ -294,10 +290,6 @@ pub struct CheckArgs {
   #[arg(add = ArgValueCompleter::new(complete::complete_checks))]
   pub target: Option<String>,
 
-  /// Don't use nix-output-monitor for the build process
-  #[arg(long, env = "XI_NO_NOM", value_parser = clap::builder::BoolishValueParser::new())]
-  pub no_nom: bool,
-
   #[command(flatten)]
   pub passthrough: NixPassthroughArgs,
 
@@ -321,10 +313,6 @@ pub struct CheckArgs {
 pub struct RunArgs {
   #[command(flatten)]
   pub installable: InstallableArgs,
-
-  /// Don't use nix-output-monitor for the build process
-  #[arg(long, env = "XI_NO_NOM", value_parser = clap::builder::BoolishValueParser::new())]
-  pub no_nom: bool,
 
   /// Force tier-3 locate mode: skip flake apps/packages + flake's nixpkgs,
   /// go straight to the system nixpkgs registry via nix-index.
@@ -453,10 +441,6 @@ pub struct FmtArgs {
   /// Formatter backend to use (any command on PATH, or "auto"/"flake")
   #[arg(long, default_value_t, env = "XI_FMT_BACKEND")]
   pub backend: FmtBackend,
-
-  /// Don't use nix-output-monitor for the build process
-  #[arg(long, env = "XI_NO_NOM", value_parser = clap::builder::BoolishValueParser::new())]
-  pub no_nom: bool,
 
   #[command(flatten)]
   pub passthrough: NixPassthroughArgs,
@@ -588,10 +572,6 @@ pub struct CiArgs {
   #[arg(long)]
   pub no_lib_eval: bool,
 
-  /// Don't use nix-output-monitor for the build process
-  #[arg(long, env = "XI_NO_NOM", value_parser = clap::builder::BoolishValueParser::new())]
-  pub no_nom: bool,
-
   /// Only print actions, without performing them
   #[arg(long, short = 'n', alias = "dry-run")]
   pub dry: bool,
@@ -672,10 +652,6 @@ pub struct TestArgs {
   /// Filter test names (glob pattern)
   #[arg(long, short = 'F')]
   pub filter: Option<String>,
-
-  /// Don't use nix-output-monitor for check builds
-  #[arg(long, env = "XI_NO_NOM", value_parser = clap::builder::BoolishValueParser::new())]
-  pub no_nom: bool,
 
   /// Output format
   #[arg(long, value_enum, default_value_t)]

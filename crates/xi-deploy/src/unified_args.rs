@@ -128,10 +128,6 @@ pub struct DeployArgs {
   #[arg(long, short, value_enum, default_value_t = DiffType::Auto, env = "XI_DIFF", help_heading = "How it builds")]
   pub diff: DiffType,
 
-  /// Don't use nix-output-monitor for the build process.
-  #[arg(long, env = "XI_NO_NOM", value_parser = clap::builder::BoolishValueParser::new(), help_heading = "How it builds")]
-  pub no_nom: bool,
-
   /// Path to save the result link, defaults to using a temporary directory.
   #[arg(long, short, help_heading = "How it builds")]
   pub out_link: Option<PathBuf>,
@@ -320,7 +316,6 @@ mod tests {
     assert_eq!(args.sources.branch, None);
     assert!(!args.ask);
     assert!(matches!(args.diff, DiffType::Auto));
-    assert!(!args.no_nom);
     assert!(!args.show_activation_logs);
     assert_eq!(args.out_link, None);
     assert_eq!(args.on, None);
@@ -375,20 +370,29 @@ mod tests {
   }
 
   #[test]
-  fn ask_diff_no_nom_and_out_link_parse_identically() {
-    let args = parse(&[
-      "-a",
-      "--diff",
-      "always",
-      "--no-nom",
-      "--out-link",
-      "/tmp/result",
-    ])
-    .expect("parses");
+  fn ask_diff_and_out_link_parse_identically() {
+    let args = parse(&["-a", "--diff", "always", "--out-link", "/tmp/result"])
+      .expect("parses");
     assert!(args.ask);
     assert!(matches!(args.diff, DiffType::Always));
-    assert!(args.no_nom);
     assert_eq!(args.out_link, Some(PathBuf::from("/tmp/result")));
+  }
+
+  /// The user-visible break of bead xi-1mo7: `--no-nom` no longer
+  /// parses.
+  ///
+  /// Task 10.4 kept it accepted-and-ignored so no script would break on
+  /// the release that still shipped nom. With the integration gone, a
+  /// flag naming a feature xi does not have is worse than one that
+  /// errors: it tells an operator the knob still does something. The
+  /// error is the honest answer, and task 10.5's migration note says so
+  /// in words.
+  #[test]
+  fn the_removed_no_nom_flag_is_rejected() {
+    assert!(
+      parse(&["--no-nom"]).is_err(),
+      "--no-nom names a feature xi no longer has"
+    );
   }
 
   #[test]

@@ -106,12 +106,6 @@ pub fn generate(out_dir: &str) -> Result<(), String> {
        (e.g., xi=trace).",
     ),
     (
-      "XI_NO_NOM",
-      "Disable nix-output-monitor (nom) for build processes. Set to \"1\" or \
-       \"true\" to disable nom. Equivalent of --no-nom. Can also be set via \
-       config.toml [build] nom = false.",
-    ),
-    (
       "XI_MAX_JOBS",
       "Number of concurrent jobs Nix should run. Equivalent of --max-jobs / \
        -j. Can also be set via config.toml [build] max_jobs.",

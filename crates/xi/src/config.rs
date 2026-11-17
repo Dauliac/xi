@@ -64,9 +64,6 @@ impl Default for DevelopConfig {
 #[derive(Debug, Clone)]
 pub struct BuildConfig {
   /// Use nix-output-monitor (default: true).
-  /// Set to false to globally disable nom (same as `--no-nom` /
-  /// `XI_NO_NOM=1`).
-  pub nom:                 bool,
   /// CI/build-all backend: "auto", "devour-flake", or "nix-fast-build".
   /// Defaults to devour-flake (always available). The xi Nix modules
   /// override this to "nix-fast-build" when `nixFastBuild.enable = true`.
@@ -106,7 +103,6 @@ pub struct BuildConfig {
 impl Default for BuildConfig {
   fn default() -> Self {
     Self {
-      nom:                 true,
       ci_backend:          "devour-flake".to_string(),
       show_trace:          false,
       keep_going:          false,
@@ -276,7 +272,6 @@ impl ConfigStore {
       &["access-key-id-file", "secret-access-key-file"];
     const DEVELOP: &[&str] = &["eval_interval", "watch_extra"];
     const BUILD: &[&str] = &[
-      "nom",
       "ci_backend",
       "show_trace",
       "keep_going",
@@ -397,11 +392,6 @@ impl ConfigStore {
       return BuildConfig::default();
     };
 
-    let nom = table
-      .get("nom")
-      .and_then(toml_edit::Item::as_bool)
-      .unwrap_or(true);
-
     let ci_backend = table
       .get("ci_backend")
       .and_then(toml_edit::Item::as_str)
@@ -482,7 +472,6 @@ impl ConfigStore {
       .unwrap_or_default();
 
     BuildConfig {
-      nom,
       ci_backend,
       show_trace,
       keep_going,
@@ -1064,7 +1053,6 @@ mod tests {
     let store = ConfigStore::load_from(&path)?;
     let config = store.config()?;
 
-    assert!(config.build.nom);
     assert!(!config.build.show_trace);
     assert!(!config.build.keep_going);
     assert!(!config.build.impure);
@@ -1081,7 +1069,7 @@ mod tests {
     let path = dir.path().join("config.toml");
     fs::write(
       &path,
-      "[build]\nnom = false\nshow_trace = true\nkeep_going = true\nimpure = \
+      "[build]\nshow_trace = true\nkeep_going = true\nimpure = \
        true\naccept_flake_config = true\noffline = true\nmax_jobs = \
        8\nconnect_timeout = 10\n",
     )?;
@@ -1089,7 +1077,6 @@ mod tests {
     let store = ConfigStore::load_from(&path)?;
     let config = store.config()?;
 
-    assert!(!config.build.nom);
     assert!(config.build.show_trace);
     assert!(config.build.keep_going);
     assert!(config.build.impure);
@@ -1254,8 +1241,8 @@ mod tests {
     fs::write(
       &path,
       "[cache]\nasync_push = true\n\n[cache.my-s3]\npush_url = \
-       \"s3://bucket\"\nsigning_key = \"/path/to/key\"\n\n[build]\nnom = \
-       false\n\n[develop]\neval_interval = 10\n",
+       \"s3://bucket\"\nsigning_key = \"/path/to/key\"\n\n[build]\nshow_trace \
+       = true\n\n[develop]\neval_interval = 10\n",
     )?;
 
     let store = ConfigStore::load_from(&path)?;
@@ -1431,12 +1418,11 @@ mod tests {
     let path = dir.path().join("config.toml");
     fs::write(
       &path,
-      "!include_try ./not-mounted-yet.toml\n[build]\nnom = false\n",
+      "!include_try ./not-mounted-yet.toml\n[build]\nshow_trace = true\n",
     )?;
 
     let store = ConfigStore::load_from(&path)?;
     let config = store.config()?;
-    assert!(!config.build.nom);
     assert!(config.cache.targets.is_empty());
     Ok(())
   }
@@ -1496,12 +1482,11 @@ mod tests {
     fs::create_dir_all(&sub_dir)?;
     let base_path = sub_dir.join("config.toml");
     let fragment_path = sub_dir.join("fragment.toml");
-    fs::write(&fragment_path, "[build]\nnom = false\n")?;
+    fs::write(&fragment_path, "[build]\nshow_trace = true\n")?;
     fs::write(&base_path, "!include ./fragment.toml\n")?;
 
     let store = ConfigStore::load_from(&base_path)?;
     let config = store.config()?;
-    assert!(!config.build.nom);
     Ok(())
   }
 }

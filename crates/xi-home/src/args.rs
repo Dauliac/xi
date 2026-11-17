@@ -191,17 +191,6 @@ impl HasBuildArgs for HomeArgs {
       | HomeSubcommand::Status(_) => None,
     }
   }
-
-  fn no_nom_mut(&mut self) -> Option<&mut bool> {
-    match &mut self.subcommand {
-      HomeSubcommand::Switch(a) | HomeSubcommand::Build(a) => {
-        Some(&mut a.common.no_nom)
-      },
-      HomeSubcommand::Repl(_)
-      | HomeSubcommand::Sources(_)
-      | HomeSubcommand::Status(_) => None,
-    }
-  }
 }
 
 impl HomeArgs {

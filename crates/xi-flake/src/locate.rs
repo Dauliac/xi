@@ -1,7 +1,7 @@
 //! Locate-and-run: comma-style execution via nix-index.
 //!
 //! Resolves a bare command name (e.g. `cowsay`) to a nixpkgs derivation
-//! using `nix-locate`, builds it with nom progress, then executes the
+//! using `nix-locate`, builds it, then executes the
 //! binary directly from the store path.
 
 use std::{
@@ -409,10 +409,7 @@ fn pick_numbered_menu(
   for (i, candidate) in candidates.iter().enumerate() {
     sink.line(Stream::Err, format_args!("  [{}] {candidate}", i + 1));
   }
-  sink.fragment(
-    Stream::Err,
-    format_args!("Pick [1-{}]: ", candidates.len()),
-  );
+  sink.fragment(Stream::Err, format_args!("Pick [1-{}]: ", candidates.len()));
   // The prompt has to be on screen before the read blocks, and the sink's
   // line writers deliberately drop errors, so the flush goes through
   // `Sink::writer`, which reports them.
@@ -439,26 +436,25 @@ fn pick_numbered_menu(
 
 /// Build a nixpkgs derivation and return its store path.
 ///
-/// Phase 1: build with nom for pretty progress.
+/// Phase 1: build the package.
 /// Phase 2: query `--print-out-paths` (instant, already cached in store).
 pub fn build_and_resolve_path(
   source: &LocateSource,
   attr: &str,
   passthrough_args: &[String],
-  no_nom: bool,
 ) -> Result<PathBuf> {
   let installable = source.installable(attr);
 
   info!("Building {installable}");
 
-  // Phase 1: build (with nom progress)
+  // Phase 1: build
   let build_cmd = nix_command::NixCommand::new(nix_command::CommandKind::Build)
     .print_build_logs(false)
     .arg(&installable)
     .arg("--no-link")
     .args(passthrough_args);
 
-  crate::execute_build(&build_cmd, no_nom, false)?;
+  crate::execute_build(&build_cmd, false)?;
 
   // Phase 2: resolve store path (instant — derivation is cached)
   let path_cmd = nix_command::NixCommand::new(nix_command::CommandKind::Build)
@@ -504,7 +500,6 @@ pub fn locate_and_run(
   command: &str,
   extra_args: &[String],
   passthrough_args: &[String],
-  no_nom: bool,
   cache_level: CacheLevel,
   shell_mode: bool,
   install_mode: bool,
@@ -577,8 +572,7 @@ pub fn locate_and_run(
   }
 
   // --- Build + resolve store path ---
-  let store_path =
-    build_and_resolve_path(source, &attr, passthrough_args, no_nom)?;
+  let store_path = build_and_resolve_path(source, &attr, passthrough_args)?;
   cache.save_path(&attr, &store_path);
 
   // --- Shell mode: open nix shell ---

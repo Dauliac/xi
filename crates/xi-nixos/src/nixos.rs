@@ -653,7 +653,6 @@ impl OsRebuildArgs {
       let config = RemoteBuildConfig {
         build_host,
         target_host: self.target_host.clone(),
-        use_nom: !self.common.no_nom,
         use_substitutes: self.common.passthrough.use_substitutes,
         extra_args: self
           .extra_args

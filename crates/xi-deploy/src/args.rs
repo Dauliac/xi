@@ -42,10 +42,6 @@ pub struct DeployArgs {
   #[arg(long, short = 'n', alias = "dry-run")]
   pub dry: bool,
 
-  /// Don't use nix-output-monitor for the build process
-  #[arg(long, env = "XI_NO_NOM", value_parser = clap::builder::BoolishValueParser::new())]
-  pub no_nom: bool,
-
   /// Skip deployment checks (deploy-rs deployChecks)
   #[arg(long)]
   pub skip_checks: bool,

@@ -331,7 +331,6 @@ impl XiCommand {
   /// build-related args. Config values are lowest priority (CLI > env >
   /// config).
   pub fn apply_build_config(&mut self, build_config: &BuildConfig) {
-    let no_nom = !build_config.nom;
     let show_trace = build_config.show_trace;
     let keep_going = build_config.keep_going;
     let impure = build_config.impure;
@@ -351,13 +350,6 @@ impl XiCommand {
         max_jobs,
         connect_timeout,
       );
-    };
-
-    // Helper: apply no_nom default (only if not already set by flag/env)
-    let apply_nom = |no_nom_field: &mut bool| {
-      if !*no_nom_field {
-        *no_nom_field = no_nom;
-      }
     };
 
     // Helper: apply ci_backend default (only if CLI is Auto = not overridden)
@@ -394,47 +386,26 @@ impl XiCommand {
       }
     }
 
-    // Config-management commands: use HasBuildArgs trait for no_nom
-    {
-      let no_nom_field = match self {
-        Self::Os(args) => args.no_nom_mut(),
-        Self::Home(args) => args.no_nom_mut(),
-        Self::Darwin(args) => args.no_nom_mut(),
-        Self::System(args) => args.no_nom_mut(),
-        Self::Develop(args) => Some(&mut args.no_nom),
-        _ => None,
-      };
-      if let Some(field) = no_nom_field {
-        apply_nom(field);
-      }
-    }
-
     // Flake commands: use xi-flake's NixPassthroughArgs directly
     match self {
       Self::Build(args) => {
-        apply_nom(&mut args.no_nom);
         apply_ci_backend(&mut args.backend);
         apply_flake(&mut args.passthrough);
       },
       Self::Check(args) => {
-        apply_nom(&mut args.no_nom);
         apply_flake(&mut args.passthrough);
       },
       Self::Run(args) => {
-        apply_nom(&mut args.no_nom);
         apply_flake(&mut args.passthrough);
       },
       Self::Fmt(args) => {
-        apply_nom(&mut args.no_nom);
         apply_flake(&mut args.passthrough);
       },
       Self::Ci(args) => {
-        apply_nom(&mut args.no_nom);
         apply_ci_backend(&mut args.backend);
         apply_flake(&mut args.passthrough);
       },
       Self::Test(args) => {
-        apply_nom(&mut args.no_nom);
         apply_flake(&mut args.passthrough);
       },
       _ => {},

@@ -167,15 +167,6 @@ impl HasBuildArgs for DarwinArgs {
       DarwinSubcommand::Repl(_) | DarwinSubcommand::Sources(_) => None,
     }
   }
-
-  fn no_nom_mut(&mut self) -> Option<&mut bool> {
-    match &mut self.subcommand {
-      DarwinSubcommand::Switch(a) | DarwinSubcommand::Build(a) => {
-        Some(&mut a.common.no_nom)
-      },
-      DarwinSubcommand::Repl(_) | DarwinSubcommand::Sources(_) => None,
-    }
-  }
 }
 
 impl DarwinArgs {

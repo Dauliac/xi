@@ -1472,9 +1472,6 @@ pub struct RemoteBuildConfig {
   /// When set, copies directly from `build_host` to `target_host`.
   pub target_host: Option<RemoteHost>,
 
-  /// Whether to use nix-output-monitor for build output
-  pub use_nom: bool,
-
   /// Whether to use substitutes when copying closures
   pub use_substitutes: bool,
 
@@ -1607,14 +1604,8 @@ fn build_on_remote(
   // Build command: nix build <drv>^* --print-out-paths [extra_args...]
   let drv_with_outputs = format!("{}^*", drv_path.display());
 
-  // One path since task 10.1. `use_nom` is accepted and ignored: the
-  // nom branch piped the remote build into nix-output-monitor, which
-  // consumed the output, which is why it then had to run
-  // `nix build --print-out-paths` a *second* time over ssh to recover
-  // the store path. Removing the pipe removes that round trip, which
-  // decision-nom.md calls out as a measurable win of the break: one
-  // fewer ssh invocation per remote build.
-  let _ = config.use_nom;
+  // One path: xi parses the build stream itself (xi-nixlog) and draws
+  // it through xi-live, so there is no monitor to choose between.
   build_on_remote_simple(host, &drv_with_outputs, config)
 }
 
@@ -1637,7 +1628,7 @@ fn build_nix_command(
   )
 }
 
-/// Build on remote without nom - just capture output.
+/// Build on remote, capturing output.
 fn build_on_remote_simple(
   host: &RemoteHost,
   drv_with_outputs: &str,

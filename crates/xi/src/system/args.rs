@@ -151,17 +151,6 @@ impl HasBuildArgs for SystemArgs {
       },
     }
   }
-
-  fn no_nom_mut(&mut self) -> Option<&mut bool> {
-    match &mut self.subcommand {
-      SystemSubcommand::Sources(_)
-      | SystemSubcommand::Status(_)
-      | SystemSubcommand::Uninstall => None,
-      SystemSubcommand::Switch(a) | SystemSubcommand::Build(a) => {
-        Some(&mut a.common.no_nom)
-      },
-    }
-  }
 }
 
 impl SystemArgs {

@@ -689,7 +689,6 @@ fn delegate(
     on:                None,
     backend:           Some(backend.as_str().to_owned()),
     dry:               false,
-    no_nom:            false,
     skip_checks:       false,
     no_magic_rollback: args.magic_rollback == 0,
     confirm_timeout:   if args.magic_rollback > 0 {
