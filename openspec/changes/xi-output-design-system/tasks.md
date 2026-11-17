@@ -5,8 +5,9 @@ Live state in beads under `change:xi-output-design-system`.
 Reference: `lab/nix-error-dx/design/xi-design-system.html` (the rendered
 design, held to fifteen checkers) and `lab/nix-error-dx/ANALYSIS.md` (F1 to
 F10, the measured findings). Corpus: `lab/nix-error-dx/logs/`, 43 captures,
-plus `logs/_help-tree.txt` (131 invocations) and `logs/_cli/` (21 read-only
-invocations) from `harness/cli_harvest.py` and `harness/cli_probe.sh`.
+plus `logs/_help-tree.txt` (131 invocations) and `logs/_cli/` (25 invocations:
+21 read-only plus the four write probes task 13.4 added under the `cwd` blast
+class) from `harness/cli_harvest.py` and `harness/cli_probe.sh`.
 
 **Ordering note.** Sections 0 and 2 come before `xi-nixlog` deliberately.
 They are the items that reach every invocation rather than the fifteen that
@@ -345,16 +346,18 @@ region, and it is the only part with no existing behaviour to regress.
       expression kinds, so `ReplTurn` rests on observed shapes rather than on
       one. This is open question 6 and the stated gap in the xi-side evidence
       base.
-- [ ] 13.4 Extend `harness/cli_probe.sh` beyond read-only invocations. The four
-      prohibitions are asserted today only where it is safe to invoke. The
-      isolation model this needs is `isolation-model.md`, which closed bead
-      xi-fcox. It corrects the premise this task was written with: a single
-      disposable fixture is not the gate. The model declares a blast class per
-      probe, and only the `host` class needs a machine. The `cwd` class is
-      contained locally by redirecting 12 state paths and clearing 30 target
-      and credential variables, so `xi init`, `xi update`, `xi agent install
-      --scope project` and a `file://` cache push can be probed now. `host`
-      stays blocked on the `runNixOSTest` fixture in bead xi-g0rd.
+- [x] 13.4 Extend `harness/cli_probe.sh` beyond read-only invocations. The
+      `cwd` class is done: four write probes now run contained, taking the
+      table from 21 read-only invocations to 25. The decisive one is `xi agent
+      install` on its DEFAULT `--scope user`, which uncontained rewrites the
+      operator's real `~/.claude` and `~/.codex`; measured through the harness
+      it wrote all 10 skill files inside its scratch box, 0 paths under the
+      real home, and `~/.codex` is still absent afterwards. The isolation model
+      and the measurements are `isolation-model.md`, amended in the same commit
+      where the probes contradicted it. The `host` class stays with bead
+      xi-g0rd: `os switch`, `home switch`, `deploy` without `-n`, and both
+      pushing cache verbs need a disposable machine, which no environment
+      variable can substitute for.
 
 ## 14. Preconditions: strip the ad-hoc presentation (RUNS FIRST, P0)
 
