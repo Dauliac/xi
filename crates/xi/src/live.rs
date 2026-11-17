@@ -53,7 +53,6 @@ use xi_view::{
   Board,
   KeyVal,
   Outcome,
-  Plain,
   Value,
   View,
   ViewName,
@@ -613,6 +612,12 @@ impl StepBoard for StepDriver {
 mod tests {
   #![allow(clippy::expect_used, reason = "Fine in tests")]
   use xi_tokens::{AppendOnly, Redraw};
+  // `Plain` is the conformance renderer and is used only by the tests
+  // here, deliberately: bead xi-dqc4 moved the production path to
+  // `Line`. Imported in this module rather than at the top of the file,
+  // where it became an unused import once the last non-test use went
+  // away.
+  use xi_view::Plain;
 
   use super::*;
 
