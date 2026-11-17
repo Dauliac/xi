@@ -1,0 +1,4 @@
+dauliac-r2
+  ✓ access-key-id-file mounted and readable
+  ✓ secret-access-key-file mounted and readable
+✓ every configured target looks healthy

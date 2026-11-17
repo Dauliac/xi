@@ -1,0 +1,6 @@
+  verdict: would refuse: this scope has adopted no config remote, so there is nothing to activate or roll out (fail)
+    scope:          system [from built-in default]
+    mechanism:      system-manager [from host state]
+    backend:        auto [from built-in default]
+    build strategy: closure [from built-in default]
+remedy: `xi deploy --adopt <remote-url>` -- adopt a config remote for this scope

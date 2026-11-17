@@ -1,0 +1,18 @@
+subject: flake /home/juliendauliac/.herdr/worktrees/xi/impl-probe-criteria
+  flake id:   4808dc0940c5e46a
+  trust:      untrusted (warn)
+  session:    active (sync) (ok)
+  daemon:     not running; it will start when you enter the flake directory (info)
+  uptime:     absent -- the daemon is not running
+  consumers:  absent -- the daemon is not running
+  target:     absent -- the daemon is not running
+  packages:   absent -- no cached evaluation yet
+  cache push: absent -- the daemon is not running
+  last eval:  absent -- no cached evaluation yet
+  eval time:  absent -- no cached evaluation yet
+  drv path:   absent -- no cached evaluation yet
+  env file:   absent -- no cached evaluation yet
+  eval cache: absent -- this evaluation was not keyed on a lock hash
+  watched:    7 files (flake.nix + flake.lock)
+  queue:      0 pending pushes
+remedy: `xi develop trust` -- trust this flake so entering it activates the devshell

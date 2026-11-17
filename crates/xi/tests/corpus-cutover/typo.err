@@ -1,0 +1,6 @@
+  --> argv:xi buidl:1:4
+     1 | xi buidl
+       |    ^^^^^ not a command
+fail: there is no `xi buidl` command
+remedy: `xi build` -- run the command that was probably meant
+remedy: `xi help` -- list every command xi understands
