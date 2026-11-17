@@ -332,7 +332,8 @@ region, and it is the only part with no existing behaviour to regress.
       ordering and a stall among many are observed rather than assumed. This
       is open question 1 and the stated gap in the nix-side evidence base.
 - [ ] 13.2 Re-run `harness/subcheck.py` and fold the result into ANALYSIS.md
-      F10.
+      F10. The durable half is `substitution-evidence.md`, because a fold into
+      an untracked file leaves this bead with no reviewable deliverable.
 - [ ] 13.3 Capture the daemon's `ExprEval` responses across a range of
       expression kinds, so `ReplTurn` rests on observed shapes rather than on
       one. This is open question 6 and the stated gap in the xi-side evidence

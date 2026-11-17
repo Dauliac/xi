@@ -16,6 +16,9 @@ conclusion and stays useful next to it:
 - `decision-agent-envelope.md` resolves open question 5 as a `v1` extension.
 - `invocation-map.md` maps all 131 invocations to seventeen views and names
   the holes, with a proposed absorption for each.
+- `substitution-evidence.md` records the measured cache channel across the
+  three substitution cases, including the one finding a single-path capture
+  structurally cannot produce, and states the stall that is still unobserved.
 
 ## Where the evidence comes from
 
