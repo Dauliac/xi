@@ -42,6 +42,7 @@ use std::{env, io::IsTerminal as _, time::Instant};
 use xi_core::{
   nixlog::Monitor,
   sink::{Sink, Stream},
+  steps::StepBoard,
 };
 use xi_live::{Composer, Pending, Pinned, Region, Stall, Terminal, Unopened};
 use xi_tokens::{Capabilities, Environment, Measure};
@@ -329,6 +330,144 @@ impl Monitor for Driver {
     let outcome = if failed { Outcome::Fail } else { Outcome::Ok };
     // `close` consumes the region, so nothing can commit afterwards and
     // erase the frame this just froze.
+    let _ = region.close(&mut last, &mut self.pending, outcome);
+    if !last.is_empty() {
+      self.out.fragment(Stream::Err, &last);
+    }
+  }
+}
+
+/// The composer a pipeline's board draws through.
+///
+/// Holds the board and nothing else. The view it composes is built by
+/// `xi_flake::pipeline_view`, the same function the append-only surface
+/// calls, so there is one board construction rather than a pinned copy
+/// and a printed copy that can drift.
+pub struct Steps {
+  steps: Vec<xi_view::Step>,
+}
+
+impl Steps {
+  /// A board with no steps declared yet.
+  #[must_use]
+  pub const fn new() -> Self {
+    Self { steps: Vec::new() }
+  }
+}
+
+impl Default for Steps {
+  fn default() -> Self {
+    Self::new()
+  }
+}
+
+impl Composer for Steps {
+  fn terminal(&self) -> Terminal {
+    sized(winsize())
+  }
+
+  fn compose(&self, _terminal: Terminal, _stall: Option<Stall>) -> Pinned {
+    // `Surface::Tty` because this composer only exists when a region
+    // opened, and a region only opens where redraw is allowed. The
+    // append-only path never reaches here, so it cannot mislabel itself.
+    let view = xi_flake::pipeline_view::view(
+      self.steps.clone(),
+      xi_flake::pipeline_view::Surface::Tty,
+    );
+    // `bare`, for the same reason `Host::compose` gives: inside a pinned
+    // block the view-name header is a wasted row.
+    Pinned::rendered(&Plain::bare(), &view)
+  }
+}
+
+/// Owns the region a pipeline's board is pinned in, and is what the
+/// consumers see through [`xi_core::steps::StepBoard`].
+///
+/// A sibling of [`Driver`] rather than a reuse of it: `Driver` is driven
+/// by log lines through [`Monitor`], and a pipeline is driven by step
+/// transitions. The two share the region plumbing and nothing else, and
+/// collapsing them would mean one type whose update method means two
+/// different things.
+pub struct StepDriver {
+  region:  Option<Region>,
+  pending: Pending,
+  steps:   Steps,
+  out:     Sink,
+  started: Instant,
+}
+
+impl StepDriver {
+  /// A board for this process, or `None` when no region may open.
+  ///
+  /// `None` is the pipe, the file and the CI log. The caller then renders
+  /// `pipeline.ci` through the sink, which is what `xi ci` and `xi test`
+  /// already do.
+  #[must_use]
+  pub fn open(out: &Sink) -> Option<Self> {
+    Self::with(out, Capabilities::detect(&environment()))
+  }
+
+  /// [`StepDriver::open`], over capabilities somebody else decided.
+  ///
+  /// The same seam [`Driver::with`] documents, and for the same reason:
+  /// without it the `Some` arm is unreachable under `cargo test`, because
+  /// a test run is piped.
+  fn with(out: &Sink, caps: Capabilities) -> Option<Self> {
+    let waiting = Unopened::new(caps)?;
+    let steps = Steps::new();
+    let plan = steps.compose(steps.terminal(), None);
+    Some(Self {
+      region: Some(waiting.open(&plan)),
+      pending: Pending::new(),
+      steps,
+      out: out.clone(),
+      started: Instant::now(),
+    })
+  }
+
+  /// Write one frame's worth, if the floor allows it.
+  ///
+  /// Private, and that is the contract `xi_core::steps::StepBoard`
+  /// describes: a consumer reports a transition and never asks for a
+  /// frame, because the frame interval is the region's to enforce.
+  fn commit_frame(&mut self) {
+    let Some(region) = self.region.as_mut() else {
+      return;
+    };
+    let mut frame = String::new();
+    let painted = region.commit(
+      &mut frame,
+      self.started.elapsed(),
+      &mut self.pending,
+      &self.steps,
+    );
+    if painted.is_ok() && !frame.is_empty() {
+      self.out.fragment(Stream::Err, &frame);
+    }
+  }
+}
+
+impl StepBoard for StepDriver {
+  fn declared(&mut self, names: &[&str]) {
+    self.steps.steps = xi_flake::pipeline_view::declared(names);
+    self.commit_frame();
+  }
+
+  fn settled(&mut self, name: &str, state: xi_view::RowState) {
+    // Ignores a name the board does not carry, deliberately. `settle`
+    // reports the miss to its own caller inside `xi-flake`, where the
+    // step names are declared; the root is not the place to decide what
+    // a mismatch means.
+    let _ = xi_flake::pipeline_view::settle(&mut self.steps.steps, name, state);
+    self.commit_frame();
+  }
+
+  fn finish(&mut self, failed: bool) {
+    let Some(region) = self.region.take() else {
+      return;
+    };
+    let mut last = String::new();
+    let outcome = if failed { Outcome::Fail } else { Outcome::Ok };
     let _ = region.close(&mut last, &mut self.pending, outcome);
     if !last.is_empty() {
       self.out.fragment(Stream::Err, &last);

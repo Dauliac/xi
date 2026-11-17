@@ -104,22 +104,6 @@ impl Surface {
   }
 }
 
-/// The step sequence `xi ci` declares, in the order it runs them.
-///
-/// Named here rather than inferred from results, because the board's
-/// membership has to be known before any of them has run. These are the
-/// `step_*` functions in `ci.rs` plus the two phase-two steps it runs
-/// after them.
-pub const CI_STEPS: &[&str] = &[
-  "lock check",
-  "health check",
-  "eval all systems",
-  "eval tests",
-  "eval lib",
-  "build",
-  "extra",
-];
-
 /// Every declared step, pending.
 ///
 /// The starting state of the board: the whole sequence, visible, none of
@@ -132,33 +116,14 @@ pub fn declared(names: &[&str]) -> Vec<Step> {
     .collect()
 }
 
-/// The steps this invocation declares, which is not always all of them.
-///
-/// [`CI_STEPS`] is the catalogue, not the plan. `xi ci` takes a flag per
-/// validation step (`--no-lock-check`, `--no-eval`, `--no-health-check`,
-/// `--no-test`, `--no-lib-eval`, `--no-build`) and a disabled step is not
-/// run at all rather than run and reported as skipped: `ci.rs` never
-/// spawns it. The `extra` step exists only when `[ci] extra-outputs`
-/// names something.
-///
-/// So a board built from the catalogue would carry rows for work this
-/// invocation never intended to do, which fails the scenario from the
-/// other side. "Every declared step has a row" is a claim about the
-/// declared set, and an undeclared step is not a waiting one.
-#[must_use]
-pub fn declared_excluding(excluded: &[&str]) -> Vec<Step> {
-  CI_STEPS
-    .iter()
-    .filter(|name| !excluded.contains(*name))
-    .map(|name| Step::new(*name, RowState::Pending))
-    .collect()
-}
-
 /// Settle one step by name, leaving every other row untouched.
 ///
-/// Returns `false` when no row carries that name, so a caller that
-/// renames a step in `ci.rs` without renaming it in [`CI_STEPS`] finds
-/// out rather than silently losing the row's state.
+/// Returns `false` when no row carries that name, so a caller whose
+/// declared names drift from the names it settles with finds out rather
+/// than silently losing the row's state. That drift is not theoretical:
+/// the first version of this module declared `"lock check"` while
+/// `ci.rs` settles `"Lock check"`, which would have left every row
+/// `Pending` for a whole run with nothing failing.
 pub fn settle(steps: &mut [Step], name: &str, state: RowState) -> bool {
   for step in steps.iter_mut() {
     if step.name == name {
@@ -169,13 +134,19 @@ pub fn settle(steps: &mut [Step], name: &str, state: RowState) -> bool {
   false
 }
 
-/// Attach the build tree to the build step.
+/// Attach the build tree to a named step.
 ///
-/// The same [`Tree`] `build.tty` draws. Returns `false` when there is no
-/// build row to attach it to.
-pub fn expand_build(steps: &mut [Step], tree: Tree) -> bool {
+/// The same [`Tree`] `build.tty` draws. Returns `false` when no row
+/// carries that name.
+///
+/// Takes the name rather than hardcoding one. The build step's name is
+/// decided at runtime by the resolved backend, so it is
+/// `"Build all (devour-flake)"` or `"Build all (nix-fast-build)"` and
+/// never a fixed word. An earlier version matched on `"build"`, which
+/// matches neither and would have silently attached the tree to nothing.
+pub fn expand(steps: &mut [Step], name: &str, tree: Tree) -> bool {
   for step in steps.iter_mut() {
-    if step.name == "build" {
+    if step.name == name {
       step.expands = Some(tree);
       return true;
     }
@@ -215,6 +186,32 @@ mod tests {
 
   use super::*;
 
+  /// The step names `ci.rs` actually uses.
+  ///
+  /// Deliberately local to the tests. The first version of this module
+  /// published a `CI_STEPS` constant and got every spelling wrong:
+  /// `ci.rs` writes `"Lock check"`, not `"lock check"`, and two of the
+  /// seven names are decided at runtime (`"Eval all systems"` versus
+  /// `"Eval current system"` by the flag, and the build label by the
+  /// resolved backend). `settle` matches on the name, so a published
+  /// catalogue that disagreed with the real spellings made the board a
+  /// silent no-op: every row stayed `Pending` for a whole run and
+  /// nothing failed.
+  ///
+  /// The authoritative list is now built in `ci.rs` from the same
+  /// expressions the `StepResult`s use, so the two cannot disagree. This
+  /// copy exists only to give these tests a realistic seven-row board,
+  /// and it takes the all-systems and devour-flake spellings.
+  const CI_STEPS: &[&str] = &[
+    "Lock check",
+    "Health check",
+    "Eval all systems",
+    "Eval tests",
+    "Eval lib",
+    "Build all (devour-flake)",
+    "Extra outputs",
+  ];
+
   fn board_of(view: &View) -> &StepBoard {
     let xi_view::Body::Report(report) = &view.body else {
       panic!("a pipeline view is a report");
@@ -236,8 +233,8 @@ mod tests {
   fn a_step_that_has_not_started_is_shown_not_omitted() {
     let mut steps = declared(CI_STEPS);
     // Only the first two have run. The rest are still waiting.
-    assert!(settle(&mut steps, "lock check", settled(Outcome::Ok)));
-    assert!(settle(&mut steps, "health check", settled(Outcome::Warn)));
+    assert!(settle(&mut steps, "Lock check", settled(Outcome::Ok)));
+    assert!(settle(&mut steps, "Health check", settled(Outcome::Warn)));
 
     let view = view(steps, Surface::Tty);
     let board = board_of(&view);
@@ -260,11 +257,11 @@ mod tests {
     assert_eq!(
       waiting,
       vec![
-        "eval all systems",
-        "eval tests",
-        "eval lib",
-        "build",
-        "extra"
+        "Eval all systems",
+        "Eval tests",
+        "Eval lib",
+        "Build all (devour-flake)",
+        "Extra outputs"
       ],
       "a waiting step carries Pending rather than being absent"
     );
@@ -324,23 +321,28 @@ mod tests {
   /// work in the same way that omitting a waiting step understates it.
   #[test]
   fn a_step_this_invocation_disabled_has_no_row() {
-    let steps = declared_excluding(&["eval all systems", "extra"]);
+    // What `ci.rs` hands over when `--no-eval` and no extra-outputs are
+    // configured: it filters the list before building the board, so an
+    // undeclared step never becomes a row at all.
+    let plan: Vec<&str> = CI_STEPS
+      .iter()
+      .copied()
+      .filter(|n| *n != "Eval all systems" && *n != "Extra outputs")
+      .collect();
+    let steps = declared(&plan);
     let names: Vec<&str> = steps.iter().map(|s| s.name.as_str()).collect();
 
     assert_eq!(names, vec![
-      "lock check",
-      "health check",
-      "eval tests",
-      "eval lib",
-      "build",
+      "Lock check",
+      "Health check",
+      "Eval tests",
+      "Eval lib",
+      "Build all (devour-flake)",
     ]);
     assert!(
-      !names.contains(&"eval all systems"),
+      !names.contains(&"Eval all systems"),
       "a disabled step is absent, not Pending forever"
     );
-    // AND the catalogue is untouched, so this is a per-invocation plan
-    // rather than a mutation of the declared set.
-    assert_eq!(CI_STEPS.len(), 7);
   }
 
   /// Scenario: The build step is not a second layout.
@@ -352,7 +354,11 @@ mod tests {
   #[test]
   fn the_build_step_is_not_a_second_layout() {
     let mut steps = declared(CI_STEPS);
-    assert!(settle(&mut steps, "build", RowState::Running));
+    assert!(settle(
+      &mut steps,
+      "Build all (devour-flake)",
+      RowState::Running
+    ));
     let tree = Tree {
       root: TreeNode {
         label:    "hello".to_owned(),
@@ -363,7 +369,7 @@ mod tests {
       },
     };
     assert!(
-      expand_build(&mut steps, tree),
+      expand(&mut steps, "Build all (devour-flake)", tree),
       "the declared sequence has a build row to expand"
     );
 
@@ -373,7 +379,7 @@ mod tests {
     let build = board
       .steps
       .iter()
-      .find(|s| s.name == "build")
+      .find(|s| s.name == "Build all (devour-flake)")
       .expect("the build row");
 
     // The field is `Option<Tree>`, so what it holds is the shared

@@ -49,6 +49,7 @@ pub mod prompt;
 pub mod retry;
 pub mod sink;
 pub mod sources;
+pub mod steps;
 pub mod style;
 pub mod suggest;
 pub mod update;
