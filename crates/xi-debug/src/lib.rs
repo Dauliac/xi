@@ -50,6 +50,7 @@
 //! | [`Injections`] | every tool and dev shell the session added, uncapped |
 //! | [`PathMode`] | where the session's `PATH` comes from |
 //! | [`ShellPath`] | the build's entries, then the injected ones, always |
+//! | [`Catalogue`] | what a reference resolves against, or is refused by |
 //! | [`Recap`] | the failing output, bounded, with the whole log one command away |
 //! | [`Fidelity`] | whether there is a build tree, and what to advise when there is not |
 //! | [`Entry`] | the two views, in reading order |
@@ -111,6 +112,23 @@
 //!   after, and the entries are private: there is no `prepend`, no `insert` and
 //!   no index.
 //!
+//! - **A collision resolved quietly.** [`Catalogue::resolve`] returns a
+//!   `Result`, and [`Unresolved`] has no variant carrying a chosen derivation.
+//!   There is no best match, no `resolve_or_first` and no `Option` to unwrap
+//!   into a guess.
+//!
+//! - **A minimum prefix of zero.** [`DebugConfig::min_reference_chars`] is a
+//!   [`NonZeroUsize`](core::num::NonZeroUsize), and the empty prefix matches
+//!   every derivation there is.
+//!
+//!   ```compile_fail
+//!   use xi_debug::DebugConfig;
+//!   let _ = DebugConfig {
+//!     min_reference_chars: 0,
+//!     ..DebugConfig::default()
+//!   };
+//!   ```
+//!
 //! - **An injection list that quietly dropped one.** [`Injections`] holds a
 //!   plain sequence rather than a [`Listing`](xi_view::Listing), and the
 //!   session draws it as a [`KeyVal`](xi_view::KeyVal) rather than an
@@ -122,6 +140,7 @@ pub mod fidelity;
 pub mod inject;
 pub mod phase;
 pub mod recap;
+pub mod resolve;
 pub mod session;
 
 pub use config::DebugConfig;
@@ -138,4 +157,5 @@ pub use fidelity::Fidelity;
 pub use inject::{Injection, Injections, PathMode, ShellPath, UnknownPathMode};
 pub use phase::Phase;
 pub use recap::Recap;
+pub use resolve::{Catalogue, Unresolved};
 pub use session::{Entry, Prompt, Session};

@@ -26,6 +26,7 @@ use crate::{
   inject::{Injections, PathMode, ShellPath},
   phase::Phase,
   recap::Recap,
+  resolve::{Catalogue, Unresolved},
 };
 
 /// A debug session over one failed derivation.
@@ -36,6 +37,7 @@ pub struct Session {
   fidelity:   Fidelity,
   injections: Injections,
   build_path: Vec<PathRef>,
+  catalogue:  Catalogue,
   config:     DebugConfig,
 }
 
@@ -53,12 +55,14 @@ impl Session {
     config: DebugConfig,
   ) -> Self {
     let recap = Recap::of(cause, cursor.derivation(), log, config.recap_lines);
+    let catalogue = Catalogue::of(vec![cursor.derivation().clone()]);
     Self {
       cursor,
       recap,
       fidelity,
       injections: Injections::new(),
       build_path: Vec::new(),
+      catalogue,
       config,
     }
   }
@@ -80,6 +84,36 @@ impl Session {
   pub fn over_build_path(mut self, entries: Vec<PathRef>) -> Self {
     self.build_path = entries;
     self
+  }
+
+  /// Record the derivations a reference may resolve against.
+  ///
+  /// A session that was not told starts with the one derivation it is
+  /// standing on, which is honest: a prefix that matches nothing says
+  /// how many derivations it was matched against, so an operator can
+  /// tell "no such derivation" from "this session has not been handed
+  /// the graph".
+  #[must_use]
+  pub fn over_catalogue(mut self, catalogue: Catalogue) -> Self {
+    self.catalogue = catalogue;
+    self
+  }
+
+  /// What a reference resolves against.
+  #[must_use]
+  pub const fn catalogue(&self) -> &Catalogue {
+    &self.catalogue
+  }
+
+  /// Resolve `reference` to exactly one derivation, or refuse.
+  ///
+  /// # Errors
+  ///
+  /// [`Unresolved`], which never carries a derivation.
+  pub fn resolve(&self, reference: &str) -> Result<PathRef, Unresolved> {
+    self
+      .catalogue
+      .resolve(reference, self.config.min_reference_chars)
   }
 
   /// Everything the session injected, every one of them.
@@ -381,5 +415,31 @@ impl Prompt {
     let (moved, realise) = self.session.cursor.continuing(derivation);
     self.session.cursor = moved;
     realise
+  }
+
+  /// Resolve `reference` to exactly one derivation, or refuse.
+  ///
+  /// # Errors
+  ///
+  /// [`Unresolved`], which never carries a derivation.
+  pub fn resolve(&self, reference: &str) -> Result<PathRef, Unresolved> {
+    self.session.resolve(reference)
+  }
+
+  /// Continue to the derivation `reference` names.
+  ///
+  /// The cursor moves only when the reference resolved. A refusal
+  /// leaves it exactly where it was, which is what stops an ambiguous
+  /// prefix becoming a session standing somewhere nobody chose.
+  ///
+  /// # Errors
+  ///
+  /// [`Unresolved`], which never carries a derivation.
+  pub fn continue_to_reference(
+    &mut self,
+    reference: &str,
+  ) -> Result<Realise, Unresolved> {
+    let derivation = self.session.resolve(reference)?;
+    Ok(self.continue_to(derivation))
   }
 }
