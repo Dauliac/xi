@@ -168,12 +168,39 @@ fn commit(
   (painted, out)
 }
 
-fn closed(region: Region, pending: &mut Pending, outcome: Outcome) -> String {
-  let mut out = String::new();
-  region
-    .close(&mut out, pending, outcome)
+fn closed(
+  region: Region,
+  pending: &mut Pending,
+  composer: &dyn Composer,
+  outcome: Outcome,
+) -> String {
+  let (settled, shut) = ending(region, pending, composer, outcome);
+  format!("{settled}{shut}")
+}
+
+/// The two halves of ending a region, kept apart.
+///
+/// `settle` draws the frame the repaint floor deferred and `close` turns
+/// the rows into history, and since bead xi-uv6i those are different
+/// bytes with different rules: the catch-up is an ordinary frame, and
+/// `close` on failure is still exactly one line terminator and no escape
+/// byte at all. A helper that concatenated them would let a change to
+/// either one pass by looking like a change to the other.
+fn ending(
+  region: Region,
+  pending: &mut Pending,
+  composer: &dyn Composer,
+  outcome: Outcome,
+) -> (String, String) {
+  let mut settled = String::new();
+  let closing = region
+    .settle(&mut settled, Duration::ZERO, pending, composer, outcome)
     .expect("a String accepts writes");
-  out
+  let mut shut = String::new();
+  closing
+    .close(&mut shut, pending)
+    .expect("a String accepts writes");
+  (settled, shut)
 }
 
 /// The rows of one written frame, top to bottom, with the prelude and
@@ -364,10 +391,16 @@ fn the_crash_frame_is_evidence() {
   assert_eq!(region.height(), 2);
 
   // WHEN the region closes.
-  let out = closed(region, &mut pending, Outcome::Fail);
+  let (_, out) = ending(region, &mut pending, &composer, Outcome::Fail);
 
   // THEN its last frame is left in scrollback: one terminator takes the
   // cursor off the block's last row and the rows become history.
+  //
+  // Measured on `close` alone, which is where the property lives. Bead
+  // xi-uv6i put a catch-up frame in `settle` ahead of this, so a test
+  // measuring both halves together would read that frame's erase and
+  // conclude this one had started erasing. The property is unchanged and
+  // so is the assertion; only what it is pointed at moved.
   assert_eq!(
     out, "\n",
     "the crash frame was not left exactly as it was drawn"
@@ -397,7 +430,7 @@ fn a_finished_run_takes_its_block_away() {
   assert_eq!(painted, Repaint::Written);
   assert_eq!(region.height(), 3);
 
-  let out = closed(region, &mut pending, Outcome::Ok);
+  let out = closed(region, &mut pending, &composer, Outcome::Ok);
 
   // Erased by the same protocol a frame uses, and inside the same
   // bracket: a half-erased block with the cursor hidden is what an
@@ -425,13 +458,24 @@ fn only_a_failure_freezes() {
       commit(&mut region, nth_frame(0), &mut pending, &composer);
     assert_eq!(painted, Repaint::Written);
 
-    let out = closed(region, &mut pending, outcome);
+    let (settled, out) = ending(region, &mut pending, &composer, outcome);
     if outcome.is_failure() {
       assert_eq!(out, "\n", "{outcome:?} did not freeze its frame");
+      // And the catch-up ran, because a frame frozen as evidence has to
+      // be the state at the moment of failure. See `Region::settle`.
+      assert!(
+        settled.contains(ERASE_LINE),
+        "{outcome:?} froze a frame without refreshing it: {settled:?}"
+      );
     } else {
       assert!(
         out.contains(ERASE_LINE),
         "{outcome:?} left its block on the screen: {out:?}"
+      );
+      // And nothing was composed in order to be erased a moment later.
+      assert!(
+        settled.is_empty(),
+        "{outcome:?} drew a frame nobody would read: {settled:?}"
       );
     }
   }
@@ -440,11 +484,17 @@ fn only_a_failure_freezes() {
 #[test]
 fn closing_drains_the_queue_on_either_outcome() {
   // A line the producer wrote after the last frame is still the
-  // producer's output and still has to reach the stream. On the failure
-  // path it lands below the frozen frame rather than above it, which is
-  // the ordering `Region::close` cannot fix: writing it in order would
-  // mean erasing the frame to make room, and that is the one thing the
-  // requirement forbids.
+  // producer's output and still has to reach the stream.
+  //
+  // It used to land *below* the frozen frame on the failure path, out of
+  // order, and `Region::close` recorded that as "the ordering this
+  // cannot fix": writing it in order would have meant erasing the frame
+  // to make room. Bead xi-uv6i's catch-up frame is that erase-and-redraw,
+  // drawn for a different reason, and it carries the queue past on its
+  // way - so the straggler now scrolls above the refreshed block, which
+  // is the order the producer wrote it in. Asserted here rather than
+  // left as a happy accident, because it is the kind of improvement a
+  // later change reverts without noticing.
   for outcome in [Outcome::Fail, Outcome::Ok] {
     let composer = Changing::over(&["block"]);
     let mut region = opened_on(&block("block"));
@@ -454,15 +504,28 @@ fn closing_drains_the_queue_on_either_outcome() {
     assert_eq!(painted, Repaint::Written);
 
     pending.feed("a straggler\nand a tail");
-    let out = closed(region, &mut pending, outcome);
+    let (settled, out) = ending(region, &mut pending, &composer, outcome);
 
-    assert!(out.ends_with("a straggler\n"), "{outcome:?}: {out:?}");
     if outcome.is_failure() {
+      // Above the block, in the order it was written, and the frame that
+      // freezes is the one drawn after it.
       assert!(
-        out.starts_with('\n'),
-        "{outcome:?} wrote the straggler into the frame's last row: {out:?}"
+        settled.contains("a straggler\n"),
+        "{outcome:?} lost the straggler: {settled:?}"
       );
+      assert!(
+        settled.find("a straggler").unwrap() < settled.find("block").unwrap(),
+        "{outcome:?} wrote the straggler below the frame: {settled:?}"
+      );
+      assert_eq!(out, "\n", "{outcome:?}: {out:?}");
+    } else {
+      // Success draws no catch-up, so the straggler still arrives after
+      // the erase, which is the only place left for it.
+      assert!(settled.is_empty(), "{outcome:?}: {settled:?}");
+      assert!(out.ends_with("a straggler\n"), "{outcome:?}: {out:?}");
     }
+    // Either way the half-written tail stayed behind: a frame containing
+    // half a line corrupts both.
     assert_eq!(pending.partial(), "and a tail", "{outcome:?}");
     assert!(pending.queued().is_empty(), "{outcome:?}");
   }
@@ -493,7 +556,7 @@ fn a_retired_region_has_no_frame_to_freeze() {
   // screen, so retiring does not rewrite it.
   assert_eq!(region.reserved(), 1);
 
-  let out = closed(region, &mut pending, Outcome::Fail);
+  let out = closed(region, &mut pending, &composer, Outcome::Fail);
   assert!(out.is_empty(), "a retired region froze something: {out:?}");
 }
 
@@ -509,7 +572,11 @@ fn closing_before_the_first_frame_writes_nothing() {
 
   let mut pending = Pending::new();
   pending.feed("error: attribute missing\n");
-  let out = closed(region, &mut pending, Outcome::Fail);
+  // The composer is never asked: `close` draws the deferred frame only
+  // when there is a block on screen to defer, and here there never was
+  // one. Asserted by the empty-output expectation below.
+  let composer = Changing::over(&["never asked"]);
+  let out = closed(region, &mut pending, &composer, Outcome::Fail);
 
   assert_eq!(out, "error: attribute missing\n");
   assert!(!out.contains(ESC), "{out:?}");

@@ -71,7 +71,7 @@
 //!   there; and because `open` takes the block the plan draws, the height the
 //!   region holds for the run is read off that drawing rather than asserted
 //!   beside it. [`opening`] carries the argument.
-//! * **A frame committed after the run ended.** [`Region::close`] consumes the
+//! * **A frame committed after the run ended.** [`Region::settle`] consumes the
 //!   region. A commit afterwards would erase rows the region has already given
 //!   back to the terminal - on the failure path, the frozen crash frame itself
 //!   - so that call is a borrow error rather than a sentence in a doc comment.
@@ -95,7 +95,7 @@
 //! * **A stall that reaches the exit code.** [`Stall::severity`] takes no
 //!   arguments, so no condition selects a failure; [`Stall`] is not an
 //!   [`Error`](core::error::Error), so no `?` promotes one; and
-//!   [`Region::close`] has no parameter by which a stall could arrive at the
+//!   [`Closing::close`] has no parameter by which a stall could arrive at the
 //!   place the outcome is decided. Three refusals rather than one assertion,
 //!   because "a warning that exits non-zero" is the failure an operator cannot
 //!   work around.
@@ -417,8 +417,12 @@
 //!   .open(&Root.compose(Root.terminal(), None));
 //! let mut out = String::new();
 //! let mut pending = Pending::new();
-//! region.close(&mut out, &mut pending, Outcome::Fail).unwrap();
-//! // The region was consumed by `close`. This one is a borrow error.
+//! region
+//!   .settle(&mut out, Duration::ZERO, &mut pending, &Root, Outcome::Fail)
+//!   .unwrap()
+//!   .close(&mut out, &mut pending)
+//!   .unwrap();
+//! // The region was consumed by `settle`. This one is a borrow error.
 //! let _ = region.commit(&mut out, Duration::ZERO, &mut pending, &Root);
 //! ```
 //!
@@ -456,7 +460,11 @@
 //! let _ = region
 //!   .commit(&mut out, Duration::ZERO, &mut pending, &Root)
 //!   .unwrap();
-//! region.close(&mut out, &mut pending, Outcome::Fail).unwrap();
+//! region
+//!   .settle(&mut out, Duration::ZERO, &mut pending, &Root, Outcome::Fail)
+//!   .unwrap()
+//!   .close(&mut out, &mut pending)
+//!   .unwrap();
 //! ```
 //!
 //! # A stall is a warning that cannot become a verdict
@@ -569,7 +577,7 @@ pub mod terminal;
 pub use opening::Unopened;
 pub use pending::{LogLine, Pending};
 pub use pinned::Pinned;
-pub use region::{Region, Repaint};
+pub use region::{Closing, Region, Repaint};
 pub use retirement::Retirement;
 pub use stall::Stall;
 pub use terminal::{Composer, Terminal};
