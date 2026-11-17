@@ -713,7 +713,26 @@ impl XiCommand {
         )
       },
       Self::Lib(args) => args.run(sink),
-      Self::Test(args) => args.run(sink),
+      // The third verb wired to the live region, with one condition the
+      // other two do not have. `xi test --watch` runs an endless loop
+      // that clears the screen on every file change, so a region would
+      // lose rows it still believes it owns and would never reach a
+      // `finish`. The region is therefore not opened in watch mode, and
+      // `xi test` falls back to the append-only board, which survives a
+      // clear because it is scrollback.
+      Self::Test(args) => {
+        let mut board = if args.watch {
+          None
+        } else {
+          crate::live::StepDriver::open(sink)
+        };
+        args.run_live(
+          sink,
+          board
+            .as_mut()
+            .map(|b| b as &mut dyn xi_core::steps::StepBoard),
+        )
+      },
       Self::Doctor(args) => args.run(sink),
       Self::Deploy(args) => crate::deploy::run(&args, &elevation, sink),
       Self::Agent(args) => xi_agent::run(args),
