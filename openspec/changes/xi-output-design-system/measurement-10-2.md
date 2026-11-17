@@ -153,6 +153,16 @@ contributes none of the 180.
 later re-measurement with `Line` will produce different figures for that
 reason and not because anything regressed.
 
+> **That last sentence was wrong, and `measurement-dqc4.md` records why.**
+> The re-measurement after xi-dqc4 gives 777 lines and 1.30x, identical to
+> the line, and one of four met. The corpus harness pins
+> `TERM=xterm-256color`, which is not in `xi-tokens`' synchronised-terminal
+> list, so `Unopened::new` opens no region in any of the 39 captures and
+> opened none before the bead either. The block is absent from this corpus
+> in **both** renderings, so no renderer selection can move a figure here.
+> Stated here rather than only in the newer file, because a prediction left
+> standing beside a number reads as corroborating it.
+
 ## What would move each number
 
 - SC-ODS-001: route the failure through the failure renderer. The

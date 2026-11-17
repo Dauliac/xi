@@ -134,6 +134,16 @@ const fn in_table(table: &[(u32, u32)], cp: u32) -> bool {
 /// How many display columns `text` occupies.
 ///
 /// > "Width is counted in display columns, never bytes or codepoints."
+///
+/// For *content*, on its way into a layout, which is why
+/// [`AlignedSurface`] refuses an escape byte rather than measuring one.
+/// A row a renderer has already styled is a different measure and is
+/// deliberately not this crate's: every byte of an SGR sequence but the
+/// `ESC` is printable ASCII, so this function counts a coloured glyph as
+/// fourteen cells. Recognising the sequence means knowing how `xi-ui`
+/// spells a colour, which is the renderer knowledge
+/// `no_source_line_carries_an_escape_sequence` keeps out of here. It
+/// lives in `xi_live::csi`, beside the escape vocabulary it is about.
 #[must_use]
 pub fn columns(text: &str, policy: AmbiguousPolicy) -> usize {
   text.chars().map(|ch| classify(ch).columns(policy)).sum()

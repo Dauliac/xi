@@ -49,9 +49,14 @@
 //! one anyway. An invariant with a convenience beside it that opts out
 //! of the invariant is a comment.
 
-use xi_tokens::{AmbiguousPolicy, Measure, columns};
+use xi_tokens::{AmbiguousPolicy, Measure};
 
-use crate::{pinned::Pinned, retirement::Retirement, stall::Stall};
+use crate::{
+  csi::styled_columns,
+  pinned::Pinned,
+  retirement::Retirement,
+  stall::Stall,
+};
 
 /// The terminal, as measured at one instant.
 ///
@@ -158,7 +163,15 @@ impl Terminal {
     }
     let available = self.columns.get();
     for row in block.rows() {
-      let needed = columns(row, self.ambiguity);
+      // `styled_columns`, not `columns`. These rows come from a
+      // renderer and carry the SGR the renderer chose, and every byte of
+      // an SGR sequence but the `ESC` is printable ASCII, so `columns`
+      // counts a coloured glyph as fourteen cells rather than one. That
+      // was unobservable while the only block was drawn by `Plain`,
+      // which writes no escape; bead xi-dqc4 made the root select `Line`
+      // and a block displaying in ten columns was then refused at twenty
+      // with `TooNarrow { needed: 23, available: 20 }`.
+      let needed = styled_columns(row, self.ambiguity);
       if needed > usize::from(available) {
         return Err(Retirement::TooNarrow { needed, available });
       }

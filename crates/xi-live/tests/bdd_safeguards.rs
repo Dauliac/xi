@@ -887,3 +887,43 @@ fn an_unsettled_frame_is_not_a_retirement() {
   assert!(!region.is_retired());
   assert_eq!(region.retirement(), None);
 }
+
+#[test]
+fn a_coloured_block_is_judged_by_what_it_draws_not_by_what_it_carries() {
+  // SCENARIO: the block fits the pane, and every escape byte in it is
+  // counted as if it printed.
+  //
+  // Bead xi-dqc4. The fit check measured raw rows, and an SGR sequence is
+  // one zero-width `ESC` followed by printable ASCII, so a coloured glyph
+  // measured fourteen cells. It went unnoticed because the root selected
+  // `Plain`, which writes no escape, so no row the check ever saw could
+  // contain one. The root now selects `Line`, and `Line` opens the block
+  // with a dim band rule.
+
+  // GIVEN a block whose widest row draws in 10 columns and carries the
+  // exact sequence `xi-ui::sgr` writes for a 256-colour ink
+  let coloured = block("\u{1b}[38;5;240m\u{2500}\u{1b}[0m building\n");
+  let pane = Terminal::of(Measure::columns(20), 24);
+
+  // WHEN the terminal is asked whether it admits it
+  // THEN it does, because 10 is fewer than 20
+  assert_eq!(pane.admits(&coloured, 3), Ok(()));
+
+  // AND the negative control: the same row without its colour was always
+  // admitted, so the assertion above is about the escapes and not about
+  // the width.
+  assert_eq!(pane.admits(&block("\u{2500} building\n"), 3), Ok(()));
+
+  // AND a block that genuinely does not fit is still refused, so the fix
+  // did not turn the check off. 25 drawn columns against 20.
+  assert!(matches!(
+    pane.admits(
+      &block("\u{1b}[38;5;240m-------------------------\u{1b}[0m\n"),
+      3
+    ),
+    Err(Retirement::TooNarrow {
+      needed:    25,
+      available: 20,
+    })
+  ));
+}
