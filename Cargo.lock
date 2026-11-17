@@ -3672,6 +3672,7 @@ dependencies = [
  "xi-repl",
  "xi-search",
  "xi-tokens",
+ "xi-ui",
  "xi-view",
  "xi-vm",
 ]

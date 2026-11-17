@@ -45,17 +45,8 @@ use xi_core::{
 };
 use xi_live::{Composer, Pending, Pinned, Region, Stall, Terminal, Unopened};
 use xi_tokens::{Capabilities, Environment, Measure};
-use xi_view::{
-  Band,
-  Block,
-  Board,
-  KeyVal,
-  Outcome,
-  Plain,
-  Value,
-  View,
-  ViewName,
-};
+use xi_ui::{Line, Surface};
+use xi_view::{Band, Block, Board, KeyVal, Outcome, Value, View, ViewName};
 
 /// Read this process and answer the five questions the cascade asks.
 ///
@@ -132,24 +123,42 @@ fn sized(raw: Option<(u16, u16)>) -> Terminal {
 /// re-check". There is no field here to cache one in, so the re-check
 /// cannot be defeated by a later edit either.
 pub struct Host {
+  /// The cascade's answer, resolved once from the process.
+  ///
+  /// Held whole rather than reduced to a flag. [`Surface`] takes a
+  /// `Capabilities`, so the tier, the colour decision and the redraw
+  /// decision travel together and this crate never has to pick one
+  /// number to stand for all three. That is task 4.3's requirement made
+  /// structural: "Redraw and colour are separate outputs of it, not one
+  /// tier number gating both." A `bool` here, or a `Tier` here, would be
+  /// the collapse the requirement forbids.
+  capabilities: Capabilities,
   /// What the build has said so far, as a drawable summary.
   ///
   /// A `String` and not a model, because this type's job is to hold the
   /// *latest* thing worth showing rather than to own the parse. The
   /// caller replaces it; this never accumulates.
-  headline: String,
+  headline:     String,
   /// How many lines of producer output have gone past, which is the one
   /// number an operator uses to tell a stuck build from a quiet one.
-  seen:     u64,
+  seen:         u64,
 }
 
 impl Host {
-  /// A composer with nothing to say yet.
+  /// A composer with nothing to say yet, drawing for `capabilities`.
+  ///
+  /// There is deliberately no `Default`, and there was one until this
+  /// bead. A defaulted host would have to default its capabilities, and
+  /// the only defensible default is [`Capabilities::plain`], which is
+  /// precisely the monochrome block on a capable terminal that bead
+  /// xi-dqc4 exists to remove. Taking the cascade's answer by argument
+  /// means a caller cannot arrive back in that state by accident.
   #[must_use]
-  pub fn new() -> Self {
+  pub fn new(capabilities: Capabilities) -> Self {
     Self {
+      capabilities,
       headline: "starting".to_owned(),
-      seen:     0,
+      seen: 0,
     }
   }
 
@@ -191,12 +200,6 @@ impl Host {
   }
 }
 
-impl Default for Host {
-  fn default() -> Self {
-    Self::new()
-  }
-}
-
 impl Composer for Host {
   fn terminal(&self) -> Terminal {
     // Read the host each time. The cost is one `ioctl` per frame against
@@ -205,12 +208,45 @@ impl Composer for Host {
     sized(winsize())
   }
 
-  fn compose(&self, _terminal: Terminal, stall: Option<Stall>) -> Pinned {
-    // `bare`, not `new`: `Plain::new` prefixes each view with its own
-    // name, which is what makes a snapshot self-identifying in a golden
-    // test. Inside a pinned block that header is a wasted row and reads
-    // as debug output, and the block is already labelled by its band.
-    Pinned::rendered(&Plain::bare(), &self.view(stall.as_ref()))
+  fn compose(&self, terminal: Terminal, stall: Option<Stall>) -> Pinned {
+    // `Line`, not `Plain`. Bead xi-dqc4: the block rendered through
+    // `Plain::bare()` on every tier, so it was monochrome even on a
+    // terminal that had just been measured as able to do more, and it
+    // rendered identically at Tier 0 and Tier 3, which SC-ODS-006
+    // forbids. `Plain` stays what it was built to be: the conformance
+    // renderer, zero dependencies, byte-identical for fixed input, which
+    // is what the golden tests want and what `Envelope` wants.
+    //
+    // The surface is built HERE, per frame, from the terminal this
+    // method was handed, and is not a field, for the same reason the
+    // size is not a field: `Composer::terminal` is called twice per
+    // attempt so a resize lands between them, and a surface cached at
+    // the width of the first call would outlive the width it was built
+    // for.
+    //
+    // The measure and the policy are passed because they are what a
+    // surface is for - `Surface::fitted` clamps to the measure and
+    // `prose::wrap` wraps to it - and they make no difference to *this*
+    // view, whose rows are a label and two short values. That was
+    // measured rather than assumed: composing this block at 120, 60, 40
+    // and 24 columns, and under both ambiguity policies, gives
+    // byte-identical rows. A narrow pane is handled one layer out, by
+    // `Terminal::admits` retiring the region, which is the documented
+    // behaviour and not a wrap. So no test here asserts a width effect;
+    // there is none to assert yet, and a test that pretended otherwise
+    // would pass for the wrong reason.
+    //
+    // Note what is NOT being decided here. The tier floor, "a component
+    // MAY get plainer as the tier drops and MUST NOT become ambiguous",
+    // is `Line`'s to honour and it does: it writes `outcome.word()`
+    // beside the role, so stripping the ink costs the colour and not the
+    // severity. Selecting between renderers by tier would have moved
+    // that rule up here, where it would be enforced by a branch instead
+    // of by a type.
+    let surface = Surface::new(self.capabilities)
+      .measuring(terminal.columns())
+      .under(terminal.ambiguity());
+    Pinned::rendered(&Line::on(surface), &self.view(stall.as_ref()))
   }
 }
 
@@ -257,7 +293,7 @@ impl Driver {
   /// there is none: [`Driver::open`] is the only caller outside tests.
   fn with(out: &Sink, caps: Capabilities) -> Option<Self> {
     let waiting = Unopened::new(caps)?;
-    let host = Host::new();
+    let host = Host::new(caps);
     // The region opens on the block the plan draws and holds that height
     // for the run, which is why `open` takes the drawing rather than a
     // number.
@@ -339,6 +375,9 @@ impl Monitor for Driver {
 #[cfg(test)]
 mod tests {
   #![allow(clippy::expect_used, reason = "Fine in tests")]
+  use xi_tokens::{AppendOnly, Redraw};
+  use xi_view::Plain;
+
   use super::*;
 
   /// Build an environment from a fixed table, the way `read` would from
@@ -452,8 +491,29 @@ mod tests {
 
     // The producer's line scrolled past, and the block was drawn.
     assert!(painted.contains("building derivation hello"), "{painted:?}");
-    assert!(painted.contains("band: building"), "{painted:?}");
     assert!(painted.contains("1 seen"), "{painted:?}");
+
+    // Through the design system, end to end. This read `band: building`
+    // until bead xi-dqc4, which is `Plain` naming its own structure; the
+    // band is now a rule. Asserted here and not only over `compose`
+    // because this is the one test that goes through the real `Driver`
+    // and the real commit protocol, so it is the only place the claim
+    // "what an operator sees came from `Line`" is actually tested.
+    // The whole styled rule in one assertion, ink included. `on_a_terminal`
+    // is a capable tty with no `NO_COLOR`, so the cascade permits colour
+    // and the frame carries it; the old block could not have, because
+    // `Plain` writes no escape and every escape in a frame used to belong
+    // to the commit protocol.
+    //
+    // Spelled with the reset in the middle because that is where it is.
+    // Asserting `"\u{2500} building"` fails on this frame, which is the
+    // ink separating the glyph from the label and not a defect, and it is
+    // worth having found here rather than against a real terminal.
+    assert!(
+      painted.contains("\u{1b}[38;5;240m\u{2500}\u{1b}[0m building"),
+      "the block did not reach the operator through `Line`: {painted:?}"
+    );
+    assert!(!painted.contains("band:"), "{painted:?}");
   }
 
   #[test]
@@ -550,11 +610,133 @@ mod tests {
 
   #[test]
   fn the_block_names_what_the_build_is_doing() {
-    let mut host = Host::new();
+    // `Plain` here on purpose, and it is not a leftover. This test is
+    // about what the *view* says, so it renders the view directly and
+    // wants the byte-stable renderer to say it. What `compose` selects
+    // is a different question, asserted by the tests below it.
+    let mut host = Host::new(Capabilities::plain());
     host.observed("building derivation hello");
     let drawn =
       xi_view::Renderer::render_to_string(&Plain::bare(), &host.view(None));
     assert!(drawn.contains("building derivation hello"), "{drawn}");
     assert!(drawn.contains("1 seen"), "{drawn}");
+  }
+  // The block, as one string, for `capabilities`.
+  fn drawn_for(capabilities: Capabilities) -> String {
+    let mut host = Host::new(capabilities);
+    host.observed("building derivation hello");
+    host
+      .compose(Terminal::of(Measure::columns(100), 24), None)
+      .rows()
+      .join("\n")
+  }
+
+  // The four corners of the cascade that differ in what they permit.
+  fn corners() -> [(&'static str, Capabilities); 4] {
+    let mut no_colour = Environment::tty("xterm-kitty");
+    no_colour.no_color = true;
+    [
+      ("Tier 0", Capabilities::plain()),
+      ("piped", Capabilities::detect(&Environment::piped())),
+      (
+        "tty",
+        Capabilities::detect(&Environment::tty("xterm-kitty")),
+      ),
+      ("tty, NO_COLOR", Capabilities::detect(&no_colour)),
+    ]
+  }
+
+  #[test]
+  fn the_block_draws_through_the_design_system_not_the_conformance_renderer() {
+    // Bead xi-dqc4, and the assertion the bead exists for. `Plain` names
+    // its own structures, which is what makes a snapshot
+    // self-identifying in a golden test, and which made the live block
+    // say the word "band:" to an operator watching a build. `Line` draws
+    // the band as a rule.
+    let drawn = drawn_for(Capabilities::plain());
+    assert!(drawn.contains("\u{2500} building"), "{drawn:?}");
+    assert!(
+      !drawn.contains("band:"),
+      "still the conformance renderer: {drawn:?}"
+    );
+
+    // The positive control. Without it the assertion above passes for
+    // any renderer that happens not to write that word, including one
+    // that writes nothing at all, and the test would not notice a
+    // revert.
+    let mut host = Host::new(Capabilities::plain());
+    host.observed("building derivation hello");
+    let conformance = Pinned::rendered(&Plain::bare(), &host.view(None))
+      .rows()
+      .join("\n");
+    assert!(
+      conformance.contains("band:"),
+      "the control must show what was replaced: {conformance:?}"
+    );
+
+    // Tier 0 on purpose, because that is the half a selection by tier
+    // would get wrong. `Line` is the renderer at every tier; the surface
+    // handed to it is what decides how much it may do.
+  }
+
+  #[test]
+  fn the_tier_floor_holds_at_every_corner_of_the_cascade() {
+    // The rule is "a component MAY get plainer as the tier drops and
+    // MUST NOT become ambiguous", which is a claim about information, so
+    // it is asserted over information: the band's label, both keys and
+    // both values survive at every corner. What changes between them is
+    // only whether the rule glyph is dim.
+    for (name, capabilities) in corners() {
+      let drawn = drawn_for(capabilities);
+      for carried in [
+        "building",
+        "doing",
+        "building derivation hello",
+        "lines",
+        "1 seen",
+      ] {
+        assert!(
+          drawn.contains(carried),
+          "{name} lost {carried:?}: {drawn:?}"
+        );
+      }
+    }
+  }
+
+  #[test]
+  fn colour_and_redraw_are_separate_axes_in_what_is_drawn() {
+    // Task 4.3: "Redraw and colour are separate outputs of it, not one
+    // tier number gating both." These two corners are the ones that
+    // disagree, and each catches a different collapsed selection.
+    let mut dark = Environment::tty("xterm-kitty");
+    dark.no_color = true;
+    let dark = Capabilities::detect(&dark);
+    let piped = Capabilities::detect(&Environment::piped());
+
+    // A capable terminal whose operator asked for no colour: redraw
+    // allowed, colour not. A selection keyed on the tier would emit SGR
+    // here, because the tier is the highest there is.
+    assert_eq!(dark.redraw(), Redraw::Allowed);
+    assert!(!dark.colour().is_allowed());
+    assert!(
+      !drawn_for(dark).contains('\u{1b}'),
+      "colour reached a block the operator asked to be plain"
+    );
+
+    // A pipe: colour allowed, redraw not. A selection keyed on redraw
+    // would drop this one to plain, and a CI log is read in colour.
+    assert_eq!(piped.redraw(), Redraw::AppendOnly(AppendOnly::NotATerminal));
+    assert!(piped.colour().is_allowed());
+    assert!(
+      drawn_for(piped).contains('\u{1b}'),
+      "colour was withheld from a pipe that accepts it"
+    );
+
+    // And both say the same thing, which is the floor once more: the
+    // axes change how the block looks, never what it says.
+    for carried in ["building", "doing", "1 seen"] {
+      assert!(drawn_for(dark).contains(carried));
+      assert!(drawn_for(piped).contains(carried));
+    }
   }
 }
