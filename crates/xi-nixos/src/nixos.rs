@@ -696,7 +696,6 @@ impl OsRebuildArgs {
         .extra_args(&self.extra_args)
         .passthrough(&self.common.passthrough)
         .message(message)
-        .nom(!self.common.no_nom)
         .run()
         .wrap_err("Failed to build configuration");
 

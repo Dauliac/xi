@@ -128,7 +128,6 @@ impl SystemRebuildArgs {
       .extra_args(&self.extra_args)
       .passthrough(&self.common.passthrough)
       .message("Building system-manager configuration")
-      .nom(!self.common.no_nom)
       .elevate(Some(elevation.clone()))
       .run()
       .wrap_err("Failed to build system-manager configuration")?;

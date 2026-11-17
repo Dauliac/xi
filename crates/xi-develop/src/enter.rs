@@ -33,14 +33,18 @@ pub fn enter(args: &DevelopArgs, sink: &Sink) -> Result<()> {
 
   ensure_flake_locked(flake_ref, sink)?;
 
-  // Build with nom (shows build tree)
-  if !args.no_nom {
+  // The build still happens; what went in task 10.1 is the pipe into
+  // nom. `no_nom` no longer gates it, because a flag that suppressed
+  // the pipe now has no pipe to suppress, and gating the *build* on it
+  // would be a different behaviour wearing the same flag.
+  {
+    let _ = args.no_nom;
     ui::loading(sink, format!("building devshell \"{installable}\""));
     let build_cmd = NixCommand::new(CommandKind::Build)
       .print_build_logs(false)
       .arg(&installable);
 
-    let result = run_with_nom(build_cmd.to_exec());
+    let result = run_streaming(build_cmd.to_exec());
     if result.is_err() {
       xi_core::suggest::print_suggestions_on_failure(
         flake_ref,
@@ -295,31 +299,21 @@ fn ensure_flake_locked(flake_ref: &str, sink: &Sink) -> Result<()> {
   Ok(())
 }
 
-/// Run a build command piped through nix-output-monitor.
-fn run_with_nom(base_command: Exec) -> Result<()> {
-  let pipeline = {
-    base_command
-      .args(["--log-format", "internal-json", "--verbose"])
-      .stderr(Redirection::Merge)
-      .stdout(Redirection::Pipe)
-      | Exec::cmd("nom").args(["--json"])
+/// Run a build command, streaming nix's own output.
+///
+/// Was `run_with_nom`, which piped into nix-output-monitor. Task 10.1
+/// removed that: nom owns the stream exclusively, so xi rendering
+/// beside it printed the build twice.
+fn run_streaming(base_command: Exec) -> Result<()> {
+  let cmd = base_command
+    .stderr(Redirection::Merge)
+    .stdout(Redirection::None);
+
+  debug!(?cmd);
+
+  let exit_status = cmd.join()?;
+  if !exit_status.success() {
+    bail!(xi_core::command::ExitError::new(exit_status));
   }
-  .stdout(Redirection::None);
-
-  debug!(?pipeline);
-
-  let job = pipeline.start()?;
-
-  for proc in &job.processes {
-    proc.wait()?;
-  }
-
-  if let Some(nix_proc) = job.processes.first() {
-    let exit_status = nix_proc.wait()?;
-    if !exit_status.success() {
-      bail!(xi_core::command::ExitError::new(exit_status));
-    }
-  }
-
   Ok(())
 }

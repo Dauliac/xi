@@ -1165,7 +1165,6 @@ pub struct Build {
   message:     Option<String>,
   installable: Installable,
   extra_args:  Vec<OsString>,
-  nom:         bool,
   elevate:     Option<ElevationStrategy>,
 }
 
@@ -1176,7 +1175,6 @@ impl Build {
       message: None,
       installable,
       extra_args: vec![],
-      nom: false,
       elevate: None,
     }
   }
@@ -1213,12 +1211,6 @@ impl Build {
   #[must_use]
   pub fn extra_arg<S: AsRef<OsStr>>(mut self, arg: S) -> Self {
     self.extra_args.push(arg.as_ref().to_os_string());
-    self
-  }
-
-  #[must_use]
-  pub const fn nom(mut self, yes: bool) -> Self {
-    self.nom = yes;
     self
   }
 
@@ -1261,48 +1253,19 @@ impl Build {
       .args(&self.extra_args)
       .to_exec();
 
-    if self.nom {
-      let pipeline = {
-        base_command
-          .args(["--log-format", "internal-json", "--verbose"])
-          .stderr(Redirection::Merge)
-          .stdout(Redirection::Pipe)
-          | Exec::cmd("nom").args(["--json"])
-      }
+    // No nom. Task 10.1, decision-nom.md: nom owns the stream
+    // exclusively and cannot be asked to render less, so coexisting
+    // with xi's own live view means printing the build twice. The
+    // retention is that nom stays on PATH as an operator-invoked
+    // tool; what goes is xi piping into it.
+    let cmd = base_command
+      .stderr(Redirection::Merge)
       .stdout(Redirection::None);
-      debug!(?pipeline);
 
-      // Use `popen()` to get access to individual processes so we can check
-      // Nix's exit status, not nom's. The pipeline's `join()` only returns
-      // the exit status of the last command (nom), which always succeeds
-      // even when Nix fails.
-      let job = pipeline.start()?;
-
-      // Wait for all processes to finish
-      for proc in &job.processes {
-        proc.wait()?;
-      }
-
-      // Check the exit status of the FIRST process (nix build)
-      // This is the one that matters. If Nix fails, we should fail as well
-      if let Some(nix_proc) = job.processes.first() {
-        let exit_status = nix_proc.wait()?;
-        if !exit_status.success() {
-          bail!(ExitError(exit_status));
-        }
-      }
-    } else {
-      let cmd = base_command
-        .stderr(Redirection::Merge)
-        .stdout(Redirection::None);
-
-      debug!(?cmd);
-      let exit = cmd.join();
-
-      let exit_status = exit?;
-      if !exit_status.success() {
-        bail!(ExitError(exit_status));
-      }
+    debug!(?cmd);
+    let exit_status = cmd.join()?;
+    if !exit_status.success() {
+      bail!(ExitError(exit_status));
     }
 
     Ok(())
@@ -1870,7 +1833,6 @@ mod tests {
     assert!(build.message.is_none());
     assert_eq!(build.installable.to_args(), installable.to_args());
     assert!(build.extra_args.is_empty());
-    assert!(!build.nom);
     assert!(build.elevate.is_none());
   }
 
@@ -1897,8 +1859,7 @@ mod tests {
     let build = Build::new(installable)
       .message("Building package")
       .extra_arg("--verbose")
-      .extra_args(["--option", "setting", "value"])
-      .nom(true);
+      .extra_args(["--option", "setting", "value"]);
 
     assert_eq!(build.message, Some("Building package".to_string()));
     assert_eq!(build.extra_args, vec![
@@ -1907,7 +1868,6 @@ mod tests {
       OsString::from("setting"),
       OsString::from("value")
     ]);
-    assert!(build.nom);
   }
 
   #[test]

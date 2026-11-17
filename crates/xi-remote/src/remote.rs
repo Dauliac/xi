@@ -1607,17 +1607,15 @@ fn build_on_remote(
   // Build command: nix build <drv>^* --print-out-paths [extra_args...]
   let drv_with_outputs = format!("{}^*", drv_path.display());
 
-  if config.use_nom {
-    // Check that nom is available before attempting to use it
-    which::which("nom")
-      .wrap_err("nom (nix-output-monitor) is required but not found in PATH")?;
-
-    // With nom: pipe through nix-output-monitor
-    build_on_remote_with_nom(host, &drv_with_outputs, config)
-  } else {
-    // Without nom: simple remote execution
-    build_on_remote_simple(host, &drv_with_outputs, config)
-  }
+  // One path since task 10.1. `use_nom` is accepted and ignored: the
+  // nom branch piped the remote build into nix-output-monitor, which
+  // consumed the output, which is why it then had to run
+  // `nix build --print-out-paths` a *second* time over ssh to recover
+  // the store path. Removing the pipe removes that round trip, which
+  // decision-nom.md calls out as a measurable win of the break: one
+  // fewer ssh invocation per remote build.
+  let _ = config.use_nom;
+  build_on_remote_simple(host, &drv_with_outputs, config)
 }
 
 /// Build the argument list for remote nix build commands.
@@ -1725,138 +1723,6 @@ fn build_on_remote_simple(
     .lines()
     .next()
     .ok_or_else(|| eyre!("Remote build returned empty output"))?
-    .trim()
-    .to_string();
-
-  debug!("Remote build output: {}", out_path);
-  Ok(out_path)
-}
-
-/// Build on remote with nom - pipe through nix-output-monitor.
-fn build_on_remote_with_nom(
-  host: &RemoteHost,
-  drv_with_outputs: &str,
-  config: &RemoteBuildConfig,
-) -> Result<String> {
-  // Register interrupt handler at start
-  register_interrupt_handler()?;
-
-  let ssh_opts = get_ssh_opts();
-
-  // Build the remote command with JSON output for nom
-  let remote_args = build_nix_command(
-    drv_with_outputs,
-    &["--log-format", "internal-json", "--verbose"],
-    &config.extra_args,
-  )?;
-  let arg_refs: Vec<&str> = remote_args
-    .iter()
-    .map(std::string::String::as_str)
-    .collect();
-
-  // Build SSH command
-  // Quote all arguments for safe shell passing
-  let quoted_remote: Vec<String> =
-    arg_refs.iter().map(|s| shell_quote(s)).collect();
-  let remote_cmd = quoted_remote.join(" ");
-
-  let mut ssh_cmd = Exec::cmd("ssh");
-  for opt in &ssh_opts {
-    ssh_cmd = ssh_cmd.arg(opt);
-  }
-  ssh_cmd = ssh_cmd
-    .arg(host.ssh_host())
-    .arg(&remote_cmd)
-    .stdout(Redirection::Pipe)
-    .stderr(Redirection::Merge);
-
-  // Pipe through nom
-  let nom_cmd = Exec::cmd("nom").arg("--json");
-  let pipeline = (ssh_cmd | nom_cmd).stdout(Redirection::None);
-
-  debug!(?pipeline, "Running remote build with nom");
-
-  // Use popen() to get access to individual processes so we can check
-  // ssh's exit status, not nom's. The pipeline's join() only returns
-  // the exit status of the last command (nom), which always succeeds
-  // even when the remote nix command fails.
-  let job = pipeline.start().wrap_err("Remote build with nom failed")?;
-
-  // Use wait_timeout in a polling loop to check interrupt flag every 100ms
-  let poll_interval = Duration::from_millis(100);
-
-  for proc in &job.processes {
-    #[allow(
-      clippy::needless_continue,
-      reason = "Better for explicitness and consistency"
-    )]
-    loop {
-      // Check interrupt flag before waiting
-      if get_interrupt_flag().load(Ordering::Relaxed) {
-        debug!("Interrupt detected during build with nom");
-        // Kill remaining local processes. This will cause SSH to terminate
-        // the remote command automatically
-        for p in &job.processes {
-          let _ = p.kill();
-          let _ = p.wait(); // reap zombie
-        }
-
-        // Attempt remote cleanup if enabled
-        attempt_remote_cleanup(host, &remote_cmd);
-
-        bail!("Operation interrupted by user");
-      }
-
-      // Poll process with timeout
-      match proc.wait_timeout(poll_interval)? {
-        Some(_) => {
-          // Process has exited, exit status is automatically cached in the
-          // Process handle. Move to next process.
-          break;
-        },
-
-        None => {
-          // Timeout elapsed, process still running - loop continues
-          // and will check interrupt flag again
-          continue;
-        },
-      }
-    }
-  }
-
-  // Check the exit status of the FIRST process (ssh -> nix build)
-  // This is the one that matters. If the remote build fails, we should fail
-  // too
-  if let Some(ssh_proc) = job.processes.first() {
-    let exit_status = ssh_proc.wait()?;
-    if !exit_status.success() {
-      bail!("Remote build failed with exit status: {exit_status:?}");
-    }
-  }
-
-  // nom consumed the output, so we need to query the output path separately
-  // Run nix build again with --print-out-paths (it will be a no-op since
-  // already built)
-  let query_args =
-    build_nix_command(drv_with_outputs, &["--print-out-paths"], &[])?;
-  let query_refs: Vec<&str> =
-    query_args.iter().map(std::string::String::as_str).collect();
-
-  let result = run_remote_command(host, &query_refs, true);
-
-  // Check if interrupted during query
-  if get_interrupt_flag().load(Ordering::Relaxed) {
-    debug!("Interrupt detected during output path query");
-    bail!("Operation interrupted by user");
-  }
-
-  let result =
-    result?.ok_or_else(|| eyre!("Failed to get output path after build"))?;
-
-  let out_path = result
-    .lines()
-    .next()
-    .ok_or_else(|| eyre!("Output path query returned empty"))?
     .trim()
     .to_string();
 

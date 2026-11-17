@@ -177,7 +177,6 @@ impl HomeRebuildArgs {
         .extra_args(&self.extra_args)
         .passthrough(&self.common.passthrough)
         .message("Building Home-Manager configuration")
-        .nom(!self.common.no_nom)
         .run()
         .wrap_err("Failed to build Home-Manager configuration");
       if result.is_err()

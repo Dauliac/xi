@@ -156,12 +156,14 @@ pub(crate) fn execute_build(
   no_nom: bool,
   dry: bool,
 ) -> Result<()> {
+  // `no_nom` is accepted and ignored since task 10.1: nom is gone from
+  // xi's pipeline entirely, so there is no pipe left for the flag to
+  // suppress. Kept in the signature so no script and no `.xi.toml`
+  // breaks; `dry` still routes, because a dry run really does differ.
+  let _ = no_nom;
   let base = cmd.to_exec();
-  if !no_nom && !dry {
-    run_with_nom(base)
-  } else {
-    run_exec_streaming(base)
-  }
+  let _ = dry;
+  run_exec_streaming(base)
 }
 
 /// Run a nix command interactively, inheriting stdio.
@@ -1222,9 +1224,8 @@ fn execute_flake_check(cmd: &NixCommand, no_nom: bool) -> Result<()> {
     process::Stdio,
   };
 
-  if !no_nom {
-    return run_with_nom(cmd.to_exec());
-  }
+  // `no_nom` accepted and ignored: see `execute_build`.
+  let _ = no_nom;
 
   let mut child = cmd
     .to_std_command()
@@ -1262,35 +1263,6 @@ fn should_filter_check_line(line: &str) -> bool {
   trimmed.starts_with("warning: The check omitted these incompatible systems")
     // "Use '--all-systems' to check all."
     || trimmed == "Use '--all-systems' to check all."
-}
-
-/// Run a build command piped through nix-output-monitor.
-pub(crate) fn run_with_nom(base_command: Exec) -> Result<()> {
-  let pipeline = {
-    base_command
-      .args(["--log-format", "internal-json", "--verbose"])
-      .stderr(Redirection::Merge)
-      .stdout(Redirection::Pipe)
-      | Exec::cmd("nom").args(["--json"])
-  }
-  .stdout(Redirection::None);
-
-  debug!(?pipeline);
-
-  let job = pipeline.start()?;
-
-  for proc in &job.processes {
-    proc.wait()?;
-  }
-
-  if let Some(nix_proc) = job.processes.first() {
-    let exit_status = nix_proc.wait()?;
-    if !exit_status.success() {
-      bail!(ExitError::new(exit_status));
-    }
-  }
-
-  Ok(())
 }
 
 /// Run an exec command streaming output directly.
@@ -1700,9 +1672,15 @@ pub(crate) fn build_all_nix_fast_build(
   cmd.arg("--skip-cached");
   cmd.arg("--no-link");
 
-  if no_nom {
-    cmd.arg("--no-nom");
-  }
+  // UNCONDITIONAL, and this is the one place in task 10.4 where the
+  // flag is not simply ignored. nix-fast-build links nom itself, so
+  // forwarding xi's now-ignored `--no-nom` would leave nom drawing on
+  // a default run - exactly the second live view this change removes,
+  // on `xi ci` and `xi test`. decision-nom.md: "A no-op flag that
+  // silently re-enables nom on one backend is the flag this decision
+  // rejected, arrived at by accident."
+  let _ = no_nom;
+  cmd.arg("--no-nom");
 
   if dry {
     cmd.arg("--eval-only");
