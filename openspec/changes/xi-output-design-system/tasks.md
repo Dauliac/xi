@@ -345,9 +345,16 @@ region, and it is the only part with no existing behaviour to regress.
       expression kinds, so `ReplTurn` rests on observed shapes rather than on
       one. This is open question 6 and the stated gap in the xi-side evidence
       base.
-- [ ] 13.4 Extend `harness/cli_probe.sh` beyond read-only invocations once
-      there is a disposable fixture to run them against. The four
-      prohibitions are asserted today only where it is safe to invoke.
+- [ ] 13.4 Extend `harness/cli_probe.sh` beyond read-only invocations. The four
+      prohibitions are asserted today only where it is safe to invoke. The
+      isolation model this needs is `isolation-model.md`, which closed bead
+      xi-fcox. It corrects the premise this task was written with: a single
+      disposable fixture is not the gate. The model declares a blast class per
+      probe, and only the `host` class needs a machine. The `cwd` class is
+      contained locally by redirecting 12 state paths and clearing 30 target
+      and credential variables, so `xi init`, `xi update`, `xi agent install
+      --scope project` and a `file://` cache push can be probed now. `host`
+      stays blocked on the `runNixOSTest` fixture in bead xi-g0rd.
 
 ## 14. Preconditions: strip the ad-hoc presentation (RUNS FIRST, P0)
 
