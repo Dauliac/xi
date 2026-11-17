@@ -272,7 +272,27 @@ impl Driver {
   }
 
   /// Write one frame's worth, if the floor allows it.
-  fn paint(&mut self) {
+  ///
+  /// Named `commit_frame` and deliberately **not** `paint`. `paint` is
+  /// yansi's own builder spelling, and the inventory gate counts
+  /// `.paint(` as a styling decision taken at a call site, by source scan
+  /// with no knowledge of the receiver. This method draws a frame and
+  /// chooses no colour, so that name would have the gate measuring the
+  /// opposite of what happened here. `crates/xi-repl/src/theme.rs`
+  /// records the same convention twice, for `inked` and for `value`.
+  ///
+  /// It *was* called `paint`, and the cost was an integration failure
+  /// rather than a branch one. Every lane was green: this worktree still
+  /// carried the old ceiling of 40 yansi call sites, where one occurrence
+  /// passed comfortably, and another lane had correctly blessed that
+  /// ceiling to zero once the demolition removed every real site. Only
+  /// "blessed zero" merged with "a new `.paint(`" is over the line. That
+  /// is the branch-level version of the rule that a per-crate gate cannot
+  /// see a workspace violation.
+  ///
+  /// `commit` is the word `xi-live` itself uses for one synchronised
+  /// update, so the name now says what the method does.
+  fn commit_frame(&mut self) {
     let Some(region) = self.region.as_mut() else {
       return;
     };
@@ -298,7 +318,7 @@ impl Monitor for Driver {
     // containing half a line corrupts both.
     self.pending.feed(&format!("{text}\n"));
     self.host.observed(text);
-    self.paint();
+    self.commit_frame();
   }
 
   fn finish(&mut self, failed: bool) {
