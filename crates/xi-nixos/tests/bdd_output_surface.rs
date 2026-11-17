@@ -3,7 +3,7 @@
 //!
 //! Two claims, and they are deliberately different *kinds* of claim:
 //!
-//! * [`the_generation_table_is_plain_text_on_stdout`] is a behaviour scenario.
+//! * [`the_generation_list_is_plain_text_on_stdout`] is a behaviour scenario.
 //!   It drives the one operator-facing output surface this crate has through a
 //!   [`Sink::capture`] and reads the bytes back, which is the property task
 //!   14.4 exists to create: before it, nothing in this crate could be observed
@@ -26,10 +26,14 @@
   clippy::missing_panics_doc
 )]
 
-use std::{fs, path::PathBuf};
+use std::{
+  fs,
+  path::{Path, PathBuf},
+};
 
 use xi_core::sink::{Sink, Stream};
-use xi_nixos::generations::{self, GenerationInfo};
+use xi_nixos::{generations::GenerationInfo, info_view};
+use xi_view::{Plain, Renderer};
 
 /// `crates/xi-nixos/src`.
 fn src_root() -> PathBuf {
@@ -99,66 +103,100 @@ fn two_generations() -> Vec<GenerationInfo> {
   ]
 }
 
-/// Scenario: the generation table is plain text, on stdout, and observable
-/// without a terminal.
+/// Scenario: the generation list is plain text, on stdout, and
+/// observable without a terminal.
 ///
 /// GIVEN two generations, one of them current
-/// WHEN they are printed into a capturing sink
-/// THEN stdout opens with the current generation's `NixOS <version>` line,
-/// AND carries the column header and one row per generation,
+/// WHEN the `inventory.list` view is rendered into a capturing sink
+/// THEN stdout names the profile and carries one member per
+/// generation,
+/// AND the current one is marked and listed first,
 /// AND carries no ANSI escape anywhere,
 /// AND stderr stays empty.
 ///
-/// Before task 14.4 this surface was four `println!` calls and this
-/// scenario could not be written at all. The stderr half is asserted, not
-/// assumed: the table is the answer to the question `xi os info` asked, so
-/// a line of it landing on stderr would break every pipeline reading it.
+/// Before task 14.4 this surface was four print calls and this
+/// scenario could not be written at all. Bead xi-hzi2 then replaced
+/// the padded table with the `inventory.list` the invocation map
+/// assigns `xi os info`, and deleted `generations::print_info`
+/// rather than leaving it beside the new one: two renderings of one
+/// surface is the defect this change exists to end, and a deleted
+/// function cannot drift from the one that replaced it.
+///
+/// The stderr half is asserted, not assumed: the list is the answer
+/// to the question `xi os info` asked, so a line of it landing on
+/// stderr would break every pipeline reading it.
 #[test]
-fn the_generation_table_is_plain_text_on_stdout() {
+fn the_generation_list_is_plain_text_on_stdout() {
   // GIVEN
   let sink = Sink::capture();
+  let profile = Path::new("/nix/var/nix/profiles/system");
 
   // WHEN
-  generations::print_info(two_generations(), None, &sink)
-    .expect("printing a generation table into a capture cannot fail");
+  for line in Plain::bare()
+    .render_to_string(&info_view::view(profile, &two_generations(), None))
+    .lines()
+  {
+    sink.line(Stream::Out, line);
+  }
 
   // THEN
   let out = sink.captured(Stream::Out);
   let lines: Vec<&str> = out.lines().collect();
 
-  assert_eq!(
-    lines.first().copied(),
-    Some("NixOS 25.05.20260202.bbbbbbb"),
-    "the current generation's version is the first line: {out:?}"
+  assert!(
+    out.contains("/nix/var/nix/profiles/system"),
+    "the profile the generations belong to is named: {out:?}"
   );
   assert!(
-    lines.iter().any(|line| line.contains("Generation No")),
-    "the column header is printed: {out:?}"
+    lines
+      .iter()
+      .any(|line| line.contains("generations (2 generations)")),
+    "the group and its count are printed: {out:?}"
+  );
+
+  // The current generation is marked, and newest first.
+  let first_member = lines
+    .iter()
+    .find(|line| line.trim_start().starts_with("- "))
+    .copied()
+    .unwrap_or_default();
+  assert!(
+    first_member.contains("42 (current)"),
+    "the current generation is marked and listed first: {out:?}"
   );
   assert!(
-    lines.iter().any(|line| line.starts_with("42 (current)")),
-    "the current generation is marked and listed first (descending): {out:?}"
-  );
-  assert!(
-    lines.iter().any(|line| line.starts_with("41 ")),
+    lines
+      .iter()
+      .any(|line| line.trim_start().starts_with("- 41 ")),
     "the older generation is listed too: {out:?}"
   );
+
+  // AND the facts the seven columns carried still reach the reader.
   assert!(
     out.contains("6.12.4") && out.contains("1.3 GiB"),
     "kernel and closure size reach the reader: {out:?}"
   );
+  assert!(
+    out.contains("25.05.20260202.bbbbbbb"),
+    "the NixOS version reaches the reader: {out:?}"
+  );
+  assert!(
+    out.contains("2026-02-03 04:05:06"),
+    "the build date is readable rather than raw RFC3339: {out:?}"
+  );
 
-  // AND, the task 14.2 half: monochrome, deliberately, for the duration.
+  // AND, the task 14.2 half: monochrome, deliberately, for the
+  // duration.
   assert!(
     !out.contains('\u{1b}'),
-    "output went monochrome in task 14.2; the generation table still carries \
+    "output went monochrome in task 14.2; the generation list still carries \
      an ANSI escape: {out:?}"
   );
 
   // AND nothing diagnostic was invented on the way.
   assert!(
     sink.captured(Stream::Err).is_empty(),
-    "the generation table belongs entirely on stdout; stderr carried: {:?}",
+    "the generation list belongs entirely on stdout; stderr carried: {:?}",
     sink.captured(Stream::Err)
   );
 }
