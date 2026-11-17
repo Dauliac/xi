@@ -159,8 +159,25 @@ pub(crate) fn execute_build(
   dry: bool,
   sink: &Sink,
 ) -> Result<()> {
+  execute_build_live(cmd, dry, sink, None)
+}
+
+/// [`execute_build`], drawing through the composition root's live region
+/// when it supplied one.
+///
+/// `None` is byte-for-byte [`execute_build`]: no region, lines append
+/// through the sink. The parameter is an `Option` rather than two call
+/// paths because the region is a property of the *process*, decided once
+/// at the root, and a build does not get to choose whether it is being
+/// watched.
+pub(crate) fn execute_build_live(
+  cmd: &NixCommand,
+  dry: bool,
+  sink: &Sink,
+  monitor: Option<&mut dyn xi_core::nixlog::Monitor>,
+) -> Result<()> {
   let _ = dry;
-  xi_core::nixlog::run(cmd.to_exec(), sink)?;
+  xi_core::nixlog::run_live(cmd.to_exec(), sink, monitor)?;
   Ok(())
 }
 
@@ -200,6 +217,19 @@ impl BuildArgs {
   ///
   /// Returns an error if the build fails.
   pub fn run(self, sink: &Sink) -> Result<()> {
+    self.run_live(sink, None)
+  }
+
+  /// [`BuildArgs::run`], with the composition root's live region.
+  ///
+  /// # Errors
+  ///
+  /// Returns an error if the build fails.
+  pub fn run_live(
+    self,
+    sink: &Sink,
+    monitor: Option<&mut dyn xi_core::nixlog::Monitor>,
+  ) -> Result<()> {
     if self.all {
       return self.run_build_all(sink);
     }
@@ -243,7 +273,7 @@ impl BuildArgs {
       cmd = cmd.arg("--dry-run");
     }
 
-    let result = execute_build(&cmd, self.dry, sink);
+    let result = execute_build_live(&cmd, self.dry, sink, monitor);
 
     if result.is_err()
       && let Some(ref attr) = suggest_attr

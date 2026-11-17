@@ -32,7 +32,7 @@
 //!   module chooses *which* blocks are shown and never what they say - no
 //!   presentation decision is taken at a call site. What it does not do is
 //!   forward nix's escapes: on a structured stream nix paints unconditionally,
-//!   NO_COLOR included (measured), so passing the bytes on would be xi adding
+//!   `NO_COLOR` included (measured), so passing the bytes on would be xi adding
 //!   colour the operator did not have before and asked not to have. The ink
 //!   belongs to the capability cascade at the composition root. See
 //!   [`show_message`], and `design.md`'s "Output is deliberately monochrome in
@@ -131,6 +131,26 @@ pub fn run(base: Exec, sink: &Sink) -> Result<Session> {
   run_filtered(base, sink, |_| false)
 }
 
+/// [`run`], drawing through `monitor` when the composition root supplied
+/// one.
+///
+/// `None` is the ordinary case and is byte-for-byte [`run`]: no region
+/// opened, so the lines append through the sink exactly as before.
+///
+/// # Errors
+///
+/// As [`run`].
+pub fn run_live(
+  base: Exec,
+  sink: &Sink,
+  monitor: Option<&mut dyn Monitor>,
+) -> Result<Session> {
+  match monitor {
+    Some(monitor) => drive(base, Target::Live(monitor), |_| false),
+    None => run_filtered(base, sink, |_| false),
+  }
+}
+
 /// [`run`], with a predicate that suppresses a message block by its text,
 /// as the operator would read it: escapes interpreted, not as nix wrote it.
 ///
@@ -151,8 +171,21 @@ pub fn run_filtered(
   sink: &Sink,
   suppress: impl Fn(&str) -> bool,
 ) -> Result<Session> {
+  drive(base, Target::Appending(sink), suppress)
+}
+
+/// The body of [`run_filtered`], over whichever [`Target`] was chosen.
+///
+/// # Errors
+///
+/// As [`run`].
+fn drive(
+  base: Exec,
+  mut target: Target<'_>,
+  suppress: impl Fn(&str) -> bool,
+) -> Result<Session> {
   let command = base
-    .args(&READABLE_LOG)
+    .args(READABLE_LOG)
     .stdout(Redirection::None)
     .stderr(Redirection::Pipe);
 
@@ -163,10 +196,16 @@ pub fn run_filtered(
   // Taken rather than borrowed so the reader owns the handle: `wait()`
   // below needs `popen` back.
   let session = popen.stderr.take().map_or_else(Session::new, |stderr| {
-    drain_filtered(BufReader::new(stderr), sink, suppress)
+    drain_into(BufReader::new(stderr), &mut target, suppress)
   });
 
   let status = popen.wait()?;
+  // The outcome before the error, so a frozen crash frame exists by the
+  // time the failure travels up. `xi-output-live`: "on failure MUST
+  // freeze its last frame into scrollback rather than erasing it".
+  if let Target::Live(monitor) = &mut target {
+    monitor.finish(!status.success());
+  }
   if !status.success() {
     bail!(ExitError::new(status));
   }
@@ -199,6 +238,15 @@ pub fn drain_filtered<R: BufRead>(
   sink: &Sink,
   suppress: impl Fn(&str) -> bool,
 ) -> Session {
+  drain_into(reader, &mut Target::Appending(sink), suppress)
+}
+
+/// [`drain_filtered`], over a [`Target`].
+fn drain_into<R: BufRead>(
+  reader: R,
+  target: &mut Target<'_>,
+  suppress: impl Fn(&str) -> bool,
+) -> Session {
   let mut session = Session::new();
   for read in reader.lines() {
     // A line that is not UTF-8 is the one thing this loop cannot pass
@@ -207,27 +255,78 @@ pub fn drain_filtered<R: BufRead>(
     // `xi-live`'s "str, not bytes" note. Skipping is deliberate: the
     // alternative is aborting a build over a byte.
     let Ok(line) = read else { continue };
-    show(sink, &session.observe_line(&line), &suppress);
+    show(target, &session.observe_line(&line), &suppress);
   }
   session
 }
 
+/// Where a line goes once this module has decided to show it.
+///
+/// Two targets, and the difference is who owns the cursor. A [`Sink`]
+/// appends and never moves it. A live region erases its block, writes the
+/// line so it scrolls into scrollback, and redraws, all inside one
+/// synchronised update, so a line written past the region by anyone else
+/// would land inside the block it is about to redraw.
+///
+/// That is why this is a choice of target rather than an extra writer:
+/// when a region is open it must be the only thing writing.
+pub enum Target<'a> {
+  /// Append through the sink. What every invocation did before bead
+  /// xi-pxlh, and still does wherever no region opened.
+  Appending(&'a Sink),
+  /// Hand the line to whatever owns the region.
+  Live(&'a mut dyn Monitor),
+}
+
+/// The surface a live build draws on, named from the consumers' side.
+///
+/// `xi-live` is a renderer and only the composition root may name one, so
+/// the crates that spawn `nix` cannot hold a `Region`. They hold this,
+/// and the root hands down something that implements it.
+///
+/// It is deliberately about *lines and time*, not about frames: a caller
+/// must not be able to ask for a repaint at a moment of its choosing,
+/// because the frame interval is the region's to enforce. [`Monitor::line`]
+/// offers a line and [`Monitor::finish`] says the run ended; when a frame
+/// is drawn is not a sentence this trait can say.
+pub trait Monitor {
+  /// One complete line the producer wrote.
+  fn line(&mut self, text: &str);
+
+  /// The run ended, successfully or not.
+  ///
+  /// The outcome decides whether the last frame is frozen into
+  /// scrollback or erased, which is `xi-output-live`'s "the crash frame
+  /// is evidence".
+  fn finish(&mut self, failed: bool);
+}
+
+impl Target<'_> {
+  /// Offer one line to whichever target this is.
+  fn line(&mut self, text: &str) {
+    match self {
+      Self::Appending(sink) => sink.line(Stream::Err, text),
+      Self::Live(monitor) => monitor.line(text),
+    }
+  }
+}
+
 /// Put one classified line on the operator's stream, or not.
-fn show(sink: &Sink, line: &Line, suppress: &impl Fn(&str) -> bool) {
+fn show(sink: &mut Target<'_>, line: &Line, suppress: &impl Fn(&str) -> bool) {
   match line {
     Line::Event(Event::Message(message)) => {
-      show_message(sink, message, suppress)
+      show_message(sink, message, suppress);
     },
     // Every other event is a fact about the run rather than a thing nix
     // said. It is in the session; a surface that draws it is `xi-live`'s
     // and is not wired yet.
     Line::Event(_) => {},
-    Line::Foreign(text) => sink.line(Stream::Err, text),
+    Line::Foreign(text) => sink.line(text),
     Line::Unreadable { payload, .. } => {
       // The prefix is restored, so what the operator sees is the line nix
       // actually wrote. Dropping it would turn a decoder gap into silence,
       // which is the one failure mode a log cannot have.
-      sink.line(Stream::Err, format_args!("{PREFIX}{payload}"));
+      sink.line(&format!("{PREFIX}{payload}"));
     },
   }
 }
@@ -248,7 +347,7 @@ fn show(sink: &Sink, line: &Line, suppress: &impl Fn(&str) -> bool) {
 /// `warning:` lines, and a filter that wanted to hide an error would be a
 /// bug whichever way it was spelled.
 fn show_message(
-  sink: &Sink,
+  sink: &mut Target<'_>,
   message: &Message,
   suppress: &impl Fn(&str) -> bool,
 ) {
@@ -297,7 +396,7 @@ fn show_message(
     return;
   }
 
-  sink.line(Stream::Err, &plain);
+  sink.line(&plain);
 }
 
 #[cfg(test)]
@@ -454,7 +553,7 @@ mod tests {
     // A prefixed line that does not decode. The operator sees exactly what
     // nix wrote, prefix included, rather than a gap.
     let broken = format!("{PREFIX}{{not json");
-    let (sink, session) = drive(&[broken.clone()], |_| false);
+    let (sink, session) = drive(core::slice::from_ref(&broken), |_| false);
     assert_eq!(sink.captured(Stream::Err), format!("{broken}\n"));
     assert_eq!(session.unreadable().len(), 1, "and the gap stays countable");
   }
