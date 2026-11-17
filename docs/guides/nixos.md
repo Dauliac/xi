@@ -12,7 +12,7 @@ If `XI_FLAKE` or `XI_OS_FLAKE` is set:
 xi os switch
 ```
 
-Xi evaluates, builds with nom, shows a package diff, and activates.
+Xi evaluates, builds, shows a package diff, and activates.
 
 ## Select a specific hostname
 

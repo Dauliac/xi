@@ -351,7 +351,6 @@ Use `--backend` to force a specific one.
 | `--no-magic-rollback`     | Disable auto-rollback (deploy-rs backend)             |
 | `--confirm-timeout <SEC>` | Seconds to wait for user confirmation before rollback |
 | `-t, --show-trace`        | Display Nix error tracebacks                          |
-| `--no-nom`                | Disable nix-output-monitor                            |
 
 ## Development
 
@@ -540,7 +539,6 @@ Applied to every command that ends up invoking `nix build` (`os`, `home`,
 | `--refresh`                      | —                        | Force refresh of flake inputs         |
 | `--override-input <INPUT> <REF>` | `XI_OVERRIDE_INPUT`      | Override a flake input (repeatable)   |
 | `--option <NAME> <VALUE>`        | —                        | Nix configuration option (repeatable) |
-| `--no-nom`                       | `XI_NO_NOM`              | Disable nix-output-monitor            |
 
 ## Cache push options
 

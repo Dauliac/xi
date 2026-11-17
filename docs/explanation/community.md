@@ -25,16 +25,6 @@ Xi inherits nh's core architecture:
 
 ## Tools we run under the hood
 
-### nix-output-monitor (nom)
-
-[nix-output-monitor](https://github.com/maralorn/nix-output-monitor) by
-**maralorn** provides the pretty build tree that xi uses by default. Instead of
-raw Nix output, you see a live-updating view of which derivations are building,
-downloading, or waiting.
-
-Xi pipes `nix build` output through nom when `--no-nom` is not set. The nom
-package is injected into PATH by the module system.
-
 ### dix
 
 [dix](https://github.com/faukah/dix) by **[faukah](https://github.com/faukah)**
@@ -56,6 +46,26 @@ backend in `xi ci`.
 [nix-fast-build](https://github.com/Mic92/nix-fast-build) by **Mic92** provides
 parallel evaluation with pipelined builds. Xi supports it as an alternative CI
 backend, auto-detected when installed.
+
+## Tools we used to run
+
+### nix-output-monitor (nom)
+
+[nix-output-monitor](https://github.com/maralorn/nix-output-monitor) by
+**maralorn** gave xi its build tree for years. Instead of raw Nix output, you
+saw a live-updating view of which derivations were building, downloading, or
+waiting, and xi piped `nix build` straight into it.
+
+Xi no longer does. Xi now parses nix's log stream itself and draws the
+result through its own design system, and one stream cannot have two
+owners, so the pipe had to go. The credit stands: nom set the expectation that a Nix
+build should be legible while it runs, and that expectation is the standard
+xi's own renderer is held to.
+
+None of this reflects on nom, which is unchanged and still worth running. Xi
+no longer puts it on PATH, so install it yourself and invoke it directly with
+`nom build .#foo`, or pipe into it with
+`XI_UNWRAP=1 nix build .#foo |& nom --json` when your `nix` is xi's wrapper.
 
 ## Patterns borrowed from the community
 

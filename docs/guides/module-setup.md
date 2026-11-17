@@ -63,15 +63,14 @@ Enable shell integration for auto-completion and develop activation:
 ```
 
 Every `nix build`, `nix develop`, `nix run` on the system goes through xi,
-gaining nom output and enhanced UX. All other nix binaries (`nix-build`,
-`nix-env`, `nix-daemon`) are preserved.
+gaining xi's own rendered output and enhanced UX. All other nix binaries
+(`nix-build`, `nix-env`, `nix-daemon`) are preserved.
 
 ### Tool packages
 
 ```nix
 {
   programs.xi = {
-    nom.enable = true;             # nix-output-monitor (default: true)
     nixFastBuild.enable = true;    # nix-fast-build (default: true)
     fmt.alejandra.enable = true;   # alejandra formatter
     fmt.treefmt.enable = true;     # treefmt formatter
@@ -157,7 +156,6 @@ Home Manager hooks integrate per-shell: `programs.bash.initExtra`,
         };
 
         # Tool packages
-        nom.enable = true;
         fmt.alejandra.enable = true;
         test.nixUnit.enable = true;
       };

@@ -49,7 +49,6 @@ Fallback order for a missing installable: `XI_OS_FLAKE` → `XI_HOME_FLAKE` →
 
 | Variable                  | Description                                                                              |
 | ------------------------- | ---------------------------------------------------------------------------------------- |
-| `XI_NO_NOM`               | Disable nix-output-monitor                                                               |
 | `XI_SHOW_TRACE`           | Enable `--show-trace`                                                                    |
 | `XI_KEEP_GOING`           | Enable `--keep-going`                                                                    |
 | `XI_IMPURE`               | Enable `--impure`                                                                        |
