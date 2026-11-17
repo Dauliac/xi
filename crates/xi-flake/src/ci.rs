@@ -4,6 +4,7 @@ use color_eyre::{Result, eyre::bail};
 use nix_command::{CommandKind, NixCommand};
 use tracing::{debug, info};
 use xi_core::sink::{Sink, Stream};
+use xi_view::{Plain, Renderer as _};
 
 use crate::{
   args::{CiArgs, CiBackend, NixPassthroughArgs},
@@ -493,6 +494,52 @@ impl CiArgs {
 
     if self.recursive {
       return self.run_recursive(flake_ref, sink);
+    }
+
+    // Task 12.1: the board, before anything starts.
+    //
+    // `print_step_result` below still reports each step as it settles,
+    // which is the right shape for an append-only surface. What it cannot
+    // do is show a step that has not started, because a step that has not
+    // started has no result to hand it. So the plan is stated once, up
+    // front, and every declared step has a row from that moment:
+    // xi-output-views, "omitting a waiting step would understate the
+    // work".
+    //
+    // Excluded rather than listed: the declared set is per invocation.
+    // Each `--no-*` flag means `ci.rs` never spawns that step, so a row
+    // for it would overstate the work instead.
+    {
+      let mut excluded: Vec<&str> = Vec::new();
+      if self.no_lock_check {
+        excluded.push("lock check");
+      }
+      if self.no_health_check {
+        excluded.push("health check");
+      }
+      if self.no_eval {
+        excluded.push("eval all systems");
+      }
+      if self.no_test {
+        excluded.push("eval tests");
+      }
+      if self.no_lib_eval {
+        excluded.push("eval lib");
+      }
+      if self.no_build {
+        excluded.push("build");
+      }
+      if project_config.ci.extra_outputs.is_empty() {
+        excluded.push("extra");
+      }
+
+      let board = crate::pipeline_view::view(
+        crate::pipeline_view::declared_excluding(&excluded),
+        crate::pipeline_view::Surface::Ci,
+      );
+      for line in Plain::bare().render_to_string(&board).lines() {
+        sink.line(Stream::Out, line);
+      }
     }
 
     sink.blank(Stream::Out);

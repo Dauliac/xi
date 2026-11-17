@@ -132,6 +132,28 @@ pub fn declared(names: &[&str]) -> Vec<Step> {
     .collect()
 }
 
+/// The steps this invocation declares, which is not always all of them.
+///
+/// [`CI_STEPS`] is the catalogue, not the plan. `xi ci` takes a flag per
+/// validation step (`--no-lock-check`, `--no-eval`, `--no-health-check`,
+/// `--no-test`, `--no-lib-eval`, `--no-build`) and a disabled step is not
+/// run at all rather than run and reported as skipped: `ci.rs` never
+/// spawns it. The `extra` step exists only when `[ci] extra-outputs`
+/// names something.
+///
+/// So a board built from the catalogue would carry rows for work this
+/// invocation never intended to do, which fails the scenario from the
+/// other side. "Every declared step has a row" is a claim about the
+/// declared set, and an undeclared step is not a waiting one.
+#[must_use]
+pub fn declared_excluding(excluded: &[&str]) -> Vec<Step> {
+  CI_STEPS
+    .iter()
+    .filter(|name| !excluded.contains(*name))
+    .map(|name| Step::new(*name, RowState::Pending))
+    .collect()
+}
+
 /// Settle one step by name, leaving every other row untouched.
 ///
 /// Returns `false` when no row carries that name, so a caller that
@@ -259,6 +281,66 @@ mod tests {
     let view = view(declared(&["only one"]), Surface::Tty);
     assert_eq!(board_of(&view).steps.len(), 1);
     assert_eq!(board_of(&view).steps[0].name, "only one");
+  }
+
+  /// The call site in `ci.rs` is not a silent no-op.
+  ///
+  /// `ci.rs` renders this board through `Plain::bare()`. If `Plain` did
+  /// not handle `Block::StepBoard`, that call would emit an empty string
+  /// and `xi ci` would print nothing extra, while every test above kept
+  /// passing: they assert over the MODEL, not over the bytes. So the
+  /// renderer is exercised here, and the output is required to name
+  /// every declared step.
+  #[test]
+  fn the_board_renders_to_text_that_names_every_step() {
+    use xi_view::{Plain, Renderer as _};
+
+    let view = view(declared(CI_STEPS), Surface::Ci);
+    let text = Plain::bare().render_to_string(&view);
+
+    assert!(
+      !text.trim().is_empty(),
+      "Plain must render a StepBoard; an empty string here means the ci.rs \
+       call site prints nothing"
+    );
+    for name in CI_STEPS {
+      assert!(
+        text.contains(name),
+        "the rendered board names `{name}`:\n{text}"
+      );
+    }
+    // AND a waiting step says so in the text, which is the whole point
+    // of showing it before it starts.
+    assert!(
+      text.contains("pending"),
+      "a waiting row states its state:\n{text}"
+    );
+  }
+
+  /// An undeclared step is not a waiting step.
+  ///
+  /// The scenario's claim is about the DECLARED set. `xi ci --no-eval`
+  /// never spawns the eval step, so a row for it would overstate the
+  /// work in the same way that omitting a waiting step understates it.
+  #[test]
+  fn a_step_this_invocation_disabled_has_no_row() {
+    let steps = declared_excluding(&["eval all systems", "extra"]);
+    let names: Vec<&str> = steps.iter().map(|s| s.name.as_str()).collect();
+
+    assert_eq!(names, vec![
+      "lock check",
+      "health check",
+      "eval tests",
+      "eval lib",
+      "build",
+    ]);
+    assert!(
+      !names.contains(&"eval all systems"),
+      "a disabled step is absent, not Pending forever"
+    );
+    // AND the catalogue is untouched, so this is a per-invocation plan
+    // rather than a mutation of the declared set.
+    assert_eq!(CI_STEPS.len(), 7);
   }
 
   /// Scenario: The build step is not a second layout.
