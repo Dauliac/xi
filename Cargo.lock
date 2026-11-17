@@ -3992,6 +3992,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "xi-timings"
+version = "4.5.0"
+dependencies = [
+ "xi-view",
+]
+
+[[package]]
 name = "xi-tokens"
 version = "4.5.0"
 dependencies = [

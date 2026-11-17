@@ -53,8 +53,12 @@ const DEFINITION_MODULE: &str = "src/prompt.rs";
 /// measures zero.
 ///
 /// `xi-live` joined the list when it was created, in task 6.1, for the
-/// same reason as the other four: a crate that argues in writing against
-/// a dependency has to be allowed to spell its name.
+/// same reason as the others: a crate that argues in writing against a
+/// dependency has to be allowed to spell its name.
+///
+/// `xi-timings` joined in task 7.1, and is the first entry that is neither
+/// the inventory gate nor part of the UI definition. It is a consumer, and
+/// the exemption is from this source scan and from nothing else.
 const EXEMPT_CRATES: &[&str] = &[
   "xtask",
   "xi-view",
@@ -62,6 +66,7 @@ const EXEMPT_CRATES: &[&str] = &[
   "xi-nixlog",
   "xi-tokens",
   "xi-live",
+  "xi-timings",
 ];
 
 /// `inquire`'s public surface. A source line naming any of these is a
