@@ -338,3 +338,6 @@ stderr
 argv
 Agentic
 snake_case
+OAuth
+Gitea
+Forgejo

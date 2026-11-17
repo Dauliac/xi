@@ -510,6 +510,61 @@ With `--run`, this command emits a stream of envelopes rather than one. See
 | `--force`           | Rewrite files even when their SHA-256 already matches      |
 | `--dry-run`         | Print the plan without writing anything                    |
 
+### xi auth: Nix access tokens
+
+```
+xi auth <SUBCOMMAND> [ARGS]...
+```
+
+Manages the `access-tokens` Nix needs to fetch a private flake input. Not a
+command of xi's own: it runs [`nix-auth`](https://github.com/numtide/nix-auth)
+and gets out of the way.
+
+| Subcommand | Description                                                   |
+| ---------- | ------------------------------------------------------------- |
+| `login`    | Log in to a git forge: GitHub, GitLab, Gitea, Forgejo, others |
+| `status`   | Show configured tokens and their validity                     |
+| `logout`   | Remove a stored token                                         |
+
+Requires no flake. `xi auth` is one of the few commands that declares no
+flake features, so it works from any directory.
+
+#### Arguments are forwarded verbatim
+
+Every subcommand takes trailing arguments and passes them to `nix-auth`
+unchanged, including ones that start with a hyphen. xi parses the subcommand
+name and nothing after it:
+
+```sh
+xi auth login gitlab.company.com --provider gitlab --client-id <id>
+```
+
+So `nix-auth`'s own documentation is the reference for everything past the
+subcommand. xi adds no flags of its own and renames none of its.
+
+#### What xi does and does not do
+
+`stdin`, `stdout` and `stderr` are inherited by the child process, so the
+OAuth device flow is interactive and the output you see is `nix-auth`'s,
+not styled by xi. The exit status is passed through: when `nix-auth` exits
+non-zero, xi exits with that same code.
+
+Writing the token is `nix-auth`'s job, not xi's. It stores tokens in
+`~/.config/nix/access-tokens.conf` with mode 0600, which `nix.conf` picks up
+through an `!include access-tokens.conf` line. No xi code reads or writes that
+file.
+
+#### `nix-auth` must be on PATH
+
+xi resolves the binary by searching `PATH` at the moment you run the command.
+When it is absent, the command fails before anything else happens, and says:
+
+```
+could not find `nix-auth` on PATH: <reason>
+install it with `nix profile install github:numtide/nix-auth`, or ensure the
+xi package's runtime PATH includes it
+```
+
 ## Maintenance
 
 ### xi cache — binary cache push queue

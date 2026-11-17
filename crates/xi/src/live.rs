@@ -380,20 +380,25 @@ impl Monitor for Driver {
 /// calls, so there is one board construction rather than a pinned copy
 /// and a printed copy that can drift.
 pub struct Steps {
-  steps: Vec<xi_view::Step>,
+  /// The cascade's answer, held for the same reason [`Host`] holds it:
+  /// a surface is built per frame from it, and there is no defensible
+  /// default. See `Host::new`.
+  capabilities: Capabilities,
+  steps:        Vec<xi_view::Step>,
 }
 
 impl Steps {
-  /// A board with no steps declared yet.
+  /// A board with no steps declared yet, drawing for `capabilities`.
+  ///
+  /// No `Default`, deliberately, and for the reason `Host::new` gives:
+  /// the only defensible default would be `Capabilities::plain`, which
+  /// is the monochrome block bead xi-dqc4 exists to remove.
   #[must_use]
-  pub const fn new() -> Self {
-    Self { steps: Vec::new() }
-  }
-}
-
-impl Default for Steps {
-  fn default() -> Self {
-    Self::new()
+  pub const fn new(capabilities: Capabilities) -> Self {
+    Self {
+      capabilities,
+      steps: Vec::new(),
+    }
   }
 }
 
@@ -402,17 +407,27 @@ impl Composer for Steps {
     sized(winsize())
   }
 
-  fn compose(&self, _terminal: Terminal, _stall: Option<Stall>) -> Pinned {
-    // `Surface::Tty` because this composer only exists when a region
-    // opened, and a region only opens where redraw is allowed. The
-    // append-only path never reaches here, so it cannot mislabel itself.
+  fn compose(&self, terminal: Terminal, _stall: Option<Stall>) -> Pinned {
+    // `pipeline_view::Surface::Tty` because this composer only exists
+    // when a region opened, and a region only opens where redraw is
+    // allowed. The append-only path never reaches here, so it cannot
+    // mislabel itself.
     let view = xi_flake::pipeline_view::view(
       self.steps.clone(),
       xi_flake::pipeline_view::Surface::Tty,
     );
-    // `bare`, for the same reason `Host::compose` gives: inside a pinned
-    // block the view-name header is a wasted row.
-    Pinned::rendered(&Plain::bare(), &view)
+    // `Line`, not `Plain`, and the same per-frame surface `Host::compose`
+    // builds. This board was written against `Plain::bare()` before bead
+    // xi-dqc4 landed; keeping it would have left the step board
+    // monochrome on a terminal where the build tree beneath it had just
+    // gained colour, which is the exact inconsistency that bead removed.
+    // Built here per frame rather than held, because `Composer::terminal`
+    // is called twice per attempt and a surface cached at the first
+    // width would outlive it.
+    let surface = xi_ui::Surface::new(self.capabilities)
+      .measuring(terminal.columns())
+      .under(terminal.ambiguity());
+    Pinned::rendered(&Line::on(surface), &view)
   }
 }
 
@@ -450,7 +465,7 @@ impl StepDriver {
   /// a test run is piped.
   fn with(out: &Sink, caps: Capabilities) -> Option<Self> {
     let waiting = Unopened::new(caps)?;
-    let steps = Steps::new();
+    let steps = Steps::new(caps);
     let plan = steps.compose(steps.terminal(), None);
     Some(Self {
       region: Some(waiting.open(&plan)),
