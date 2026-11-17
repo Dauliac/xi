@@ -1,0 +1,17 @@
+[package]
+name                   = "xi-debug"
+description            = "The debug session: a cursor over a failed derivation, and what it injected"
+version.workspace      = true
+publish                = false
+edition.workspace      = true
+license.workspace      = true
+rust-version.workspace = true
+
+# A consumer, in the sense `xtask arch` means it: it knows what happened
+# and emits view models. The facade is the only UI crate it may name, and
+# `tests/bdd_manifest_discipline.rs` holds that as a regression.
+[dependencies]
+xi-view = { workspace = true }
+
+[lints]
+workspace = true

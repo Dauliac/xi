@@ -1,0 +1,85 @@
+//! `xi-debug` is the debug session: a cursor over a derivation that
+//! failed, and an honest account of what the session can and cannot do.
+//!
+//! # What this crate is, in the dependency graph
+//!
+//! A **consumer**. It knows what happened and emits view models;
+//! [`xi_view`] is the only UI crate it may name, and it names no colour
+//! crate, no terminal crate and no prompt crate. It writes to no stream:
+//! every operation here returns a value, and the binary's entry point is
+//! what turns one into bytes.
+//!
+//! ```text
+//!   xi-debug  ──depends on──▶  xi-view  ◀──implemented by──  xi-ui, xi-tokens, xi-live
+//! ```
+//!
+//! `tests/bdd_manifest_discipline.rs` holds that as a regression rather
+//! than as a paragraph, and `xtask arch` holds it workspace-wide.
+//!
+//! # Why there is no new vocabulary in here
+//!
+//! A debug session is a new *surface*, not a new *grammar*. Everything
+//! it shows is a value the facade already defines: the failure is a
+//! [`Failure`](xi_view::Failure), the lines it reproduces are a
+//! [`VerbatimOutput`](xi_view::VerbatimOutput) cut by
+//! [`LogSelection`](xi_view::LogSelection), the tree it does not have is
+//! a [`Value::Absent`](xi_view::Value::Absent) carrying an
+//! [`Absence`](xi_view::Absence), and the advice is a
+//! [`Remedy`](xi_view::Remedy) whose
+//! [`Applicability`](xi_view::Applicability) says when it applies. A
+//! second spelling of any of those would be a second answer to a
+//! question the facade has already answered, and two answers is how they
+//! drift.
+//!
+//! The one thing the facade did not already have is a log window with a
+//! *screen* budget rather than a report's budget, which is
+//! [`LogSelection::bounded`](xi_view::LogSelection::bounded): it lives
+//! there, beside the matching rule it has to agree with, rather than
+//! here beside the surface that needed it.
+//!
+//! # The session's own shape
+//!
+//! | value | what it settles |
+//! | ----- | --------------- |
+//! | [`Session`] | the derivation, the recap, the fidelity, the config |
+//! | [`Recap`] | the failing output, bounded, with the whole log one command away |
+//! | [`Fidelity`] | whether there is a build tree, and what to advise when there is not |
+//! | [`Entry`] | the two views, in reading order |
+//! | [`Prompt`] | reachable only from an [`Entry`], which is why the recap comes first |
+//! | [`DebugConfig`] | the keys the operator may set |
+//!
+//! # What is unrepresentable on purpose
+//!
+//! - **A prompt with no recap above it.** [`Prompt`] has a private field and no
+//!   constructor; [`Session::enter`] is the only producer, and it builds the
+//!   recap on the way.
+//!
+//! - **A degraded session holding a tree.** [`Fidelity::Gone`] is a unit
+//!   variant.
+//!
+//! - **A remedy that claims to undo a retention decision.**
+//!   [`Fidelity::remedies`] is derived, and every remedy it yields is
+//!   conditional, so [`Remedy::apply_command`](xi_view::Remedy::apply_command)
+//!   answers `None` and an executor cannot reach the text.
+//!
+//! - **A recap of nothing.** [`DebugConfig::recap_lines`] is a
+//!   [`NonZeroUsize`](core::num::NonZeroUsize).
+//!
+//!   ```compile_fail
+//!   use xi_debug::DebugConfig;
+//!   // A budget of zero is a prompt with no context above it.
+//!   let _ = DebugConfig { recap_lines: 0 };
+//!   ```
+//!
+//! - **An omission with no way back.** [`Recap::of`] takes the derivation, so
+//!   the `nix log` command is derivable whenever the recap cuts anything.
+
+pub mod config;
+pub mod fidelity;
+pub mod recap;
+pub mod session;
+
+pub use config::DebugConfig;
+pub use fidelity::Fidelity;
+pub use recap::Recap;
+pub use session::{Entry, Prompt, Session};
