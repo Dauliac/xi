@@ -31,8 +31,11 @@ use std::{fs, path::PathBuf};
 /// `Confirm::new` would then be invisible to them.
 ///
 /// An allowlist needs none of those words and is strictly stronger
-/// anyway: a dependency nobody has thought of yet fails it too.
-const ALLOWED: &[&str] = &[FACADE];
+/// anyway: a dependency nobody has thought of yet fails it too. The
+/// cost is that adding one is a deliberate edit here, which is the
+/// point: `toml_edit` was added when the `[debug]` table landed, and it
+/// is a parser rather than a renderer.
+const ALLOWED: &[&str] = &[FACADE, "toml_edit"];
 
 /// The renderer crates: the UI definition minus the facade. A consumer
 /// that named one of these could reach a renderer's internals from its

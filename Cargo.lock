@@ -3758,6 +3758,7 @@ dependencies = [
 name = "xi-debug"
 version = "4.5.0"
 dependencies = [
+ "toml_edit",
  "xi-view",
 ]
 

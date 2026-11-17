@@ -11,7 +11,12 @@ rust-version.workspace = true
 # and emits view models. The facade is the only UI crate it may name, and
 # `tests/bdd_manifest_discipline.rs` holds that as a regression.
 [dependencies]
-xi-view = { workspace = true }
+# `toml_edit` and not `toml`: only the immutable `Document` parse retains
+# source spans, and without spans every configuration error reports line
+# 1. `xi-core`'s `[sources]` reader takes it for the same reason, so the
+# two config surfaces report a bad key the same way rather than two ways.
+toml_edit = { workspace = true }
+xi-view   = { workspace = true }
 
 [lints]
 workspace = true

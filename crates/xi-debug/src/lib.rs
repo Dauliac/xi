@@ -55,7 +55,7 @@
 //! | [`Fidelity`] | whether there is a build tree, and what to advise when there is not |
 //! | [`Entry`] | the two views, in reading order |
 //! | [`Prompt`] | reachable only from an [`Entry`], which is why the recap comes first |
-//! | [`DebugConfig`] | the keys the operator may set |
+//! | [`DebugConfig`] | the `[debug]` table of a `.xi.toml`, and its defaults |
 //!
 //! # What is unrepresentable on purpose
 //!
@@ -143,7 +143,13 @@ pub mod recap;
 pub mod resolve;
 pub mod session;
 
-pub use config::DebugConfig;
+pub use config::{
+  ConfigError,
+  DEBUG_KEYS,
+  DEBUG_TABLE_KEYS,
+  DebugConfig,
+  written_order,
+};
 pub use cursor::{
   Cursor,
   NoStep,
