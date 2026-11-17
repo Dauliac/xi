@@ -411,13 +411,39 @@ impl<T> Default for Listing<T> {
   }
 }
 
-/// When a remedy applies.
+/// When a remedy applies, and whether xi may run it unasked.
+///
+/// Three answers to one question, because "every suggestion states its
+/// applicability" is only worth asserting if the answers differ in what
+/// they permit. [`Always`](Self::Always) and [`When`](Self::When) are
+/// for a person to read and a person to run.
+/// [`Machine`](Self::Machine) is the one answer that permits automatic
+/// application, and it is a *tag on the remedy's own command* rather
+/// than a second command beside it: xi applies the fix by running the
+/// line it printed, so there is no apply command an operator could not
+/// also see.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Applicability {
-  /// Always worth suggesting for this finding.
+  /// Always worth suggesting for this finding. A person runs it.
   Always,
-  /// Only under a stated condition.
+  /// Only under a stated condition. A person runs it, having judged the
+  /// condition met; xi cannot judge it.
   When(String),
+  /// A mechanical edit with one correct outcome, which xi may make
+  /// itself.
+  Machine,
+}
+
+impl Applicability {
+  /// Whether xi may apply this without being asked again.
+  ///
+  /// The single predicate behind "only machine-applicable ones MAY be
+  /// applied automatically". A caller that wants to run something asks
+  /// this, rather than each caller deciding which variants it trusts.
+  #[must_use]
+  pub const fn is_machine_applicable(&self) -> bool {
+    matches!(self, Self::Machine)
+  }
 }
 
 /// Something the operator can run.
@@ -425,6 +451,11 @@ pub enum Applicability {
 /// A remedy belongs to the *finding*, never to the row, which is why
 /// [`Remedies`] deduplicates by command: seven stale inputs produce one
 /// `xi update`.
+///
+/// Every remedy states an [`Applicability`], because the constructors
+/// are the only way to build one and each of them sets it. There is no
+/// default and no `Option`, so "this suggestion did not say whether it
+/// could be applied" is not a value.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Remedy {
   /// The command, spelled the way the operator would type it.
@@ -436,7 +467,7 @@ pub struct Remedy {
 }
 
 impl Remedy {
-  /// A remedy that always applies.
+  /// A remedy that always applies, for a person to run.
   #[must_use]
   pub fn always(command: impl Into<String>, what: impl Into<String>) -> Self {
     Self {
@@ -444,6 +475,51 @@ impl Remedy {
       what:          what.into(),
       applicability: Applicability::Always,
     }
+  }
+
+  /// A remedy that applies only under `condition`.
+  ///
+  /// The condition is the judgement xi is not making. It is stated
+  /// rather than implied, because a suggestion printed without its
+  /// condition reads as one that always applies.
+  #[must_use]
+  pub fn when(
+    command: impl Into<String>,
+    what: impl Into<String>,
+    condition: impl Into<String>,
+  ) -> Self {
+    Self {
+      command:       command.into(),
+      what:          what.into(),
+      applicability: Applicability::When(condition.into()),
+    }
+  }
+
+  /// A mechanical fix xi may apply itself: an option rename, a spelling
+  /// correction, anything with one correct outcome and no judgement in
+  /// it.
+  #[must_use]
+  pub fn machine(command: impl Into<String>, what: impl Into<String>) -> Self {
+    Self {
+      command:       command.into(),
+      what:          what.into(),
+      applicability: Applicability::Machine,
+    }
+  }
+
+  /// The command xi may run on the operator's behalf, when it may run
+  /// one at all.
+  ///
+  /// `None` for everything that needs judgement, which is the whole of
+  /// "the rest MUST be printed and never executed": an executor reading
+  /// this cannot reach the text of a suggestion it is not allowed to
+  /// apply, and does not have to re-derive which variants those are.
+  #[must_use]
+  pub fn apply_command(&self) -> Option<&str> {
+    self
+      .applicability
+      .is_machine_applicable()
+      .then_some(self.command.as_str())
   }
 }
 
@@ -484,6 +560,19 @@ impl Remedies {
   pub const fn is_empty(&self) -> bool {
     self.entries.is_empty()
   }
+
+  /// The ones xi may apply itself, in insertion order.
+  ///
+  /// The model answers "what is safe to run", rather than each surface
+  /// filtering [`entries`](Self::entries) with its own idea of which
+  /// applicabilities count. The rest are still in `entries`, because
+  /// they are still printed; they are only never run.
+  pub fn machine_applicable(&self) -> impl Iterator<Item = &Remedy> {
+    self
+      .entries
+      .iter()
+      .filter(|remedy| remedy.applicability.is_machine_applicable())
+  }
 }
 
 impl FromIterator<Remedy> for Remedies {
@@ -493,6 +582,140 @@ impl FromIterator<Remedy> for Remedies {
       out.push(remedy);
     }
     out
+  }
+}
+
+/// The rule that is excluding a file, named the way `git check-ignore
+/// -v` names it.
+///
+/// It is a value rather than a sentence because the operator has to go
+/// and edit it: "something in your .gitignore" is not a place, and
+/// `.gitignore:12` is.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct IgnoreRule {
+  /// The file the rule is written in, such as `.gitignore` or
+  /// `.git/info/exclude`.
+  pub source:  String,
+  /// Which line of it.
+  pub line:    u32,
+  /// The pattern, as written.
+  pub pattern: String,
+}
+
+impl IgnoreRule {
+  /// The rule at `source:line`, spelled `pattern`.
+  #[must_use]
+  pub fn new(
+    source: impl Into<String>,
+    line: u32,
+    pattern: impl Into<String>,
+  ) -> Self {
+    Self {
+      source: source.into(),
+      line,
+      pattern: pattern.into(),
+    }
+  }
+}
+
+impl core::fmt::Display for IgnoreRule {
+  fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+    write!(f, "{}:{}: {}", self.source, self.line, self.pattern)
+  }
+}
+
+/// A file the flake needs that never reached the store, and why.
+///
+/// # Why this is a type and not two calls to [`Remedy::always`]
+///
+/// Nix's advice for a source file it cannot find is "add it to git".
+/// For a file a rule is *excluding*, `git add` exits zero and does
+/// nothing: the operator runs the advice, sees no error, retries the
+/// build and gets the same failure. The corrected remedy is the forcing
+/// form, and it is a different remedy rather than the same one with a
+/// flag, because it also has a different applicability: `--force`
+/// overrides a rule somebody wrote on purpose, and the rule may be
+/// there because the file holds a secret.
+///
+/// So the remedy is *derived* from which case this is, by
+/// [`remedy`](Self::remedy), and there is no constructor that takes a
+/// command. A caller who did not notice the file was ignored cannot
+/// hand the no-op to the ignored case, because the only way to build
+/// the ignored case is [`ignored`](Self::ignored), and it names the
+/// rule.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct MissingSource {
+  /// Always a working-tree path: it is the only kind `git add` takes.
+  path: PathRef,
+  /// The rule excluding it, when one is. The discriminator.
+  rule: Option<IgnoreRule>,
+}
+
+impl MissingSource {
+  /// A file git has never been told about, with nothing excluding it.
+  ///
+  /// The path is taken as text and the [`PathKind`] is settled here, so
+  /// the kind is not the caller's to choose: a missing source is always
+  /// a working-tree path, which is the only kind `git add` takes and the
+  /// only kind a renderer will spell with a `./`.
+  #[must_use]
+  pub fn untracked(path: impl Into<String>) -> Self {
+    Self {
+      path: PathRef::worktree(path),
+      rule: None,
+    }
+  }
+
+  /// A file a rule is excluding, which is the case nix gets wrong.
+  #[must_use]
+  pub fn ignored(path: impl Into<String>, rule: IgnoreRule) -> Self {
+    Self {
+      path: PathRef::worktree(path),
+      rule: Some(rule),
+    }
+  }
+
+  /// The file.
+  #[must_use]
+  pub const fn path(&self) -> &PathRef {
+    &self.path
+  }
+
+  /// The rule excluding it, when one is.
+  #[must_use]
+  pub const fn rule(&self) -> Option<&IgnoreRule> {
+    self.rule.as_ref()
+  }
+
+  /// Whether a rule is excluding it.
+  #[must_use]
+  pub const fn is_ignored(&self) -> bool {
+    self.rule.is_some()
+  }
+
+  /// The remedy that actually works for this file.
+  ///
+  /// Derived, never chosen: the plain `git add` nix advises is only
+  /// reachable through [`untracked`](Self::untracked), and the ignored
+  /// case always gets the forcing form with the rule named beside it.
+  #[must_use]
+  pub fn remedy(&self) -> Remedy {
+    let spelled = self.path.spelled();
+    // Nothing is excluding it, so staging it is mechanical: one correct
+    // outcome, no judgement, nothing of the operator's overridden.
+    let Some(rule) = &self.rule else {
+      return Remedy::machine(
+        format!("git add {spelled}"),
+        "stage it so the flake's source includes it",
+      );
+    };
+    // `--force` overrides a rule a person wrote. That is a judgement,
+    // and the rule is named so they can make it.
+    Remedy::when(
+      format!("git add --force {spelled}"),
+      format!("stage it despite {rule}"),
+      "excluding it was not deliberate",
+    )
   }
 }
 

@@ -374,6 +374,10 @@ fn write_remedies(
       Applicability::When(condition) => {
         pen.plain(&format!(" (when {condition})"))?;
       },
+      // Spelled in words rather than given a token: the component
+      // inventory is closed, and a badge that only this one surface
+      // knew how to draw would be a second vocabulary for it.
+      Applicability::Machine => pen.plain(" [machine-applicable]")?,
     }
     pen.newline()?;
   }

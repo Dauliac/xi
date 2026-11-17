@@ -304,6 +304,53 @@
 //!   let _ = LogSelection { keep: Outcome::Fail };
 //!   ```
 //!
+//! - **An apply command a reader never saw.** [`Applicability::Machine`] is a
+//!   tag on the remedy's *own* command, not a second command beside it, so what
+//!   xi would run is always the line it printed. There is no field for a hidden
+//!   one, which is also what stops a suggestion needing judgement from
+//!   acquiring an apply command: [`Remedy::apply_command`] is derived from the
+//!   tag and answers `None` for every other applicability.
+//!
+//!   ```compile_fail
+//!   use xi_view::{Applicability, Remedy};
+//!   let mut remedy = Remedy::always("xi update", "refresh the inputs");
+//!   // `Machine` is a tag, not a carrier: there is no apply command to
+//!   // write into it.
+//!   remedy.applicability = Applicability::Machine {
+//!     apply: "xi fix --apply".to_owned(),
+//!   };
+//!   ```
+//!
+//! - **Nix's own advice for a gitignored file.** `git add` on an excluded file
+//!   exits zero and does nothing, so [`MissingSource`] derives the remedy from
+//!   which case it is rather than taking one. The ignored case is reachable
+//!   only through [`MissingSource::ignored`], which demands the [`IgnoreRule`],
+//!   and [`MissingSource::remedy`] gives it the forcing form with that rule
+//!   named.
+//!
+//!   ```compile_fail
+//!   use xi_view::MissingSource;
+//!   // There is no constructor taking a command, so the no-op cannot be
+//!   // handed to the case it is a no-op for.
+//!   let _ = MissingSource::ignored("secret.nix", "git add secret.nix");
+//!   ```
+//!
+//!   ```compile_fail
+//!   use xi_view::{IgnoreRule, MissingSource};
+//!   let rule = IgnoreRule::new(".gitignore", 12, "*.nix");
+//!   let mut missing = MissingSource::ignored("secret.nix", rule);
+//!   // The rule is private: an ignored file cannot be quietly
+//!   // downgraded to an untracked one, which restores the no-op.
+//!   missing.rule = None;
+//!   ```
+//!
+//!   ```compile_fail
+//!   use xi_view::{MissingSource, PathRef};
+//!   // The kind is settled by the constructor, not chosen by the caller:
+//!   // there is no overload taking an already-kinded path.
+//!   let _ = MissingSource::untracked(PathRef::store("/nix/store/aaa-source"));
+//!   ```
+//!
 //! # Rendering, with no terminal
 //!
 //! The reference renderer sits behind the default-on `plain` feature, so
@@ -423,7 +470,9 @@ pub use semantics::{
   Applicability,
   Elision,
   ElisionReason,
+  IgnoreRule,
   Listing,
+  MissingSource,
   NotASpelling,
   Note,
   Origin,

@@ -257,6 +257,11 @@ mod reference {
         crate::semantics::Applicability::When(cond) => {
           writeln!(out, " (when {cond})")?;
         },
+        // The badge is the operator's copy of the permission: this is
+        // the one xi would have applied for them.
+        crate::semantics::Applicability::Machine => {
+          writeln!(out, " [machine-applicable]")?;
+        },
       }
     }
     Ok(())
