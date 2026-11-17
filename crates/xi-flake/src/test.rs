@@ -9,6 +9,7 @@ use tracing::{debug, info};
 use xi_core::{
   glyph,
   sink::{Sink, Stream},
+  steps::StepBoard,
 };
 use xi_view::{Plain, Renderer as _};
 
@@ -663,7 +664,26 @@ impl TestArgs {
   /// # Errors
   ///
   /// Returns an error if any backend fails critically or if tests fail.
+  /// Run the backends, appending to the sink.
   pub fn run(self, sink: &Sink) -> Result<()> {
+    self.run_live(sink, None)
+  }
+
+  /// Run the backends, reporting transitions to a pinned board.
+  ///
+  /// `board` is `None` on any surface that cannot redraw, and also
+  /// whenever `--watch` is set: see the comment at the watch branch for
+  /// why a region and that loop cannot coexist.
+  ///
+  /// # Errors
+  ///
+  /// Returns an error when any test failed, or when the flake could not
+  /// be locked or resolved before the run started.
+  pub fn run_live(
+    self,
+    sink: &Sink,
+    mut board: Option<&mut dyn StepBoard>,
+  ) -> Result<()> {
     let flake_ref_owned =
       self.flake_ref.clone().unwrap_or_else(|| ".".to_string());
     let flake_ref = flake_ref_owned.as_str();
@@ -719,12 +739,16 @@ impl TestArgs {
     if !json_mode {
       let names: Vec<&str> =
         backends.iter().map(ResolvedBackend::name).collect();
-      let board = crate::pipeline_view::view(
-        crate::pipeline_view::declared(&names),
-        crate::pipeline_view::Surface::Ci,
-      );
-      for line in Plain::bare().render_to_string(&board).lines() {
-        sink.line(Stream::Out, line);
+      if let Some(board) = board.as_deref_mut() {
+        board.declared(&names);
+      } else {
+        let view = crate::pipeline_view::view(
+          crate::pipeline_view::declared(&names),
+          crate::pipeline_view::Surface::Ci,
+        );
+        for line in Plain::bare().render_to_string(&view).lines() {
+          sink.line(Stream::Out, line);
+        }
       }
     }
 
@@ -732,7 +756,9 @@ impl TestArgs {
     let watch_mode = self.watch;
     let filter = self.filter;
 
-    let run_once = |backends: &[ResolvedBackend]| -> Result<bool> {
+    let run_once = |backends: &[ResolvedBackend],
+                    board: &mut Option<&mut dyn StepBoard>|
+     -> Result<bool> {
       let mut all_results = Vec::new();
       let mut any_failed = false;
 
@@ -776,6 +802,24 @@ impl TestArgs {
           any_failed = true;
         }
 
+        // Settle this backend's row before printing it, so the pinned
+        // board and the scrollback below it agree about what happened.
+        // An `Error` counts as a failed row: the backend did not report
+        // a verdict, which is not a pass.
+        if let Some(board) = board.as_deref_mut() {
+          let failed = results.results.iter().any(|r| {
+            matches!(r.status, TestStatus::Fail { .. } | TestStatus::Error(_))
+          });
+          board.settled(
+            &results.backend_name,
+            xi_view::RowState::Settled(if failed {
+              xi_view::Outcome::Fail
+            } else {
+              xi_view::Outcome::Ok
+            }),
+          );
+        }
+
         if !json_mode {
           render_backend_results(&results, sink);
         }
@@ -792,9 +836,25 @@ impl TestArgs {
     };
 
     if watch_mode {
-      run_watch_loop(&backends, &run_once, local_dir.as_deref(), sink)?;
+      // No board here, and this is the one place `xi test` is NOT the
+      // same shape as `xi ci`. `run_watch_loop` never returns, so there
+      // is no moment at which `finish` could fire and freeze the last
+      // frame; and it clears the screen (`\x1b[2J\x1b[H`) on every
+      // change, which would erase rows a pinned region still believes
+      // it owns. A region and a screen-clearing loop cannot both own the
+      // cursor. The append-only board printed up front survives a clear
+      // because it is scrollback, so watch keeps that.
+      run_watch_loop(
+        &backends,
+        &|backends| run_once(backends, &mut None),
+        local_dir.as_deref(),
+        sink,
+      )?;
     } else {
-      let any_failed = run_once(&backends)?;
+      let any_failed = run_once(&backends, &mut board)?;
+      if let Some(board) = board {
+        board.finish(any_failed);
+      }
       if any_failed {
         bail!("Some tests failed");
       }
