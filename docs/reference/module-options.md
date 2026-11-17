@@ -108,7 +108,6 @@ All tool options follow the same pattern:
 
 | Option         | Default enable                          | Default package           | Description         |
 | -------------- | --------------------------------------- | ------------------------- | ------------------- |
-| `nom`          | `true` (NixOS/HM), varies (flake-parts) | `pkgs.nix-output-monitor` | Pretty build output |
 | `nixFastBuild` | `true` (NixOS/HM), varies (flake-parts) | `pkgs.nix-fast-build`     | Parallel CI builds  |
 
 ### Formatter tools

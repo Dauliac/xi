@@ -56,7 +56,7 @@ use std::collections::BTreeSet;
 
 use serde::Serialize;
 
-use super::graph::{FACADE, Graph, Role, Table, renderers};
+use super::graph::{FACADE, Graph, ROOT, Role, Table, renderers};
 
 /// A way the edge rule can be broken.
 ///
@@ -68,9 +68,19 @@ use super::graph::{FACADE, Graph, Role, Table, renderers};
 pub enum Class {
   /// A consumer names a renderer. The edge the inversion exists to forbid.
   ConsumerNamesRenderer,
-  /// A renderer names a consumer. The same edge, backwards: a renderer that
-  /// can reach a consumer's types is a renderer the consumer cannot be
-  /// changed without.
+  /// A renderer names a consumer, or the composition root. The same edge,
+  /// backwards: a renderer that can reach a consumer's types is a renderer
+  /// the consumer cannot be changed without.
+  ///
+  /// The root is counted here deliberately, and it is the half of bead
+  /// xi-ksbh that is easy to miss. Giving the root its own
+  /// [`Role`](super::graph::Role) takes it out of the consumer list, and
+  /// this class was written as "renderers x consumers", so the root would
+  /// have silently dropped out of the *reverse* direction at the same
+  /// moment it gained the forward one. Nothing about "the root may choose
+  /// a renderer" implies "a renderer may reach into the binary", and the
+  /// edge is reachable: a renderer naming `xi` is acyclic for as long as
+  /// `xi` names no renderer back.
   RendererNamesConsumer,
   /// A renderer exists but does not name the facade. It implements a trait
   /// it does not depend on, which means it is not an implementor at all.
@@ -136,6 +146,17 @@ pub const BLIND_SPOTS: &[&str] = &[
   "  to that third crate, which this cannot tell from any other edge. The",
   "  renderers exist to be named, so the hole only opens if someone builds",
   "  a crate whose purpose is to launder one.",
+  "- a renderer reached TRANSITIVELY THROUGH THE COMPOSITION ROOT. The",
+  "  root may name a renderer, and `crates/xi` is a library as well as a",
+  "  binary, so any crate naming `xi` links that renderer too.",
+  "  `crates/xtask/Cargo.toml` does exactly that, for",
+  "  `xi::interface::Main` in its man-page and completion generators, so",
+  "  xtask is one such crate today. Only direct edges are read here and",
+  "  Cargo.lock is not read, which is the same limit the presentation",
+  "  class states for `inquire`->`crossterm`. Closing it would mean",
+  "  reading the lockfile and deciding which transitive paths are",
+  "  legitimate, which is a different gate; disclosing it is what keeps",
+  "  the limit known rather than discovered.",
 ];
 
 /// One broken edge, named precisely enough to fix without re-deriving it.
@@ -210,7 +231,9 @@ pub fn check(graph: &Graph) -> Report {
           origin: manifest_of(&node.dir),
           detail: format!(
             "[{}] names the renderer `{renderer}`; a consumer may name \
-             `{FACADE}` and nothing else in the UI",
+             `{FACADE}` and nothing else in the UI. Choosing a concrete \
+             renderer is `{ROOT}`'s job, and it is the only crate that may do \
+             it",
             table.label()
           ),
         });
@@ -218,9 +241,21 @@ pub fn check(graph: &Graph) -> Report {
     }
   }
 
-  // A renderer names a consumer, or skips the facade.
-  let consumer_names: Vec<&str> =
+  // A renderer names a consumer or the composition root, or skips the
+  // facade.
+  //
+  // The root is appended rather than left to fall out of `consumers`,
+  // which no longer contains it. See `Class::RendererNamesConsumer`: the
+  // forward permission and the reverse prohibition are independent, and
+  // only the forward one is what the spec grants.
+  let mut consumer_names: Vec<&str> =
     consumers.iter().map(|node| node.name.as_str()).collect();
+  consumer_names.extend(
+    graph
+      .with_role(Role::Root)
+      .iter()
+      .map(|node| node.name.as_str()),
+  );
   for node in graph.with_role(Role::Renderer) {
     for consumer in &consumer_names {
       for table in node.tables_naming(consumer) {

@@ -70,6 +70,7 @@ nix = { default-features = false, features = [
   "user",
 ], version = "0.31.1" }
 proptest = "1.9.0"
+rustix = { default-features = false, features = [ "termios" ], version = "1.1" }
 reedline = "0.52.1"
 regex = "1.12.2"
 reqwest = { default-features = false, features = [

@@ -293,9 +293,16 @@ nom stays on PATH as an operator-invoked tool, which costs this section
 nothing. Reasoning and the five pipe sites: `decision-nom.md`.
 
 - [ ] 10.1 `proxy.rs` stops piping to `nom`.
-- [ ] 10.2 Re-run the harness and assert SC-ODS-001 through SC-ODS-004
+- [x] 10.2 Re-run the harness and assert SC-ODS-001 through SC-ODS-004
       against the corpus: not more lines than stock nix, no error printed
       twice, every openable location paired with its store path, cause first.
+      **Measured: one of four met.** SC-ODS-002 passes, 0 of 39 cases print
+      an error twice, and nom's residue is 0 where it was 19 of 39. 001 is
+      1.30x where it was 5.71x, so not met but 2 633 lines lighter. 003 and
+      004 are not met and both wait on section 8, the failure renderer,
+      which does not exist: 0 of 24 printed locations are paired with a
+      store path, and 19 of 39 cases print a preamble before the cause.
+      Figures and attribution: `measurement-10-2.md`.
 - [ ] 10.3 Re-run `harness/cli_probe.sh` and assert SC-ODS-015 through
       SC-ODS-019 and SC-ODS-022 against xi's own surfaces.
 - [ ] 10.4 `--no-nom` becomes a no-op rather than an error.
@@ -332,7 +339,8 @@ region, and it is the only part with no existing behaviour to regress.
       ordering and a stall among many are observed rather than assumed. This
       is open question 1 and the stated gap in the nix-side evidence base.
 - [ ] 13.2 Re-run `harness/subcheck.py` and fold the result into ANALYSIS.md
-      F10.
+      F10. The durable half is `substitution-evidence.md`, because a fold into
+      an untracked file leaves this bead with no reviewable deliverable.
 - [ ] 13.3 Capture the daemon's `ExprEval` responses across a range of
       expression kinds, so `ReplTurn` rests on observed shapes rather than on
       one. This is open question 6 and the stated gap in the xi-side evidence

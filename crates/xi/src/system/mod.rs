@@ -129,7 +129,7 @@ impl SystemRebuildArgs {
       .passthrough(&self.common.passthrough)
       .message("Building system-manager configuration")
       .elevate(Some(elevation.clone()))
-      .run()
+      .run(sink)
       .wrap_err("Failed to build system-manager configuration")?;
 
     // Push to cache after successful build (best-effort)

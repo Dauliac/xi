@@ -61,7 +61,7 @@ xi os switch
 Xi will:
 
 1. Evaluate your NixOS configuration
-2. Build derivations, showing progress through **nix-output-monitor** (nom)
+2. Build derivations, showing live progress rendered by xi
 3. Display a diff of changed packages via **dix**
 4. Ask for confirmation (press `y`)
 5. Activate the new system

@@ -334,3 +334,7 @@ disambiguates
 distro
 distro's
 dotfiles
+stderr
+argv
+Agentic
+snake_case

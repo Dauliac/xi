@@ -39,9 +39,9 @@ Execution emits one JSON line per event:
 
 - `event: "started"` — step is running (with timestamp)
 - `event: "finished"` — step done
-  (`status: passed | failed | skipped | blocked`, `duration-ms`, optional
+  (`status: passed | failed | skipped | blocked`, `duration_ms`, optional
   `error` summary)
-- `event: "complete"` — final summary (`total-ms`, `all-blocking-passed`)
+- `event: "complete"` — final summary (`total_ms`, `all_blocking_passed`)
 
 Exit code: `0` iff every blocking step passed. `1` if any blocking step failed.
 `130` if the run was interrupted.

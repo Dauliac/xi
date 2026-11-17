@@ -1,8 +1,8 @@
 # How to Use Xi as a Nix Proxy
 
 Xi can intercept and enhance standard `nix` commands transparently. When you run
-`xi nix build`, xi adds nom output, enhanced error messages, and xi's
-configuration cascade.
+`xi nix build`, xi adds its own rendered output, enhanced error messages,
+and xi's configuration cascade.
 
 ## Set up the alias
 
@@ -43,11 +43,11 @@ The proxy intercepts and enhances these commands:
 
 | Command            | Enhancement                                       |
 | ------------------ | ------------------------------------------------- |
-| `nix build`        | Nom output, xi config cascade                     |
+| `nix build`        | Xi-rendered output, xi config cascade             |
 | `nix develop`      | Daemon-driven devshell instead of raw nix develop |
 | `nix fmt`          | Config-driven formatter backends                  |
-| `nix run`          | Nom output                                        |
-| `nix flake check`  | Nom output                                        |
+| `nix run`          | Xi-rendered output                                |
+| `nix flake check`  | Xi-rendered output                                |
 | `nix flake init`   | Passthrough                                       |
 | `nix flake update` | Passthrough                                       |
 | `nix flake show`   | Enhanced output display                           |

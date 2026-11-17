@@ -351,6 +351,7 @@ fn run_check_builds(
   filter: Option<&str>,
   checks_filter: &str,
   passthrough_args: &[String],
+  sink: &Sink,
 ) -> BackendResults {
   let start = Instant::now();
   let system = current_nix_system();
@@ -381,7 +382,7 @@ fn run_check_builds(
       .arg("--no-link")
       .args(passthrough_args);
 
-    let build_result = crate::execute_build(&cmd, false);
+    let build_result = crate::execute_build(&cmd, false, sink);
     let check_duration = check_start.elapsed();
 
     let status = match build_result {
@@ -721,6 +722,7 @@ impl TestArgs {
               filter.as_deref(),
               checks_filter,
               &passthrough_args,
+              sink,
             )
           },
           ResolvedBackend::NixUnit { test_dir } => {

@@ -14,6 +14,7 @@ pub mod config;
 pub mod deploy;
 pub mod help;
 pub mod interface;
+pub mod live;
 pub mod logging;
 pub mod parse_error;
 pub mod proxy;

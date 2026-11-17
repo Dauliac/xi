@@ -11,7 +11,7 @@ you can rely on them.
 All xi-specific variables use the `XI_` prefix:
 
 ```
-XI_FLAKE, XI_OS_FLAKE, XI_LOG, XI_CONFIG, XI_NO_NOM, ...
+XI_FLAKE, XI_OS_FLAKE, XI_LOG, XI_CONFIG, XI_SHOW_TRACE, ...
 ```
 
 Standard Nix variables (`NIX_SSHOPTS`, `NIX_CONFIG`, etc.) are forwarded but
@@ -63,7 +63,6 @@ No exceptions. The mapping is predictable:
 | CLI flag                     | Env var             | Config key             |
 | ---------------------------- | ------------------- | ---------------------- |
 | `--show-trace`               | `XI_SHOW_TRACE`     | `build.show_trace`     |
-| `--no-nom`                   | `XI_NO_NOM`         | `build.nom`            |
 | `--keep-going`               | `XI_KEEP_GOING`     | `build.keep_going`     |
 | `--impure`                   | `XI_IMPURE`         | `build.impure`         |
 | `--offline`                  | `XI_OFFLINE`        | `build.offline`        |

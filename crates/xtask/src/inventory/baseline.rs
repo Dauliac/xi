@@ -25,7 +25,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-use super::rules::{CLASS_ORDER, ClassCount, Inventory};
+use super::rules::{CLASS_ORDER, ClassCount, Inventory, UI_DEFINITION_CRATES};
 
 /// Where the baseline lives, relative to the workspace root.
 pub const RELATIVE_PATH: &str = "crates/xtask/inventory-baseline.json";
@@ -71,9 +71,15 @@ impl Baseline {
         "Every dimension here is a ceiling: the gate fails the build when the \
          live tree exceeds one."
           .to_owned(),
-        "The target is zero outside the UI definition (xi-view, xi-ui, \
-         xi-tokens, xi-live, xi-nixlog)."
-          .to_owned(),
+        // Interpolated, never spelled out. This line named five crates
+        // while `UI_DEFINITION_CRATES` named four for as long as it took
+        // bead xi-w0ie to notice, and a note that misreports the gate's
+        // own exemption is worse than no note: it is the first thing a
+        // reader checks their mental model against.
+        format!(
+          "The target is zero outside the UI definition ({}).",
+          UI_DEFINITION_CRATES.join(", ")
+        ),
         "Ratchet down with `cargo run -p xtask -- inventory --bless`. It is \
          never rewritten silently, and a bless refuses outright when any \
          dimension rose: the ratchet cannot be turned backwards by the same \

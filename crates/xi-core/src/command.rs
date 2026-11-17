@@ -20,7 +20,12 @@ use thiserror::Error;
 use tracing::{debug, info, warn};
 use which::which;
 
-use crate::{args::NixBuildPassthroughArgs, installable::Installable, prompt};
+use crate::{
+  args::NixBuildPassthroughArgs,
+  installable::Installable,
+  prompt,
+  sink::Sink,
+};
 
 #[must_use]
 pub fn get_sudo_opts() -> Vec<String> {
@@ -1233,10 +1238,32 @@ impl Build {
 
   /// Run the build command.
   ///
+  /// The stream is **parsed**, not forwarded: bead xi-w0ie. Task 10.1 took
+  /// the `nom` pipe out and left this site streaming raw nix at the
+  /// terminal, which made `xi-nixlog` a model of a stream no invocation
+  /// read. [`crate::nixlog::run`] is the reader; nix's message blocks go
+  /// through it byte-exact and everything else becomes a
+  /// [`Session`](xi_nixlog::Session).
+  ///
+  /// The session is dropped here. The surface that would draw it is the
+  /// live region in `xi-live`, and `xi-live` is a renderer: only the
+  /// composition root may name one, and the architecture gate has no role
+  /// for the root yet. Returning it from this signature instead would be a
+  /// public type on a path with no consumer, so the honest shape is the
+  /// one that says the reading landed and the drawing did not.
+  ///
+  /// **The elevated path is not parsed**, and that is unchanged rather
+  /// than overlooked. [`Self::run_elevated`] hands the invocation to
+  /// [`Command`]'s elevation machinery, whose stream belongs to `sudo` as
+  /// much as to nix; [`Self::elevate`]'s own doc comment has said since
+  /// before this change that an elevated build's output is "nix's own
+  /// plain, streamed build log". Reading it means reading a pipe a prompt
+  /// may be waiting on, which is a different problem from this one.
+  ///
   /// # Errors
   ///
   /// Returns an error if the build command fails to execute.
-  pub fn run(&self) -> Result<()> {
+  pub fn run(&self, sink: &Sink) -> Result<()> {
     if let Some(m) = &self.message {
       info!("{m}");
     }
@@ -1258,15 +1285,10 @@ impl Build {
     // with xi's own live view means printing the build twice. The
     // retention is that nom stays on PATH as an operator-invoked
     // tool; what goes is xi piping into it.
-    let cmd = base_command
-      .stderr(Redirection::Merge)
-      .stdout(Redirection::None);
-
-    debug!(?cmd);
-    let exit_status = cmd.join()?;
-    if !exit_status.success() {
-      bail!(ExitError(exit_status));
-    }
+    //
+    // What replaced it is xi reading the stream itself, which is the
+    // other half of that decision: "One process can be the reader."
+    let _session = crate::nixlog::run(base_command, sink)?;
 
     Ok(())
   }

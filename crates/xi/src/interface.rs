@@ -676,10 +676,23 @@ impl XiCommand {
       Self::Home(args) => args.run(sink),
       Self::Darwin(args) => args.run(elevation, sink),
       Self::System(args) => args.run(elevation, sink),
-      Self::Build(args) => args.run(sink),
+      // The one verb wired to the live region so far. The region is
+      // opened here, at the composition root, because `xi-live` is a
+      // renderer and no other crate may name one. `Driver::open` returns
+      // `None` on a pipe, a file or a CI log, and that path is
+      // byte-for-byte what this arm did before.
+      Self::Build(args) => {
+        let mut driver = crate::live::Driver::open(sink);
+        args.run_live(
+          sink,
+          driver
+            .as_mut()
+            .map(|d| d as &mut dyn xi_core::nixlog::Monitor),
+        )
+      },
       Self::Check(args) => args.run(sink),
       Self::Run(args) => args.run(sink),
-      Self::Fmt(args) => args.run(),
+      Self::Fmt(args) => args.run(sink),
       Self::FlakeShow(args) => args.run(sink),
       Self::Develop(args) => args.run(sink),
       Self::Init(args) => args.run(),

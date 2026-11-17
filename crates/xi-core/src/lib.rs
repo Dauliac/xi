@@ -43,6 +43,7 @@ pub mod flake_output;
 pub mod glyph;
 pub mod installable;
 pub mod nix_value;
+pub mod nixlog;
 pub mod override_input;
 pub mod prompt;
 pub mod retry;

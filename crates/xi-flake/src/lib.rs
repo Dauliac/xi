@@ -4,6 +4,7 @@ pub mod doctor;
 pub mod doctor_view;
 pub mod flake_lib;
 pub(crate) mod locate;
+pub mod pipeline_view;
 pub(crate) mod project_config;
 pub mod show;
 pub mod show_view;
@@ -31,11 +32,9 @@ pub fn project_override_input(
     .build
     .override_input
 }
-use subprocess::{Exec, Redirection};
 use tracing::{debug, info, warn};
 use walkdir::WalkDir;
 use xi_core::{
-  command::ExitError,
   flake_output::FlakeOutput,
   installable::Installable,
   sink::{Sink, Stream},
@@ -149,13 +148,39 @@ fn installable_to_args(
   }
 }
 
-/// Execute a nix build command, choosing between nom pipeline and streaming.
+/// Execute a nix build command, reading the stream it starts.
 ///
 /// This is the shared build flow used by `build`, `check`, and `ci`.
-pub(crate) fn execute_build(cmd: &NixCommand, dry: bool) -> Result<()> {
-  let base = cmd.to_exec();
+///
+/// Bead xi-w0ie: the body was `run_exec_streaming`, this crate's own copy
+/// of "merge stderr into stdout and forward the bytes". It now goes through
+/// `xi-core`'s one reader, so the three crates that used to carry a private
+/// pipe each carry nothing.
+pub(crate) fn execute_build(
+  cmd: &NixCommand,
+  dry: bool,
+  sink: &Sink,
+) -> Result<()> {
+  execute_build_live(cmd, dry, sink, None)
+}
+
+/// [`execute_build`], drawing through the composition root's live region
+/// when it supplied one.
+///
+/// `None` is byte-for-byte [`execute_build`]: no region, lines append
+/// through the sink. The parameter is an `Option` rather than two call
+/// paths because the region is a property of the *process*, decided once
+/// at the root, and a build does not get to choose whether it is being
+/// watched.
+pub(crate) fn execute_build_live(
+  cmd: &NixCommand,
+  dry: bool,
+  sink: &Sink,
+  monitor: Option<&mut dyn xi_core::nixlog::Monitor>,
+) -> Result<()> {
   let _ = dry;
-  run_exec_streaming(base)
+  xi_core::nixlog::run_live(cmd.to_exec(), sink, monitor)?;
+  Ok(())
 }
 
 /// Run a nix command interactively, inheriting stdio.
@@ -194,8 +219,21 @@ impl BuildArgs {
   ///
   /// Returns an error if the build fails.
   pub fn run(self, sink: &Sink) -> Result<()> {
+    self.run_live(sink, None)
+  }
+
+  /// [`BuildArgs::run`], with the composition root's live region.
+  ///
+  /// # Errors
+  ///
+  /// Returns an error if the build fails.
+  pub fn run_live(
+    self,
+    sink: &Sink,
+    monitor: Option<&mut dyn xi_core::nixlog::Monitor>,
+  ) -> Result<()> {
     if self.all {
-      return self.run_build_all();
+      return self.run_build_all(sink);
     }
 
     let local_dir = resolve_local_flake_dir_from_installable(&self.installable);
@@ -237,7 +275,7 @@ impl BuildArgs {
       cmd = cmd.arg("--dry-run");
     }
 
-    let result = execute_build(&cmd, self.dry);
+    let result = execute_build_live(&cmd, self.dry, sink, monitor);
 
     if result.is_err()
       && let Some(ref attr) = suggest_attr
@@ -264,11 +302,11 @@ impl BuildArgs {
   }
 
   /// Build all flake outputs using the selected backend.
-  fn run_build_all(self) -> Result<()> {
+  fn run_build_all(self, sink: &Sink) -> Result<()> {
     let flake_ref = extract_flake_ref(&self.installable)?;
 
     if self.recursive {
-      return self.run_build_all_recursive(&flake_ref);
+      return self.run_build_all_recursive(&flake_ref, sink);
     }
 
     let backend = resolve_backend(&self.backend, &CiBackend::Auto);
@@ -289,12 +327,13 @@ impl BuildArgs {
         &self.passthrough.to_nix_args(),
         &self.extra_args,
         self.dry,
+        sink,
       )
     }
   }
 
   /// Discover all subflakes recursively and build each with devour-flake.
-  fn run_build_all_recursive(self, root_ref: &str) -> Result<()> {
+  fn run_build_all_recursive(self, root_ref: &str, sink: &Sink) -> Result<()> {
     let local_dir = resolve_local_flake_dir(Some(root_ref));
     let Some(ref base_dir) = local_dir else {
       bail!(
@@ -333,6 +372,7 @@ impl BuildArgs {
         &passthrough_args,
         &self.extra_args,
         self.dry,
+        sink,
       ) {
         errors.push((flake_ref, e));
       }
@@ -383,7 +423,7 @@ impl CheckArgs {
         .args(&passthrough_args)
         .args(&self.extra_args);
 
-      return execute_flake_check(&cmd);
+      return execute_flake_check(&cmd, sink);
     };
 
     // Split on '#' to separate flake ref from attribute
@@ -425,7 +465,7 @@ impl CheckArgs {
         .args(&passthrough_args)
         .args(&self.extra_args);
 
-      let result = execute_build(&cmd, false);
+      let result = execute_build(&cmd, false, sink);
       if result.is_err() {
         xi_core::suggest::print_suggestions_on_failure(
           &suggest_ref,
@@ -446,7 +486,7 @@ impl CheckArgs {
         .args(&passthrough_args)
         .args(&self.extra_args);
 
-      execute_flake_check(&cmd)
+      execute_flake_check(&cmd, sink)
     }
   }
 }
@@ -640,7 +680,7 @@ impl FmtArgs {
   /// # Errors
   ///
   /// Returns an error if formatting fails.
-  pub fn run(self) -> Result<()> {
+  pub fn run(self, sink: &Sink) -> Result<()> {
     let local_dir = resolve_local_flake_dir(self.flake_ref.as_deref());
     ensure_flake_locked(local_dir.clone())?;
 
@@ -659,7 +699,7 @@ impl FmtArgs {
     );
 
     if backend.is_flake() {
-      self.run_with_flake_formatter(flake_ref_str, &passthrough_args)
+      self.run_with_flake_formatter(flake_ref_str, &passthrough_args, sink)
     } else {
       info!("Using {backend}");
       self.run_external_formatter(&backend.0, flake_ref_str)
@@ -671,6 +711,7 @@ impl FmtArgs {
     self,
     flake_ref: &str,
     passthrough_args: &[String],
+    sink: &Sink,
   ) -> Result<()> {
     // Phase 1: build the formatter with nom
     info!("Building formatter");
@@ -688,7 +729,7 @@ impl FmtArgs {
       .args(passthrough_args)
       .arg("--no-link");
 
-    execute_build(&build_cmd, false)?;
+    execute_build(&build_cmd, false, sink)?;
 
     // Phase 2: run fmt (instant, formatter is cached)
     info!("Formatting");
@@ -1199,45 +1240,30 @@ pub(crate) fn ensure_flake_locked(flake_dir: Option<PathBuf>) -> Result<()> {
 }
 
 // ---------------------------------------------------------------------------
-// Nom & streaming execution
+// Streaming execution
 // ---------------------------------------------------------------------------
 
-/// Execute `nix flake check`, optionally piped through nix-output-monitor.
+/// Execute `nix flake check`, reading the stream it starts.
 ///
-/// When nom is enabled, the build output goes through nom for pretty progress.
-/// When nom is disabled, stderr is filtered to suppress the noisy
-/// "incompatible systems" warning that nix emits.
-fn execute_flake_check(cmd: &NixCommand) -> Result<()> {
-  use std::{
-    io::{BufRead, BufReader, Write},
-    process::Stdio,
-  };
-
-  let mut child = cmd
-    .to_std_command()
-    .stdout(Stdio::inherit())
-    .stderr(Stdio::piped())
-    .spawn()
-    .map_err(|e| color_eyre::eyre::eyre!("Failed to start nix: {e}"))?;
-
-  let stderr = child
-    .stderr
-    .take()
-    .ok_or_else(|| color_eyre::eyre::eyre!("Failed to capture stderr"))?;
-
-  for line in BufReader::new(stderr).lines() {
-    let Ok(line) = line else { continue };
-    if should_filter_check_line(&line) {
-      continue;
-    }
-    let _ = writeln!(std::io::stderr(), "{line}");
-  }
-
-  let status = child.wait()?;
-  if !status.success() {
-    bail!("nix flake check exited with status {status}");
-  }
-
+/// Two things changed here in bead xi-w0ie, and the second is the reason
+/// the first was safe. The stream is now parsed rather than read as text,
+/// and the noise filter moved with it: it used to match whole raw stderr
+/// lines, and it now matches a decoded message block, which is the same
+/// text arriving as a value instead of as bytes.
+///
+/// The old body also held the last `writeln!(std::io::stderr(), ...)` on
+/// this path - a direct handle outside the composition root, which is the
+/// class `xtask arch` reports as `stream-write-outside-root`. It goes
+/// through the sink now, so the suppression survives and the write does
+/// not.
+fn execute_flake_check(cmd: &NixCommand, sink: &Sink) -> Result<()> {
+  xi_core::nixlog::run_filtered(cmd.to_exec(), sink, should_filter_check_line)
+    .map_err(|e| {
+      // `ExitError` names the status; this path has always said which
+      // command it was, and a reader of `xi check` should not have to
+      // know that `nix flake check` is what ran.
+      color_eyre::eyre::eyre!("nix flake check failed: {e}")
+    })?;
   Ok(())
 }
 
@@ -1249,22 +1275,6 @@ fn should_filter_check_line(line: &str) -> bool {
   trimmed.starts_with("warning: The check omitted these incompatible systems")
     // "Use '--all-systems' to check all."
     || trimmed == "Use '--all-systems' to check all."
-}
-
-/// Run an exec command streaming output directly.
-pub(crate) fn run_exec_streaming(base_command: Exec) -> Result<()> {
-  let cmd = base_command
-    .stderr(Redirection::Merge)
-    .stdout(Redirection::None);
-
-  debug!(?cmd);
-
-  let exit_status = cmd.join()?;
-  if !exit_status.success() {
-    bail!(ExitError::new(exit_status));
-  }
-
-  Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -1499,6 +1509,7 @@ pub(crate) fn build_all_for_flake_ref(
   passthrough_args: &[String],
   extra_args: &[String],
   dry: bool,
+  sink: &Sink,
 ) -> Result<()> {
   let local_dir = resolve_local_flake_dir(Some(flake_ref));
   ensure_flake_locked(local_dir.clone())?;
@@ -1526,7 +1537,7 @@ pub(crate) fn build_all_for_flake_ref(
     cmd = cmd.arg("--dry-run");
   }
 
-  execute_build(&cmd, dry)
+  execute_build(&cmd, dry, sink)
 }
 
 /// Discover all directories containing `flake.nix` under `base_dir`.

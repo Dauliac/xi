@@ -3650,6 +3650,7 @@ dependencies = [
  "nix-command",
  "regex",
  "rusqlite",
+ "rustix",
  "serde_json",
  "serial_test",
  "tempfile",
@@ -3666,9 +3667,11 @@ dependencies = [
  "xi-diff",
  "xi-flake",
  "xi-home",
+ "xi-live",
  "xi-nixos",
  "xi-repl",
  "xi-search",
+ "xi-tokens",
  "xi-view",
  "xi-vm",
 ]
@@ -3736,6 +3739,7 @@ dependencies = [
  "toml_edit",
  "tracing",
  "which",
+ "xi-nixlog",
  "xi-view",
 ]
 

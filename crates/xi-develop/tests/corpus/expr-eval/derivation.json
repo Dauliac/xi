@@ -1,0 +1,8 @@
+{
+  "expr_eval_result": "derivation",
+  "value": {
+    "name": "demo",
+    "version": "1.2.3",
+    "description": "A demo derivation"
+  }
+}

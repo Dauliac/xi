@@ -47,6 +47,30 @@ use crate::inventory::rules::UI_DEFINITION_CRATES;
 /// else. The one UI crate a consumer may name.
 pub const FACADE: &str = "xi-view";
 
+/// The composition root: the binary's entry point, and the only crate that
+/// may name a renderer.
+///
+/// **One name, compared with `==`.** Not a list, not a path prefix, not a
+/// marker a manifest can set. Rootness is the single most powerful
+/// permission this gate hands out, because it switches off the
+/// [`ConsumerNamesRenderer`](super::edges::Class::ConsumerNamesRenderer)
+/// class for its holder. A list would let rootness be granted by editing
+/// the list, and a prefix would hand it to `xi-anything`, which is the hole
+/// that class exists to close reopened under a friendlier name.
+///
+/// Why this crate and not another: `crates/xi/src/lib.rs` is where
+/// `Sink::stdio()` is constructed, `crates/xi/tests/bdd_composition_root.rs`
+/// fails the build if a second construction appears anywhere, and
+/// [`streams::COMPOSITION_ROOT`](super::streams::COMPOSITION_ROOT) already
+/// names `crates/xi/src/` for the stream-write class. The concept was
+/// already in this gate, in one direction only.
+///
+/// `xtask` is **not** a root even though it is also a binary. It generates
+/// man pages and completions; it chooses no renderer and constructs no
+/// sink, and the spec's requirement is about the composition root, not
+/// about every crate with a `main`.
+pub const ROOT: &str = "xi";
+
 /// The renderer crates: the UI definition minus the facade.
 ///
 /// Derived from [`UI_DEFINITION_CRATES`] rather than written out again, so
@@ -69,7 +93,61 @@ pub fn renderers() -> Vec<&'static str> {
 pub enum Role {
   /// `xi-view`. Both sides point at it.
   Facade,
-  /// A crate that implements the `Renderer` trait the facade defines.
+  /// [`ROOT`]: the binary's entry point, where composition happens.
+  ///
+  /// The one role that may name a renderer. That is not an exception
+  /// carved out of the edge rule, it is the rule's own scope: the
+  /// requirement "Composition happens once, at the binary's root" says
+  /// "the concrete renderer MUST be chosen in exactly one place", and the
+  /// scenario "A consumer cannot write to a stream" defines the consumer
+  /// set as "any crate that is **not** the composition root or the
+  /// renderer". The prohibition is on a *consumer's* manifest, and by the
+  /// spec's own words the root was never in that set.
+  ///
+  /// Until bead xi-ksbh this variant did not exist, so [`Role::of`]
+  /// classified the root as a [`Consumer`](Self::Consumer) and refused the
+  /// one edge the requirement above makes mandatory. A renderer cannot be
+  /// chosen without naming the crate that defines it, so the gate was not
+  /// merely missing a case: it forbade what a MUST requires.
+  ///
+  /// What rootness does **not** relax, because removing a crate from the
+  /// consumer list removes it from both directions of the edge rule at
+  /// once: a renderer still may not name the root. See
+  /// [`RendererNamesConsumer`](super::edges::Class::RendererNamesConsumer),
+  /// which counts the root alongside the consumers for exactly that
+  /// reason.
+  Root,
+  /// A crate where presentation is allowed to live.
+  ///
+  /// That sentence is the membership test, and it is the one
+  /// [`UI_DEFINITION_CRATES`] already states in its own prose. Checked
+  /// against the three crates on the list:
+  ///
+  /// * `xi-ui` implements the `Renderer` trait and draws.
+  /// * `xi-tokens` owns the capability cascade, the ink, the glyphs, the space
+  ///   and the width. It *is* the presentation vocabulary.
+  /// * `xi-live` emits the escape sequences in its own `csi` module and drives
+  ///   a `&dyn Renderer` through `Pinned::rendered`.
+  ///
+  /// This doc comment used to say "a crate that implements the `Renderer`
+  /// trait the facade defines", and bead xi-w0ie quoted that line as
+  /// authority for moving `xi-nixlog` off the list. The line is false.
+  /// Measured across the workspace, the only production implementors are
+  /// `Plain` in the facade and `Json` and `Line` in `xi-ui`; `xi-tokens`
+  /// implements none and `xi-live`'s only `impl Renderer` are test doubles
+  /// under its `tests/`. Applied honestly the old test empties this list
+  /// down to `xi-ui`, so it cannot be what separates these crates from a
+  /// consumer. It was applied to `xi-nixlog` alone, which is how a rule
+  /// that is false in general survives: nobody checks it against the
+  /// members it would also evict.
+  ///
+  /// `xi-nixlog` leaves under the real test and the conclusion is
+  /// unchanged. It names `Renderer` nowhere in `src/`, its manifest is
+  /// `serde`, `serde_json` and `xi-view` for `Origin` and `Unit`, and it
+  /// holds facts rather than drawing them. It classifies as a
+  /// [`Consumer`](Self::Consumer).
+  ///
+  /// [`UI_DEFINITION_CRATES`]: crate::inventory::rules::UI_DEFINITION_CRATES
   Renderer,
   /// Everything else: code that knows *what happened*.
   ///
@@ -78,14 +156,27 @@ pub enum Role {
   /// reaches a user of `xi`, so its print macros are not operator-facing. An
   /// edge has no such excuse, and the requirement draws its line at "any
   /// crate that is not part of the UI definition".
+  ///
+  /// `xi-nixlog` is a consumer for a different reason, and the difference
+  /// matters: not an exemption, a reclassification. It holds facts rather
+  /// than drawing them, so the crates that spawn `nix` may name it and read
+  /// the stream they started. Both halves of the edge rule then apply to it
+  /// ordinarily - it may name the facade and must not name a renderer.
   Consumer,
 }
 
 impl Role {
   /// Classify `name` by the UI-definition list.
+  ///
+  /// [`ROOT`] is tested first and by equality. The order is not load
+  /// bearing today, because package names are unique in a workspace and
+  /// `xi` is on neither the facade nor the UI-definition list, but stating
+  /// it first keeps the most powerful role the one a reader meets first.
   #[must_use]
   pub fn of(name: &str) -> Self {
-    if name == FACADE {
+    if name == ROOT {
+      Self::Root
+    } else if name == FACADE {
       Self::Facade
     } else if UI_DEFINITION_CRATES.contains(&name) {
       Self::Renderer
@@ -99,6 +190,7 @@ impl Role {
   pub const fn label(self) -> &'static str {
     match self {
       Self::Facade => "facade",
+      Self::Root => "composition root",
       Self::Renderer => "renderer",
       Self::Consumer => "consumer",
     }
