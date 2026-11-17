@@ -441,7 +441,20 @@ impl Monitor for Driver {
     let outcome = if failed { Outcome::Fail } else { Outcome::Ok };
     // `close` consumes the region, so nothing can commit afterwards and
     // erase the frame this just froze.
-    let _ = region.close(&mut last, &mut self.pending, outcome);
+    // `settle` first, and it is not optional: it is the only thing
+    // that yields a `Closing`, which is the only thing with a
+    // `close`. Bead xi-uv6i: the frame the floor deferred is drawn
+    // here, so what freezes is the state at the moment the producer
+    // stopped rather than the state one `frame.interval` earlier.
+    let _ = region
+      .settle(
+        &mut last,
+        self.started.elapsed(),
+        &mut self.pending,
+        &self.host,
+        outcome,
+      )
+      .and_then(|closing| closing.close(&mut last, &mut self.pending));
     if !last.is_empty() {
       self.out.fragment(Stream::Err, &last);
     }
@@ -602,7 +615,20 @@ impl StepBoard for StepDriver {
     };
     let mut last = String::new();
     let outcome = if failed { Outcome::Fail } else { Outcome::Ok };
-    let _ = region.close(&mut last, &mut self.pending, outcome);
+    // `settle` first, and it is not optional: it is the only thing
+    // that yields a `Closing`, which is the only thing with a
+    // `close`. Bead xi-uv6i: the frame the floor deferred is drawn
+    // here, so what freezes is the state at the moment the producer
+    // stopped rather than the state one `frame.interval` earlier.
+    let _ = region
+      .settle(
+        &mut last,
+        self.started.elapsed(),
+        &mut self.pending,
+        &self.steps,
+        outcome,
+      )
+      .and_then(|closing| closing.close(&mut last, &mut self.pending));
     if !last.is_empty() {
       self.out.fragment(Stream::Err, &last);
     }
@@ -1038,5 +1064,49 @@ mod tests {
       assert!(drawn_for(dark).contains(carried));
       assert!(drawn_for(piped).contains(carried));
     }
+  }
+  #[test]
+  fn the_frozen_frame_is_the_state_at_the_moment_of_failure() {
+    // Bead xi-uv6i, and the regression test for it. The repaint floor
+    // admits one frame per `frame.interval`, and `Repaint::Floored` says
+    // in its own `must_use` what that obliges a caller to do: "a frame
+    // the region refused still has to be recommitted later, and a caller
+    // that ignores this will not know to". This driver ignored it, so the
+    // frame frozen as crash evidence was the last one the floor
+    // *admitted* rather than the last one the region was asked for.
+    //
+    // Three lines in quick succession: the first frame is always
+    // admitted, and the next two land inside the floor.
+    let sink = Sink::capture();
+    let mut driver = Driver::with(&sink, on_a_terminal()).expect("a region");
+    driver.line("building derivation one");
+    driver.line("building derivation two");
+    driver.line("building derivation three");
+    driver.finish(true);
+    let painted = sink.captured(Stream::Err);
+
+    // THEN the frozen frame names what the build was actually doing when
+    // it died, and counts every line it saw.
+    assert!(painted.contains("3 seen"), "{painted:?}");
+    assert!(
+      painted.rfind("derivation three") > painted.rfind("1 seen"),
+      "the frozen frame is stale: {painted:?}"
+    );
+
+    // AND the guard that makes the above mean something. Before the fix
+    // this read `doing: building derivation one` and `lines: 1 seen`
+    // directly above log lines saying `two` and `three`, so the evidence
+    // contradicted the log printed beneath it. A frame that still said
+    // `1 seen` anywhere after the last log line would be that defect
+    // returning, and `contains` alone would not notice.
+    let frozen = painted
+      .rsplit_once("derivation three")
+      .expect("the producer's last line reached the stream")
+      .1;
+    assert!(
+      frozen.contains("3 seen"),
+      "the last frame on the screen is not the last state: {frozen:?}"
+    );
+    assert!(!frozen.contains("1 seen"), "{frozen:?}");
   }
 }

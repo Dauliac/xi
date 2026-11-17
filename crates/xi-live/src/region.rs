@@ -121,7 +121,8 @@
 //! Three ways, and only one of them is a failure of the region.
 //! [`Region::retire`] is the safeguards' exit: the terminal stopped
 //! being able to hold a block, so the block goes and the log carries on.
-//! [`Region::close`] is the run's exit, and it is the one that takes an
+//! [`Region::settle`] and [`Closing::close`] are the run's exit, and the
+//! second is the one that takes an
 //! [`Outcome`], because a frame left on the screen is either evidence or
 //! litter depending on whether what it describes went wrong. The third
 //! is a process that dies without reaching either, and it is why this
@@ -378,17 +379,38 @@ impl Region {
       return Ok(Repaint::Floored);
     }
 
-    // 5. Compose, and keep only a block composed at a size that was still the
-    //    size afterwards.
-    let Some((terminal, block)) = settled(composer, stall.as_ref()) else {
+    // 5 onward is the work, and it is in `frame` so that `close` can ask
+    // for one without going past the floor. See `frame`.
+    self.frame(out, at, pending, composer, stall.as_ref())
+  }
+
+  /// Steps 5 and 6: compose at a size that held still, and draw.
+  ///
+  /// Split out of [`commit`](Self::commit) so that [`close`](Self::close)
+  /// can draw the frame the floor deferred. The floor stays in `commit`,
+  /// which is where this module says it belongs: "a rule about commits,
+  /// so it lives in the thing that commits". `close` is not a commit; it
+  /// is the end of the region, and there is no later frame for a floor
+  /// to protect.
+  fn frame(
+    &mut self,
+    out: &mut dyn fmt::Write,
+    at: Duration,
+    pending: &mut Pending,
+    composer: &dyn Composer,
+    stall: Option<&Stall>,
+  ) -> Result<Repaint, fmt::Error> {
+    // Compose, and keep only a block composed at a size that was still
+    // the size afterwards.
+    let Some((terminal, block)) = settled(composer, stall) else {
       return Ok(Repaint::Unsettled);
     };
 
-    // 6. The rows the frame will occupy, which is the block's height only when
-    //    the region is holding no reservation. The fit is judged against this
-    //    and not against the block, because a terminal that lost rows while the
-    //    block was shrinking fits the block and does not fit the region. See
-    //    [`Terminal::admits`](crate::Terminal::admits).
+    // The rows the frame will occupy, which is the block's height only when
+    // the region is holding no reservation. The fit is judged against this
+    // and not against the block, because a terminal that lost rows while the
+    // block was shrinking fits the block and does not fit the region. See
+    // [`Terminal::admits`](crate::Terminal::admits).
     let scrolled = u16::try_from(pending.queued().len()).unwrap_or(u16::MAX);
     let occupies = self.occupancy(scrolled, block.height());
 
@@ -399,83 +421,104 @@ impl Region {
     self.draw(out, at, pending, &block, occupies)
   }
 
-  /// End the run: leave the last frame behind on failure, take it away
-  /// on anything else.
+  /// Whether a catch-up frame is worth drawing before closing.
   ///
-  /// > "on failure MUST freeze its last frame into scrollback rather
-  /// > than erasing it, because the state at the moment of the crash is
-  /// > evidence an operator will scroll back to"
+  /// Three refusals, and two of them were found by tests that already
+  /// existed rather than by reasoning about it here.
+  ///
+  /// **A retired region**, asked first, exactly as [`commit`](Self::commit)
+  /// asks it first and for the same reason: a retired region is
+  /// append-only for the rest of the run and [`frame`](Self::frame) does
+  /// not know that, so composing would redraw a block the safeguards
+  /// have already taken away.
+  ///
+  /// **A region that never drew.** `height == 0` is a run that failed
+  /// while the plan was still resolving: the rows were reserved and
+  /// never taken. There is no frame to be stale, so a catch-up here
+  /// would not refresh evidence, it would invent it - a first frame
+  /// drawn at the moment of death, describing a build that never
+  /// started. `closing_before_the_first_frame_writes_nothing` caught
+  /// that, and it was wrong in the worst direction: the block it drew
+  /// was composed from a composer the test had declared would never be
+  /// asked.
+  ///
+  /// **Success.** The block is about to be erased, so composing one in
+  /// order to erase it is a transaction with no reader, and it is not
+  /// invisible: `a_finished_run_takes_its_block_away` counts
+  /// transactions and saw six where three were expected. This is also
+  /// the reason the outcome is an argument here rather than only on
+  /// [`Closing::close`]. Refreshing a frame nobody will read is the
+  /// definition of work that should not be done.
+  const fn wants_catching_up(&self, outcome: Outcome) -> bool {
+    outcome.is_failure() && !self.is_retired() && self.height > 0
+  }
+
+  /// Draw the frame the floor deferred, and hand back the only thing
+  /// that can end the region.
+  ///
+  /// Bead xi-uv6i. The repaint floor refuses frames for up to
+  /// `frame.interval` at a time, and [`Repaint::Floored`] says in its
+  /// own `must_use` what that obliges a caller to do: "a frame the
+  /// region refused still has to be recommitted later, and a caller
+  /// that ignores this will not know to". Both drivers in the
+  /// composition root ignored it, so the frame frozen as crash
+  /// evidence was the last frame the floor *admitted* rather than the
+  /// last one the region was asked for.
+  ///
+  /// Measured through the real caller before this existed: a producer
+  /// that said three things inside one interval froze a block reading
+  /// `doing: building derivation one` and `lines: 1 seen` directly
+  /// above log lines reading `building derivation two` and `building
+  /// derivation three`. The evidence contradicted the log printed
+  /// beneath it.
+  ///
+  /// The floor is not consulted here, and that is not an escape hatch.
+  /// The floor bounds how *often* frames may be committed, and this
+  /// frame has none after it to be too close to. That is the argument
+  /// [`admits`](Self::admits) already makes at the other end of the
+  /// run, where the first frame is always let through because "making
+  /// the operator wait 100ms to see that anything is happening at all
+  /// would spend the floor's whole budget on the one frame it was
+  /// never for".
+  ///
+  /// Drawn on both outcomes, even though success is about to erase the
+  /// block. Branching on the outcome here would mean this method had
+  /// to know it, and the outcome is [`Closing::close`]'s to know; the
+  /// cost of the other choice is one transaction nobody reads.
   ///
   /// Consuming, for the reason [`Unopened::open`](crate::Unopened::open)
-  /// is: a region that has closed has given its rows back to the
-  /// terminal, and a commit after that would erase rows it no longer
-  /// owns - which are now the operator's scrollback, including the
-  /// frozen frame itself. "Do not commit after closing" is therefore not
-  /// a rule written down anywhere; it is a borrow error.
-  ///
-  /// # Why freezing is not a redraw
-  ///
-  /// The frame is already on the screen. Freezing it is one line
-  /// terminator: the cursor rests at the end of the block's last row, a
-  /// `\n` moves it off that row, and the rows stop being a region and
-  /// become ordinary history. Nothing is erased, nothing is rewritten,
-  /// and no escape byte is emitted at all - which also means a failure
-  /// path that runs after the terminal has been through something
-  /// unexpected cannot make it worse.
-  ///
-  /// Recomposing the block here instead was the other candidate and it
-  /// is wrong twice: it needs a [`Composer`] at a moment when the thing
-  /// being composed has just failed, and "its **last** frame" is the
-  /// frame that was on the screen when it failed, not a fresh one drawn
-  /// afterwards from state that has since moved on.
-  ///
-  /// # What success does instead
-  ///
-  /// Erases, by the same bytes [`Retirement`] uses. A finished run's
-  /// live block is a progress display for work that is over: every
-  /// number in it has stopped moving and the summary the caller prints
-  /// next says the same thing better. Leaving it would put a stale
-  /// `building 142/142` above the real answer in everybody's scrollback
-  /// forever.
-  ///
-  /// The split is on [`Outcome::is_failure`], so `Warn` erases.
-  /// Deliberate, and it is the same line the live specification draws
-  /// for a stall: "the exit code is success, because the build may
-  /// simply have been slow". A run that warned still answered the
-  /// question it was asked.
-  ///
-  /// # The ordering this cannot fix
-  ///
-  /// Queued lines are written **after** the freeze, so a line the
-  /// producer wrote before the last frame can appear below it. The
-  /// alternative is to erase the block, write the lines and redraw -
-  /// which is the one thing this method exists not to do. The frame is
-  /// the evidence and it stays put; the stragglers follow it.
-  ///
-  /// A retired region has no frame to freeze and no rows to erase, so
-  /// close writes the queued lines and nothing else, on either outcome.
+  /// is: a region that has settled has drawn its last frame, and a
+  /// commit afterwards would draw past it. "Do not commit after
+  /// settling" is therefore not a rule written down anywhere; it is a
+  /// borrow error.
   ///
   /// # Errors
   ///
   /// Propagates whatever `out` returns.
-  pub fn close(
-    self,
+  pub fn settle(
+    mut self,
     out: &mut dyn fmt::Write,
+    at: Duration,
     pending: &mut Pending,
+    composer: &dyn Composer,
     outcome: Outcome,
-  ) -> Result<(), fmt::Error> {
-    if self.height > 0 {
-      if outcome.is_failure() {
-        out.write_str("\n")?;
-      } else {
-        out.write_str(csi::SYNC_BEGIN)?;
-        out.write_str(csi::HIDE_CURSOR)?;
-        csi::erase_upward(out, self.height)?;
-        out.write_str(csi::SHOW_CURSOR)?;
-        out.write_str(csi::SYNC_END)?;
-      }
+  ) -> Result<Closing, fmt::Error> {
+    // `None` for the stall: the producer has stopped, and a silence
+    // marker on the last frame would say it went quiet when in fact it
+    // finished.
+    //
+    // The `Repaint` is dropped deliberately. It distinguishes Written
+    // from Unsettled, and neither is the question `Closing` asks: that
+    // is whether a block is on the screen, which is the height it
+    // carries. Unsettled leaves the previous frame displayed, and that
+    // frame still wants its terminator.
+    if self.wants_catching_up(outcome) {
+      let _ = self.frame(out, at, pending, composer, None)?;
     }
-    drain(out, pending)
+    Ok(Closing {
+      height: self.height,
+      outcome,
+    })
   }
 
   /// How many rows the next frame will occupy: the block's height, or
@@ -740,6 +783,124 @@ impl Region {
       at.checked_sub(last)
         .is_some_and(|since| since >= self.interval)
     })
+  }
+}
+
+/// A region that has drawn its last frame and has only to end.
+///
+/// The one thing [`Region::settle`] returns and the only thing with a
+/// `close`, which is what makes the final frame unskippable. Bead
+/// xi-uv6i: the frozen crash frame was the last frame the repaint floor
+/// *admitted*, not the last one the region was asked for, so a producer
+/// that said three things inside one `frame.interval` froze the first of
+/// them as evidence of the third.
+///
+/// # Why a type and not a rule
+///
+/// Catching up before closing could have been left to the caller. This
+/// module already rejects that shape for the floor itself: "a `Cadence`
+/// type the caller was trusted to consult first would be a rule a caller
+/// can simply not consult". A caller trusted to settle before closing is
+/// the same rule with the same hole, and there are two drivers in the
+/// composition root already. So ending a region goes through here, and
+/// "settle before you close" is not written down anywhere as a rule; it
+/// is the only path the types offer. That is the move
+/// [`Region::close`](Self::close)'s own doc describes for commit-after-
+/// close: "not a rule written down anywhere; it is a borrow error".
+///
+/// # Why the frame is drawn in `settle` and not here
+///
+/// Because [`close`](Self::close) must stay escape-free on failure, and
+/// that is a safety property rather than an economy: "no escape byte is
+/// emitted at all - which also means a failure path that runs after the
+/// terminal has been through something unexpected cannot make it worse".
+/// A build's producer passes its own bytes through this crate unchanged,
+/// so by the time a build fails the terminal may be mid-sequence, and an
+/// erase issued then can erase the wrong rows. Drawing the catch-up in
+/// `settle` keeps it inside the live phase, where emitting escape bytes
+/// is what the region does anyway, and leaves the failure path as one
+/// line terminator.
+///
+/// Carries the height and nothing else, because the height is the only
+/// question left: whether a block is on the screen to freeze or to
+/// erase.
+#[derive(Debug, Clone, Copy)]
+pub struct Closing {
+  height:  u16,
+  outcome: Outcome,
+}
+
+impl Closing {
+  /// End the run: leave the last frame behind on failure, take it away
+  /// on anything else.
+  ///
+  /// > "on failure MUST freeze its last frame into scrollback rather
+  /// > than erasing it, because the state at the moment of the crash is
+  /// > evidence an operator will scroll back to"
+  ///
+  /// # Why freezing is not a redraw
+  ///
+  /// The frame is already on the screen. Freezing it is one line
+  /// terminator: the cursor rests at the end of the block's last row, a
+  /// `\n` moves it off that row, and the rows stop being a region and
+  /// become ordinary history. Nothing is erased, nothing is rewritten,
+  /// and no escape byte is emitted at all - which also means a failure
+  /// path that runs after the terminal has been through something
+  /// unexpected cannot make it worse.
+  ///
+  /// Recomposing the block *here* was the other candidate and it is
+  /// still wrong, for the second of the two reasons originally given: it
+  /// would need a [`Composer`] at a moment when the thing being composed
+  /// has just failed. The first reason, that "its last frame" is the
+  /// frame on the screen rather than a fresh one, is what
+  /// [`Region::settle`] now makes true rather than assumed.
+  ///
+  /// # What success does instead
+  ///
+  /// Erases, by the same bytes [`Retirement`] uses. A finished run's
+  /// live block is a progress display for work that is over: every
+  /// number in it has stopped moving and the summary the caller prints
+  /// next says the same thing better. Leaving it would put a stale
+  /// `building 142/142` above the real answer in everybody's scrollback
+  /// forever.
+  ///
+  /// The split is on [`Outcome::is_failure`], so `Warn` erases.
+  /// Deliberate, and it is the same line the live specification draws
+  /// for a stall: "the exit code is success, because the build may
+  /// simply have been slow". A run that warned still answered the
+  /// question it was asked.
+  ///
+  /// # The ordering this no longer has to live with
+  ///
+  /// Queued lines used to be written **after** the freeze, so a line the
+  /// producer wrote before the last frame could appear below it. The
+  /// catch-up frame in `settle` consumes the queue on its way past, so
+  /// the stragglers are the lines that arrived after it and belong below
+  /// it. What is left here is the genuinely-after case.
+  ///
+  /// A retired region has no frame to freeze and no rows to erase, so
+  /// this writes the queued lines and nothing else, on either outcome.
+  ///
+  /// # Errors
+  ///
+  /// Propagates whatever `out` returns.
+  pub fn close(
+    self,
+    out: &mut dyn fmt::Write,
+    pending: &mut Pending,
+  ) -> Result<(), fmt::Error> {
+    if self.height > 0 {
+      if self.outcome.is_failure() {
+        out.write_str("\n")?;
+      } else {
+        out.write_str(csi::SYNC_BEGIN)?;
+        out.write_str(csi::HIDE_CURSOR)?;
+        csi::erase_upward(out, self.height)?;
+        out.write_str(csi::SHOW_CURSOR)?;
+        out.write_str(csi::SYNC_END)?;
+      }
+    }
+    drain(out, pending)
   }
 }
 

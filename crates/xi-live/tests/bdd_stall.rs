@@ -546,7 +546,14 @@ fn a_stall_is_not_a_failure() {
   // WHEN it exits.
   let mut out = String::new();
   region
-    .close(&mut out, &mut pending, Outcome::Ok)
+    .settle(
+      &mut out,
+      Duration::ZERO,
+      &mut pending,
+      &composer,
+      Outcome::Ok,
+    )
+    .and_then(|closing| closing.close(&mut out, &mut pending))
     .expect("a String accepts writes");
 
   // THEN the outcome is a success, and the region treated it as one: it
@@ -572,7 +579,8 @@ fn a_stall_is_not_a_failure() {
 
   let mut same = String::new();
   untroubled
-    .close(&mut same, &mut talking, Outcome::Ok)
+    .settle(&mut same, Duration::ZERO, &mut talking, &quick, Outcome::Ok)
+    .and_then(|closing| closing.close(&mut same, &mut talking))
     .expect("a String accepts writes");
   assert_eq!(
     out, same,
@@ -608,13 +616,34 @@ fn a_stalled_run_that_really_failed_still_freezes_its_frame() {
   drew(&mut region, HINT + TICK, &mut pending, &composer);
   assert!(composer.was_told());
 
+  // The two halves separately: bead xi-uv6i put a catch-up frame in
+  // `settle`, and the property under test belongs to `close`.
+  let mut settled = String::new();
+  let closing = region
+    .settle(
+      &mut settled,
+      Duration::ZERO,
+      &mut pending,
+      &composer,
+      Outcome::Fail,
+    )
+    .expect("a String accepts writes");
   let mut out = String::new();
-  region
-    .close(&mut out, &mut pending, Outcome::Fail)
+  closing
+    .close(&mut out, &mut pending)
     .expect("a String accepts writes");
   assert_eq!(
     out, "\n",
     "a failure freezes the frame with one terminator and erases nothing"
+  );
+  // And the catch-up asked this composer for a frame without a stall,
+  // which is what `settle` passes: the producer has stopped, so a marker
+  // saying it went quiet would be describing the wrong thing. `Deaf`
+  // ignores the stall either way, so this asserts the frame happened
+  // rather than what it said.
+  assert!(
+    settled.contains("building"),
+    "the frame that froze was not refreshed: {settled:?}"
   );
 }
 
