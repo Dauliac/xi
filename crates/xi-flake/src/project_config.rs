@@ -399,7 +399,7 @@ fn apply_project_document(
     // [doctor.rules] -- one entry per check code, e.g.
     // `rules.dirty-tree = "off"` or `rules.package-version = false`.
     if let Some(rules) = doctor.get("rules").and_then(|v| v.as_table()) {
-      for (code, item) in rules.iter() {
+      for (code, item) in rules {
         let setting = if let Some(b) = item.as_bool() {
           if b {
             continue; // "on" is the default -- not stored as an override.

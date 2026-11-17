@@ -34,7 +34,7 @@
 //! answers is the one about what a failure may say, not the one about
 //! absence being an empty result.
 
-use std::path::Path;
+use std::{cmp::Reverse, path::Path};
 
 use chrono::DateTime;
 use xi_view::{
@@ -188,7 +188,7 @@ pub fn view(
   // reverse; one ordering, stated once, so the view and whatever reads
   // it cannot differ about which end "first" is.
   let mut ordered: Vec<&GenerationInfo> = generations.iter().collect();
-  ordered.sort_by(|a, b| b.number.cmp(&a.number));
+  ordered.sort_by_key(|generation| Reverse(generation.number));
 
   let members: Vec<InventoryItem> =
     ordered.iter().map(|g| member(g, fields)).collect();

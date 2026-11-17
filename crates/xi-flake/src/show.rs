@@ -724,6 +724,10 @@ pub fn enrich_flake_json(
 }
 
 /// Return the list of leaf category names that should be discovered.
+///
+/// Pure: it reads the parsed JSON and allocates a list. Discarding the
+/// list discards the whole call, which is why it is `must_use`.
+#[must_use]
 pub fn leaf_categories_to_discover(json: &serde_json::Value) -> Vec<String> {
   let Some(root) = json.as_object() else {
     return Vec::new();

@@ -286,8 +286,7 @@ impl OsRebuildActivateArgs {
       &out_path,
       &target_profile,
       actual_store_path.as_deref(),
-      elevate,
-      elevation,
+      elevate.then_some(elevation),
       sink,
     )?;
 
@@ -305,14 +304,22 @@ impl OsRebuildActivateArgs {
     Ok(())
   }
 
+  /// `elevation` is `None` to run unelevated and `Some(strategy)` to
+  /// elevate with it.
+  ///
+  /// One parameter rather than the `elevate: bool` and
+  /// `elevation: ElevationStrategy` pair it replaces. All five use
+  /// sites in this function reassembled that pair with
+  /// `elevate.then_some(elevation.clone())`, so the pair was an
+  /// `Option` spelled as two arguments, and `elevate = true` beside a
+  /// strategy of none was representable and meaningless.
   fn activate_rebuilt_config(
     &self,
     variant: &OsRebuildVariant,
     out_path: &Path,
     target_profile: &Path,
     actual_store_path: Option<&Path>,
-    elevate: bool,
-    elevation: ElevationStrategy,
+    elevation: Option<ElevationStrategy>,
     sink: &Sink,
   ) -> Result<()> {
     use OsRebuildVariant::{Boot, Switch, Test};
@@ -420,7 +427,7 @@ impl OsRebuildActivateArgs {
             activation_type,
             install_bootloader: false,
             show_logs: self.show_activation_logs,
-            elevation: elevate.then_some(elevation.clone()),
+            elevation: elevation.clone(),
           },
           sink,
         )
@@ -433,7 +440,7 @@ impl OsRebuildActivateArgs {
           Command::new(canonical_out_path)
             .arg("test")
             .message("Activating configuration")
-            .elevate(elevate.then_some(elevation.clone()))
+            .elevate(elevation.clone())
             .preserve_envs(["NIXOS_INSTALL_BOOTLOADER", "NIXOS_NO_CHECK"])
             .with_required_env()
             .show_output(self.show_activation_logs),
@@ -458,11 +465,11 @@ impl OsRebuildActivateArgs {
           target_host,
           &resolved_profile,
           &xi_remote::ActivateRemoteConfig {
-            platform:           xi_remote::Platform::NixOS,
-            activation_type:    xi_remote::ActivationType::Boot,
+            platform: xi_remote::Platform::NixOS,
+            activation_type: xi_remote::ActivationType::Boot,
             install_bootloader: self.rebuild.install_bootloader,
-            show_logs:          false,
-            elevation:          elevate.then_some(elevation),
+            show_logs: false,
+            elevation,
           },
           sink,
         )
@@ -479,13 +486,13 @@ impl OsRebuildActivateArgs {
           Command::new(find_real_nix_binary())
             .args(["build", "--no-link", "--profile", SYSTEM_PROFILE])
             .arg(&base_store_path)
-            .elevate(elevate.then_some(elevation.clone()))
+            .elevate(elevation.clone())
             .with_required_env(),
         );
 
         let mut cmd = Command::new(switch_to_configuration)
           .arg("boot")
-          .elevate(elevate.then_some(elevation))
+          .elevate(elevation)
           .message("Adding configuration to bootloader")
           .preserve_envs(["NIXOS_INSTALL_BOOTLOADER", "NIXOS_NO_CHECK"]);
 

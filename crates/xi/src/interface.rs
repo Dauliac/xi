@@ -192,7 +192,7 @@ impl XiCommand {
   /// before it ever gets to read anything, because `sudo` resets `PATH`
   /// and drops the invoking user's `nix`.
   #[must_use]
-  pub fn sources_scope(&self) -> Option<xi_core::sources::Scope> {
+  pub const fn sources_scope(&self) -> Option<xi_core::sources::Scope> {
     match self {
       Self::Os(args) => {
         match &args.subcommand {
@@ -243,7 +243,7 @@ impl XiCommand {
   ///
   /// [`sources_scope`]: Self::sources_scope
   #[must_use]
-  pub fn needs_nix(&self) -> bool {
+  pub const fn needs_nix(&self) -> bool {
     match self {
       Self::Os(args) => {
         !matches!(args.subcommand, xi_nixos::args::OsSubcommand::Sources(_))

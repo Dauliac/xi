@@ -17,9 +17,9 @@ serde_json.workspace    = true
 tempfile.workspace      = true
 tracing.workspace       = true
 xi-core.workspace       = true
-xi-view.workspace       = true
 xi-diff.workspace       = true
 xi-remote.workspace     = true
+xi-view.workspace       = true
 
 [lints]
 workspace = true
