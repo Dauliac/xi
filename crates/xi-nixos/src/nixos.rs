@@ -18,7 +18,7 @@ use xi_core::{
   },
   installable::{CommandContext, Installable, resolve_toplevel},
   prompt::Confirmation,
-  sink::Sink,
+  sink::{Sink, Stream},
   sources::switch::PreparedSwitch,
   update::update,
   util::{
@@ -30,6 +30,7 @@ use xi_core::{
 };
 use xi_diff::{handle_nixos_diff, print_dix_diff};
 use xi_remote::{self, RemoteBuildConfig, RemoteHost};
+use xi_view::{Plain, Renderer};
 
 use crate::{
   args::{
@@ -1437,10 +1438,11 @@ impl OsGenerationsArgs {
     };
 
     if !profile.is_symlink() {
-      return Err(eyre!(
-        "No profile `{:?}` found",
-        profile.file_name().unwrap_or_default()
-      ));
+      // Names the path in full and says what the absence means. The
+      // sentence lives in `info_view` so the three things the
+      // requirement asks of it are asserted in one place; see
+      // `info_view::no_system_profile`.
+      return Err(eyre!(crate::info_view::no_system_profile(&profile)));
     }
 
     let profile_dir = profile.parent().unwrap_or_else(|| Path::new("."));
@@ -1474,8 +1476,27 @@ impl OsGenerationsArgs {
       })
       .collect();
 
-    generations::print_info(descriptions, self.fields.as_deref(), sink)?;
+    render(&profile, &descriptions, self.fields.as_deref(), sink);
 
     Ok(())
+  }
+}
+
+/// Write the rendered `inventory.list` to `sink`.
+///
+/// The same shape `xi vm list` took in task 2.3: the view is a value, a
+/// renderer turns it into bytes, and the sink writes them. Nothing here
+/// decides a layout.
+fn render(
+  profile: &Path,
+  generations: &[generations::GenerationInfo],
+  fields: Option<&[generations::Field]>,
+  sink: &Sink,
+) {
+  for line in Plain::bare()
+    .render_to_string(&crate::info_view::view(profile, generations, fields))
+    .lines()
+  {
+    sink.line(Stream::Out, line);
   }
 }

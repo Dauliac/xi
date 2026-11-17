@@ -5,7 +5,8 @@ pub mod doctor_view;
 pub mod flake_lib;
 pub(crate) mod locate;
 pub(crate) mod project_config;
-pub(crate) mod show;
+pub mod show;
+pub mod show_view;
 pub(crate) mod test;
 
 use std::path::{Path, PathBuf};
@@ -898,7 +899,8 @@ impl ShowArgs {
       show::enrich_flake_json(&mut json, &discovered);
     }
 
-    show::render_flake_outputs(&json, self.all, sink);
+    let flake_ref_str = self.flake_ref.as_deref().unwrap_or(".");
+    show::render_flake_outputs(&json, flake_ref_str, self.all, sink);
     Ok(())
   }
 }
