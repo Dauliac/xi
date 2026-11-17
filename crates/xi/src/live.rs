@@ -47,7 +47,17 @@ use xi_core::{
 use xi_live::{Composer, Pending, Pinned, Region, Stall, Terminal, Unopened};
 use xi_tokens::{Capabilities, Environment, Measure};
 use xi_ui::{Line, Surface};
-use xi_view::{Band, Block, Board, KeyVal, Outcome, Value, View, ViewName};
+use xi_view::{
+  Band,
+  Block,
+  Board,
+  KeyVal,
+  Outcome,
+  Plain,
+  Value,
+  View,
+  ViewName,
+};
 
 /// Read this process and answer the five questions the cascade asks.
 ///
@@ -116,6 +126,34 @@ fn sized(raw: Option<(u16, u16)>) -> Terminal {
   )
 }
 
+/// Say one line about a region that has just become append-only, once.
+///
+/// `xi-live`'s `retirement` module asks for exactly this and nothing
+/// more: a region that silently went append-only and a region that was
+/// never allowed to exist "look identical from the outside, and the two
+/// want different things said about them: the first is worth one line of
+/// explanation to an operator wondering where the block went, the second
+/// is the CI case and wants nothing said at all". This is the first. The
+/// second never constructs a driver, so it cannot reach here.
+///
+/// `tracing::info!` rather than a write through the [`Sink`], because
+/// that is the vocabulary every other informational line in xi already
+/// uses and `logging.rs` is what renders the `> ` prefix. A second
+/// spelling for one intention is the thing this change keeps refusing to
+/// introduce.
+///
+/// `said` makes it once per run rather than once per frame. Retirement is
+/// permanent, so every later commit would otherwise restate it.
+fn report_retirement(region: Option<&Region>, said: &mut bool) {
+  if *said {
+    return;
+  }
+  if let Some(why) = region.and_then(Region::retirement) {
+    *said = true;
+    tracing::info!("{why}");
+  }
+}
+
 /// The host, as [`xi-live`](xi_live) asks to see it.
 ///
 /// Holds no size. That is the whole point: [`Composer::terminal`] is
@@ -164,11 +202,40 @@ impl Host {
   }
 
   /// Replace the headline and count one more line.
+  ///
+  /// Keeps the **first line** of what it is given, and bead xi-8ni9 is
+  /// why. A `nix` `internal-json` message is not one line: its error
+  /// carries the builder's last log lines inside the same message, so
+  /// `observed` was handed roughly
+  ///
+  /// ```text
+  /// error: builder for '<store path>' failed with exit code 1;
+  ///        last 4 log lines:
+  ///        > preparing workspace
+  /// ```
+  ///
+  /// as a single `&str`. That went into a `Value::Text` whole, and
+  /// `Pinned::rendered` splits a drawn block on `\n`, so one key-value
+  /// row became ten rows: the fitted text, six blanks, a row holding
+  /// only the elision glyph, and the key column lost.
+  ///
+  /// The design already names this as the defect it is. `xi-tokens`
+  /// spells it out on `Refusal::ControlCharacter`: "a newline or a tab
+  /// inside a row is a layout defect", and `AlignedSurface` refuses one.
+  /// Nothing refused it here because this field reaches a renderer
+  /// without passing an aligned surface on the way.
+  ///
+  /// Taking the first line rather than flattening to spaces, because
+  /// this field's own doc already says it holds "the *latest* thing
+  /// worth showing rather than the parse": the first line is the
+  /// summary, the rest is detail, and the whole message has already
+  /// scrolled past in the log above the block.
   pub fn observed(&mut self, headline: &str) {
     self.seen += 1;
-    if !headline.is_empty() {
+    let first = headline.lines().next().unwrap_or("").trim_end();
+    if !first.is_empty() {
       self.headline.clear();
-      self.headline.push_str(headline);
+      self.headline.push_str(first);
     }
   }
 
@@ -262,6 +329,9 @@ pub struct Driver {
   host:    Host,
   out:     Sink,
   started: Instant,
+  /// Whether the retirement has already been reported. See
+  /// [`report_retirement`].
+  said:    bool,
 }
 
 impl Driver {
@@ -305,6 +375,7 @@ impl Driver {
       host,
       out: out.clone(),
       started: Instant::now(),
+      said: false,
     })
   }
 
@@ -346,6 +417,10 @@ impl Driver {
     if painted.is_ok() && !frame.is_empty() {
       self.out.fragment(Stream::Err, &frame);
     }
+    // After the frame, not before: a commit that retires writes the
+    // erase into `frame`, and the explanation belongs under the rows it
+    // explains the disappearance of.
+    report_retirement(self.region.as_ref(), &mut self.said);
   }
 }
 
@@ -430,6 +505,9 @@ pub struct StepDriver {
   steps:   Steps,
   out:     Sink,
   started: Instant,
+  /// Whether the retirement has already been reported. See
+  /// [`report_retirement`].
+  said:    bool,
 }
 
 impl StepDriver {
@@ -458,6 +536,7 @@ impl StepDriver {
       steps,
       out: out.clone(),
       started: Instant::now(),
+      said: false,
     })
   }
 
@@ -480,6 +559,10 @@ impl StepDriver {
     if painted.is_ok() && !frame.is_empty() {
       self.out.fragment(Stream::Err, &frame);
     }
+    // The same reporting the build path does. Two drivers, one helper:
+    // an operator wondering where the pipeline board went is asking the
+    // same question as one wondering where the build block went.
+    report_retirement(self.region.as_ref(), &mut self.said);
   }
 }
 
@@ -515,7 +598,6 @@ impl StepBoard for StepDriver {
 mod tests {
   #![allow(clippy::expect_used, reason = "Fine in tests")]
   use xi_tokens::{AppendOnly, Redraw};
-  use xi_view::Plain;
 
   use super::*;
 
@@ -816,6 +898,70 @@ mod tests {
     // Tier 0 on purpose, because that is the half a selection by tier
     // would get wrong. `Line` is the renderer at every tier; the surface
     // handed to it is what decides how much it may do.
+  }
+
+  #[test]
+  fn a_nix_line_wider_than_the_terminal_does_not_retire_the_region() {
+    // Bead xi-8ni9, and the regression test for it. On a real build the
+    // region committed one frame and then retired for the rest of the
+    // run. The reason, once it was asked for a reason: `TooNarrow {
+    // needed: 116, available: 80 }`. The headline is whatever nix last
+    // said, and nothing bounded it, so the block was as wide as the
+    // longest line the build happened to emit. 116 is exactly the width
+    // of `  doing:  ` plus nix's own `error: builder for
+    // '<store path>' failed with exit code 1;`.
+    //
+    // 106 columns of headline is that line's measured width. A synthetic
+    // string rather than the real one, because the assertion is about
+    // the arithmetic and not about the sentence.
+    let headline = "e".repeat(106);
+    let terminal = Terminal::of(Measure::FALLBACK, 24);
+    let mut host =
+      Host::new(Capabilities::detect(&Environment::tty("xterm-kitty")));
+    host.observed(&headline);
+    let block = host.compose(terminal, None);
+
+    // THEN the terminal admits it, which is the whole bug.
+    assert_eq!(terminal.admits(&block, block.height()), Ok(()));
+
+    // AND the guard that makes the assertion above mean something: the
+    // headline really was wider than the room, so this passes because
+    // the value was fitted and not because it happened to fit. Without
+    // this, shortening the test's headline would leave it green while
+    // the defect returned.
+    assert!(
+      headline.len() > usize::from(Measure::FALLBACK.get()),
+      "the headline no longer overflows, so this test proves nothing"
+    );
+
+    // AND it was truncated rather than dropped: the elision glyph says
+    // "this line was cut short", which is the difference between a row
+    // that fits and a row that lost its value.
+    let drawn = block.rows().join("\n");
+    assert!(drawn.contains('\u{22EE}'), "{drawn:?}");
+    assert!(
+      drawn.contains("doing:"),
+      "the row itself went missing: {drawn:?}"
+    );
+
+    // AND the block is still exactly three rows. A `nix` message carries
+    // its own detail lines inside one message, and a `Value::Text`
+    // holding a newline becomes several rows once `Pinned::rendered`
+    // splits the drawn block, which costs the key column and six blank
+    // rows. Asserted on the real shape: the summary line, then detail
+    // lines indented under it, exactly as nix sends it.
+    let mut host = Host::new(Capabilities::plain());
+    host.observed(
+      "error: builder for 'x.drv' failed with exit code 1;\n       last 4 log \
+       lines:\n       > preparing workspace",
+    );
+    let block = host.compose(terminal, None);
+    assert_eq!(block.height(), 3, "{:?}", block.rows());
+    assert_eq!(terminal.admits(&block, block.height()), Ok(()));
+    // The summary survived; only the detail was left to the log above.
+    let drawn = block.rows().join("\n");
+    assert!(drawn.contains("error: builder for"), "{drawn:?}");
+    assert!(!drawn.contains("preparing workspace"), "{drawn:?}");
   }
 
   #[test]

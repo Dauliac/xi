@@ -357,7 +357,37 @@ fn write_keyval(
     pen.plain(":")?;
     pen.pad_to(pen.surface().columns(&row.key), width)?;
     pen.gap(Gap::FACT)?;
-    write_value(pen, &row.value)?;
+    match &row.value {
+      // `Value::Text` is fitted to what the surface has left, and the
+      // other variants are not. Bead xi-8ni9: this block went into the
+      // live region, a `Text` row carried whatever nix had last said,
+      // and nothing bounded it, so the row was as wide as the longest
+      // line the build happened to emit. On an 80-column terminal the
+      // first `error: builder for '/nix/store/...' failed` line made the
+      // block need 116 columns, `Terminal::admits` refused it, and the
+      // region retired **permanently** after one frame. The fit check
+      // was right; this row was what it was handed.
+      //
+      // `Text` only, because it is the one variant whose length is
+      // unbounded by construction. A `Count` is a number and a unit, a
+      // `State` is a word, an `Origin` is an enum. A `Path` *can* be
+      // long, and is deliberately left whole: a store path is the
+      // actionable thing in the row, and SC-ODS-003 asks for it to be
+      // printed rather than elided.
+      //
+      // `write_status_list` below has done this since it was written.
+      // The two differed, and only one of them was reached by a region.
+      Value::Text(text) => {
+        // The indent, the padded key column, its colon, and the gap.
+        // Counted and not guessed, for the reason the status list gives:
+        // what is left for the value is what the surface has minus
+        // exactly this.
+        let used =
+          usize::from(indent.get()) + width + 1 + usize::from(Gap::FACT.get());
+        pen.fitted(text, used)?;
+      },
+      other => write_value(pen, other)?,
+    }
     pen.newline()?;
   }
   Ok(())
