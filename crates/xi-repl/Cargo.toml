@@ -29,6 +29,7 @@ strsim.workspace      = true
 thiserror.workspace   = true
 xi-core.workspace     = true
 xi-develop.workspace  = true
+xi-view.workspace     = true
 
 [dev-dependencies]
 tempfile.workspace = true

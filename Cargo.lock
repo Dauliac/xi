@@ -3933,6 +3933,7 @@ dependencies = [
  "thiserror 2.0.19",
  "xi-core",
  "xi-develop",
+ "xi-view",
 ]
 
 [[package]]

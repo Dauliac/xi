@@ -697,7 +697,21 @@ impl XiCommand {
       Self::Develop(args) => args.run(sink),
       Self::Init(args) => args.run(),
       Self::Update(args) => args.run(),
-      Self::Ci(args) => args.run(sink),
+      // The second verb wired to the live region. Same shape as the
+      // Build arm above and for the same reason: `xi-live` is a renderer
+      // and only this file may name one. `StepDriver::open` answers
+      // `None` on a pipe, a file or a CI log, and that path renders
+      // `pipeline.ci` through the sink instead, which is byte-for-byte
+      // what this arm did before.
+      Self::Ci(args) => {
+        let mut board = crate::live::StepDriver::open(sink);
+        args.run_live(
+          sink,
+          board
+            .as_mut()
+            .map(|b| b as &mut dyn xi_core::steps::StepBoard),
+        )
+      },
       Self::Lib(args) => args.run(sink),
       Self::Test(args) => args.run(sink),
       Self::Doctor(args) => args.run(sink),

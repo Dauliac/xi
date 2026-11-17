@@ -10,6 +10,7 @@ use xi_core::{
   glyph,
   sink::{Sink, Stream},
 };
+use xi_view::{Plain, Renderer as _};
 
 use crate::{
   args::{TestArgs, TestBackend, TestFormat},
@@ -701,6 +702,32 @@ impl TestArgs {
     }
 
     let json_mode = matches!(self.format, TestFormat::Json);
+
+    // Task 12.1: the board, before any backend runs.
+    //
+    // `xi test`'s declared set is the backends `detect_backends`
+    // resolved, which is known before the first one runs, so the whole
+    // set gets a row up front. Per-backend results still print as each
+    // settles; what this adds is the rows that have nothing to report
+    // yet, which is what xi-output-views means by "omitting a waiting
+    // step would understate the work".
+    //
+    // Skipped under `--format json`, and that is not a style choice:
+    // `xi-output-reference` requires that stdout carry exactly one
+    // envelope and nothing else, so a human board printed beside it
+    // would corrupt the machine surface.
+    if !json_mode {
+      let names: Vec<&str> =
+        backends.iter().map(ResolvedBackend::name).collect();
+      let board = crate::pipeline_view::view(
+        crate::pipeline_view::declared(&names),
+        crate::pipeline_view::Surface::Ci,
+      );
+      for line in Plain::bare().render_to_string(&board).lines() {
+        sink.line(Stream::Out, line);
+      }
+    }
+
     let review_mode = self.review;
     let watch_mode = self.watch;
     let filter = self.filter;

@@ -3,7 +3,11 @@ use std::{path::Path, time::Instant};
 use color_eyre::{Result, eyre::bail};
 use nix_command::{CommandKind, NixCommand};
 use tracing::{debug, info};
-use xi_core::sink::{Sink, Stream};
+use xi_core::{
+  sink::{Sink, Stream},
+  steps::StepBoard,
+};
+use xi_view::{Plain, Renderer as _};
 
 use crate::{
   args::{CiArgs, CiBackend, NixPassthroughArgs},
@@ -204,11 +208,7 @@ fn step_eval_all_systems(
   no_ifd: bool,
   extra_output_names: &[String],
 ) -> (StepResult, Option<serde_json::Value>, Vec<String>) {
-  let label = if all_systems {
-    "Eval all systems"
-  } else {
-    "Eval current system"
-  };
+  let label = eval_step_name(all_systems);
 
   let start = Instant::now();
 
@@ -476,7 +476,32 @@ impl CiArgs {
   /// # Errors
   ///
   /// Returns an error if any step fails (unless `--continue-on-error`).
+  /// Run the pipeline, appending to the sink.
+  ///
+  /// The surface for a pipe, a file or a CI log, which is what
+  /// `StepDriver::open` answers `None` for.
   pub fn run(self, sink: &Sink) -> Result<()> {
+    self.run_live(sink, None)
+  }
+
+  /// Run the pipeline, reporting step transitions to a pinned board.
+  ///
+  /// `board` is `None` on every surface that cannot redraw, and that
+  /// path is byte-for-byte what [`CiArgs::run`] did before. The board,
+  /// when there is one, is the composition root's and is reached only
+  /// through `StepBoard`: this function reports what happened to a step
+  /// and never asks for a frame.
+  ///
+  /// # Errors
+  ///
+  /// Returns an error when any blocking step failed, naming the count,
+  /// or when the flake could not be locked or resolved before the run
+  /// started.
+  pub fn run_live(
+    self,
+    sink: &Sink,
+    mut board: Option<&mut dyn StepBoard>,
+  ) -> Result<()> {
     let flake_ref_owned =
       self.flake_ref.clone().unwrap_or_else(|| ".".to_string());
     let flake_ref = flake_ref_owned.as_str();
@@ -493,6 +518,79 @@ impl CiArgs {
 
     if self.recursive {
       return self.run_recursive(flake_ref, sink);
+    }
+
+    // Task 12.1: the board, before anything starts.
+    //
+    // `print_step_result` below still reports each step as it settles,
+    // which is the right shape for an append-only surface. What it cannot
+    // do is show a step that has not started, because a step that has not
+    // started has no result to hand it. So the plan is stated once, up
+    // front, and every declared step has a row from that moment:
+    // xi-output-views, "omitting a waiting step would understate the
+    // work".
+    //
+    // Excluded rather than listed: the declared set is per invocation.
+    // Each `--no-*` flag means `ci.rs` never spawns that step, so a row
+    // for it would overstate the work instead.
+    {
+      let mut excluded: Vec<&str> = Vec::new();
+      if self.no_lock_check {
+        excluded.push("Lock check");
+      }
+      if self.no_health_check {
+        excluded.push("Health check");
+      }
+      if self.no_eval {
+        excluded.push(eval_step_name(all_systems));
+      }
+      if self.no_test {
+        excluded.push("Eval tests");
+      }
+      if self.no_lib_eval {
+        excluded.push("Eval lib");
+      }
+      if project_config.ci.extra_outputs.is_empty() {
+        excluded.push("Extra outputs");
+      }
+
+      // Built from the same expressions the StepResults use, so a
+      // declared row and the row that settles it cannot carry different
+      // names. Two of them are decided at runtime: the eval label by the
+      // flag, the build label by the resolved backend.
+      let resolved = resolve_backend(&self.backend, &project_config.ci.backend);
+      if self.no_build {
+        excluded.push(build_step_name(&resolved));
+      }
+      let declared: Vec<&str> = [
+        "Lock check",
+        "Health check",
+        eval_step_name(all_systems),
+        "Eval tests",
+        "Eval lib",
+        build_step_name(&resolved),
+        "Extra outputs",
+      ]
+      .into_iter()
+      .filter(|name| !excluded.contains(name))
+      .collect();
+
+      if let Some(board) = board.as_deref_mut() {
+        // The pinned surface. The board is held still for the run and
+        // every declared step has a row from this moment.
+        board.declared(&declared);
+      } else {
+        // The append-only surface. The plan is stated once, because a
+        // pipe cannot hold anything still and restating it per step
+        // would be noise.
+        let view = crate::pipeline_view::view(
+          crate::pipeline_view::declared(&declared),
+          crate::pipeline_view::Surface::Ci,
+        );
+        for line in Plain::bare().render_to_string(&view).lines() {
+          sink.line(Stream::Out, line);
+        }
+      }
     }
 
     sink.blank(Stream::Out);
@@ -662,22 +760,27 @@ impl CiArgs {
     let mut all_results: Vec<StepResult> = Vec::new();
 
     if let Some(r) = lock_result {
+      settle_on_board(&mut board, &r);
       print_step_result(&r, sink);
       all_results.push(r);
     }
     if let Some(r) = eval_result {
+      settle_on_board(&mut board, &r);
       print_step_result(&r, sink);
       all_results.push(r);
     }
     if let Some(r) = health_result {
+      settle_on_board(&mut board, &r);
       print_step_result(&r, sink);
       all_results.push(r);
     }
     if let Some(r) = test_result {
+      settle_on_board(&mut board, &r);
       print_step_result(&r, sink);
       all_results.push(r);
     }
     if let Some(r) = lib_result {
+      settle_on_board(&mut board, &r);
       print_step_result(&r, sink);
       all_results.push(r);
     }
@@ -711,7 +814,7 @@ impl CiArgs {
         CiBackend::NixFastBuild => {
           info!("Using nix-fast-build backend");
           (
-            "Build all (nix-fast-build)",
+            build_step_name(&CiBackend::NixFastBuild),
             build_all_nix_fast_build(
               flake_ref,
               &passthrough_args,
@@ -723,7 +826,7 @@ impl CiArgs {
         },
         _ => {
           (
-            "Build all (devour-flake)",
+            build_step_name(&CiBackend::DevourFlake),
             build_all_for_flake_ref(
               flake_ref,
               &passthrough_args,
@@ -754,6 +857,7 @@ impl CiArgs {
         },
       };
 
+      settle_on_board(&mut board, &build_step);
       print_step_result(&build_step, sink);
       let build_failed = build_step.is_failure();
       all_results.push(build_step);
@@ -767,6 +871,7 @@ impl CiArgs {
       if !using_nfb && !extra_paths.is_empty() {
         let extra_step =
           build_extra_outputs(&extra_paths, &passthrough_args, self.dry, sink);
+        settle_on_board(&mut board, &extra_step);
         print_step_result(&extra_step, sink);
         let extra_failed = extra_step.is_failure();
         all_results.push(extra_step);
@@ -804,9 +909,15 @@ impl CiArgs {
           total_duration.as_secs_f64()
         ),
       );
+      if let Some(board) = board {
+        board.finish(true);
+      }
       bail!("{total_failures} CI step(s) failed");
     }
 
+    if let Some(board) = board {
+      board.finish(false);
+    }
     sink.blank(Stream::Out);
     Ok(())
   }
@@ -893,6 +1004,65 @@ impl CiArgs {
 /// Monochrome since task 14.2: the verdict was carried by both an ink and
 /// the words `ok` / `warn` / `FAIL` / `skipped`, and only the words
 /// survive a pipe, a log file or a terminal with no colour.
+/// The eval step's name, which depends on the flag.
+///
+/// One of the two step names `xi ci` decides at runtime. Both the board's
+/// declaration and the `StepResult` must use this, or the board declares
+/// a row the run never settles. `the_board_declares_the_names_it_settles`
+/// is the control for that.
+const fn eval_step_name(all_systems: bool) -> &'static str {
+  if all_systems {
+    "Eval all systems"
+  } else {
+    "Eval current system"
+  }
+}
+
+/// The build step's name, which depends on the resolved backend.
+///
+/// The other runtime-decided name. `resolve_backend` is a pure function
+/// of the CLI flag and the project config, so this is answerable before
+/// the run starts even though the build happens last.
+const fn build_step_name(backend: &CiBackend) -> &'static str {
+  match backend {
+    CiBackend::NixFastBuild => "Build all (nix-fast-build)",
+    _ => "Build all (devour-flake)",
+  }
+}
+
+/// The row state a step result settles into.
+///
+/// `Skipped` becomes `SkipCause::NotApplicable` carrying the step's own
+/// detail where it has one, because that is where `ci.rs` already puts
+/// its reason ("remote flake, skipping health check"). A skip with no
+/// stated reason would be a row that says it did not run and cannot say
+/// why, which is the shape `SkipCause` exists to prevent.
+fn row_state_of(result: &StepResult) -> xi_view::RowState {
+  match &result.status {
+    StepStatus::Ok => xi_view::RowState::Settled(xi_view::Outcome::Ok),
+    StepStatus::Warn(_) => xi_view::RowState::Settled(xi_view::Outcome::Warn),
+    StepStatus::Fail(_) => xi_view::RowState::Settled(xi_view::Outcome::Fail),
+    StepStatus::Skipped => {
+      xi_view::RowState::Skipped(xi_view::SkipCause::NotApplicable {
+        because: result
+          .detail
+          .clone()
+          .unwrap_or_else(|| "not applicable to this run".to_owned()),
+      })
+    },
+  }
+}
+
+/// Report one settled step to the pinned board, when there is one.
+fn settle_on_board(
+  board: &mut Option<&mut dyn StepBoard>,
+  result: &StepResult,
+) {
+  if let Some(board) = board.as_deref_mut() {
+    board.settled(result.name, row_state_of(result));
+  }
+}
+
 fn print_step_result(result: &StepResult, sink: &Sink) {
   let duration = format!("({:.1}s)", result.duration.as_secs_f64());
   let name = result.name;
