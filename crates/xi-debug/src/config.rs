@@ -10,6 +10,8 @@
 
 use core::num::NonZeroUsize;
 
+use crate::inject::PathMode;
+
 /// A non-zero literal, as a value rather than as an unwrap.
 ///
 /// `NonZeroUsize::new(12).unwrap()` costs a `clippy::unwrap_used`, which
@@ -26,6 +28,12 @@ const fn non_zero(n: usize) -> NonZeroUsize {
 /// How a debug session behaves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct DebugConfig {
+  /// Where the session's `PATH` comes from.
+  ///
+  /// A named mode rather than a boolean, because a third one is
+  /// plausible and a boolean would have to be replaced rather than
+  /// extended. See [`PathMode`].
+  pub path_mode:   PathMode,
   /// How many log lines the recap reproduces above the first prompt.
   ///
   /// A [`NonZeroUsize`], so "recap nothing" is not a value: a prompt
@@ -51,6 +59,7 @@ impl DebugConfig {
 impl Default for DebugConfig {
   fn default() -> Self {
     Self {
+      path_mode:   PathMode::default(),
       recap_lines: Self::RECAP_LINES,
     }
   }

@@ -47,6 +47,9 @@
 //! | [`Step`] | what runs at the cursor, spelled so it can be pasted |
 //! | [`Replay`] | re-running a phase, with the warning first when it is not safe |
 //! | [`Realise`] | one derivation to build, never a closure |
+//! | [`Injections`] | every tool and dev shell the session added, uncapped |
+//! | [`PathMode`] | where the session's `PATH` comes from |
+//! | [`ShellPath`] | the build's entries, then the injected ones, always |
 //! | [`Recap`] | the failing output, bounded, with the whole log one command away |
 //! | [`Fidelity`] | whether there is a build tree, and what to advise when there is not |
 //! | [`Entry`] | the two views, in reading order |
@@ -97,10 +100,26 @@
 //! - **A step that wraps.** [`Phase::next`] answers `None` at the end of the
 //!   sequence, and the refusal that reaches the operator is a [`NoStep`] that
 //!   names which end it hit.
+//!
+//! - **An injection that reaches the derivation.** [`Injection`] has two
+//!   variants and neither carries one, and [`Injections::path`] is not handed a
+//!   derivation, so there is nothing a body could reach to change. A hash that
+//!   cannot be touched is a hash that cannot drift.
+//!
+//! - **A debug tool in front of the build's own.** [`ShellPath`] has one
+//!   constructor, it writes the build's entries first and the injected ones
+//!   after, and the entries are private: there is no `prepend`, no `insert` and
+//!   no index.
+//!
+//! - **An injection list that quietly dropped one.** [`Injections`] holds a
+//!   plain sequence rather than a [`Listing`](xi_view::Listing), and the
+//!   session draws it as a [`KeyVal`](xi_view::KeyVal) rather than an
+//!   [`Inventory`](xi_view::Inventory), because both of the alternatives cap.
 
 pub mod config;
 pub mod cursor;
 pub mod fidelity;
+pub mod inject;
 pub mod phase;
 pub mod recap;
 pub mod session;
@@ -116,6 +135,7 @@ pub use cursor::{
   Step,
 };
 pub use fidelity::Fidelity;
+pub use inject::{Injection, Injections, PathMode, ShellPath, UnknownPathMode};
 pub use phase::Phase;
 pub use recap::Recap;
 pub use session::{Entry, Prompt, Session};

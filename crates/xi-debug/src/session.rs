@@ -23,6 +23,7 @@ use crate::{
   config::DebugConfig,
   cursor::{Cursor, NoStep, Realise, Replay, Step},
   fidelity::Fidelity,
+  inject::{Injections, PathMode, ShellPath},
   phase::Phase,
   recap::Recap,
 };
@@ -30,10 +31,12 @@ use crate::{
 /// A debug session over one failed derivation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Session {
-  cursor:   Cursor,
-  recap:    Recap,
-  fidelity: Fidelity,
-  config:   DebugConfig,
+  cursor:     Cursor,
+  recap:      Recap,
+  fidelity:   Fidelity,
+  injections: Injections,
+  build_path: Vec<PathRef>,
+  config:     DebugConfig,
 }
 
 impl Session {
@@ -54,8 +57,53 @@ impl Session {
       cursor,
       recap,
       fidelity,
+      injections: Injections::new(),
+      build_path: Vec::new(),
       config,
     }
+  }
+
+  /// Record what the session injected.
+  ///
+  /// A builder rather than a parameter of [`Self::over`], which is
+  /// already at five: a sixth and a seventh would be two more
+  /// positions to get the wrong way round, and both of these have an
+  /// honest empty value.
+  #[must_use]
+  pub fn injecting(mut self, injections: Injections) -> Self {
+    self.injections = injections;
+    self
+  }
+
+  /// Record the `PATH` the build itself had, in its own order.
+  #[must_use]
+  pub fn over_build_path(mut self, entries: Vec<PathRef>) -> Self {
+    self.build_path = entries;
+    self
+  }
+
+  /// Everything the session injected, every one of them.
+  #[must_use]
+  pub const fn injections(&self) -> &Injections {
+    &self.injections
+  }
+
+  /// The `PATH` the session stands in.
+  ///
+  /// Assembled on the way out rather than stored, so a session whose
+  /// mode or injections changed cannot be showing a path that was
+  /// assembled from the old ones.
+  #[must_use]
+  pub fn shell_path(&self) -> ShellPath {
+    self
+      .injections
+      .path(self.config.path_mode, self.build_path.clone())
+  }
+
+  /// Where the session's `PATH` comes from.
+  #[must_use]
+  pub const fn path_mode(&self) -> PathMode {
+    self.config.path_mode
   }
 
   /// Where the session stands: a derivation, and a phase once the setup
@@ -126,6 +174,21 @@ impl Session {
     // phase function nothing has defined has no command.
     if let Some(step) = self.cursor.step() {
       record = record.with("runs", Value::text(step.command()));
+    }
+
+    // How the environment differs from the build's own. The mode first,
+    // because it is what decides whether the rows below it are on the
+    // path or only on disk; then every injection, with no cap and no
+    // elision, because a debug environment that cannot be characterised
+    // is not a debug environment.
+    record = record.with("path mode", Value::text(self.config.path_mode.key()));
+    for injection in self.injections.entries() {
+      record =
+        record.with(injection.label(), Value::Path(injection.from().clone()));
+    }
+    let path = self.shell_path();
+    if !path.entries().is_empty() {
+      record = record.with("path", Value::text(path.spelled()));
     }
 
     let mut report = Report::new().with(Block::KeyVal(record));
