@@ -36,6 +36,33 @@ functionality, under the "Removed" section.
   or `Sink::stdio()` to keep the previous behaviour. No printed byte and no
   stream assignment changed.
 
+- **Breaking (anything parsing xi's stdout):** xi no longer pipes `nix` output
+  through `nix-output-monitor` (`nom`). Builds, switches, checks and the
+  devshell prebuild are now rendered by xi itself, in Rust, through the design
+  system: `xi-nixlog` deserialises nix's `internal-json` stream into typed
+  values and `xi-live` owns the pinned region, taking no dependency beyond
+  `xi-view` and `xi-tokens`. Human output is written for a person to read and
+  its exact bytes are not a contract, so anything scraping stdout breaks here.
+  The replacement is the `xi.agent/v1` envelope, which the new `Json` renderer
+  in `xi-ui` writes and which every `xi agent` subcommand (`context`,
+  `outputs`, `devshell`, `stage`, `manifest`, `validate`, `install`) has
+  emitted since it shipped. It is the schema that already existed, widened
+  rather than replaced, so a consumer never has to detect which xi envelope
+  it got. One envelope per call, terminated by a
+  newline, which makes a streaming command valid JSONL. The members, in wire
+  order, are `schema` (always the literal `xi.agent/v1`), `command` (the argv
+  path with spaces replaced by dots, so `xi develop status` is
+  `develop.status`), `generated` (RFC 3339), `duration_ms` (snake_case, unlike
+  the payload keys) and `data` (keyed by `command`, a literal `null` on a hard
+  error); `errors` and `warnings` are present only when non-empty. To migrate,
+  stop matching on human lines and read the envelope: parse one JSON object
+  per line, switch on `command`, and take your values out of `data`. An
+  operator who simply prefers nom's rendering keeps it, because nom is
+  retained on PATH where `programs.xi.nom.enable` asks for it. Run `nom build
+  .#foo` directly, or `XI_UNWRAP=1 nix build .#foo |& nom --json` to use the
+  bypass that already exists. There is no double rendering in that mode
+  because xi is not in the pipeline.
+
 ### Fixed
 
 - `tag.yaml` never declared `permissions:`, so `GITHUB_TOKEN` fell back to
@@ -65,6 +92,26 @@ functionality, under the "Removed" section.
   because CI never ran `cargo doc`; it does now via `tag.yaml`'s release gate.
 
 ### Removed
+
+- **Breaking:** `--no-nom` and `XI_NO_NOM` no longer parse, and `nom` under
+  `[build]` is now an unknown `.xi.toml` key. All three are gone rather than
+  accepted and ignored. A flag that names a feature xi no longer has is worse
+  than one that errors, because it tells an operator the knob still does
+  something. An invocation carrying `--no-nom` now fails with an unknown
+  argument error, and a config file that still carries `nom` under `[build]`
+  is rejected with `unknown key(s) in [build]: nom`, which fails the whole
+  config rather than ignoring the line. To migrate: delete the `nom` key from
+  `[build]` in your `.xi.toml`, drop `--no-nom` from any script or alias, and
+  unset `XI_NO_NOM`. Nothing replaces them, because nothing is left to
+  suppress. This is a clean break rather than a one-release deprecation, and
+  the reasoning is recorded in
+  `openspec/changes/xi-output-design-system/decision-nom.md`: nom owns the
+  stream exclusively and has no flag that makes it render less, so every
+  arrangement that kept both renderers alive would reinstate the double
+  printing this change exists to remove. The softening is the retention above,
+  nom on PATH as a tool the operator invokes. Note that one `--no-nom` does
+  survive and it is not xi's own: xi still passes it to `nix-fast-build`,
+  unconditionally, to suppress that tool's separately linked monitor.
 
 ## 4.5.0
 
