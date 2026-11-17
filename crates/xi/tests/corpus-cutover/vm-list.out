@@ -1,0 +1,4 @@
+subject: flake .
+  inventory:
+    vms (0 VMs) -- empty
+info: this flake declares no VMs; see `xi.vm.<name>` in docs/guides/vm.md
