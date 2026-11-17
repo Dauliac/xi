@@ -77,7 +77,7 @@ pub fn enter(
   let status = repl_command(flake_root).run_with_logs()?;
 
   if !status.success() {
-    bail!("nix repl exited with {status:?}");
+    bail!("nix repl exited with {status}");
   }
 
   Ok(())

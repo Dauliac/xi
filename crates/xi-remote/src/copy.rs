@@ -184,9 +184,9 @@ fn format_copy_failure(
   let stderr = stderr.trim();
 
   if stderr.is_empty() {
-    format!("{message} (exit status: {exit_status:?})")
+    format!("{message} ({exit_status})")
   } else {
-    format!("{message} (exit status: {exit_status:?})\nstderr:\n{stderr}")
+    format!("{message} ({exit_status})\nstderr:\n{stderr}")
   }
 }
 

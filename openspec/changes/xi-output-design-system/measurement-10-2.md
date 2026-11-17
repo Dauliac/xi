@@ -71,7 +71,7 @@ parsed stream:
 | suggestion block entries                  |    50 |
 | suggestion block headers                  |    22 |
 | proxy routing notice (`> nix build -> xi build`) | 19 |
-| `Error: Command exited with status ExitStatus(Exited(1))` | 18 |
+| `Error: ... ExitStatus(Exited(1))`, a Debug-rendered Rust value | 19 |
 | nom residue                               |     0 |
 
 Note the first row: the nix output xi relays is **482 lines against stock's
@@ -139,7 +139,7 @@ a build. So xi relays nix's text in nix's order:
   routes a build failure through it.
 - SC-ODS-001's residual 180 lines are xi's own surfaces, listed above. The
   suggestion block and the proxy notice are useful and are not defects; they
-  are simply unbudgeted, and 18 of the lines are a `Debug`-rendered Rust
+  are simply unbudgeted, and 19 of the lines are a `Debug`-rendered Rust
   enum reaching the screen, which is a defect in its own right.
 
 **It is not the live region.** Frames are erased and rewritten in place, so a
@@ -155,11 +155,33 @@ reason and not because anything regressed.
 
 ## What would move each number
 
-- SC-ODS-001: route the failure through the failure renderer and drop the
-  `Debug`-rendered `ExitStatus`, which is 18 lines and a leak of an internal
-  spelling. The suggestion block is a product decision, not a defect.
+- SC-ODS-001: route the failure through the failure renderer. The
+  `Debug`-rendered `ExitStatus` was 19 lines and bead xi-1r9b has fixed the
+  spelling, though not the line count: see the correction at the end. The
+  suggestion block is a product decision, not a defect.
 - SC-ODS-003 and SC-ODS-004: section 8. Neither is reachable before it.
 
 Until then the honest statement is the one at the top: one of four met, the
 headline ratio improved from 5.71x to 1.30x, and nom's 509 lines of
 double-rendering are gone.
+
+## Correction: 19 lines, not 18
+
+The `ExitStatus` row above read 18 when this file first landed, and the
+count was one short. The categoriser matched a line *starting* with
+`Error: Command exited with status`, and `x02-flake-check` reads
+`Error: nix flake check failed: Command exited with status
+ExitStatus(Exited(1))`, prefixed by `execute_flake_check`'s own wrapper.
+Matching the Debug shape anywhere in the line gives 19.
+
+Restated here rather than quietly amended, for the reason `decision-nom.md`
+gives for its own restatement: a number that changes silently cannot be told
+from a typo. The finding is unchanged; only the bookkeeping was wrong.
+
+Bead xi-1r9b fixed the rendering. The line count is unchanged at 777,
+because the line is still printed, and it now reads
+`Error: the command failed: exit code 1`. Removing the line altogether is a
+separate question: nix has already said `error: builder for ... failed with
+exit code 1`, so xi's line is a second statement of the same fact, and
+whether to drop it is a decision about what xi says rather than about how it
+spells a value.

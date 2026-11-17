@@ -57,7 +57,7 @@ pub fn update(
   let status = cmd.arg("--flake").arg(reference).run_with_logs()?;
 
   if !status.success() {
-    bail!("{message} (exit status {status:?})");
+    bail!("{message} ({status})");
   }
 
   Ok(())

@@ -950,10 +950,7 @@ impl Command {
     if self.show_output {
       let exit_status = cmd.join().wrap_err(msg.clone())?;
       if !exit_status.success() {
-        return Err(eyre::eyre!(format!(
-          "{} (exit status {:?})",
-          msg, exit_status
-        )));
+        return Err(eyre::eyre!(format!("{} ({})", msg, exit_status)));
       }
       Ok(())
     } else {
@@ -964,13 +961,10 @@ impl Command {
           if !status.success() {
             let stderr = capture.stderr_str();
             if stderr.trim().is_empty() {
-              return Err(eyre::eyre!(format!(
-                "{} (exit status {:?})",
-                msg, status
-              )));
+              return Err(eyre::eyre!(format!("{} ({})", msg, status)));
             }
             return Err(eyre::eyre!(format!(
-              "{} (exit status {:?})\nstderr:\n{}",
+              "{} ({})\nstderr:\n{}",
               msg, status, stderr
             )));
           }
@@ -1109,10 +1103,7 @@ impl Command {
     if show_output {
       let exit_status = cmd.join().wrap_err(msg.clone())?;
       if !exit_status.success() {
-        return Err(eyre::eyre!(format!(
-          "{} (exit status {:?})",
-          msg, exit_status
-        )));
+        return Err(eyre::eyre!(format!("{} ({})", msg, exit_status)));
       }
       Ok(())
     } else {
@@ -1122,13 +1113,10 @@ impl Command {
           if !status.success() {
             let stderr = capture.stderr_str();
             if stderr.trim().is_empty() {
-              return Err(eyre::eyre!(format!(
-                "{} (exit status {:?})",
-                msg, status
-              )));
+              return Err(eyre::eyre!(format!("{} ({})", msg, status)));
             }
             return Err(eyre::eyre!(format!(
-              "{} (exit status {:?})\nstderr:\n{}",
+              "{} ({})\nstderr:\n{}",
               msg, status, stderr
             )));
           }
@@ -1322,7 +1310,17 @@ impl Build {
 }
 
 #[derive(Debug, Error)]
-#[error("Command exited with status {0:?}")]
+// `{0}`, not `{0:?}`. `subprocess::ExitStatus` has a `Display` that
+// writes "exit code 1" or "signal 9"; its `Debug` writes
+// `ExitStatus(Exited(1))`. Measuring task 10.2 found the Debug form on
+// the last line of 18 of the 39 failing corpus captures, which is a Rust
+// value shown to someone who wanted to know why their build failed.
+//
+// A first pass at this bead wrote a local helper matching on `code()`
+// and `signal()` by hand. That was a second vocabulary for something the
+// dependency already names, and it would have drifted from upstream the
+// first time the crate added a case. Deleted.
+#[error("the command failed: {0}")]
 pub struct ExitError(ExitStatus);
 
 impl ExitError {
@@ -2040,15 +2038,44 @@ mod tests {
   }
 
   #[test]
-  fn test_exit_error_display() {
-    // Run a command that exits with status 1 to get a real ExitStatus
+  fn an_exit_status_reads_as_a_code_not_as_a_rust_value() {
+    // This test asserted `contains("Command exited with status")` until
+    // bead xi-1r9b, which is the string that carried
+    // `ExitStatus(Exited(1))` onto the last line of 19 of the 39 failing
+    // corpus captures. It passed throughout, because it pinned the
+    // prefix and never looked at the value.
     let exit_status = subprocess::Exec::cmd("false")
       .join()
       .expect("failed to run 'false'");
-    let error = ExitError(exit_status);
+    let rendered = format!("{}", ExitError(exit_status));
 
-    let error_string = format!("{error}");
-    assert!(error_string.contains("Command exited with status"));
+    // What an operator can act on.
+    assert!(rendered.contains("exit code 1"), "{rendered}");
+
+    // And the guard that is the actual point of this test: the Debug
+    // form must not come back. Without this half, `{0:?}` could be
+    // restored and the assertion above would still pass, because Debug
+    // also contains the digit.
+    assert!(
+      !rendered.contains("ExitStatus("),
+      "the Rust value is back on an operator's screen: {rendered}"
+    );
+  }
+
+  #[test]
+  fn a_killed_command_reads_as_a_signal() {
+    // The second branch of the upstream `Display`, which a status from
+    // `false` never reaches. Without this, "killed by a signal" would be
+    // untested and a change there would be invisible.
+    let status = subprocess::Exec::cmd("sh")
+      .arg("-c")
+      .arg("kill -9 $$")
+      .join()
+      .expect("failed to run the shell");
+    let rendered = format!("{}", ExitError(status));
+
+    assert!(rendered.contains("signal 9"), "{rendered}");
+    assert!(!rendered.contains("ExitStatus("), "{rendered}");
   }
 
   #[test]

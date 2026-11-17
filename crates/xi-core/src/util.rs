@@ -50,10 +50,10 @@ fn capture_nix_stdout(command: &NixCommand) -> Result<String> {
     let stderr = String::from_utf8_lossy(&output.stderr);
     let stderr = stderr.trim();
     if stderr.is_empty() {
-      bail!("{command_text} failed (exit status {:?})", output.status);
+      bail!("{command_text} failed ({})", output.status);
     }
     bail!(
-      "{command_text} failed (exit status {:?})\nstderr:\n{stderr}",
+      "{command_text} failed ({})\nstderr:\n{stderr}",
       output.status
     );
   }

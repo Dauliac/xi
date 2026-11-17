@@ -25,12 +25,9 @@ fn capture_nix_stdout(command: &NixCommand) -> Result<String> {
     let stderr = String::from_utf8_lossy(&output.stderr);
     let stderr = stderr.trim();
     if stderr.is_empty() {
-      bail!("nix command failed (exit status {:?})", output.status);
+      bail!("nix command failed ({})", output.status);
     }
-    bail!(
-      "nix command failed (exit status {:?})\nstderr:\n{stderr}",
-      output.status
-    );
+    bail!("nix command failed ({})\nstderr:\n{stderr}", output.status);
   }
 
   String::from_utf8(output.stdout)
@@ -518,7 +515,7 @@ impl HomeReplArgs {
       .with_required_env()
       .run_with_logs()?;
     if !status.success() {
-      bail!("nix repl failed (exit status {status:?})");
+      bail!("nix repl failed ({status})");
     }
 
     Ok(())
