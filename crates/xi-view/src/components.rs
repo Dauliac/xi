@@ -474,6 +474,171 @@ pub struct ConfigLocation {
   pub shadowed: Option<Rung>,
 }
 
+/// One host's row on a deploy board.
+///
+/// Copy and activate are columns, not two rows and not two lists. The
+/// spec's "A host past copying is not listed twice" is this struct: a
+/// host has one `HostRow`, and both phases are fields on it, so a host
+/// appearing twice is not a thing that can be built.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HostRow {
+  /// The host, as the operator names it.
+  pub host:       String,
+  /// How the copy phase is going.
+  pub copy:       RowState,
+  /// How the activate phase is going.
+  pub activate:   RowState,
+  /// The generation this host is on right now.
+  ///
+  /// The progress measure. Not the target: the target is stated once,
+  /// on the board, and a row that repeated it would be inviting a
+  /// reader to diff two strings per row to answer "is this one done".
+  pub generation: String,
+  /// Service units restarted, when this host is part-way through.
+  ///
+  /// `Some` only while restarting. A finished host has no count to
+  /// show, and a count shown after the fact reads as progress that is
+  /// still moving.
+  pub units:      Option<UnitProgress>,
+  /// Why this host failed, when it did.
+  ///
+  /// A failed host keeps its row and its reason. The reason lives on
+  /// the row rather than in a note below the board, because a fleet of
+  /// twenty hosts with three failures would otherwise ask the reader
+  /// to match three notes back to three rows.
+  pub reason:     Option<String>,
+}
+
+impl HostRow {
+  /// A host that is being deployed to.
+  #[must_use]
+  pub fn new(
+    host: impl Into<String>,
+    copy: RowState,
+    activate: RowState,
+    generation: impl Into<String>,
+  ) -> Self {
+    Self {
+      host: host.into(),
+      copy,
+      activate,
+      generation: generation.into(),
+      units: None,
+      reason: None,
+    }
+  }
+
+  /// Mark this host as part-way through restarting services.
+  #[must_use]
+  pub const fn restarting(mut self, done: u64, total: u64) -> Self {
+    self.units = UnitProgress::of(done, total);
+    self
+  }
+
+  /// Record why this host failed.
+  #[must_use]
+  pub fn failed_because(mut self, reason: impl Into<String>) -> Self {
+    self.reason = Some(reason.into());
+    self
+  }
+
+  /// Whether this host is a failure.
+  #[must_use]
+  pub fn is_failure(&self) -> bool {
+    self.copy.outcome().is_some_and(Outcome::is_failure)
+      || self.activate.outcome().is_some_and(Outcome::is_failure)
+  }
+}
+
+/// How far through restarting its services a host is.
+///
+/// The spec's "A mid-restart host is distinguishable" scenario: the
+/// count shows progress rather than a final value, in the warning
+/// intention, "because that is the state an operator must not walk away
+/// from".
+///
+/// `done` and `total` are private and the only constructor rejects a
+/// finished restart, so a `UnitProgress` that says `8 of 8` cannot be
+/// built. A finished host is not mid-restart, and rendering one as
+/// though it were would be the warning intention applied to a settled
+/// fact.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UnitProgress {
+  done:  u64,
+  total: u64,
+}
+
+impl UnitProgress {
+  /// A restart in progress, or `None` when there is nothing to show.
+  ///
+  /// `None` when `total` is zero (no units to restart), when `done`
+  /// has reached `total` (finished, so not progress), or when `done`
+  /// exceeds `total` (not a state that exists).
+  #[must_use]
+  pub const fn of(done: u64, total: u64) -> Option<Self> {
+    if total == 0 || done >= total {
+      return None;
+    }
+    Some(Self { done, total })
+  }
+
+  /// How many units have restarted.
+  #[must_use]
+  pub const fn done(self) -> u64 {
+    self.done
+  }
+
+  /// How many there are.
+  #[must_use]
+  pub const fn total(self) -> u64 {
+    self.total
+  }
+}
+
+/// Every host of one deploy, each exactly once.
+///
+/// The property no primitive has: it holds the target generation once,
+/// for the whole board, where a `StatusList` would have to repeat it
+/// per row or drop it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HostBoard {
+  /// The generation every host is moving to. Stated once.
+  pub target: String,
+  /// The hosts, in a stable order.
+  pub hosts:  Vec<HostRow>,
+}
+
+impl HostBoard {
+  /// A board of hosts moving to one target generation.
+  #[must_use]
+  pub fn new(target: impl Into<String>, hosts: Vec<HostRow>) -> Self {
+    Self {
+      target: target.into(),
+      hosts,
+    }
+  }
+
+  /// Whether any host failed.
+  #[must_use]
+  pub fn has_failure(&self) -> bool {
+    self.hosts.iter().any(HostRow::is_failure)
+  }
+
+  /// How many hosts have reached the target generation.
+  ///
+  /// A count, never a percentage. "A count may overlap, a bar may not":
+  /// the phases have different units, and a fraction across them would
+  /// imply a partition that does not exist.
+  #[must_use]
+  pub fn arrived(&self) -> usize {
+    self
+      .hosts
+      .iter()
+      .filter(|host| host.generation == self.target)
+      .count()
+  }
+}
+
 /// One declared step of a pipeline.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Step {

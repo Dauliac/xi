@@ -20,6 +20,7 @@ use xi_view::{
   Body,
   BuildContext,
   Failure,
+  HostBoard,
   Note,
   Outcome,
   OutputSegment,
@@ -33,14 +34,14 @@ use xi_view::{
 };
 
 use crate::{
-  components::Component,
+  components::{Component, write_host_board},
   elide,
   primitives::Primitive,
   prose,
   surface::{Pen, Surface, role_of, show_origin, show_path, show_timing},
 };
 
-/// One drawable part of a view: a primitive or a component.
+/// One drawable part of a view: a primitive, a component, or a board.
 ///
 /// Named `Drawable` rather than `Part` because
 /// [`xi_tokens::Part`](xi_tokens::Part) already owns that word for a
@@ -53,14 +54,24 @@ pub enum Drawable<'a> {
   Primitive(Primitive<'a>),
   /// One of the eight.
   Component(Component<'a>),
+  /// A deploy's host board.
+  ///
+  /// Neither a primitive nor a component, and deliberately so. The
+  /// eight components are the inventory for the surfaces that do *not*
+  /// stream (`xi-output-components`: "Eight components carry the
+  /// surfaces that do not stream"), and `deploy.tty` streams. Filing a
+  /// host board as a ninth component would falsify that count and the
+  /// test that holds it; filing it as a primitive would claim it is one
+  /// of the six, which it is not either.
+  HostBoard(&'a HostBoard),
 }
 
 impl<'a> Drawable<'a> {
   /// Classify a block.
   ///
   /// Exhaustive and wildcard-free, which is what makes the arithmetic
-  /// checkable: fourteen variants in, six primitives and eight
-  /// components out.
+  /// checkable: fifteen variants in, six primitives, eight components
+  /// and one board out.
   #[must_use]
   pub const fn of(block: &'a Block) -> Self {
     match block {
@@ -88,6 +99,7 @@ impl<'a> Drawable<'a> {
       Block::Envelope(envelope) => {
         Self::Component(Component::Envelope(envelope))
       },
+      Block::HostBoard(board) => Self::HostBoard(board),
     }
   }
 
@@ -97,6 +109,7 @@ impl<'a> Drawable<'a> {
     match self {
       Self::Primitive(primitive) => primitive.name(),
       Self::Component(component) => component.name(),
+      Self::HostBoard(_) => "HostBoard",
     }
   }
 
@@ -109,6 +122,7 @@ impl<'a> Drawable<'a> {
     match self {
       Self::Primitive(primitive) => primitive.write(pen, indent),
       Self::Component(component) => component.write(pen, indent),
+      Self::HostBoard(board) => write_host_board(pen, board, indent),
     }
   }
 }

@@ -472,6 +472,8 @@ pub use components::{
   FlagEntry,
   FlagGroup,
   HealthCheck,
+  HostBoard,
+  HostRow,
   Inventory,
   InventoryGroup,
   InventoryItem,
@@ -483,6 +485,7 @@ pub use components::{
   StepBoard,
   StepProgress,
   TurnResult,
+  UnitProgress,
   UsageBlock,
   Verdict,
 };

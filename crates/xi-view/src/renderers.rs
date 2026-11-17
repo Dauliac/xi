@@ -51,6 +51,7 @@ mod reference {
       Envelope,
       FlagGroup,
       HealthCheck,
+      HostBoard,
       Inventory,
       ReplTurn,
       ResolvedPlan,
@@ -284,6 +285,7 @@ mod reference {
       Block::ResolvedPlan(plan) => write_plan(out, plan, indent),
       Block::ConfigLocation(loc) => write_config_location(out, loc, indent),
       Block::StepBoard(board) => write_step_board(out, board, indent),
+      Block::HostBoard(board) => write_host_board(out, board, indent),
       Block::Usage(usage) => write_usage(out, usage, indent),
       Block::ReplTurn(turn) => write_repl_turn(out, turn, indent),
       Block::Envelope(envelope) => write_envelope(out, envelope, indent),
@@ -728,6 +730,46 @@ mod reference {
     }
     if let Some(elision) = group.flags.elided() {
       write_elision(out, elision, indent + 2)?;
+    }
+    Ok(())
+  }
+
+  /// One row per host, both phases as columns, the target stated once.
+  fn write_host_board(
+    out: &mut dyn fmt::Write,
+    board: &HostBoard,
+    indent: usize,
+  ) -> fmt::Result {
+    writeln!(
+      out,
+      "{:indent$}target: {} ({} of {} arrived)",
+      "",
+      board.target,
+      board.arrived(),
+      board.hosts.len()
+    )?;
+    for host in &board.hosts {
+      write!(
+        out,
+        "{:w$}{}: copy {} | activate {} | {}",
+        "",
+        host.host,
+        host.copy.word(),
+        host.activate.word(),
+        host.generation,
+        w = indent + 2
+      )?;
+      // Progress, not a final value: a count only appears while the
+      // restart is still moving.
+      if let Some(units) = host.units {
+        write!(out, " | restarting {} of {}", units.done(), units.total())?;
+      }
+      // The reason rides on the row, so a reader never matches a note
+      // back to a host.
+      if let Some(reason) = &host.reason {
+        write!(out, " | {reason}")?;
+      }
+      writeln!(out)?;
     }
     Ok(())
   }

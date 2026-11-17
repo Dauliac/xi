@@ -81,10 +81,17 @@ fn every_block_is_a_primitive_or_a_component() {
 
   let mut primitives = Vec::new();
   let mut components = Vec::new();
+  let mut boards: Vec<&str> = Vec::new();
   for block in &blocks {
     match Drawable::of(block) {
       Drawable::Primitive(primitive) => primitives.push(primitive.name()),
       Drawable::Component(component) => components.push(component.name()),
+      // Counted separately on purpose. `xi-output-components` says the
+      // inventory "grows by exactly eight for the state and reference
+      // surfaces"; a deploy board streams, so folding it into
+      // `components` would make this test report nine and quietly
+      // redefine what it is counting.
+      Drawable::HostBoard(_) => boards.push("HostBoard"),
     }
   }
   primitives.sort_unstable();

@@ -580,6 +580,7 @@ const fn kind(block: &Block) -> &'static str {
     Block::Usage(_) => "usage",
     Block::ReplTurn(_) => "repl",
     Block::Envelope(_) => "envelope",
+    Block::HostBoard(_) => "host-board",
   }
 }
 

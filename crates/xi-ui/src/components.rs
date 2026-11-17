@@ -38,6 +38,7 @@ use xi_view::{
   FlagGroup,
   Gutter,
   HealthCheck,
+  HostBoard,
   Inventory,
   ReplTurn,
   ResolvedPlan,
@@ -349,6 +350,60 @@ fn write_config_location(
 }
 
 // -- StepBoard ----------------------------------------------------------
+
+/// A deploy's host board: one row per host, both phases as columns.
+///
+/// Not a `Component`: see [`Drawable`](crate::line::Drawable) for why
+/// the eight-component count excludes it.
+///
+/// # Errors
+///
+/// Propagates whatever the pen's writer returns.
+pub fn write_host_board(
+  pen: &mut Pen<'_>,
+  board: &HostBoard,
+  indent: Indent,
+) -> fmt::Result {
+  // The target, once, on the seam. A row that repeated it would ask a
+  // reader to diff two strings per host to answer "is this one done".
+  pen.indent(indent)?;
+  pen.plain(&format!(
+    "target {} ({} of {} arrived)",
+    board.target,
+    board.arrived(),
+    board.hosts.len()
+  ))?;
+  pen.newline()?;
+
+  let rows = indent.nested();
+  for host in &board.hosts {
+    pen.indent(rows)?;
+    pen.plain(&format!(
+      "{}: copy {} | activate {} | {}",
+      host.host,
+      host.copy.word(),
+      host.activate.word(),
+      host.generation
+    ))?;
+    // A count only while the restart is still moving: a finished host
+    // has no progress to show, and `UnitProgress` cannot be built for
+    // one.
+    if let Some(units) = host.units {
+      pen.plain(&format!(
+        " | restarting {} of {}",
+        units.done(),
+        units.total()
+      ))?;
+    }
+    // The reason rides on the row it belongs to, so a reader never has
+    // to match a note below the board back to a host above it.
+    if let Some(reason) = &host.reason {
+      pen.plain(&format!(" | {reason}"))?;
+    }
+    pen.newline()?;
+  }
+  Ok(())
+}
 
 fn write_step_board(
   pen: &mut Pen<'_>,

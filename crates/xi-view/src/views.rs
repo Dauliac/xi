@@ -14,6 +14,7 @@ use crate::{
     ConfigLocation,
     Envelope,
     HealthCheck,
+    HostBoard,
     Inventory,
     ReplTurn,
     ResolvedPlan,
@@ -150,6 +151,8 @@ pub enum Block {
   ConfigLocation(ConfigLocation),
   /// A pipeline's declared steps.
   StepBoard(StepBoard),
+  /// Every host of one deploy, each exactly once.
+  HostBoard(HostBoard),
   /// A command's usage.
   Usage(UsageBlock),
   /// One repl expression and its typed value.
@@ -170,6 +173,7 @@ impl Block {
   pub fn is_failure(&self) -> bool {
     match self {
       Self::HealthCheck(hc) => hc.has_failure(),
+      Self::HostBoard(board) => board.has_failure(),
       Self::ResolvedPlan(plan) => plan.verdict.would_not_run(),
       Self::StatusList(list) => {
         list

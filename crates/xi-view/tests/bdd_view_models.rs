@@ -119,6 +119,7 @@ impl Renderer for Sketch {
         Block::Usage(_) => "usage",
         Block::ReplTurn(_) => "repl",
         Block::Envelope(_) => "envelope",
+        Block::HostBoard(_) => "host-board",
       };
       write!(out, " {kind}")?;
     }
