@@ -1187,6 +1187,23 @@ pub fn run_health_checks(
   // MAX of whichever group is slowest. Only the subprocess calls
   // themselves are parallelized here -- interpreting each result into
   // `CheckResult`s afterward is cheap, in-memory, and stays sequential.
+  // Each group's opt-out is read once, here, where the decision is
+  // taken and the notice belongs. Every consumer below then matches the
+  // `Option` the decision produced. Reading the flag a second time at
+  // the consumer and `expect`ing the `Option` asserted that two
+  // spellings of one fact agreed, and wrote the assertion out as a panic
+  // message: "structure group is enabled, so the metadata thread was
+  // spawned". One fact, one reader.
+  if config.disable_structure_checks {
+    debug!("structure check group disabled via .xi.toml [doctor]");
+  }
+  if config.disable_metadata_checks {
+    debug!("metadata check group disabled via .xi.toml [doctor]");
+  }
+  if config.disable_output_checks {
+    debug!("output check group disabled via .xi.toml [doctor]");
+  }
+
   let (
     formatter_result,
     metadata_result,
@@ -1209,6 +1226,24 @@ pub fn run_health_checks(
     let show_handle = (!config.disable_output_checks)
       .then(|| scope.spawn(|| crate::fetch_flake_show_json(flake_ref)));
 
+    // `join()` errs only when the scoped thread itself panicked, so
+    // these re-raise a panic that has already happened rather than
+    // introducing one. Swallowing it would be worse: a check group that
+    // died would read as a group that found nothing, which is "absence
+    // reported as success" inverted. `thread::scope` would panic at the
+    // end of the scope anyway for a thread nobody joined, so this is
+    // that propagation made explicit and attributable to a named group.
+    //
+    // Allowed rather than fixed: reporting a crashed group as a failing
+    // `CheckResult` is a behaviour decision about `doctor.report` and
+    // needs a spec sentence about what severity a dead check carries,
+    // which is not a lint fix. Tracked as bead xi-4dtk.
+    #[expect(
+      clippy::expect_used,
+      reason = "join() errs only if the worker already panicked, so this \
+                re-raises rather than introduces; swallowing it would report \
+                a dead check group as an empty one"
+    )]
     (
       formatter_handle
         .join()
@@ -1231,9 +1266,7 @@ pub fn run_health_checks(
   // `disable-structure-checks` opt-out (xi-spmx.5.1), mirroring the
   // metadata/output groups below -- skipped entirely, including their
   // subprocess calls, rather than run and discarded.
-  if config.disable_structure_checks {
-    debug!("structure check group disabled via .xi.toml [doctor]");
-  } else {
+  if let Some(metadata) = metadata_result {
     // flake.lock present-but-gitignored check.
     results.push(check_lock_present_and_tracked(flake_dir));
 
@@ -1246,9 +1279,7 @@ pub fn run_health_checks(
 
     // Flake description + dirty-tree checks share the one `nix flake
     // metadata --json` call fetched concurrently above.
-    match metadata_result
-      .expect("structure group is enabled, so the metadata thread was spawned")
-    {
+    match metadata {
       Ok(metadata) => {
         results.push(check_flake_description(&metadata));
         results.push(check_dirty_tree(&metadata));
@@ -1267,12 +1298,10 @@ pub fn run_health_checks(
   // --apply --json` calls across `packages.<system>.*` and
   // `apps.<system>.*` were fetched concurrently above, gated by the
   // `disable-metadata-checks` opt-out (xi-spmx.3.6).
-  if config.disable_metadata_checks {
-    debug!("metadata check group disabled via .xi.toml [doctor]");
-  } else {
-    match package_meta_result.expect(
-      "metadata group is enabled, so the package-meta thread was spawned",
-    ) {
+  if let (Some(package_meta_result), Some(app_names_result)) =
+    (package_meta_result, app_names_result)
+  {
+    match package_meta_result {
       Ok(package_meta) => {
         for (name, info) in &package_meta {
           results.extend(check_package_meta_completeness(name, info));
@@ -1287,9 +1316,7 @@ pub fn run_health_checks(
         // apps.<system>.<name> matched to packages.<system>.<name> by
         // identical attribute name -- see check_app_main_program's doc
         // comment for the heuristic limitation this carries.
-        match app_names_result.expect(
-          "metadata group is enabled, so the app-names thread was spawned",
-        ) {
+        match app_names_result {
           Ok(app_names) => {
             for app_name in &app_names {
               if let Some(info) = package_meta.get(app_name)
@@ -1309,12 +1336,8 @@ pub fn run_health_checks(
   // Output hygiene checks (xi-spmx.4.2 - 4.4) -- the `nix flake show
   // --json` call shared across all three was fetched concurrently above,
   // gated by the `disable-output-checks` opt-out.
-  if config.disable_output_checks {
-    debug!("output check group disabled via .xi.toml [doctor]");
-  } else {
-    match show_result
-      .expect("output group is enabled, so the flake-show thread was spawned")
-    {
+  if let Some(show_result) = show_result {
+    match show_result {
       Ok(show_json) => {
         results.extend(check_per_system_output_gaps(&show_json));
         results.push(check_checks_output_present(&show_json));

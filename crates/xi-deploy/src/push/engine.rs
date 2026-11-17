@@ -138,7 +138,7 @@ impl RemoteCommand {
   /// For an activation/switch command: see [`Self::retryable`] for why
   /// retrying one is unsafe.
   #[must_use]
-  pub fn non_retryable(mut self) -> Self {
+  pub const fn non_retryable(mut self) -> Self {
     self.retryable = false;
     self
   }

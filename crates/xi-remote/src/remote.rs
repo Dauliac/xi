@@ -1743,7 +1743,16 @@ fn build_on_remote_simple(
     // of a handle the reader already drained. `decision-nom.md` names the
     // shape this replaces: xi used to ask the remote again for what it had
     // already been told, because something else had eaten the answer.
-    let messages = session.as_ref().map(|s| s.messages()).unwrap_or(&[]);
+    // `map_or`, not `map(..).unwrap_or(..)`. The closure stays a
+    // closure deliberately: naming `Session::messages` as a path means
+    // naming the type, which means `xi-nixlog` in this crate's
+    // manifest, and `xi-nixlog` is part of the UI definition, so a
+    // consumer naming it is the consumer-to-renderer edge `xtask arch`
+    // exists to forbid. `xi-core` re-exports `drain` without
+    // re-exporting the type, which is the same decision seen from the
+    // other side. Tidying this into a method path would trade a clippy
+    // finding for an architecture violation.
+    let messages = session.as_ref().map_or(&[][..], |s| s.messages());
     let said: Vec<&str> = messages
       .iter()
       .filter(|m| m.is_diagnostic())

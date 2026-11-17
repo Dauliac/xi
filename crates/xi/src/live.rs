@@ -47,17 +47,7 @@ use xi_core::{
 use xi_live::{Composer, Pending, Pinned, Region, Stall, Terminal, Unopened};
 use xi_tokens::{Capabilities, Environment, Measure};
 use xi_ui::{Line, Surface};
-use xi_view::{
-  Band,
-  Block,
-  Board,
-  KeyVal,
-  Outcome,
-  Plain,
-  Value,
-  View,
-  ViewName,
-};
+use xi_view::{Band, Block, Board, KeyVal, Outcome, Value, View, ViewName};
 
 /// Read this process and answer the five questions the cascade asks.
 ///
@@ -612,7 +602,12 @@ impl StepBoard for StepDriver {
 #[cfg(test)]
 mod tests {
   #![allow(clippy::expect_used, reason = "Fine in tests")]
+  // `Plain` is named here rather than at module scope: it is used
+  // only by these conformance assertions, and a non-test build that
+  // imported it would carry an unused import that the Justfile's
+  // clippy recipe denies.
   use xi_tokens::{AppendOnly, Redraw};
+  use xi_view::Plain;
 
   use super::*;
 
