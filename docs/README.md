@@ -86,6 +86,7 @@ Precise, complete specifications for every knob xi exposes.
 | [Environment Variables](reference/environment-variables.md) | All `XI_*` and forwarded `NIX_*` variables   |
 | [Configuration](reference/configuration.md)                 | `config.toml` and `.xi.toml` format          |
 | [Module Options](reference/module-options.md)               | NixOS, Home Manager, and flake-parts options |
+| [Agent Envelope](reference/agent-envelope.md)               | The `xi.agent/v1` machine-readable output contract |
 
 ### Explanation — understand the design
 

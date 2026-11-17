@@ -146,8 +146,9 @@ construction.
 If something downstream parses that output, do not parse the human text. It
 is written for a person to read and its bytes are not a contract. Read the
 `xi.agent/v1` envelope instead, which `xi agent` emits as one JSON object per
-line: `xi agent context`, `outputs`, `devshell`, `stage`, `manifest`,
-`validate` and `install`. Run `xi agent --help` for the current set.
+line. See [The `xi.agent/v1` Envelope](../reference/agent-envelope.md) for the
+contract and [CLI Reference: Agentic](../reference/cli.md#agentic) for the
+subcommands.
 
 ## See also
 

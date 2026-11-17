@@ -48,13 +48,16 @@ functionality, under the "Removed" section.
   `outputs`, `devshell`, `stage`, `manifest`, `validate`, `install`) has
   emitted since it shipped. It is the schema that already existed, widened
   rather than replaced, so a consumer never has to detect which xi envelope
-  it got. One envelope per call, terminated by a
-  newline, which makes a streaming command valid JSONL. The members, in wire
-  order, are `schema` (always the literal `xi.agent/v1`), `command` (the argv
-  path with spaces replaced by dots, so `xi develop status` is
-  `develop.status`), `generated` (RFC 3339), `duration_ms` (snake_case, unlike
-  the payload keys) and `data` (keyed by `command`, a literal `null` on a hard
-  error); `errors` and `warnings` are present only when non-empty. To migrate,
+  it got. Each envelope is one line terminated by a newline, so a command
+  that emits several is valid JSONL; most emit exactly one, and
+  `xi agent validate --run` emits one per validation event. The members, in
+  wire order, are `schema` (always the literal `xi.agent/v1`), `command`
+  (for the seven subcommands above, the bare subcommand name such as
+  `manifest`; other surfaces adopting the envelope use their dotted argv
+  path, such as `develop.status`), `generated` (RFC 3339), `duration_ms`
+  and `data` (shaped by `command`, a literal `null` on a hard error);
+  `errors` and `warnings` are present only when non-empty. The full contract
+  is documented in `docs/reference/agent-envelope.md`. To migrate,
   stop matching on human lines and read the envelope: parse one JSON object
   per line, switch on `command`, and take your values out of `data`. An
   operator who simply prefers nom's rendering can still have it, but the
