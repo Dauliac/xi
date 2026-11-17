@@ -421,6 +421,7 @@ fn build_extra_outputs(
   extra_paths: &[String],
   passthrough_args: &[String],
   dry: bool,
+  sink: &Sink,
 ) -> StepResult {
   if extra_paths.is_empty() {
     return StepResult {
@@ -445,7 +446,7 @@ fn build_extra_outputs(
     cmd = cmd.arg("--dry-run");
   }
 
-  match execute_build(&cmd, dry) {
+  match execute_build(&cmd, dry, sink) {
     Ok(()) => {
       StepResult {
         name:     "Extra outputs",
@@ -728,6 +729,7 @@ impl CiArgs {
               &passthrough_args,
               &self.extra_args,
               self.dry,
+              sink,
             ),
           )
         },
@@ -764,7 +766,7 @@ impl CiArgs {
       // already discovers and builds all outputs)
       if !using_nfb && !extra_paths.is_empty() {
         let extra_step =
-          build_extra_outputs(&extra_paths, &passthrough_args, self.dry);
+          build_extra_outputs(&extra_paths, &passthrough_args, self.dry, sink);
         print_step_result(&extra_step, sink);
         let extra_failed = extra_step.is_failure();
         all_results.push(extra_step);

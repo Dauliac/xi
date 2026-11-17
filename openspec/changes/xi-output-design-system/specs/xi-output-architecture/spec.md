@@ -52,9 +52,47 @@ constructs a value describing the outcome and hands it over.
 ### Requirement: The facade is the only UI crate a consumer may name
 
 `xi-view` is the facade: the view models and the `Renderer` trait, and
-nothing else. A consumer MUST depend on `xi-view` alone. `xi-tokens`,
-`xi-ui`, `xi-live` and `xi-nixlog` are the UI definition and MUST NOT appear
+nothing else. A consumer MUST depend on `xi-view` alone among the UI crates.
+`xi-tokens`, `xi-ui` and `xi-live` are the UI definition and MUST NOT appear
 in any consumer's manifest.
+
+The prohibition is on a **consumer's** manifest, and the composition root is
+not a consumer: the scenario "A consumer cannot write to a stream" above
+defines that set as "any crate that is not the composition root or the
+renderer". The root MUST name whichever renderer it constructs, because
+"Composition happens once, at the binary's root" requires the concrete
+renderer to be chosen in exactly one place and that choice cannot be made
+without naming the crate that defines it. The three scenarios under that
+requirement bound the permission; in particular it runs one way only, and no
+renderer may name the root.
+
+`xi-nixlog` was named in that list until bead xi-w0ie and is deliberately
+not any more. The membership test is the one the gate's own prose already
+states: these are the crates **where presentation is allowed to live**.
+`xi-ui` implements the `Renderer` trait and draws; `xi-tokens` owns the
+capability cascade, the ink, the glyphs and the width, so it is the
+presentation vocabulary itself; `xi-live` emits escape sequences and drives
+a `&dyn Renderer` to paint a pinned block. `xi-nixlog` does none of that. It
+is a typed model of nix's internal-json log stream, with no terminal, no
+ink, no width and no glyph, naming `Renderer` nowhere in its source. It is a
+*vocabulary* crate, on the consumers' side of the facade and pointing down
+at it for `Origin` and `Unit`, which is how `design.md`'s own ladder already
+drew it. A consumer MAY therefore name `xi-nixlog`, and that edge is what
+lets the crates that spawn `nix` read the stream they started instead of
+forwarding bytes they never parsed.
+
+The test is stated this way because a narrower one was tried and is false.
+"A crate that implements the `Renderer` trait" sounds like the rule and is
+not: the only production implementors in the workspace are `Plain` in the
+facade and `Json` and `Line` in `xi-ui`. `xi-tokens` implements none, and
+`xi-live`'s only `impl Renderer` are test doubles. That test would evict two
+of the three crates that remain on the list, so it is not what distinguishes
+them from a consumer, and a rule applied to one member and not the others is
+not a rule.
+
+Leaving the UI definition costs `xi-nixlog` its exemption rather than
+earning it a terminal: it is subject to the banned presentation set and to
+the stream-write rule exactly as `xi-core` is.
 
 #### Scenario: The dependency graph is inverted at the facade
 
@@ -71,6 +109,24 @@ in any consumer's manifest.
 - **WHEN** it is read
 - **THEN** it names no terminal, colour, width or progress crate, because a
   facade that depends on a renderer is not a facade, it is a re-export
+
+#### Scenario: A crate that holds facts is nameable by a consumer and one that draws is not
+
+- **GIVEN** `xi-nixlog`, which holds a model of what nix said, and `xi-live`,
+  which draws one
+- **WHEN** a consumer names each in turn
+- **THEN** the edge to the model is permitted and the edge to the crate that
+  draws fails the gate, because the rule separates crates that hold facts
+  from crates where presentation lives, not by which directory they sit in
+  and not by which of them implements a particular trait
+
+#### Scenario: Leaving the UI definition is not a promotion into it
+
+- **GIVEN** `xi-nixlog`'s manifest
+- **WHEN** a terminal, colour, width or progress crate is added to it
+- **THEN** the presentation class fails, because the crate is now ordinary
+  rather than exempt, where the UI-definition entry would have waved it
+  through
 
 #### Scenario: Adding a renderer touches no consumer
 
@@ -123,6 +179,37 @@ receives it, or receives nothing and returns a model.
 - **WHEN** renderer construction is searched for
 - **THEN** it occurs once, in the binary's entry point, where the capability
   cascade has already resolved the tier, the colour decision and the stream
+
+#### Scenario: The root may name a renderer and a consumer still may not
+
+- **GIVEN** the composition root and an ordinary consumer, each naming the
+  same renderer in the same dependency table
+- **WHEN** the architecture gate runs
+- **THEN** the root's edge is permitted and the consumer's fails, because
+  choosing the concrete renderer in exactly one place is what this
+  requirement asks for and it cannot be done without naming the crate that
+  defines it
+- **AND** the prohibition it is an exception to is written against a
+  *consumer's* manifest, and the consumer set is defined elsewhere in this
+  capability as "any crate that is not the composition root or the
+  renderer", so the root was never inside it
+
+#### Scenario: Rootness is one name and cannot be claimed by resemblance
+
+- **GIVEN** a crate whose name merely contains the root's, and a crate
+  sitting in a directory named after the root
+- **WHEN** the gate runs
+- **THEN** both are refused the renderer edge, because the role is decided
+  by one package name compared for equality rather than by a prefix, a
+  directory or a list, and a role that switches off the inversion must not
+  be grantable by resemblance or by editing a list
+
+#### Scenario: A renderer naming the composition root fails the gate
+
+- **GIVEN** a renderer that names the binary
+- **WHEN** the gate runs
+- **THEN** it is refused, because the root's permission runs one way only:
+  it may choose a renderer, and no renderer may reach back into it
 
 #### Scenario: A library crate holds no global renderer
 

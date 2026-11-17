@@ -669,7 +669,8 @@ impl OsRebuildArgs {
           .collect(),
       };
 
-      let result = xi_remote::build_remote(&toplevel, &config, Some(out_path));
+      let result =
+        xi_remote::build_remote(&toplevel, &config, Some(out_path), sink);
 
       if result.is_err()
         && !suggest_ref.is_empty()
@@ -695,7 +696,7 @@ impl OsRebuildArgs {
         .extra_args(&self.extra_args)
         .passthrough(&self.common.passthrough)
         .message(message)
-        .run()
+        .run(sink)
         .wrap_err("Failed to build configuration");
 
       if result.is_err()

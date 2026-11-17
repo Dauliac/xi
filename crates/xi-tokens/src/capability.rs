@@ -129,9 +129,32 @@ pub struct Environment {
   /// `TERM_PROGRAM`, which is how several terminals identify themselves
   /// when `TERM` says only `xterm-256color`.
   pub term_program:   Option<String>,
-  /// `NO_COLOR`, which counts as set at any value including empty.
+  /// `NO_COLOR`, set when the variable is present and **not empty**,
+  /// whatever its value.
+  ///
+  /// So `NO_COLOR=0` suppresses colour and `NO_COLOR=` does not, which
+  /// reads backwards until you know the convention is about presence
+  /// rather than truth. This is <https://no-color.org>'s rule verbatim:
+  /// "when present and not an empty string (regardless of its value)".
+  ///
+  /// This doc said "counts as set at any value including empty" until
+  /// bead xi-jejm, which is the opposite rule for the empty case. The
+  /// specs under `openspec/changes/xi-output-design-system/specs/` say
+  /// only "set" and "unset" and never address an empty value, so there
+  /// was nothing to contradict and the published convention decides.
+  /// Nothing implemented either rule at the time, because the cascade
+  /// had no producer: this field was only ever filled in by hand, in
+  /// tests. The composition root's `environment()` is the first caller
+  /// that has to choose, and it chooses here.
   pub no_color:       bool,
-  /// `CLICOLOR_FORCE`, which counts as set at any value but `0`.
+  /// `CLICOLOR_FORCE`, set when the variable is present and is neither
+  /// empty nor `0`.
+  ///
+  /// The empty case is not in <https://bixense.com/clicolors/>, which
+  /// says only `!= 0`. It is resolved the same way as [`no_color`]'s
+  /// for consistency: an empty variable is not an instruction.
+  ///
+  /// [`no_color`]: Self::no_color
   pub clicolor_force: bool,
 }
 

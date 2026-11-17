@@ -154,8 +154,9 @@ impl DarwinRebuildArgs {
       // Initialize SSH control - guard will cleanup connections on drop
       let _ssh_guard = xi_remote::init_ssh_control();
 
-      let result = xi_remote::build_remote(&toplevel, &config, Some(&out_path))
-        .wrap_err("Failed to build Darwin configuration");
+      let result =
+        xi_remote::build_remote(&toplevel, &config, Some(&out_path), sink)
+          .wrap_err("Failed to build Darwin configuration");
       if result.is_err()
         && !suggest_ref.is_empty()
         && !suggest_hostname.is_empty()
@@ -177,7 +178,7 @@ impl DarwinRebuildArgs {
         .extra_args(&self.extra_args)
         .passthrough(&self.common.passthrough)
         .message("Building Darwin configuration")
-        .run()
+        .run(sink)
         .wrap_err("Failed to build Darwin configuration");
       if result.is_err()
         && !suggest_ref.is_empty()

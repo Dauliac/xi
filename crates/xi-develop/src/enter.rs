@@ -2,7 +2,7 @@ use std::os::unix::process::CommandExt;
 
 use color_eyre::{Result, eyre::bail};
 use nix_command::{CommandKind, NixCommand};
-use subprocess::{Exec, Redirection};
+use subprocess::Exec;
 use tracing::debug;
 use xi_core::sink::Sink;
 
@@ -41,7 +41,7 @@ pub fn enter(args: &DevelopArgs, sink: &Sink) -> Result<()> {
       .print_build_logs(false)
       .arg(&installable);
 
-    let result = run_streaming(build_cmd.to_exec());
+    let result = run_streaming(build_cmd.to_exec(), sink);
     if result.is_err() {
       xi_core::suggest::print_suggestions_on_failure(
         flake_ref,
@@ -296,21 +296,21 @@ fn ensure_flake_locked(flake_ref: &str, sink: &Sink) -> Result<()> {
   Ok(())
 }
 
-/// Run a build command, streaming nix's own output.
+/// Run a build command, reading nix's own output.
 ///
 /// Was `run_with_nom`, which piped into nix-output-monitor. Task 10.1
 /// removed that: nom owns the stream exclusively, so xi rendering
-/// beside it printed the build twice.
-fn run_streaming(base_command: Exec) -> Result<()> {
-  let cmd = base_command
-    .stderr(Redirection::Merge)
-    .stdout(Redirection::None);
-
-  debug!(?cmd);
-
-  let exit_status = cmd.join()?;
-  if !exit_status.success() {
-    bail!(xi_core::command::ExitError::new(exit_status));
-  }
+/// beside it printed the build twice. Bead xi-w0ie then replaced the
+/// forwarding that was left behind - this crate's private copy of the
+/// same four lines every other site carried - with `xi-core`'s one
+/// reader, so the devshell prebuild is parsed like any other build.
+///
+/// `decision-nom.md` considered keeping nom for exactly this one build,
+/// "the one build with no xi live region open around it", and rejected
+/// it on consistency: it is the same stream and the same undocumented
+/// glyph vocabulary. The same argument applies to the reading half, so
+/// this site is not special here either.
+fn run_streaming(base_command: Exec, sink: &Sink) -> Result<()> {
+  xi_core::nixlog::run(base_command, sink)?;
   Ok(())
 }

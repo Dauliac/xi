@@ -442,6 +442,7 @@ pub fn build_and_resolve_path(
   source: &LocateSource,
   attr: &str,
   passthrough_args: &[String],
+  sink: &Sink,
 ) -> Result<PathBuf> {
   let installable = source.installable(attr);
 
@@ -454,7 +455,7 @@ pub fn build_and_resolve_path(
     .arg("--no-link")
     .args(passthrough_args);
 
-  crate::execute_build(&build_cmd, false)?;
+  crate::execute_build(&build_cmd, false, sink)?;
 
   // Phase 2: resolve store path (instant — derivation is cached)
   let path_cmd = nix_command::NixCommand::new(nix_command::CommandKind::Build)
@@ -572,7 +573,8 @@ pub fn locate_and_run(
   }
 
   // --- Build + resolve store path ---
-  let store_path = build_and_resolve_path(source, &attr, passthrough_args)?;
+  let store_path =
+    build_and_resolve_path(source, &attr, passthrough_args, sink)?;
   cache.save_path(&attr, &store_path);
 
   // --- Shell mode: open nix shell ---
