@@ -40,7 +40,6 @@ use xi_view::{
   Envelope,
   Example,
   Failure,
-  FailureKind,
   FlagEntry,
   FlagGroup,
   Frame,
@@ -721,9 +720,8 @@ fn census() -> Vec<(&'static str, bool, String)> {
       "failure",
       false,
       plain(&View::failure(
-        Failure::new(
+        Failure::rejected(
           Layer::Build,
-          FailureKind::Rejected,
           "builder for b07 failed with exit code 1",
         )
         .at(

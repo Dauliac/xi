@@ -14,6 +14,17 @@ does not declare. It is here to carry the defect, not the fix: the cause
 is on its last line, under seven lines of trace, which is what "the
 cause is printed first" is measured against.
 
+Plus one more `nix` capture, `nix-e08-abort.txt`, which
+`bdd_authored_message.rs` measures the authored-message requirement
+against. It is `e08-abort`'s `human.txt`, and it is here because it is
+`nix-e07-throw.txt`'s twin: the same nine lines, the same trace, the
+same source excerpt, and the opposite answer to whose fault it is. It
+carries two defects. Nix reworded the author, wrapping their sentence
+in `evaluation aborted with the following error message: '...'`; and
+nothing in either capture distinguishes the two cases for a reader, so
+an operator cannot tell a flake declining their input from a flake
+discovering it was already wrong.
+
 Plus one `nix` build log, `nix-b07-build-log.txt`, which
 `bdd_log_selection.rs` measures the semantic log selection against. It
 is `b07-long-log`'s 2 002 builder output lines, extracted in order from

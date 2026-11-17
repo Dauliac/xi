@@ -193,7 +193,7 @@ mod reference {
       write_output(out, output)?;
     }
 
-    write_remedies(out, failure.remedies(), 0)
+    write_remedies(out, &failure.remedies(), 0)
   }
 
   fn write_output(

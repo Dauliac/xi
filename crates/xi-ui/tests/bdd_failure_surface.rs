@@ -26,7 +26,6 @@ use xi_ui::Line;
 use xi_view::{
   BuildContext,
   Failure,
-  FailureKind,
   Frame,
   Layer,
   Listing,
@@ -50,9 +49,8 @@ fn foreign(path: &str, line: u32) -> Frame {
 
 /// A failure with every field of the model populated.
 fn fully_populated() -> Failure {
-  Failure::new(
+  Failure::rejected(
     Layer::Build,
-    FailureKind::Rejected,
     "builder for b07-long-log failed with exit code 1",
   )
   .at(
@@ -254,14 +252,13 @@ fn a_path_is_prefixed_the_same_way_on_every_surface() {
   for location in cases {
     // The one spelling, from the one place that decides it.
     let spelling = location.path().spelled();
-    let view = View::failure(
-      Failure::new(Layer::Evaluation, FailureKind::Rejected, "it failed").at(
+    let view =
+      View::failure(Failure::rejected(Layer::Evaluation, "it failed").at(
         Frame::at(location).showing(Listing::all(vec![SourceLine {
           number: 1,
           text:   "{ }".to_owned(),
         }])),
-      ),
-    );
+      ));
 
     for (who, rendered) in [
       ("Line", Line::plain().render_to_string(&view)),

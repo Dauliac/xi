@@ -51,6 +51,15 @@
 //! - **A failure that exits zero.**
 //!   [`View::is_failure`](crate::View::is_failure) answers `true` for every
 //!   failure-bodied view, with no field that could say otherwise.
+//! - **A headline that is not the author's sentence.** The two kinds whose
+//!   message a person wrote are reachable only through [`Authored`], whose
+//!   message is private and which [`Failure::raised`] copies into the summary
+//!   unchanged. There is no constructor taking both a message and a headline,
+//!   and no setter for either, so a reworded cause has nowhere to be written.
+//! - **A "report this" remedy on a `throw`.** The remedy is derived from the
+//!   kind and the raise site by a private function with no public spelling, and
+//!   it answers `None` for everything that is not an `abort`. A caller cannot
+//!   obtain it to attach it to a failure that did not earn it.
 
 use crate::{
   location::Location,
@@ -204,6 +213,145 @@ impl core::fmt::Display for FailureKind {
   fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
     f.write_str(self.word())
   }
+}
+
+/// A message a person wrote, and which builtin raised it.
+///
+/// This is the only way to build a [`Failure`] of either authored kind,
+/// and it holds the message in one private field that
+/// [`Failure::raised`] copies into the summary unchanged. "The headline
+/// is the author's sentence" is therefore a property of the value, not a
+/// discipline at the call site: there is no constructor taking a message
+/// *and* a headline, and no setter for either.
+///
+/// # Nix's framing is not the author's message
+///
+/// `e08-abort`'s last line reads
+///
+/// ```text
+/// error: evaluation aborted with the following error message: 'internal invariant violated: generation index went backwards (42 -> 41)'
+/// ```
+///
+/// Fifty-two characters of nix's own prose, then the sentence somebody
+/// wrote, in quotes. Reproducing that line verbatim would be reproducing
+/// nix, which is the rewording this type exists to refuse; what it holds
+/// is the words inside the quotes. `e07-throw` needs no such unwrapping,
+/// which is the whole point: one capture arrives framed and the other
+/// bare, and the model has to spell them the same way or the operator
+/// learns to read around xi.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Authored {
+  /// Always [`FailureKind::Thrown`] or [`FailureKind::Aborted`]: it is
+  /// settled by the constructor, so there is no authored value carrying
+  /// a kind nobody wrote a message for.
+  kind:    FailureKind,
+  /// The person's sentence, as they wrote it.
+  message: String,
+}
+
+impl Authored {
+  /// A message a `throw`, a failed `assert` or a policy refusal raised.
+  ///
+  /// The code declined what it was given, which is the code working.
+  /// Nothing here is reportable as a bug, and nothing in this type can
+  /// make it so.
+  #[must_use]
+  pub fn thrown(message: impl Into<String>) -> Self {
+    Self {
+      kind:    FailureKind::Thrown,
+      message: message.into(),
+    }
+  }
+
+  /// A message an uncatchable `abort` raised.
+  ///
+  /// The message is still a person's and is still reproduced unchanged.
+  /// What differs is whose problem it is: an `abort` is the raising code
+  /// discovering it was already wrong, which the operator cannot fix by
+  /// changing what they typed. That difference is what earns the one
+  /// remedy a `throw` never gets.
+  #[must_use]
+  pub fn aborted(message: impl Into<String>) -> Self {
+    Self {
+      kind:    FailureKind::Aborted,
+      message: message.into(),
+    }
+  }
+
+  /// Which builtin raised it, as the kind the failure will carry.
+  ///
+  /// One vocabulary: this is the same [`FailureKind`] a renderer reads
+  /// off the failure, rather than a second enum saying throw-or-abort in
+  /// different words.
+  #[must_use]
+  pub const fn kind(&self) -> FailureKind {
+    self.kind
+  }
+
+  /// The author's sentence, exactly as they wrote it.
+  #[must_use]
+  pub fn message(&self) -> &str {
+    &self.message
+  }
+
+  /// Whether its existence is a defect in the code that raised it.
+  #[must_use]
+  pub const fn is_defect(&self) -> bool {
+    self.kind.is_defect()
+  }
+}
+
+/// The "report this" remedy a failure of `kind` raised at `raised_at`
+/// earns, and `None` for every failure that does not.
+///
+/// Private, and the whole of task 8.7's second claim. There is no public
+/// spelling of this remedy anywhere in the crate, so a caller cannot
+/// obtain it and attach it to a `throw`: the only way to reach it is to
+/// hold a failure whose kind earns it, and the only way to reach that
+/// kind is [`Authored::aborted`].
+///
+/// It answers `None` for [`FailureKind::Defect`] too, which is xi's own
+/// bug rather than the raising code's. That case is reported through
+/// xi's panic surface, which carries a report URL and is the one place
+/// permitted to print internal detail; inventing a URL here would be a
+/// second answer to the same question.
+///
+/// Its sentence is where "marked as a defect in the code that raised
+/// it" is actually written. The kind's word, `aborted`, names the shape
+/// of the raise; whose defect it is has to be said in words, and the
+/// derived remedy is the one place that is printed by every renderer
+/// whenever the kind earns it - so the marking cannot be a thing one
+/// surface remembers to add.
+///
+/// The command is `git blame` on the raising line because that is the
+/// runnable form of "tell whoever wrote this". An `abort` names a file
+/// and a line, [`crate::StoreRewrite`] has already turned the store copy
+/// back into a path in the operator's tree, and the one thing between
+/// the operator and a useful report is the name of the person to send
+/// it to. It is applicable only [`when`](Remedy::when) the file is in a
+/// readable git tree, because a path from a fetched input is not, and
+/// judging that is not xi's to do.
+///
+/// # What this does not claim
+///
+/// That no other remedy can ever read like a report. A [`Remedy`] holds
+/// text, and a caller is free to write the same command out by hand and
+/// attach it to a `throw` with [`Failure::remedying`]. What is
+/// unrepresentable is reaching *this* derivation: there is no public
+/// path to it, so no caller gets the answer to "does this failure earn a
+/// report" wrong by asking. A guarantee read wider than it is, is the
+/// kind that fails quietly.
+fn report_remedy(kind: FailureKind, raised_at: &Location) -> Option<Remedy> {
+  if !matches!(kind, FailureKind::Aborted) {
+    return None;
+  }
+  let file = raised_at.path().spelled();
+  let line = raised_at.line();
+  Some(Remedy::when(
+    format!("git blame -L {line},{line} -- {file}"),
+    "an abort is a defect in the raising code: name who wrote it",
+    "the file is in a git tree you can read",
+  ))
 }
 
 /// What a build was doing when it failed.
@@ -451,15 +599,15 @@ impl Failure {
   /// A failure in `layer`, of `kind`, whose cause is `summary`.
   ///
   /// The summary is the headline and the only place the cause is held.
-  /// Where it was written by a person - a `throw`, an `abort`, an
-  /// `assert` - it is reproduced here unchanged; the model has no field
-  /// a reworded version could go in alongside the original.
-  #[must_use]
-  pub fn new(
-    layer: Layer,
-    kind: FailureKind,
-    summary: impl Into<String>,
-  ) -> Self {
+  ///
+  /// Private, because the kind and the summary answer to each other.
+  /// Two of the four kinds say a person wrote the sentence, and a
+  /// constructor taking both a kind and free text is a constructor
+  /// through which `(Thrown, "evaluation failed")` fits - a claim that
+  /// somebody wrote a message, attached to one nobody did. The public
+  /// way in is [`rejected`](Self::rejected), [`defect`](Self::defect) or
+  /// [`raised`](Self::raised), and each settles the kind itself.
+  fn new(layer: Layer, kind: FailureKind, summary: impl Into<String>) -> Self {
     Self {
       layer,
       kind,
@@ -470,6 +618,63 @@ impl Failure {
       output: None,
       remedies: Remedies::new(),
     }
+  }
+
+  /// What was offered was not acceptable, and nobody wrote a sentence
+  /// about it: a type error, a missing attribute, a builder that exited
+  /// non-zero, a hash that did not match.
+  ///
+  /// `summary` is xi's sentence here, because there is no author's to
+  /// reproduce. That is the difference [`raised`](Self::raised) exists
+  /// to keep: a caller cannot reach a kind that claims an author through
+  /// a constructor that takes free text.
+  #[must_use]
+  pub fn rejected(layer: Layer, summary: impl Into<String>) -> Self {
+    Self::new(layer, FailureKind::Rejected, summary)
+  }
+
+  /// A defect in xi itself.
+  ///
+  /// It earns no remedy from this model. A bug in xi is reported through
+  /// xi's panic surface, which carries a report URL and is the one place
+  /// permitted to print internal detail; a second "report this" spelled
+  /// here would be a second answer to the same question.
+  #[must_use]
+  pub fn defect(layer: Layer, summary: impl Into<String>) -> Self {
+    Self::new(layer, FailureKind::Defect, summary)
+  }
+
+  /// A failure raised by code that said why, at the place it said it.
+  ///
+  /// The summary is [`Authored::message`] and nothing else: `raised`
+  /// takes no headline of its own, and the field it writes into has no
+  /// setter. Rewording an author's message means overriding the one
+  /// person who knew what went wrong, so the model has nowhere to put a
+  /// rewording even if a caller had written one.
+  ///
+  /// The site is not optional, and that is what pays for the
+  /// distinction. Both authored captures carry `at <file>:<line>:<col>`,
+  /// because `throw` and `abort` are builtin calls and the evaluator
+  /// always knows where it was standing. A message whose author cannot
+  /// be located is a message no "report this" remedy could be addressed
+  /// to, which is precisely the remedy an `abort` earns.
+  ///
+  /// # What this does not claim
+  ///
+  /// That the string handed over is the author's. This crate holds no
+  /// nix text and parses none: it guarantees that the message it was
+  /// given reaches the headline unchanged, which is the half of
+  /// "verbatim" a type can enforce. Recovering the author's sentence
+  /// from nix's own framing - `e08-abort` arrives as `evaluation
+  /// aborted with the following error message: '...'` - is the reading
+  /// side's work, and belongs where the rest of nix's grammar is read.
+  /// `tests/bdd_authored_message.rs` measures both halves against the
+  /// two captures.
+  #[must_use]
+  pub fn raised(layer: Layer, authored: Authored, site: Frame) -> Self {
+    let mut failure = Self::new(layer, authored.kind, authored.message);
+    failure.site = Some(site);
+    failure
   }
 
   /// Give the located evidence for the cause.
@@ -590,9 +795,32 @@ impl Failure {
   }
 
   /// What to do about it, each remedy exactly once.
+  ///
+  /// The caller's own advice, then the "report this" remedy the kind and
+  /// the site earn - derived here rather than stored, for the reason
+  /// [`location`](Self::location) is derived: a fact computed on the way
+  /// out cannot go stale when a builder is called again. Storing it at
+  /// construction would leave a remedy naming line 5 on a failure later
+  /// re-sited to line 9, and [`Remedies`] deduplicates by command, so
+  /// the stale one would survive beside the fresh one.
+  ///
+  /// It returns the set rather than a borrow of it for that reason: the
+  /// derived remedy does not exist in any field, so there is nothing to
+  /// lend. [`HealthCheck::remedies`](crate::HealthCheck::remedies)
+  /// already answers this way, for the same reason, so this is the
+  /// crate's existing spelling of "a remedy list that is computed"
+  /// rather than a second one. That is also what keeps the rule
+  /// single-surfaced - every renderer prints this one list, and none of
+  /// them has to remember to ask a second question about aborts.
   #[must_use]
-  pub const fn remedies(&self) -> &Remedies {
-    &self.remedies
+  pub fn remedies(&self) -> Remedies {
+    let mut out = self.remedies.clone();
+    if let Some(site) = &self.site
+      && let Some(remedy) = report_remedy(self.kind, site.location())
+    {
+      out.push(remedy);
+    }
+    out
   }
 }
 

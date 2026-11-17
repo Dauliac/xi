@@ -237,7 +237,7 @@ fn write_failure(pen: &mut Pen<'_>, failure: &Failure) -> fmt::Result {
   let remedies = failure.remedies();
   if !remedies.is_empty() {
     pen.vertical(VerticalSpace::SECTION)?;
-    write_remedies(pen, remedies, Indent::NONE)?;
+    write_remedies(pen, &remedies, Indent::NONE)?;
   }
   Ok(())
 }

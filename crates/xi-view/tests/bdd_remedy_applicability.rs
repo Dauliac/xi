@@ -30,7 +30,6 @@
 use xi_view::{
   Applicability,
   Failure,
-  FailureKind,
   IgnoreRule,
   Layer,
   MissingSource,
@@ -45,7 +44,7 @@ use xi_view::{
 /// The rendered bytes of a failure carrying `remedies`, in order.
 fn rendered(remedies: Vec<Remedy>) -> String {
   let failure = remedies.into_iter().fold(
-    Failure::new(Layer::Flake, FailureKind::Rejected, "source file missing"),
+    Failure::rejected(Layer::Flake, "source file missing"),
     Failure::remedying,
   );
   Plain::new().render_to_string(&View::failure(failure))

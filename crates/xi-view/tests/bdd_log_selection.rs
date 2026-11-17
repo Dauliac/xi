@@ -34,7 +34,6 @@ use std::{fs, path::PathBuf};
 use xi_view::{
   ElisionReason,
   Failure,
-  FailureKind,
   Layer,
   LogSelection,
   Outcome,
@@ -163,9 +162,8 @@ fn the_real_error_is_shown_regardless_of_position() {
     "line {at} is not in the window"
   );
   let rendered = Plain::new().render_to_string(&View::failure(
-    Failure::new(
+    Failure::rejected(
       Layer::Build,
-      FailureKind::Rejected,
       "builder for b07-long-log failed with exit code 1",
     )
     .printing(output.clone()),

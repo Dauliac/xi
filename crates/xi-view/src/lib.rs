@@ -113,16 +113,17 @@
 //!   block.key_width = 24;
 //!   ```
 //!
-//! - **A failure with no cause.** [`Failure::new`] takes the summary as a
-//!   parameter; there is no empty constructor and no setter, so a failure that
-//!   reached a renderer without its cause is not a value that exists. The cause
-//!   is held in one field and written before anything else, which is "the cause
-//!   is printed first" as a property rather than as a habit.
+//! - **A failure with no cause.** Every constructor - [`Failure::rejected`],
+//!   [`Failure::defect`] and [`Failure::raised`] - takes the cause; there is no
+//!   empty one and no setter, so a failure that reached a renderer without its
+//!   cause is not a value that exists. The cause is held in one field and
+//!   written before anything else, which is "the cause is printed first" as a
+//!   property rather than as a habit.
 //!
 //!   ```compile_fail
-//!   use xi_view::{Failure, FailureKind, Layer};
+//!   use xi_view::{Failure, Layer};
 //!   // There is no cause-free constructor.
-//!   let _ = Failure::new(Layer::Build, FailureKind::Rejected);
+//!   let _ = Failure::rejected(Layer::Build);
 //!   ```
 //!
 //! - **A folded frame nobody counted.** [`Failure::tracing`] is the only way to
@@ -131,9 +132,8 @@
 //!   folded.
 //!
 //!   ```compile_fail
-//!   use xi_view::{Failure, FailureKind, Layer};
-//!   let mut failure =
-//!     Failure::new(Layer::Evaluation, FailureKind::Thrown, "nope");
+//!   use xi_view::{Failure, Layer};
+//!   let mut failure = Failure::rejected(Layer::Evaluation, "nope");
 //!   // The field is private: frames cannot be assigned past the fold.
 //!   failure.frames = Vec::new();
 //!   ```
@@ -154,8 +154,8 @@
 //!   [`Report`].
 //!
 //!   ```compile_fail
-//!   use xi_view::{Failure, FailureKind, Layer, View, ViewName};
-//!   let failure = Failure::new(Layer::Cli, FailureKind::Rejected, "nope");
+//!   use xi_view::{Failure, Layer, View, ViewName};
+//!   let failure = Failure::rejected(Layer::Cli, "nope");
 //!   // A failure is not a report, and `report` is the only named
 //!   // constructor.
 //!   let _ = View::report(ViewName::StatusReport, failure);
@@ -351,6 +351,58 @@
 //!   let _ = MissingSource::untracked(PathRef::store("/nix/store/aaa-source"));
 //!   ```
 //!
+//! - **A reworded author's message.** A `throw` and an `abort` carry a sentence
+//!   a person wrote, and rewording it overrides the one person who knew what
+//!   went wrong. [`Failure::raised`] is the only way to either kind, it takes
+//!   the message as an [`Authored`] and writes it into the summary unchanged,
+//!   and neither value has a setter. The constructor that takes a kind and free
+//!   text is private, so "a failure claiming an author, carrying a sentence no
+//!   author wrote" is not a value this crate can make.
+//!
+//!   ```compile_fail
+//!   use xi_view::{Failure, FailureKind, Layer};
+//!   // The kind-and-text constructor is private: an authored kind
+//!   // cannot be paired with a sentence the caller invented.
+//!   let _ = Failure::new(Layer::Evaluation, FailureKind::Thrown, "it broke");
+//!   ```
+//!
+//!   ```compile_fail
+//!   use xi_view::Authored;
+//!   // There is no constructor taking a message and a headline, because
+//!   // a headline that is not the message is the defect.
+//!   let _ = Authored::thrown("no https in sources.toml", "evaluation failed");
+//!   ```
+//!
+//!   ```compile_fail
+//!   use xi_view::Authored;
+//!   let mut authored = Authored::aborted("generation index went backwards");
+//!   // The field is private: the message cannot be edited afterwards
+//!   // either.
+//!   authored.message = "internal error".to_owned();
+//!   ```
+//!
+//! - **A "report this" remedy on a `throw`.** A `throw` is the flake declining
+//!   an input, which is the flake working; an `abort` is the flake discovering
+//!   it was already wrong, which the operator cannot fix by retyping anything.
+//!   Only the second earns the remedy, and the remedy is derived from the kind
+//!   and the raise site by a private function. There is no public constructor
+//!   for it, so a caller cannot obtain it and attach it to the other case.
+//!
+//!   ```compile_fail
+//!   // The derivation is private: the remedy is reachable only through a
+//!   // failure whose kind earned it, and the only way to that kind is
+//!   // `Authored::aborted`.
+//!   use xi_view::failure::report_remedy;
+//!   ```
+//!
+//!   ```compile_fail
+//!   use xi_view::{Failure, Layer, Remedies};
+//!   let mut failure = Failure::rejected(Layer::Build, "exit 1");
+//!   // `remedies` is derived on the way out: there is no set to push a
+//!   // hand-written "report this" into behind the model's back.
+//!   failure.remedies = Remedies::new();
+//!   ```
+//!
 //! # Rendering, with no terminal
 //!
 //! The reference renderer sits behind the default-on `plain` feature, so
@@ -435,6 +487,7 @@ pub use components::{
   Verdict,
 };
 pub use failure::{
+  Authored,
   BuildContext,
   Failure,
   FailureKind,

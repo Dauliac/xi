@@ -27,6 +27,7 @@
 use std::{fs, path::PathBuf, time::Duration};
 
 use xi_view::{
+  Authored,
   BuildContext,
   ElisionReason,
   Failure,
@@ -160,8 +161,7 @@ fn foreign_frame(kind: PathKind, path: &str, line: u32) -> Frame {
 /// is the site, and repeating it in the trail would print one place
 /// twice.
 fn e07_failure() -> Failure {
-  Failure::new(Layer::Evaluation, FailureKind::Thrown, E07_CAUSE)
-    .at(e07_site())
+  Failure::raised(Layer::Evaluation, Authored::thrown(E07_CAUSE), e07_site())
     .tracing(
       vec![own_frame(
         "flake.nix",
@@ -258,9 +258,8 @@ fn a_failure_names_its_cause_once() {
 fn foreign_frames_are_counted_not_printed() {
   // GIVEN a failure with frames in the operator's code and frames in
   // nixpkgs
-  let failure = Failure::new(
+  let failure = Failure::rejected(
     Layer::Modules,
-    FailureKind::Rejected,
     "The option `services.nope.enable' does not exist",
   )
   .tracing(
@@ -349,9 +348,8 @@ fn a_frame_in_the_working_tree_is_not_foreign() {
 #[test]
 fn omission_is_not_deferrable_to_a_verbosity_flag() {
   // GIVEN a build failure
-  let failure = Failure::new(
+  let failure = Failure::rejected(
     Layer::Build,
-    FailureKind::Rejected,
     "builder for b01-exit-one failed with exit code 1",
   )
   .building(
@@ -393,8 +391,7 @@ fn a_build_reports_an_origin_rather_than_the_absence_of_a_flag() {
   );
   assert_eq!(remote.origin(), &Origin::Remote("builder-01".to_owned()));
 
-  let failure = Failure::new(Layer::Build, FailureKind::Rejected, "it failed")
-    .building(remote);
+  let failure = Failure::rejected(Layer::Build, "it failed").building(remote);
   assert!(plain(&View::failure(failure)).contains("@builder-01"));
 }
 
@@ -402,14 +399,14 @@ fn a_build_reports_an_origin_rather_than_the_absence_of_a_flag() {
 fn a_location_with_no_store_identity_is_not_given_one() {
   // The failure model adds no field through which a store path could be
   // invented for a span of argv.
-  let failure =
-    Failure::new(Layer::Cli, FailureKind::Rejected, "there is no `xi buidl`")
-      .at(Frame::at(Location::in_argv("xi buidl", Some(4))).showing(
-        Listing::all(vec![SourceLine {
-          number: 1,
-          text:   "xi buidl".to_owned(),
-        }]),
-      ));
+  let failure = Failure::rejected(Layer::Cli, "there is no `xi buidl`").at(
+    Frame::at(Location::in_argv("xi buidl", Some(4))).showing(Listing::all(
+      vec![SourceLine {
+        number: 1,
+        text:   "xi buidl".to_owned(),
+      }],
+    )),
+  );
   assert!(failure.location().expect("a location").store().is_none());
   // And the derived location is the site's, not a second copy of it.
   assert_eq!(failure.location(), failure.site().map(Frame::location));
@@ -519,25 +516,20 @@ fn a_failure_cannot_exit_zero() {
   // A refusal spelled as a success is the prohibition `Verdict` exists
   // for; a failure view answers the same way, with no field that could
   // disagree.
-  let view = View::failure(Failure::new(
+  let view = View::failure(Failure::defect(
     Layer::Xi,
-    FailureKind::Defect,
     "generation index went backwards",
   ));
   assert!(view.is_failure());
 
   // Even with nothing attached to it at all.
-  assert!(
-    View::failure(Failure::new(Layer::Cache, FailureKind::Rejected, "x"))
-      .is_failure()
-  );
+  assert!(View::failure(Failure::rejected(Layer::Cache, "x")).is_failure());
 }
 
 #[test]
 fn a_failure_is_filed_under_report_failure_and_nothing_else() {
-  let view = View::failure(Failure::new(
+  let view = View::failure(Failure::rejected(
     Layer::Flake,
-    FailureKind::Rejected,
     "flake does not provide attribute",
   ));
   assert_eq!(view.name, ViewName::ReportFailure);
@@ -546,9 +538,8 @@ fn a_failure_is_filed_under_report_failure_and_nothing_else() {
 
   // The variant mechanism still works, because `report.failure · usage`
   // is a variant of this view rather than an eighteenth one.
-  let usage = View::failure(Failure::new(
+  let usage = View::failure(Failure::rejected(
     Layer::Cli,
-    FailureKind::Rejected,
     "there is no `xi buidl` command",
   ))
   .as_variant("usage");
@@ -557,37 +548,6 @@ fn a_failure_is_filed_under_report_failure_and_nothing_else() {
     Plain::new().render_to_string(&usage).lines().next(),
     Some("view: report.failure (usage)")
   );
-}
-
-#[test]
-fn a_defect_in_the_raising_code_is_distinguished() {
-  // `e07-throw` and `e08-abort` are the same shape on the wire. The
-  // model separates them, which is what lets a later task give only the
-  // second a "report this" remedy. Both messages are a person's.
-  assert!(!FailureKind::Thrown.is_defect());
-  assert!(FailureKind::Aborted.is_defect());
-  assert!(FailureKind::Thrown.is_authored());
-  assert!(FailureKind::Aborted.is_authored());
-  assert!(!FailureKind::Rejected.is_authored());
-  assert!(FailureKind::Defect.is_defect());
-
-  let thrown = Failure::new(Layer::Evaluation, FailureKind::Thrown, E07_CAUSE);
-  let aborted = Failure::new(
-    Layer::Evaluation,
-    FailureKind::Aborted,
-    "internal invariant violated: generation index went backwards (42 -> 41)",
-  );
-  assert_ne!(thrown.kind(), aborted.kind());
-  assert_eq!(thrown.layer(), aborted.layer());
-}
-
-#[test]
-fn an_authored_message_reaches_the_model_unchanged() {
-  // The capture's own sentence, byte for byte. Rewording it overrides
-  // the one person who knew what went wrong.
-  let failure = e07_failure();
-  assert_eq!(failure.summary(), E07_CAUSE);
-  assert!(corpus(NIX_CAPTURE).contains(E07_CAUSE));
 }
 
 #[test]
@@ -619,10 +579,9 @@ fn a_remedy_belongs_to_the_failure_and_is_printed_once() {
   // `Remedies::push` deduplicates by command, and the failure holds the
   // same `Remedies` every other surface does rather than a second kind
   // of list.
-  let failure =
-    Failure::new(Layer::Flake, FailureKind::Rejected, "input is stale")
-      .remedying(Remedy::always("xi update", "refresh the inputs"))
-      .remedying(Remedy::always("xi update", "refresh them again"));
+  let failure = Failure::rejected(Layer::Flake, "input is stale")
+    .remedying(Remedy::always("xi update", "refresh the inputs"))
+    .remedying(Remedy::always("xi update", "refresh them again"));
   assert_eq!(failure.remedies().entries().len(), 1);
   assert_eq!(
     plain(&View::failure(failure)).matches("xi update").count(),
