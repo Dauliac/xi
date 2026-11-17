@@ -159,6 +159,7 @@ pub use surface::{
   role_of_state,
   show_origin,
   show_path,
+  show_rung,
   show_timing,
   token_of_origin,
   token_of_path,

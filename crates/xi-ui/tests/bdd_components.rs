@@ -315,31 +315,28 @@ fn every_block() -> Vec<Block> {
     Bar,
     Frame,
     KeyVal,
-    Location,
-    PathRef,
     SourceLine,
     StatusList,
     StatusRow,
+    StoreRewrite,
     Summary,
     Tally,
     Unit,
     Value,
   };
   vec![
-    Block::Frame(Frame {
-      location: Location {
-        path:   PathRef::worktree("flake.nix"),
-        line:   12,
-        column: Some(5),
-        store:  Some(PathRef::store("/nix/store/0rw4-source/flake.nix")),
-      },
-      lines:    Listing::all(vec![SourceLine {
+    Block::Frame(
+      Frame::at(StoreRewrite::local_tree("/home/op/host").locate(
+        "/nix/store/0rw4-source/flake.nix",
+        12,
+        Some(5),
+      ))
+      .showing(Listing::all(vec![SourceLine {
         number: 12,
         text:   "  foo = bar;".to_owned(),
-      }]),
-      span:     None,
-      notes:    vec!["a note".to_owned()],
-    }),
+      }]))
+      .noting("a note".to_owned()),
+    ),
     Block::Tree(Tree {
       root: TreeNode::leaf("myapp", RowState::Settled(Outcome::Ok)),
     }),

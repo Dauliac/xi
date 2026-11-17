@@ -58,11 +58,14 @@ mod reference {
       TurnResult,
       UsageBlock,
     },
+    failure::{Failure, OutputSegment, VerbatimOutput},
+    location::Location,
     primitives::{
       Bar,
+      Beneath,
       Frame,
+      Gutter,
       KeyVal,
-      Location,
       StatusList,
       Summary,
       Tree,
@@ -72,8 +75,7 @@ mod reference {
       Elision,
       Note,
       Origin,
-      PathKind,
-      PathRef,
+      Outcome,
       Remedies,
       Rung,
       Timing,
@@ -132,6 +134,7 @@ mod reference {
       match &view.body {
         Body::Report(report) => write_report(out, report),
         Body::Board(board) => write_board(out, board),
+        Body::Failure(failure) => write_failure(out, failure),
       }
     }
   }
@@ -145,6 +148,76 @@ mod reference {
     }
     write_notes(out, &report.notes, 0)?;
     write_remedies(out, &report.all_remedies(), 0)
+  }
+
+  /// The cause, then everything that is context for it.
+  ///
+  /// The order is the requirement. Nix puts a median of 8 lines of trace
+  /// in front of the cause and leaves it on the last line in 15 of 39
+  /// captures; here the summary is written before anything else can be,
+  /// and it is written exactly once, from the one field that holds it.
+  fn write_failure(out: &mut dyn fmt::Write, failure: &Failure) -> fmt::Result {
+    writeln!(out, "{}: {}", Outcome::Fail.word(), failure.summary())?;
+    writeln!(
+      out,
+      "  in: {} ({})",
+      failure.layer().word(),
+      failure.kind().word()
+    )?;
+
+    // The site is a frame and is drawn as one, so the place the
+    // headline points at and the source under it cannot drift apart.
+    if let Some(site) = failure.site() {
+      write_frame(out, site, 2)?;
+    }
+
+    for frame in failure.frames().shown() {
+      write_frame(out, frame, 2)?;
+    }
+    if let Some(elision) = failure.frames().elided() {
+      write_elision(out, elision, 2)?;
+    }
+
+    if let Some(context) = failure.context() {
+      writeln!(out, "  = derivation: {}", context.derivation().spelled())?;
+      if let Some(phase) = context.phase() {
+        writeln!(out, "  = phase: {phase}")?;
+      }
+      writeln!(out, "  = origin: {}", show_origin(context.origin()))?;
+      if let Some(timing) = context.timing() {
+        writeln!(out, "  = ran: {}", show_duration(timing))?;
+      }
+    }
+
+    if let Some(output) = failure.output() {
+      write_output(out, output)?;
+    }
+
+    write_remedies(out, &failure.remedies(), 0)
+  }
+
+  fn write_output(
+    out: &mut dyn fmt::Write,
+    output: &VerbatimOutput,
+  ) -> fmt::Result {
+    writeln!(
+      out,
+      "  output: {} ({} of {} lines)",
+      output.producer(),
+      output.shown(),
+      output.total()
+    )?;
+    for segment in output.segments() {
+      match segment {
+        OutputSegment::Kept(lines) => {
+          for line in lines {
+            writeln!(out, "  {:>4} | {}", line.number, line.text)?;
+          }
+        },
+        OutputSegment::Gap(elision) => write_elision(out, elision, 2)?,
+      }
+    }
+    Ok(())
   }
 
   fn write_board(out: &mut dyn fmt::Write, board: &Board) -> fmt::Result {
@@ -183,6 +256,11 @@ mod reference {
         crate::semantics::Applicability::Always => writeln!(out)?,
         crate::semantics::Applicability::When(cond) => {
           writeln!(out, " (when {cond})")?;
+        },
+        // The badge is the operator's copy of the permission: this is
+        // the one xi would have applied for them.
+        crate::semantics::Applicability::Machine => {
+          writeln!(out, " [machine-applicable]")?;
         },
       }
     }
@@ -226,20 +304,11 @@ mod reference {
     )
   }
 
-  fn show_path(path: &PathRef) -> String {
-    match &path.kind {
-      PathKind::Worktree => format!("./{}", path.path.trim_start_matches("./")),
-      PathKind::Input { input } => format!("{input}:{}", path.path),
-      PathKind::Store => path.path.clone(),
-      PathKind::Argv => format!("argv:{}", path.path),
-    }
-  }
-
   fn show_location(location: &Location) -> String {
-    let base = show_path(&location.path);
-    location.column.map_or_else(
-      || format!("{base}:{}", location.line),
-      |column| format!("{base}:{}:{column}", location.line),
+    let base = location.path().spelled();
+    location.column().map_or_else(
+      || format!("{base}:{}", location.line()),
+      |column| format!("{base}:{}:{column}", location.line()),
     )
   }
 
@@ -269,7 +338,7 @@ mod reference {
       Value::Count { n, unit } => format!("{n} {unit}"),
       Value::Absent(absence) => format!("absent -- {}", absence.because),
       Value::State { outcome, text } => format!("{text} ({})", outcome.word()),
-      Value::Path(path) => show_path(path),
+      Value::Path(path) => path.spelled(),
       Value::Origin(origin) => show_origin(origin),
     }
   }
@@ -279,31 +348,53 @@ mod reference {
     frame: &Frame,
     indent: usize,
   ) -> fmt::Result {
-    writeln!(out, "{:indent$}--> {}", "", show_location(&frame.location))?;
-    if let Some(store) = &frame.location.store {
-      writeln!(out, "{:indent$}::: {}", "", show_path(store))?;
+    // Every mark comes from `Gutter`. A literal typed here is a fourth
+    // copy of the grammar, and the three that existed had already
+    // drifted into two spellings of the `:::` row.
+    let location = Gutter::Location.mark();
+    let beneath = Gutter::Beneath.mark();
+    let body = Gutter::Body.mark();
+    let note = Gutter::Note.mark();
+
+    writeln!(
+      out,
+      "{:indent$}{location} {}",
+      "",
+      show_location(frame.location())
+    )?;
+    for row in frame.beneath() {
+      writeln!(out, "{:indent$}{beneath} {}", "", show_beneath(row))?;
     }
-    for line in frame.lines.shown() {
-      writeln!(out, "{:indent$}{:>4} | {}", "", line.number, line.text)?;
+    for line in frame.lines().shown() {
+      writeln!(out, "{:indent$}{:>4} {body} {}", "", line.number, line.text)?;
     }
-    if let Some(elision) = frame.lines.elided() {
+    if let Some(elision) = frame.lines().elided() {
       write_elision(out, elision, indent)?;
     }
-    if let Some(span) = &frame.span {
+    if let Some(span) = frame.span() {
       let caret = "^".repeat(span.width.max(1));
       writeln!(
         out,
-        "{:indent$}     | {:>start$}{caret} {}",
+        "{:indent$}     {body} {:>start$}{caret} {}",
         "",
         "",
         span.message,
         start = span.start
       )?;
     }
-    for note in &frame.notes {
-      writeln!(out, "{:indent$}= {note}", "")?;
+    for text in frame.notes() {
+      writeln!(out, "{:indent$}{note} {text}", "")?;
     }
     Ok(())
+  }
+
+  /// One `:::` row, whichever of the three facts it carries.
+  fn show_beneath(row: &Beneath) -> String {
+    match row {
+      Beneath::Store(path) => path.spelled(),
+      Beneath::Source(location) => show_location(location),
+      Beneath::Rung(rung) => show_rung(rung),
+    }
   }
 
   fn write_tree(
@@ -556,21 +647,28 @@ mod reference {
     location: &ConfigLocation,
     indent: usize,
   ) -> fmt::Result {
+    // The gutter a `Frame` uses, carrying a rung where a frame would
+    // carry a store path. That is the property no primitive has, and
+    // reusing the grammar is what makes it read as the same kind of
+    // statement: "this is where it came from". This renderer spelled it
+    // `[from ...]` and `shadowing:` while `xi-ui` spelled it with the
+    // gutter, so one component had two shapes depending on which
+    // surface drew it.
+    writeln!(out, "{:indent$}{} = {}", "", location.key, location.value)?;
     writeln!(
       out,
-      "{:indent$}{} = {} [from {}]",
+      "{:indent$}{} {}",
       "",
-      location.key,
-      location.value,
+      Gutter::Location.mark(),
       show_rung(&location.rung)
     )?;
     if let Some(shadowed) = &location.shadowed {
       writeln!(
         out,
-        "{:w$}shadowing: {}",
+        "{:indent$}{} shadowing {}",
         "",
-        show_rung(shadowed),
-        w = indent + 2
+        Gutter::Beneath.mark(),
+        show_rung(shadowed)
       )?;
     }
     Ok(())

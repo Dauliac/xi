@@ -37,7 +37,7 @@ use xi_tokens::{
   VerticalSpace,
   columns,
 };
-use xi_view::{Origin, Outcome, PathKind, PathRef, RowState, Timing};
+use xi_view::{Origin, Outcome, PathKind, PathRef, RowState, Rung, Timing};
 
 use crate::{glyphs, prose::Fitted, sgr};
 
@@ -190,7 +190,7 @@ pub const fn role_of_state(state: &RowState) -> GlyphRole {
 /// deliberately gives no atom.
 #[must_use]
 pub const fn token_of_path(path: &PathRef) -> Option<ComponentToken> {
-  match path.kind {
+  match path.kind() {
     PathKind::Worktree => Some(ComponentToken::AtPathWork),
     PathKind::Input { .. } => Some(ComponentToken::AtPathInput),
     PathKind::Store => Some(ComponentToken::AtPathStore),
@@ -241,16 +241,29 @@ pub fn show_timing(timing: Timing) -> String {
 
 /// A path, spelled by what kind of path it is.
 ///
-/// The `./` is a *spelling* and never part of the value, which is why a
-/// path from a flake input is prefixed by its input and never by `./`:
-/// that prefix would claim it is the local tree.
+/// A delegation on purpose. The prefix rule - `./` for the working
+/// tree, the input for a path from an input, never both - belongs to
+/// the facade that owns [`PathRef`], and a second copy here is how a
+/// path comes to be spelled `./modules/base.nix` through `Plain` and
+/// `modules/base.nix` through `Line`. This crate styles the spelling;
+/// it does not decide it.
 #[must_use]
 pub fn show_path(path: &PathRef) -> String {
-  match &path.kind {
-    PathKind::Worktree => format!("./{}", path.path.trim_start_matches("./")),
-    PathKind::Input { input } => format!("{input}:{}", path.path),
-    PathKind::Store | PathKind::Argv => path.path.clone(),
-  }
+  path.spelled()
+}
+
+/// A rung of the precedence ladder, with the file behind it when it has
+/// one.
+///
+/// One spelling for the crate. It was written twice - once for a plan
+/// row and once for a config location - and a frame that carries a rung
+/// on its `:::` row would have made three.
+#[must_use]
+pub fn show_rung(rung: &Rung) -> String {
+  rung.source.as_ref().map_or_else(
+    || rung.name.clone(),
+    |source| format!("{} ({source})", rung.name),
+  )
 }
 
 /// An origin, spelled as one of two values of one column.

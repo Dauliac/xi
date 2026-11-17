@@ -193,6 +193,10 @@ pub enum Unit {
   Derivations,
   /// Declared pipeline steps.
   Steps,
+  /// Lines of a log or of a file.
+  Lines,
+  /// Trace frames.
+  Frames,
   /// Anything else countable, named by the caller.
   Items,
 }
@@ -207,6 +211,8 @@ impl Unit {
       Self::Paths => "paths",
       Self::Derivations => "derivations",
       Self::Steps => "steps",
+      Self::Lines => "lines",
+      Self::Frames => "frames",
       Self::Items => "items",
     }
   }
@@ -232,6 +238,13 @@ pub enum ElisionReason {
   },
   /// Folded beneath the finding they are instances of.
   FoldedUnderFinding,
+  /// Passed over because they did not match what was being looked for.
+  ///
+  /// The reason a *log window* drops a line. Selection is by matching
+  /// rather than by position, so the lines around the match are not
+  /// "capped" and not "collapsed": they simply did not match, and the
+  /// count of them is what tells a reader the window is a window.
+  Unmatched,
 }
 
 impl ElisionReason {
@@ -243,6 +256,7 @@ impl ElisionReason {
       Self::Collapsed { all_in_state } => format!("all {all_in_state}"),
       Self::HiddenBehindFlag { flag } => format!("`{flag}` shows them"),
       Self::FoldedUnderFinding => "folded under this finding".to_owned(),
+      Self::Unmatched => "did not match".to_owned(),
     }
   }
 }
@@ -330,6 +344,30 @@ impl<T> Listing<T> {
     }
   }
 
+  /// Show only the items `keep` accepts, recording the rest with a
+  /// stated reason.
+  ///
+  /// The partitioning sibling of [`Self::capped_with`], and the second
+  /// truncating constructor. A fold is not a prefix: a trace's own
+  /// frames are interleaved with the foreign ones rather than sitting
+  /// in front of them, so a cap cannot express one. Like every
+  /// truncating constructor here it computes the [`Elision`] itself, so
+  /// a caller cannot drop content without the count and the reason
+  /// becoming part of the value.
+  #[must_use]
+  pub fn folding(
+    items: Vec<T>,
+    reason: ElisionReason,
+    keep: impl FnMut(&T) -> bool,
+  ) -> Self {
+    let total = items.len();
+    let shown: Vec<T> = items.into_iter().filter(keep).collect();
+    Self {
+      elided: Elision::of(total - shown.len(), reason),
+      shown,
+    }
+  }
+
   /// Nothing is shown; the whole set collapsed to a counted line because
   /// every member is in one identical state.
   #[must_use]
@@ -373,13 +411,39 @@ impl<T> Default for Listing<T> {
   }
 }
 
-/// When a remedy applies.
+/// When a remedy applies, and whether xi may run it unasked.
+///
+/// Three answers to one question, because "every suggestion states its
+/// applicability" is only worth asserting if the answers differ in what
+/// they permit. [`Always`](Self::Always) and [`When`](Self::When) are
+/// for a person to read and a person to run.
+/// [`Machine`](Self::Machine) is the one answer that permits automatic
+/// application, and it is a *tag on the remedy's own command* rather
+/// than a second command beside it: xi applies the fix by running the
+/// line it printed, so there is no apply command an operator could not
+/// also see.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Applicability {
-  /// Always worth suggesting for this finding.
+  /// Always worth suggesting for this finding. A person runs it.
   Always,
-  /// Only under a stated condition.
+  /// Only under a stated condition. A person runs it, having judged the
+  /// condition met; xi cannot judge it.
   When(String),
+  /// A mechanical edit with one correct outcome, which xi may make
+  /// itself.
+  Machine,
+}
+
+impl Applicability {
+  /// Whether xi may apply this without being asked again.
+  ///
+  /// The single predicate behind "only machine-applicable ones MAY be
+  /// applied automatically". A caller that wants to run something asks
+  /// this, rather than each caller deciding which variants it trusts.
+  #[must_use]
+  pub const fn is_machine_applicable(&self) -> bool {
+    matches!(self, Self::Machine)
+  }
 }
 
 /// Something the operator can run.
@@ -387,6 +451,11 @@ pub enum Applicability {
 /// A remedy belongs to the *finding*, never to the row, which is why
 /// [`Remedies`] deduplicates by command: seven stale inputs produce one
 /// `xi update`.
+///
+/// Every remedy states an [`Applicability`], because the constructors
+/// are the only way to build one and each of them sets it. There is no
+/// default and no `Option`, so "this suggestion did not say whether it
+/// could be applied" is not a value.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Remedy {
   /// The command, spelled the way the operator would type it.
@@ -398,7 +467,7 @@ pub struct Remedy {
 }
 
 impl Remedy {
-  /// A remedy that always applies.
+  /// A remedy that always applies, for a person to run.
   #[must_use]
   pub fn always(command: impl Into<String>, what: impl Into<String>) -> Self {
     Self {
@@ -406,6 +475,51 @@ impl Remedy {
       what:          what.into(),
       applicability: Applicability::Always,
     }
+  }
+
+  /// A remedy that applies only under `condition`.
+  ///
+  /// The condition is the judgement xi is not making. It is stated
+  /// rather than implied, because a suggestion printed without its
+  /// condition reads as one that always applies.
+  #[must_use]
+  pub fn when(
+    command: impl Into<String>,
+    what: impl Into<String>,
+    condition: impl Into<String>,
+  ) -> Self {
+    Self {
+      command:       command.into(),
+      what:          what.into(),
+      applicability: Applicability::When(condition.into()),
+    }
+  }
+
+  /// A mechanical fix xi may apply itself: an option rename, a spelling
+  /// correction, anything with one correct outcome and no judgement in
+  /// it.
+  #[must_use]
+  pub fn machine(command: impl Into<String>, what: impl Into<String>) -> Self {
+    Self {
+      command:       command.into(),
+      what:          what.into(),
+      applicability: Applicability::Machine,
+    }
+  }
+
+  /// The command xi may run on the operator's behalf, when it may run
+  /// one at all.
+  ///
+  /// `None` for everything that needs judgement, which is the whole of
+  /// "the rest MUST be printed and never executed": an executor reading
+  /// this cannot reach the text of a suggestion it is not allowed to
+  /// apply, and does not have to re-derive which variants those are.
+  #[must_use]
+  pub fn apply_command(&self) -> Option<&str> {
+    self
+      .applicability
+      .is_machine_applicable()
+      .then_some(self.command.as_str())
   }
 }
 
@@ -446,6 +560,19 @@ impl Remedies {
   pub const fn is_empty(&self) -> bool {
     self.entries.is_empty()
   }
+
+  /// The ones xi may apply itself, in insertion order.
+  ///
+  /// The model answers "what is safe to run", rather than each surface
+  /// filtering [`entries`](Self::entries) with its own idea of which
+  /// applicabilities count. The rest are still in `entries`, because
+  /// they are still printed; they are only never run.
+  pub fn machine_applicable(&self) -> impl Iterator<Item = &Remedy> {
+    self
+      .entries
+      .iter()
+      .filter(|remedy| remedy.applicability.is_machine_applicable())
+  }
 }
 
 impl FromIterator<Remedy> for Remedies {
@@ -455,6 +582,140 @@ impl FromIterator<Remedy> for Remedies {
       out.push(remedy);
     }
     out
+  }
+}
+
+/// The rule that is excluding a file, named the way `git check-ignore
+/// -v` names it.
+///
+/// It is a value rather than a sentence because the operator has to go
+/// and edit it: "something in your .gitignore" is not a place, and
+/// `.gitignore:12` is.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct IgnoreRule {
+  /// The file the rule is written in, such as `.gitignore` or
+  /// `.git/info/exclude`.
+  pub source:  String,
+  /// Which line of it.
+  pub line:    u32,
+  /// The pattern, as written.
+  pub pattern: String,
+}
+
+impl IgnoreRule {
+  /// The rule at `source:line`, spelled `pattern`.
+  #[must_use]
+  pub fn new(
+    source: impl Into<String>,
+    line: u32,
+    pattern: impl Into<String>,
+  ) -> Self {
+    Self {
+      source: source.into(),
+      line,
+      pattern: pattern.into(),
+    }
+  }
+}
+
+impl core::fmt::Display for IgnoreRule {
+  fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+    write!(f, "{}:{}: {}", self.source, self.line, self.pattern)
+  }
+}
+
+/// A file the flake needs that never reached the store, and why.
+///
+/// # Why this is a type and not two calls to [`Remedy::always`]
+///
+/// Nix's advice for a source file it cannot find is "add it to git".
+/// For a file a rule is *excluding*, `git add` exits zero and does
+/// nothing: the operator runs the advice, sees no error, retries the
+/// build and gets the same failure. The corrected remedy is the forcing
+/// form, and it is a different remedy rather than the same one with a
+/// flag, because it also has a different applicability: `--force`
+/// overrides a rule somebody wrote on purpose, and the rule may be
+/// there because the file holds a secret.
+///
+/// So the remedy is *derived* from which case this is, by
+/// [`remedy`](Self::remedy), and there is no constructor that takes a
+/// command. A caller who did not notice the file was ignored cannot
+/// hand the no-op to the ignored case, because the only way to build
+/// the ignored case is [`ignored`](Self::ignored), and it names the
+/// rule.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct MissingSource {
+  /// Always a working-tree path: it is the only kind `git add` takes.
+  path: PathRef,
+  /// The rule excluding it, when one is. The discriminator.
+  rule: Option<IgnoreRule>,
+}
+
+impl MissingSource {
+  /// A file git has never been told about, with nothing excluding it.
+  ///
+  /// The path is taken as text and the [`PathKind`] is settled here, so
+  /// the kind is not the caller's to choose: a missing source is always
+  /// a working-tree path, which is the only kind `git add` takes and the
+  /// only kind a renderer will spell with a `./`.
+  #[must_use]
+  pub fn untracked(path: impl Into<String>) -> Self {
+    Self {
+      path: PathRef::worktree(path),
+      rule: None,
+    }
+  }
+
+  /// A file a rule is excluding, which is the case nix gets wrong.
+  #[must_use]
+  pub fn ignored(path: impl Into<String>, rule: IgnoreRule) -> Self {
+    Self {
+      path: PathRef::worktree(path),
+      rule: Some(rule),
+    }
+  }
+
+  /// The file.
+  #[must_use]
+  pub const fn path(&self) -> &PathRef {
+    &self.path
+  }
+
+  /// The rule excluding it, when one is.
+  #[must_use]
+  pub const fn rule(&self) -> Option<&IgnoreRule> {
+    self.rule.as_ref()
+  }
+
+  /// Whether a rule is excluding it.
+  #[must_use]
+  pub const fn is_ignored(&self) -> bool {
+    self.rule.is_some()
+  }
+
+  /// The remedy that actually works for this file.
+  ///
+  /// Derived, never chosen: the plain `git add` nix advises is only
+  /// reachable through [`untracked`](Self::untracked), and the ignored
+  /// case always gets the forcing form with the rule named beside it.
+  #[must_use]
+  pub fn remedy(&self) -> Remedy {
+    let spelled = self.path.spelled();
+    // Nothing is excluding it, so staging it is mechanical: one correct
+    // outcome, no judgement, nothing of the operator's overridden.
+    let Some(rule) = &self.rule else {
+      return Remedy::machine(
+        format!("git add {spelled}"),
+        "stage it so the flake's source includes it",
+      );
+    };
+    // `--force` overrides a rule a person wrote. That is a judgement,
+    // and the rule is named so they can make it.
+    Remedy::when(
+      format!("git add --force {spelled}"),
+      format!("stage it despite {rule}"),
+      "excluding it was not deliberate",
+    )
   }
 }
 
@@ -520,9 +781,10 @@ impl Value {
 
 /// What kind of path a reference names.
 ///
-/// The kind decides the spelling a renderer gives it (a `./` prefix for a
-/// working-tree path, the input name for a path from an input), which is
-/// exactly why the model carries the kind rather than a prefixed string.
+/// The kind decides the one rooting claim the path is spelled with, which
+/// is exactly why the model carries the kind rather than a prefixed
+/// string: see [`PathRef::spelled`], which is the only place that claim
+/// is written.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum PathKind {
   /// A path inside the operator's working tree.
@@ -539,21 +801,59 @@ pub enum PathKind {
 }
 
 /// A path, with what kind of path it is.
+///
+/// # One rooting claim, never two
+///
+/// Every spelling a path can take answers the same question: *relative
+/// to what?* A working-tree path answers "to where you are standing" and
+/// says so with `./`. A path from an input answers "to that input's
+/// root" and says so with `nixpkgs:/`. A store path and an absolute path
+/// already carry their root in the text. A span of argv is rooted in the
+/// command line, and says `argv:`.
+///
+/// Exactly one of those claims is made, which is why the fields are
+/// private: the prefix is a *spelling*, applied by
+/// [`spelled`](Self::spelled), and never part of the value. The
+/// constructors strip any claim a caller wrote into the path, so
+/// `nixpkgs:./lib/modules.nix` - an input path that also claims to be
+/// the local tree - has no way to be built, rather than being a mistake
+/// each renderer is trusted not to make.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct PathRef {
   /// What kind of path this is.
-  pub kind: PathKind,
-  /// The path itself, unprefixed.
-  pub path: String,
+  kind: PathKind,
+  /// The path itself, with no rooting claim on it.
+  path: String,
 }
 
 impl PathRef {
   /// A working-tree path.
+  ///
+  /// A `./` the caller wrote is dropped: it is the spelling this type
+  /// applies, so storing it too would print `.//modules/base.nix`.
   #[must_use]
   pub fn worktree(path: impl Into<String>) -> Self {
+    let path = path.into();
     Self {
+      path: unclaimed(&path).to_owned(),
       kind: PathKind::Worktree,
-      path: path.into(),
+    }
+  }
+
+  /// A path inside a flake input.
+  ///
+  /// The path is stored relative to the input's root, with any `./` or
+  /// leading `/` a caller wrote removed. `./` would claim the local
+  /// tree, which is the one claim this kind must never make, and the
+  /// `/` is re-applied by the spelling.
+  #[must_use]
+  pub fn input(input: impl Into<String>, path: impl Into<String>) -> Self {
+    let path = path.into();
+    Self {
+      path: at_input_root(&path).to_owned(),
+      kind: PathKind::Input {
+        input: input.into(),
+      },
     }
   }
 
@@ -578,6 +878,80 @@ impl PathRef {
       kind: PathKind::Argv,
       path: path.into(),
     }
+  }
+
+  /// What kind of path this is.
+  #[must_use]
+  pub const fn kind(&self) -> &PathKind {
+    &self.kind
+  }
+
+  /// The path, with no rooting claim on it.
+  ///
+  /// This is the value. What an operator reads is
+  /// [`spelled`](Self::spelled), and the difference between the two is
+  /// the whole of the prefix rule.
+  #[must_use]
+  pub fn path(&self) -> &str {
+    &self.path
+  }
+
+  /// The path as an operator reads it, carrying its one rooting claim.
+  ///
+  /// The only place a path prefix is written. Both renderers call it,
+  /// so a working-tree path cannot be spelled `./modules/base.nix` on
+  /// one surface and `modules/base.nix` on the next - which is a second
+  /// vocabulary for one rule, and the way the two drift apart.
+  ///
+  /// Unrelated to [`Spelling`], which is a guard rather than a
+  /// rendering: that type refuses a bare `UpperCamel` identifier so a
+  /// `Debug`-printed variant cannot reach a plan row. This is how one
+  /// path is written.
+  #[must_use]
+  pub fn spelled(&self) -> String {
+    match &self.kind {
+      // `./` says "relative to where you are standing", which is a
+      // claim rather than decoration, so it is made only where it is
+      // true. An absolute path already names its own root, and `.//etc`
+      // opens nothing.
+      PathKind::Worktree if self.path.starts_with('/') => self.path.clone(),
+      PathKind::Worktree => format!("./{}", self.path),
+      // Rooted at the input rather than at the operator, and never
+      // given a `./`, which would claim it is the local tree.
+      PathKind::Input { input } => format!("{input}:/{}", self.path),
+      PathKind::Store => self.path.clone(),
+      PathKind::Argv => format!("argv:{}", self.path),
+    }
+  }
+}
+
+/// A path with any `./` a caller wrote stripped off.
+///
+/// The claim is the renderer's to make, so carrying it in the value as
+/// well is how `.//modules/base.nix` gets printed.
+fn unclaimed(path: &str) -> &str {
+  let mut rest = path;
+  while let Some(stripped) = rest.strip_prefix("./") {
+    rest = stripped;
+  }
+  rest
+}
+
+/// A path spelled relative to an input's root, with every rooting claim
+/// stripped off.
+///
+/// Both `./lib/modules.nix` and `/lib/modules.nix` name the same file
+/// inside the input; only the second survives, as the `/` the spelling
+/// re-applies.
+fn at_input_root(path: &str) -> &str {
+  let mut rest = path;
+  loop {
+    let Some(stripped) =
+      rest.strip_prefix("./").or_else(|| rest.strip_prefix('/'))
+    else {
+      return rest;
+    };
+    rest = stripped;
   }
 }
 

@@ -415,14 +415,12 @@ impl PathAtom {
   /// Resolve the facade's `PathRef`.
   #[must_use]
   pub fn of(reference: &PathRef) -> Self {
-    match &reference.kind {
-      PathKind::Worktree => {
-        Self::Worktree(PathWorktree::of(reference.path.clone()))
-      },
+    match reference.kind() {
+      PathKind::Worktree => Self::Worktree(PathWorktree::of(reference.path())),
       PathKind::Input { input } => {
-        Self::Input(PathInput::of(input.clone(), reference.path.clone()))
+        Self::Input(PathInput::of(input.clone(), reference.path()))
       },
-      PathKind::Store => Self::Store(PathStore::of(reference.path.clone())),
+      PathKind::Store => Self::Store(PathStore::of(reference.path())),
       PathKind::Argv => Self::EnclosedByRunningText,
     }
   }
@@ -434,6 +432,29 @@ impl PathAtom {
       Self::Worktree(_) => Some(PathWorktree::TOKEN),
       Self::Input(_) => Some(PathInput::TOKEN),
       Self::Store(_) => Some(PathStore::TOKEN),
+      Self::EnclosedByRunningText => None,
+    }
+  }
+
+  /// The path as an operator reads it, carrying its one rooting claim.
+  ///
+  /// `None` for a path inside running text, where the enclosing command
+  /// line already carries the text.
+  ///
+  /// A delegation to [`PathRef::spelled`], and it exists so that holding
+  /// an atom is not a reason to compose a spelling by hand. The parts
+  /// are reachable - [`PathInput::input`] beside [`PathInput::path`] -
+  /// and `format!("{}:{}", input, path)` is the obvious thing to write
+  /// and the wrong answer: it drops the `/` that roots the path at the
+  /// input. The atoms name the *ink*; the facade names the spelling.
+  #[must_use]
+  pub fn spelled(&self) -> Option<String> {
+    match self {
+      Self::Worktree(path) => Some(PathRef::worktree(path.path()).spelled()),
+      Self::Input(path) => {
+        Some(PathRef::input(path.input(), path.path()).spelled())
+      },
+      Self::Store(path) => Some(PathRef::store(path.path()).spelled()),
       Self::EnclosedByRunningText => None,
     }
   }
@@ -514,10 +535,7 @@ mod tests {
 
   #[test]
   fn an_argv_path_resolves_no_token() {
-    let reference = PathRef {
-      kind: PathKind::Argv,
-      path: "/nix/store/0rw4-source".to_owned(),
-    };
+    let reference = PathRef::argv("/nix/store/0rw4-source");
     assert_eq!(PathAtom::of(&reference).token(), None);
   }
 
