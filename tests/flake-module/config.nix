@@ -20,7 +20,6 @@
         };
         wrapper.enable = true;
         devshell.enable = true;
-        nom.enable = true;
         nixFastBuild.enable = true;
 
         vm.e2e-sandbox = {

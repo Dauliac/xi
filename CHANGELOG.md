@@ -57,11 +57,16 @@ functionality, under the "Removed" section.
   error); `errors` and `warnings` are present only when non-empty. To migrate,
   stop matching on human lines and read the envelope: parse one JSON object
   per line, switch on `command`, and take your values out of `data`. An
-  operator who simply prefers nom's rendering keeps it, because nom is
-  retained on PATH where `programs.xi.nom.enable` asks for it. Run `nom build
-  .#foo` directly, or `XI_UNWRAP=1 nix build .#foo |& nom --json` to use the
-  bypass that already exists. There is no double rendering in that mode
-  because xi is not in the pipeline.
+  operator who simply prefers nom's rendering can still have it, but the
+  break is harder than that sounds: xi no longer puts `nix-output-monitor`
+  on PATH at all. The `programs.xi.nom.enable` and `xi.nom.enable` module
+  options are deleted, so setting either is now an evaluation error rather
+  than a no-op, and anyone who wants nom installs it themselves through
+  their own `environment.systemPackages`, `home.packages` or devshell. Once
+  it is on PATH it works exactly as before, because nom itself is unchanged
+  and xi is simply not in the pipeline: run `nom build .#foo` directly, or
+  `XI_UNWRAP=1 nix build .#foo |& nom --json` to use the bypass that already
+  exists. There is no double rendering in that mode.
 
 ### Fixed
 
