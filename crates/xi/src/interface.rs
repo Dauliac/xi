@@ -679,7 +679,7 @@ impl XiCommand {
       Self::Build(args) => args.run(sink),
       Self::Check(args) => args.run(sink),
       Self::Run(args) => args.run(sink),
-      Self::Fmt(args) => args.run(),
+      Self::Fmt(args) => args.run(sink),
       Self::FlakeShow(args) => args.run(sink),
       Self::Develop(args) => args.run(sink),
       Self::Init(args) => args.run(),

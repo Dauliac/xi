@@ -69,7 +69,37 @@ pub fn renderers() -> Vec<&'static str> {
 pub enum Role {
   /// `xi-view`. Both sides point at it.
   Facade,
-  /// A crate that implements the `Renderer` trait the facade defines.
+  /// A crate where presentation is allowed to live.
+  ///
+  /// That sentence is the membership test, and it is the one
+  /// [`UI_DEFINITION_CRATES`] already states in its own prose. Checked
+  /// against the three crates on the list:
+  ///
+  /// * `xi-ui` implements the `Renderer` trait and draws.
+  /// * `xi-tokens` owns the capability cascade, the ink, the glyphs, the space
+  ///   and the width. It *is* the presentation vocabulary.
+  /// * `xi-live` emits the escape sequences in its own `csi` module and drives
+  ///   a `&dyn Renderer` through `Pinned::rendered`.
+  ///
+  /// This doc comment used to say "a crate that implements the `Renderer`
+  /// trait the facade defines", and bead xi-w0ie quoted that line as
+  /// authority for moving `xi-nixlog` off the list. The line is false.
+  /// Measured across the workspace, the only production implementors are
+  /// `Plain` in the facade and `Json` and `Line` in `xi-ui`; `xi-tokens`
+  /// implements none and `xi-live`'s only `impl Renderer` are test doubles
+  /// under its `tests/`. Applied honestly the old test empties this list
+  /// down to `xi-ui`, so it cannot be what separates these crates from a
+  /// consumer. It was applied to `xi-nixlog` alone, which is how a rule
+  /// that is false in general survives: nobody checks it against the
+  /// members it would also evict.
+  ///
+  /// `xi-nixlog` leaves under the real test and the conclusion is
+  /// unchanged. It names `Renderer` nowhere in `src/`, its manifest is
+  /// `serde`, `serde_json` and `xi-view` for `Origin` and `Unit`, and it
+  /// holds facts rather than drawing them. It classifies as a
+  /// [`Consumer`](Self::Consumer).
+  ///
+  /// [`UI_DEFINITION_CRATES`]: crate::inventory::rules::UI_DEFINITION_CRATES
   Renderer,
   /// Everything else: code that knows *what happened*.
   ///
@@ -78,6 +108,12 @@ pub enum Role {
   /// reaches a user of `xi`, so its print macros are not operator-facing. An
   /// edge has no such excuse, and the requirement draws its line at "any
   /// crate that is not part of the UI definition".
+  ///
+  /// `xi-nixlog` is a consumer for a different reason, and the difference
+  /// matters: not an exemption, a reclassification. It holds facts rather
+  /// than drawing them, so the crates that spawn `nix` may name it and read
+  /// the stream they started. Both halves of the edge rule then apply to it
+  /// ordinarily - it may name the facade and must not name a renderer.
   Consumer,
 }
 

@@ -1496,6 +1496,7 @@ pub fn build_remote(
   installable: &Installable,
   config: &RemoteBuildConfig,
   out_link: Option<&std::path::Path>,
+  sink: &Sink,
 ) -> Result<PathBuf> {
   let build_host = &config.build_host;
   let use_substitutes = config.use_substitutes;
@@ -1509,7 +1510,7 @@ pub fn build_remote(
 
   // Step 3: Build on remote
   info!("Building on remote host '{}'", build_host);
-  let out_path = build_on_remote(build_host, &drv_path, config)?;
+  let out_path = build_on_remote(build_host, &drv_path, config, sink)?;
 
   // Step 4: Copy result to destination
   //
@@ -1600,13 +1601,17 @@ fn build_on_remote(
   host: &RemoteHost,
   drv_path: &Path,
   config: &RemoteBuildConfig,
+  sink: &Sink,
 ) -> Result<String> {
   // Build command: nix build <drv>^* --print-out-paths [extra_args...]
   let drv_with_outputs = format!("{}^*", drv_path.display());
 
-  // One path: xi parses the build stream itself (xi-nixlog) and draws
-  // it through xi-live, so there is no monitor to choose between.
-  build_on_remote_simple(host, &drv_with_outputs, config)
+  // One path: xi parses the build stream itself (xi-nixlog), so there is
+  // no monitor to choose between. Drawing it through `xi-live` is the
+  // half bead xi-w0ie could not land - `xi-live` is a renderer, and only
+  // the composition root may name one - and this comment claimed it
+  // before either half existed.
+  build_on_remote_simple(host, &drv_with_outputs, config, sink)
 }
 
 /// Build the argument list for remote nix build commands.
@@ -1628,20 +1633,41 @@ fn build_nix_command(
   )
 }
 
-/// Build on remote, capturing output.
+/// Build on remote, reading the stream the remote nix writes.
+///
+/// Bead xi-w0ie. Two things about the old shape are worth stating, because
+/// the second is why this could not stay as it was.
+///
+/// **The operator saw nothing until it was over.** stderr was piped and
+/// read only *after* the process exited, and only on the failure path, so
+/// a remote build was a silent wait followed by a dump. It is parsed as it
+/// arrives now, and nix's message blocks reach the sink while the build is
+/// still running.
+///
+/// **A piped stream nobody drains fills and stops the writer.** That was
+/// survivable while the remote wrote a handful of lines at default log
+/// format. `--log-format internal-json` is not a handful of lines: a
+/// capture of a real build is thousands. Reading after `wait()` would
+/// therefore deadlock - ssh blocks writing into a full pipe, xi blocks
+/// waiting for ssh - so the reader is a thread that runs *beside* the
+/// interrupt poll rather than after it.
 fn build_on_remote_simple(
   host: &RemoteHost,
   drv_with_outputs: &str,
   config: &RemoteBuildConfig,
+  sink: &Sink,
 ) -> Result<String> {
   // Register interrupt handler at start
   register_interrupt_handler()?;
 
   let ssh_opts = get_ssh_opts();
 
+  // `--log-format internal-json` goes to the REMOTE nix, which is the
+  // process whose log this is. ssh carries the bytes and has no opinion
+  // about them.
   let args = build_nix_command(
     drv_with_outputs,
-    &["--print-out-paths"],
+    &["--print-out-paths", "--log-format", "internal-json"],
     &config.extra_args,
   )?;
   let arg_refs: Vec<&str> =
@@ -1666,38 +1692,72 @@ fn build_on_remote_simple(
   // Execute with start() to get a Job handle
   let mut job = ssh_cmd.start()?;
 
-  // Wait for completion with interrupt checking
-  let exit_status = loop {
-    match job.wait_timeout(std::time::Duration::from_millis(100))? {
-      Some(status) => break status,
-      None => {
-        // Check interrupt flag while waiting
-        if get_interrupt_flag().load(Ordering::Relaxed) {
-          debug!("Interrupt detected, killing SSH process");
+  // Out of `job` before the poll loop, so the reader thread below owns it
+  // and `job` stays free to be killed on an interrupt.
+  let log = job.stderr.take();
 
-          let _ = job.kill();
-          let _ = job.wait(); // reap zombie
+  let (exit_status, session) = std::thread::scope(|scope| -> Result<_> {
+    // Draining happens BESIDE the wait, never after it. See this
+    // function's own doc comment: a full pipe stops the writer, and a
+    // writer that cannot write never exits.
+    // `Option`, not a defaulted `Session`: naming the empty case would
+    // need `xi-nixlog` in this crate's manifest for a value this crate
+    // never looks inside. One edge, in `xi-core`, is the whole point.
+    let reader = scope.spawn(move || {
+      log.map(|stderr| {
+        xi_core::nixlog::drain(std::io::BufReader::new(stderr), sink)
+      })
+    });
 
-          // Attempt remote cleanup if enabled
-          attempt_remote_cleanup(host, &remote_cmd);
+    // Wait for completion with interrupt checking
+    let exit_status = loop {
+      match job.wait_timeout(std::time::Duration::from_millis(100))? {
+        Some(status) => break status,
+        None => {
+          // Check interrupt flag while waiting
+          if get_interrupt_flag().load(Ordering::Relaxed) {
+            debug!("Interrupt detected, killing SSH process");
 
-          bail!("Operation interrupted by user");
-        }
-      },
-    }
-  };
+            let _ = job.kill();
+            let _ = job.wait(); // reap zombie
+
+            // Attempt remote cleanup if enabled
+            attempt_remote_cleanup(host, &remote_cmd);
+
+            bail!("Operation interrupted by user");
+          }
+        },
+      }
+    };
+
+    // Killing ssh closes the pipe, so the reader ends either way.
+    let session = reader
+      .join()
+      .map_err(|_| eyre!("the remote log reader panicked"))?;
+    Ok((exit_status, session))
+  })?;
 
   // Check exit status
   if !exit_status.success() {
-    let stderr = job
-      .stderr
-      .take()
-      .and_then(|mut e| {
-        let mut s = String::new();
-        e.read_to_string(&mut s).ok().map(|_| s)
-      })
-      .unwrap_or_else(|| String::from("(no stderr)"));
-    bail!("Remote command failed: {}", stderr);
+    // The diagnosis comes off the parsed stream rather than a second read
+    // of a handle the reader already drained. `decision-nom.md` names the
+    // shape this replaces: xi used to ask the remote again for what it had
+    // already been told, because something else had eaten the answer.
+    let messages = session.as_ref().map(|s| s.messages()).unwrap_or(&[]);
+    let said: Vec<&str> = messages
+      .iter()
+      .filter(|m| m.is_diagnostic())
+      .map(|m| m.rendered.as_str())
+      .collect();
+    let detail = if said.is_empty() {
+      messages
+        .last()
+        .map_or("(nothing on the remote's log)", |m| m.rendered.as_str())
+        .to_owned()
+    } else {
+      said.join("\n")
+    };
+    bail!("Remote command failed: {detail}");
   }
 
   // Read stdout

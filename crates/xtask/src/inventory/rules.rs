@@ -8,12 +8,20 @@
 //!   `build.rs` are outside the scan: they are harnesses and build plumbing,
 //!   not operator-facing output, and the demolition in section 14 does not have
 //!   to touch them.
-//! * **UI-definition crates are exempt.** `xi-view`, `xi-ui`, `xi-tokens`,
-//!   `xi-live` and `xi-nixlog` are where presentation is allowed to live, so
-//!   they contribute zero to every class. Any of them may be absent; the
-//!   exemption is by name, not by existence - and by the `[package] name` in
-//!   each manifest rather than by the directory under `crates/`, so the
-//!   exemption cannot be claimed by `mkdir`.
+//! * **UI-definition crates are exempt.** `xi-view`, `xi-ui`, `xi-tokens` and
+//!   `xi-live` are where presentation is allowed to live, so they contribute
+//!   zero to every class. Any of them may be absent; the exemption is by name,
+//!   not by existence - and by the `[package] name` in each manifest rather
+//!   than by the directory under `crates/`, so the exemption cannot be claimed
+//!   by `mkdir`.
+//!
+//!   `xi-nixlog` **was** on this list and is not any more, by the test stated
+//!   one line above: it names no terminal and no ink, and its own crate doc
+//!   calls it "a typed model of nix's internal-json log stream". A model is
+//!   not a place presentation is allowed to live, so it is counted like any
+//!   other crate, which costs nothing because it contributes zero to every
+//!   ratcheted class today and the exemption was buying it nothing. See
+//!   [`UI_DEFINITION_CRATES`].
 //! * **`xtask` is exempt.** It is build tooling, including this gate; its
 //!   output never reaches a user of `xi`.
 //! * **Test code is exempt.** An item carrying `#[cfg(test)]` and everything up
@@ -74,8 +82,50 @@ use super::lex::{self, LineViews};
 /// Crates that *are* the UI definition and therefore owe nothing to this
 /// gate. Named rather than detected, so the exemption survives a crate that
 /// does not exist yet.
+///
+/// This list is read twice. Here it is an exemption from the ad-hoc
+/// presentation counts; in [`crate::arch::graph`] it is the set the edge rule
+/// calls renderers, and [`renderers()`] is that set minus the facade. One
+/// list, so the two gates cannot drift apart about what the UI is.
+///
+/// # Why `xi-nixlog` is not on it
+///
+/// It was, until bead xi-w0ie. The entry was wrong in both readings:
+///
+/// * As an **exemption**, it excused a crate that had nothing to be excused
+///   for. `xi-nixlog` contributes zero to every ratcheted class - no styling
+///   call, no print macro, no glyph inside a literal - so dropping it moves no
+///   ceiling in `inventory-baseline.json`.
+/// * As a **UI-definition crate**, it fails this list's own membership test,
+///   which is the line four bullets above: these are the crates "where
+///   presentation is allowed to live". `xi-nixlog` is "a typed model of nix's
+///   internal-json log stream (no terminal, no ink)", its own manifest
+///   description. It names `Renderer` nowhere in `src/`, its dependencies are
+///   `serde`, `serde_json` and `xi-view` for `Origin` and `Unit` alone, and the
+///   design document's ladder draws it beside the consumers pointing *down* at
+///   the facade rather than up at it. It holds facts; it does not draw them.
+///
+///   A different test was tried first and is recorded because it is wrong in
+///   a way that reads as right: "a crate that implements the `Renderer`
+///   trait", quoted from [`Role::Renderer`](crate::arch::graph::Role)'s own
+///   doc. Measured, the production implementors are `Plain` in the facade and
+///   `Json` and `Line` in `xi-ui`; `xi-tokens` implements none, and
+///   `xi-live`'s only `impl Renderer` are test doubles under `tests/`. That
+///   test evicts `xi-tokens` and `xi-live` too, which is not the conclusion
+///   anyone wanted, so it had been applied to `xi-nixlog` alone. The
+///   presentation test survives contact with all four names; the implements
+///   test survives contact with one.
+///
+/// Consequence of the move: a consumer may name `xi-nixlog`, which is what
+/// lets the crates that run `nix` read the stream they spawn. What it does
+/// **not** buy is a terminal: `xi-nixlog` is now an ordinary crate as far as
+/// the presentation class is concerned, so a colour crate in its manifest is
+/// a violation like anywhere else, where before the exemption would have
+/// waved it through.
+///
+/// [`renderers()`]: crate::arch::graph::renderers
 pub const UI_DEFINITION_CRATES: &[&str] =
-  &["xi-view", "xi-ui", "xi-tokens", "xi-live", "xi-nixlog"];
+  &["xi-view", "xi-ui", "xi-tokens", "xi-live"];
 
 /// Crates that are build tooling rather than an operator-facing surface.
 /// `xtask` is the gate itself plus the manpage and completion generators:

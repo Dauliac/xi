@@ -52,9 +52,37 @@ constructs a value describing the outcome and hands it over.
 ### Requirement: The facade is the only UI crate a consumer may name
 
 `xi-view` is the facade: the view models and the `Renderer` trait, and
-nothing else. A consumer MUST depend on `xi-view` alone. `xi-tokens`,
-`xi-ui`, `xi-live` and `xi-nixlog` are the UI definition and MUST NOT appear
+nothing else. A consumer MUST depend on `xi-view` alone among the UI crates.
+`xi-tokens`, `xi-ui` and `xi-live` are the UI definition and MUST NOT appear
 in any consumer's manifest.
+
+`xi-nixlog` was named in that list until bead xi-w0ie and is deliberately
+not any more. The membership test is the one the gate's own prose already
+states: these are the crates **where presentation is allowed to live**.
+`xi-ui` implements the `Renderer` trait and draws; `xi-tokens` owns the
+capability cascade, the ink, the glyphs and the width, so it is the
+presentation vocabulary itself; `xi-live` emits escape sequences and drives
+a `&dyn Renderer` to paint a pinned block. `xi-nixlog` does none of that. It
+is a typed model of nix's internal-json log stream, with no terminal, no
+ink, no width and no glyph, naming `Renderer` nowhere in its source. It is a
+*vocabulary* crate, on the consumers' side of the facade and pointing down
+at it for `Origin` and `Unit`, which is how `design.md`'s own ladder already
+drew it. A consumer MAY therefore name `xi-nixlog`, and that edge is what
+lets the crates that spawn `nix` read the stream they started instead of
+forwarding bytes they never parsed.
+
+The test is stated this way because a narrower one was tried and is false.
+"A crate that implements the `Renderer` trait" sounds like the rule and is
+not: the only production implementors in the workspace are `Plain` in the
+facade and `Json` and `Line` in `xi-ui`. `xi-tokens` implements none, and
+`xi-live`'s only `impl Renderer` are test doubles. That test would evict two
+of the three crates that remain on the list, so it is not what distinguishes
+them from a consumer, and a rule applied to one member and not the others is
+not a rule.
+
+Leaving the UI definition costs `xi-nixlog` its exemption rather than
+earning it a terminal: it is subject to the banned presentation set and to
+the stream-write rule exactly as `xi-core` is.
 
 #### Scenario: The dependency graph is inverted at the facade
 
@@ -71,6 +99,24 @@ in any consumer's manifest.
 - **WHEN** it is read
 - **THEN** it names no terminal, colour, width or progress crate, because a
   facade that depends on a renderer is not a facade, it is a re-export
+
+#### Scenario: A crate that holds facts is nameable by a consumer and one that draws is not
+
+- **GIVEN** `xi-nixlog`, which holds a model of what nix said, and `xi-live`,
+  which draws one
+- **WHEN** a consumer names each in turn
+- **THEN** the edge to the model is permitted and the edge to the crate that
+  draws fails the gate, because the rule separates crates that hold facts
+  from crates where presentation lives, not by which directory they sit in
+  and not by which of them implements a particular trait
+
+#### Scenario: Leaving the UI definition is not a promotion into it
+
+- **GIVEN** `xi-nixlog`'s manifest
+- **WHEN** a terminal, colour, width or progress crate is added to it
+- **THEN** the presentation class fails, because the crate is now ordinary
+  rather than exempt, where the UI-definition entry would have waved it
+  through
 
 #### Scenario: Adding a renderer touches no consumer
 

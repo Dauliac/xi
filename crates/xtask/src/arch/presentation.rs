@@ -38,9 +38,16 @@
 //!   carries no presentation dependency of its own" - and a facade that names a
 //!   colour crate is a re-export. Letting it into this list would silently
 //!   repeal that scenario.
-//! * `xi-nixlog` is excluded. It is "a typed model of nix's internal-json log
-//!   stream (no terminal, no ink)"; it has no business naming a colour crate,
-//!   and its own `tests/bdd_manifest_discipline.rs` already says so.
+//! * `xi-nixlog` is excluded, and since bead xi-w0ie it is excluded for a
+//!   plainer reason than it used to be. It is "a typed model of nix's
+//!   internal-json log stream (no terminal, no ink)", it implements no
+//!   `Renderer`, and it has therefore left
+//!   [`UI_DEFINITION_CRATES`](crate::inventory::rules::UI_DEFINITION_CRATES)
+//!   altogether: it is an ordinary crate here, caught by the same rule as
+//!   `xi-core`, rather than a UI crate held out of a list it was otherwise
+//!   entitled to join. Its own `tests/bdd_manifest_discipline.rs` says the same
+//!   thing from inside the crate; this class now says it from outside without
+//!   an exception to carry.
 //!
 //! So the set of crates allowed to name a presentation crate is the three
 //! the spec sentence names, and nothing is inferred.
@@ -90,8 +97,12 @@ pub const BANNED: &[&str] = &[
 
 /// The crates a presentation dependency may live in.
 ///
-/// The spec names exactly these three. See the module documentation for why
-/// `xi-view` and `xi-nixlog` are not among them.
+/// The spec names exactly these three, and since bead xi-w0ie they are also
+/// exactly the renderers: `UI_DEFINITION_CRATES` minus the facade. The two
+/// lists agreeing is a fact about this tree rather than a derivation - the
+/// facade's exclusion is a scenario of its own - so they stay written out
+/// separately. See the module documentation for why `xi-view` is held out and
+/// why `xi-nixlog` is no longer a special case at all.
 pub const PRESENTATION_HOMES: &[&str] = &["xi-tokens", "xi-ui", "xi-live"];
 
 /// What a manifest cannot reveal about presentation.

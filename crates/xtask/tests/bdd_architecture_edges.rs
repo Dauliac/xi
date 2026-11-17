@@ -36,7 +36,32 @@ use serde_json::Value;
 /// The renderer crates, named rather than detected, exactly as
 /// `crates/xtask/src/inventory/rules.rs` names the UI definition. None of
 /// them exists yet; that is the point.
-const RENDERERS: &[&str] = &["xi-ui", "xi-tokens", "xi-live", "xi-nixlog"];
+///
+/// These are the three crates where presentation is allowed to live, which
+/// is the membership test `rules.rs` states and the only one that survives
+/// contact with all of them: `xi-ui` implements the trait and draws,
+/// `xi-tokens` is the ink and width vocabulary itself, and `xi-live` emits
+/// escape sequences and drives a `&dyn Renderer`.
+///
+/// `xi-nixlog` was a fourth entry until bead xi-w0ie and is deliberately not
+/// one now: a typed model of nix's internal-json stream, no terminal, no
+/// ink, `Renderer` named nowhere in its source. It classifies as a consumer,
+/// and the crates that spawn `nix` may name it.
+///
+/// Do not restate that test as "implements the `Renderer` trait", however
+/// much it sounds like the rule. The production implementors are `Plain` in
+/// the facade and `Json` and `Line` in `xi-ui`; `xi-tokens` implements none
+/// and `xi-live`'s only `impl Renderer` are the test doubles in its own
+/// `tests/`. That test would evict two of the three names above.
+///
+/// The copy of this list that decides the gate lives in `rules.rs`; this one
+/// is the test's independent statement of the same set, which is why both
+/// have to be edited for the reclassification to take, and why the scenarios
+/// below assert the outcome rather than the list.
+const RENDERERS: &[&str] = &["xi-ui", "xi-tokens", "xi-live"];
+
+/// The crate that left [`RENDERERS`], and the edge that move was for.
+const MODEL: &str = "xi-nixlog";
 
 /// The facade: the one UI crate a consumer may name.
 const FACADE: &str = "xi-view";
@@ -233,6 +258,135 @@ fn no_consumer_manifest_names_a_renderer() {
 }
 
 #[test]
+fn the_model_crate_is_not_classified_as_a_renderer() {
+  // GIVEN the gate's own account of which crates are renderers. Bead
+  // xi-w0ie moved `xi-nixlog` out of that set: a renderer is "a crate that
+  // implements the `Renderer` trait the facade defines", and `xi-nixlog`
+  // implements none - it is a typed model of nix's internal-json stream,
+  // with no terminal and no ink.
+  let (_, payload) = run_json(&workspace_root());
+  let listed: Vec<&Value> = payload["renderers_present"]
+    .as_array()
+    .expect("renderers_present")
+    .iter()
+    .chain(payload["renderers_absent"].as_array().expect("absent"))
+    .collect();
+
+  // WHEN the rule is asked which renderers it knows
+  // THEN the model is not among them, in either list. Asserted over
+  // present-plus-absent for the same reason
+  // `the_renderer_crates_are_known_by_name_before_they_exist` is: a name
+  // that merely moved from one list to the other would otherwise read as a
+  // reclassification that never happened.
+  assert!(
+    !listed.iter().any(|name| *name == MODEL),
+    "`{MODEL}` is still classified as a renderer: {payload:#}"
+  );
+
+  // AND the three that remain are still known, so this test cannot pass by
+  // the rule having forgotten its whole list.
+  for renderer in RENDERERS {
+    assert!(
+      listed.iter().any(|name| *name == renderer),
+      "the rule no longer knows `{renderer}`: {payload:#}"
+    );
+  }
+}
+
+#[test]
+fn a_crate_that_holds_facts_is_nameable_by_a_consumer_and_one_that_draws_is_not()
+ {
+  // GIVEN a consumer that names the model crate, which is the edge bead
+  // xi-w0ie exists to allow: a crate that spawns `nix` reads the stream it
+  // started.
+  let names_model = format!("{MODEL} = \"0.1.0\"");
+  let fixture = Fixture::new("model-edge");
+  fixture.crate_named(MODEL, &["[dependencies]", "xi-view = \"0.1.0\""]);
+  fixture.crate_named("xi-core", &[
+    "[dependencies]",
+    "xi-view = \"0.1.0\"",
+    names_model.as_str(),
+  ]);
+
+  // WHEN the gate runs
+  let (code, payload) = run_json(&fixture.root);
+
+  // THEN it passes, and the model is counted as an ordinary crate rather
+  // than held out of the report.
+  assert_eq!(
+    broken(&payload, "consumer-names-renderer"),
+    0,
+    "{payload:#}"
+  );
+  assert_eq!(code, 0, "{payload:#}");
+
+  // AND the control, which is the whole value of this scenario: the same
+  // fixture naming a crate where presentation lives must FAIL. Without it
+  // this test would pass just as happily against a gate that had stopped
+  // checking the class at all, or against `MODEL` misspelled - it asserts
+  // an absence, and an absence is what a broken check also reports.
+  let control = Fixture::new("model-edge-control");
+  control.crate_named("xi-live", &["[dependencies]", "xi-view = \"0.1.0\""]);
+  control.crate_named("xi-core", &[
+    "[dependencies]",
+    "xi-view = \"0.1.0\"",
+    "xi-live = \"0.1.0\"",
+  ]);
+  let (control_code, control_payload) = run_json(&control.root);
+  assert_eq!(
+    broken(&control_payload, "consumer-names-renderer"),
+    1,
+    "a consumer naming a crate where presentation lives must still fail: \
+     {control_payload:#}"
+  );
+  assert_eq!(control_code, 1, "{control_payload:#}");
+}
+
+#[test]
+fn leaving_the_ui_definition_is_not_a_promotion_into_it() {
+  // GIVEN that leaving the UI definition cost `xi-nixlog` its exemption
+  // from the presentation class rather than earning it a terminal. Before
+  // bead xi-w0ie the crate was on `UI_DEFINITION_CRATES` and a colour crate
+  // in its manifest would have been waved through as "UI"; it is an
+  // ordinary crate now, so it is caught by the same rule as `xi-core`.
+  let fixture = Fixture::new("model-presentation");
+  fixture.crate_named(MODEL, &[
+    "[dependencies]",
+    "xi-view = \"0.1.0\"",
+    "crossterm = \"0.29\"",
+  ]);
+
+  // WHEN the gate runs
+  let (code, payload) = run_json(&fixture.root);
+
+  // THEN the presentation class fires. The reclassification is a move
+  // sideways out of the UI, not a promotion into it.
+  assert_eq!(
+    broken(&payload, "presentation-above-facade"),
+    1,
+    "{payload:#}"
+  );
+  assert_eq!(code, 1, "{payload:#}");
+
+  // AND the control: the same banned crate inside a crate that IS a
+  // presentation home passes, so this scenario is reading the placement
+  // rule rather than merely noticing the word `crossterm`.
+  let home = Fixture::new("model-presentation-control");
+  home.crate_named("xi-live", &[
+    "[dependencies]",
+    "xi-view = \"0.1.0\"",
+    "crossterm = \"0.29\"",
+  ]);
+  let (home_code, home_payload) = run_json(&home.root);
+  assert_eq!(
+    broken(&home_payload, "presentation-above-facade"),
+    0,
+    "a presentation home may name a presentation crate: {home_payload:#}"
+  );
+  assert_eq!(home_code, 0, "{home_payload:#}");
+}
+
+#[test]
 fn the_facade_is_nameable_in_one_line() {
   // GIVEN the root manifest
   let text = fs::read_to_string(workspace_root().join("Cargo.toml"))
@@ -271,8 +425,8 @@ fn facade_adoption_is_reported_and_never_gated() {
 
 #[test]
 fn the_renderer_crates_are_known_by_name_before_they_exist() {
-  // GIVEN that xi-ui, xi-tokens, xi-live and xi-nixlog are sections 3 to 6
-  // of the plan, and that they land one at a time
+  // GIVEN that xi-ui, xi-tokens and xi-live are sections 4 to 6 of the
+  // plan, and that they land one at a time
   let (_, payload) = run_json(&workspace_root());
   let known: Vec<&Value> = payload["renderers_present"]
     .as_array()

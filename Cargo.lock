@@ -3736,6 +3736,7 @@ dependencies = [
  "toml_edit",
  "tracing",
  "which",
+ "xi-nixlog",
  "xi-view",
 ]
 

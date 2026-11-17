@@ -2,7 +2,7 @@
   "note": [
     "Baseline for `xtask inventory`, the ad-hoc-presentation gate of openspec/changes/xi-output-design-system task 14.1.",
     "Every dimension here is a ceiling: the gate fails the build when the live tree exceeds one.",
-    "The target is zero outside the UI definition (xi-view, xi-ui, xi-tokens, xi-live, xi-nixlog).",
+    "The target is zero outside the UI definition (xi-view, xi-ui, xi-tokens, xi-live).",
     "Ratchet down with `cargo run -p xtask -- inventory --bless`. It is never rewritten silently, and a bless refuses outright when any dimension rose: the ratchet cannot be turned backwards by the same command that turns it forwards.",
     "Counting rules, exclusions and known blind spots: crates/xtask/src/inventory/rules.rs.",
     "Where these numbers differ from the three tasks.md section 14 records, the difference is explained rather than silent. The live figure in each explanation is interpolated from the scan that wrote this file, so an explanation cannot go stale while the classes below move:",
