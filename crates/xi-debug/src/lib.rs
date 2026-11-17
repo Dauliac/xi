@@ -41,7 +41,12 @@
 //!
 //! | value | what it settles |
 //! | ----- | --------------- |
-//! | [`Session`] | the derivation, the recap, the fidelity, the config |
+//! | [`Session`] | the cursor, the recap, the fidelity, the config |
+//! | [`Cursor`] | the derivation, and the phase once the script is sourced |
+//! | [`Phase`] | the nine stdenv phases, their functions, and which may be re-run |
+//! | [`Step`] | what runs at the cursor, spelled so it can be pasted |
+//! | [`Replay`] | re-running a phase, with the warning first when it is not safe |
+//! | [`Realise`] | one derivation to build, never a closure |
 //! | [`Recap`] | the failing output, bounded, with the whole log one command away |
 //! | [`Fidelity`] | whether there is a build tree, and what to advise when there is not |
 //! | [`Entry`] | the two views, in reading order |
@@ -73,13 +78,44 @@
 //!
 //! - **An omission with no way back.** [`Recap::of`] takes the derivation, so
 //!   the `nix log` command is derivable whenever the recap cuts anything.
+//!
+//! - **A phase with nothing to call it from.** [`Standing`] is a variant pair,
+//!   not two `Option`s, so a phase coordinate and the script that defined it
+//!   are set together or not at all. A [`Step`] therefore always has a script
+//!   to source, and [`Step::command`] always spells the sourcing: a line
+//!   reading `unpackPhase` on its own is a line that does not run.
+//!
+//! - **A risky replay nobody was warned about.** [`RiskyReplay`] holds its
+//!   [`Step`] in a private field with no accessor, and
+//!   [`RiskyReplay::confirmed`] takes `self` by value, so the warning is spent
+//!   in the act of going past it.
+//!
+//! - **A closure where one derivation was asked for.** [`Realise`] holds one
+//!   [`PathRef`](xi_view::PathRef) in a private, non-optional field. There is
+//!   no list and no flag that widens it.
+//!
+//! - **A step that wraps.** [`Phase::next`] answers `None` at the end of the
+//!   sequence, and the refusal that reaches the operator is a [`NoStep`] that
+//!   names which end it hit.
 
 pub mod config;
+pub mod cursor;
 pub mod fidelity;
+pub mod phase;
 pub mod recap;
 pub mod session;
 
 pub use config::DebugConfig;
+pub use cursor::{
+  Cursor,
+  NoStep,
+  Realise,
+  Replay,
+  RiskyReplay,
+  Standing,
+  Step,
+};
 pub use fidelity::Fidelity;
+pub use phase::Phase;
 pub use recap::Recap;
 pub use session::{Entry, Prompt, Session};

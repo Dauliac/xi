@@ -31,7 +31,7 @@
 
 use std::num::NonZeroUsize;
 
-use xi_debug::{DebugConfig, Entry, Fidelity, Recap, Session};
+use xi_debug::{Cursor, DebugConfig, Entry, Fidelity, Recap, Session};
 use xi_view::{
   Absence,
   Applicability,
@@ -83,7 +83,7 @@ fn cause() -> Failure {
 
 fn session(fidelity: Fidelity) -> Session {
   Session::over(
-    derivation(),
+    Cursor::on(derivation()),
     cause(),
     log(),
     fidelity,
