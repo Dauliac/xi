@@ -12,8 +12,8 @@ The design serves three goals:
    develop, and CI.
 2. **Safety** — strict error handling, configuration validation, privilege
    elevation done correctly.
-3. **Polish** — pretty output (nom), fast diffs (dix), shell integration that
-   feels invisible.
+3. **Polish** — xi's own rendered output, fast diffs (dix), shell
+   integration that feels invisible.
 
 ## How xi runs commands
 
@@ -21,7 +21,7 @@ Xi does not shell out to `nixos-rebuild` or `home-manager`. It builds `nix`
 commands directly and handles:
 
 - Privilege elevation (auto-detecting sudo/doas/run0/pkexec)
-- Piping through nix-output-monitor for pretty output
+- Parsing nix's log stream and rendering it through xi's own design system
 - Dry-run mode
 - Streaming output to the terminal
 - Password caching for remote SSH operations
@@ -51,7 +51,7 @@ Every setting follows the same priority, always:
 CLI flag  >  Environment variable  >  config.toml  >  Built-in default
 ```
 
-This applies uniformly to `--show-trace`, `--no-nom`, `--keep-going`, and every
+This applies uniformly to `--show-trace`, `--keep-going`, `--impure`, and every
 other option.
 
 ## Two configuration layers
@@ -82,7 +82,7 @@ that:
 
 1. Generates `config.toml` from your `settings` options
 2. Creates a bash wrapper that exports `XI_CONFIG=/nix/store/...`
-3. Collects enabled tool packages (nom, formatters, test frameworks) into `PATH`
+3. Collects enabled tool packages (formatters, test frameworks) into `PATH`
 4. Combines everything with `symlinkJoin`, preserving completions and man pages
 
 The wrapper is transparent: `xi --version` still works, completions are

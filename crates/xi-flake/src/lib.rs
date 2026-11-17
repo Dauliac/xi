@@ -4,6 +4,7 @@ pub mod doctor;
 pub mod doctor_view;
 pub mod flake_lib;
 pub(crate) mod locate;
+pub mod pipeline_view;
 pub(crate) mod project_config;
 pub(crate) mod show;
 pub(crate) mod test;

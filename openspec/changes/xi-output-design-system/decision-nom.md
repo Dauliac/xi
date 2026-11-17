@@ -224,10 +224,12 @@ and half of it is adopted below.
   mechanism: it is the same stream and the same undocumented glyph
   vocabulary, and SC-ODS-025 is a workspace-wide claim, not a per-surface one.
 - **nom retained on PATH as an operator-invoked tool, with xi out of the
-  pipeline. Adopted**, as the retention half of the clean break. The module
-  option `programs.xi.nom.enable` / `xi.nom.enable` keeps putting
-  `pkgs.nix-output-monitor` on PATH through `mkToolPackages`
-  (`modules/shared/lib/wrapper.nix:56`); xi simply stops invoking it. An
+  pipeline. Adopted, then reversed.** See the amendment below: the PATH half
+  of this bullet was undone by `c0c977f` and only the bypass half survives.
+  As adopted, it read: the module option `programs.xi.nom.enable` /
+  `xi.nom.enable` keeps putting `pkgs.nix-output-monitor` on PATH through
+  `mkToolPackages` (`modules/shared/lib/wrapper.nix:56`); xi simply stops
+  invoking it. An
   operator who prefers nom runs `nom build .#foo`, or
   `XI_UNWRAP=1 nix build .#foo |& nom --json` using the bypass that already
   exists (`crates/xi/src/proxy.rs:16`, `--unwrap` with alias `--raw`, or
@@ -249,7 +251,61 @@ partly absent (Finding 5).
 xi stops invoking nom at all five sites, in the same change that lands
 `xi-nixlog`. nom is retained on PATH where the module option asks for it, as
 a tool the operator pipes into themselves, which is the named third option
-above.
+above. **That last sentence no longer holds. See the amendment immediately
+below; the conclusion stands, its retention does not.**
+
+## Amendment, 2026-11-17: the retention was reversed
+
+This record is amended rather than rewritten. The retention above was
+genuinely adopted and then genuinely reversed, and the clean-break argument
+leaned on it, so a reader has to be able to see that the premise changed.
+
+**What changed.** Commit `c0c977f`, "remove the nom integration entirely",
+deleted `programs.xi.nom.enable` / `xi.nom.enable` from all three Nix modules
+and dropped nom from `mkToolPackages` in `modules/shared/lib/wrapper.nix`.
+A grep for `nom` under `modules/` now returns nothing, while
+`nixFastBuild.enable` survives in the same files, so the absence is real and
+not a mis-read. xi therefore no longer places `nix-output-monitor` on any
+operator's PATH.
+
+**Why.** The operator decision behind `c0c977f` was that nom is not coming
+back, so the vestigial surface goes rather than living on as an accepted and
+ignored no-op. That reasoning was written for the flag surface, and it was
+extended deliberately to the module option on the same grounds: an option
+whose only remaining job is putting someone else's binary on PATH is not
+xi's to own once xi has no relationship with that binary. Asked directly
+whether the sweep had overshot, the operator confirmed on 2026-11-17 that
+the removal stands and this record is what should move.
+
+**What the clean break now rests on.** Less than it did, and this is the
+honest cost. Finding 5 argued the continuity a flag would protect was
+already partly absent; the retention was the offsetting half, the thing that
+made "no flag" acceptable rather than merely correct. It is gone. What
+survives is narrower and still true:
+
+- nom is unchanged as a program and is still packaged in nixpkgs. An
+  operator who wants it installs it themselves, through their own
+  `environment.systemPackages`, `home.packages` or devshell, exactly as they
+  would any other tool xi does not ship.
+- The bypass is untouched and is the part that actually matters for use:
+  `nom build .#foo`, or `XI_UNWRAP=1 nix build .#foo |& nom --json` when
+  their `nix` is xi's wrapper (`crates/xi/src/proxy.rs`, `--unwrap` with
+  alias `--raw`, or `XI_UNWRAP` set to `1` or `true`). xi is not in that
+  pipeline, so there is no double rendering.
+
+**What this does not change.** Findings 1 through 4 are about whether two
+renderers can own one stream, and none of them cited the retention. The
+CLEAN BREAK conclusion is unaffected. What is affected is the claim that the
+break costs an operator nothing, which was always the weakest sentence here
+and is now weaker: the break is harder than this document originally said,
+and the migration note says so in those words.
+
+**Downstream.** `CHANGELOG.md` on `impl/migration-note` was written from the
+unamended text and stated that nom "is retained on PATH where
+`programs.xi.nom.enable` asks for it". That sentence was corrected in the
+same commit as this amendment. `tests/flake-module/config.nix` still set
+`nom.enable = true` against the deleted option and was corrected there too.
+Tracked as bead `xi-ml8j`.
 
 ## Consequences for section 10
 
@@ -325,6 +381,10 @@ Behaviour that changes:
   cause first and an openable path paired with its store path.
 - `--no-nom`, `XI_NO_NOM` and `[build] nom = false` are accepted and ignored.
   No invocation newly fails, and no existing `.xi.toml` becomes invalid.
+  **Superseded by `c0c977f`:** all three were removed outright. `--no-nom`
+  now fails to parse, `XI_NO_NOM` is unbound, and `nom` under `[build]` is
+  an unknown key that fails the whole config. Invocations do newly fail and
+  existing `.xi.toml` files do become invalid. See the amendment above.
 - `programs.xi.nom.enable` and `xi.nom.enable` keep evaluating and keep
   putting `nix-output-monitor` on PATH. What they no longer do is change xi's
   output. The three module files that auto-set `settings.build.nom = false`
@@ -332,6 +392,11 @@ Behaviour that changes:
   `modules/home-manager/package.nix:78`, `modules/flake-parts/package.nix:78`)
   now set a key xi ignores, which is harmless but should be noted so the next
   reader does not take it for a live wiring.
+  **Superseded by `c0c977f`:** both options were deleted, along with the
+  `mkToolPackages` entry and the three auto-set blocks. Setting either one is
+  now an evaluation error, not a no-op, and xi no longer puts
+  `nix-output-monitor` on anybody's PATH. An operator who wants nom installs
+  it themselves. See the amendment above.
 - The 147 lines of `DerivationReadError ... cannot decode byte sequence
   starting from 226` that nine of thirty-nine failures opened with are gone,
   because the tool that printed them is no longer in the pipeline.
@@ -340,9 +405,14 @@ Behaviour that changes:
 The migration note must tell people, in this order: that xi no longer pipes
 to nom and why in one sentence (xi now parses nix's log, and two renderers
 cannot own one stream); that their flags and config keys still parse and are
-ignored, so nothing to change; that nom is still installed and still works,
-invoked as `nom build ...` or as
-`XI_UNWRAP=1 nix build ... |& nom --json` when their `nix` is xi's wrapper;
+ignored, so nothing to change (**superseded by `c0c977f`:** they no longer
+parse, and the note must give the remedy, which is to drop the flag, unset
+the variable and delete the key); that nom is still installed and still
+works, invoked as `nom build ...` or as
+`XI_UNWRAP=1 nix build ... |& nom --json` when their `nix` is xi's wrapper
+(**superseded in part:** the invocations are right and still work, but xi no
+longer installs nom, so the note must say the operator installs it
+themselves);
 that anything parsing xi's stdout should move to `--json`, which emits
 `xi.agent/v1`, or to `Plain`, which is byte-identical for fixed input; and
 that nom's output is not coming back behind a flag, with a pointer to this

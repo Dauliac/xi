@@ -12,6 +12,7 @@ not instruct. For task-oriented instructions, see the
 | Flake operations | `build`, `check`, `run`, `fmt`, `show`, `init`, `update`, `ci`, `lib`, `test`, `doctor` |
 | Deployment       | `deploy`                                                                                |
 | Development      | `develop`, `search`, `repl`, `vm`                                                       |
+| Agentic          | `agent`, `auth`                                                                         |
 | Maintenance      | `cache`, `clean`, `nix`, `completions`                                                  |
 
 ## Global options
@@ -351,7 +352,6 @@ Use `--backend` to force a specific one.
 | `--no-magic-rollback`     | Disable auto-rollback (deploy-rs backend)             |
 | `--confirm-timeout <SEC>` | Seconds to wait for user confirmation before rollback |
 | `-t, --show-trace`        | Display Nix error tracebacks                          |
-| `--no-nom`                | Disable nix-output-monitor                            |
 
 ## Development
 
@@ -439,6 +439,76 @@ Operates on `xi.vm.<name>` entries declared by the flake at `--flake`
 
 `kind = "nixos"` only for `start`/`stop`/`connect`; `kind = "distro"`
 supports `list`/`build`/`check`/`start` (foreground only).
+
+## Agentic
+
+### xi agent: structured project context
+
+```
+xi agent <SUBCOMMAND> [OPTIONS]
+```
+
+Every subcommand writes one or more `xi.agent/v1` JSON envelopes to stdout and
+human-readable progress to stderr. The envelope is specified in
+[The `xi.agent/v1` Envelope](agent-envelope.md).
+
+| Subcommand | Description                                                    |
+| ---------- | -------------------------------------------------------------- |
+| `context`  | One-shot context: outputs, devshell, git, and validation plan  |
+| `outputs`  | Enumerate flake outputs classified by kind                     |
+| `devshell` | Report the xi-develop daemon's view of the current devshell    |
+| `stage`    | List files that would not be visible to a Nix build            |
+| `manifest` | List files reachable from `flake.nix`                          |
+| `validate` | Emit or execute the validation plan for this project           |
+| `install`  | Install embedded skills into agent runtimes                    |
+
+#### xi agent context
+
+| Option              | Description                                               |
+| ------------------- | --------------------------------------------------------- |
+| `--system <SYSTEM>` | Override the current system (defaults to running system)  |
+| `--no-daemon`       | Do not open the daemon socket; `devshell.state` is `not-running` |
+
+#### xi agent outputs
+
+| Option             | Description                                           |
+| ------------------ | ----------------------------------------------------- |
+| `--all-systems`    | Enumerate outputs for every system the flake declares |
+| `--system <SYSTEM>`| Restrict enumeration to this system                   |
+| `--include-hidden` | Include categories normally hidden from `xi show`     |
+
+#### xi agent devshell
+
+| Option               | Description                                                      |
+| -------------------- | ---------------------------------------------------------------- |
+| `--timeout-ms <MS>`  | Milliseconds to wait for the daemon before degrading the response (default: `500`) |
+
+#### xi agent stage
+
+No options.
+
+#### xi agent manifest
+
+No options.
+
+#### xi agent validate
+
+| Option        | Description                                            |
+| ------------- | ------------------------------------------------------ |
+| `--run`       | Execute the plan instead of emitting it                |
+| `--fail-fast` | Stop at the first blocking failure when running        |
+
+With `--run`, this command emits a stream of envelopes rather than one. See
+[the `validate --run` stream](agent-envelope.md#the-validate---run-stream).
+
+#### xi agent install
+
+| Option              | Description                                                |
+| ------------------- | ---------------------------------------------------------- |
+| `--scope <SCOPE>`   | `user` (`~/.claude`, `~/.codex`) or `project` (`./.claude`, `./.codex`). Default: `user` |
+| `--target <TARGET>` | `all`, `claude-code`, or `codex`. Default: `all`           |
+| `--force`           | Rewrite files even when their SHA-256 already matches      |
+| `--dry-run`         | Print the plan without writing anything                    |
 
 ## Maintenance
 
@@ -540,7 +610,6 @@ Applied to every command that ends up invoking `nix build` (`os`, `home`,
 | `--refresh`                      | —                        | Force refresh of flake inputs         |
 | `--override-input <INPUT> <REF>` | `XI_OVERRIDE_INPUT`      | Override a flake input (repeatable)   |
 | `--option <NAME> <VALUE>`        | —                        | Nix configuration option (repeatable) |
-| `--no-nom`                       | `XI_NO_NOM`              | Disable nix-output-monitor            |
 
 ## Cache push options
 
