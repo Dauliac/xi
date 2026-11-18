@@ -209,6 +209,10 @@ const DRAWN_BY_THE_RENDERER: &[&str] = &[
   "at-transfer-push",
   "mol-flag-label",
   "mol-qualifier",
+  "at-title-h1",
+  "at-title-h2",
+  "at-prose",
+  "at-empty",
 ];
 
 /// Scenario: and every row is a class a surface uses.

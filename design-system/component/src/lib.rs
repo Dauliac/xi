@@ -155,7 +155,7 @@ pub use elide::{Drawn, write_elision};
 pub use line::{Drawable, Line};
 pub use primitives::{BAR_CELLS, Fill, Primitive, Sweep, write_value};
 pub use prose::{Fitted, wrap};
-pub use rows::{flag, kind, pulled, pushed, qualified};
+pub use rows::{empty, flag, kind, prose, pulled, pushed, qualified, title};
 pub use surface::{
   Pen,
   Surface,

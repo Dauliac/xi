@@ -45,7 +45,7 @@ use core::time::Duration;
 
 use xi_view::{Origin, OutputKind, PathKind, PathRef, Timing, Unit};
 
-use crate::component::ComponentToken;
+use crate::{component::ComponentToken, space::VerticalSpace};
 
 /// One value a console prints, bound to one component token.
 pub trait Atom {
@@ -655,4 +655,132 @@ impl TransferPush {
 
 impl Atom for TransferPush {
   const TOKEN: ComponentToken = ComponentToken::AtTransferPush;
+}
+
+/// A heading, carrying its own level.
+///
+/// # Why there is no level argument
+///
+/// Because the failure this layer exists to prevent is six callers
+/// rounding one threshold six ways, and a `level: u8` is that threshold
+/// handed back to them. The two constructors name what KIND of heading
+/// a caller has, and the level follows: a view answers to one name, and
+/// a group inside it is one of several.
+///
+/// The trailing colon is the row's too, for the same reason. `xi show`
+/// prints `packages` with no colon and `Dependency Graph:` with one, and
+/// which gets a colon is a convention rather than a decision a caller
+/// should be making line by line.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Title {
+  text:  String,
+  group: bool,
+}
+
+impl Title {
+  /// The name a whole view answers to.
+  #[must_use]
+  pub fn view(text: impl Into<String>) -> Self {
+    Self {
+      text:  text.into(),
+      group: false,
+    }
+  }
+
+  /// The name of a group inside a view.
+  #[must_use]
+  pub fn group(text: impl Into<String>) -> Self {
+    Self {
+      text:  text.into(),
+      group: true,
+    }
+  }
+
+  /// The heading text, without its punctuation.
+  #[must_use]
+  pub fn text(&self) -> &str {
+    &self.text
+  }
+
+  /// Whether a colon follows it.
+  ///
+  /// A view's name takes one because it introduces everything below it.
+  /// A group name does not, because it IS one of the things below.
+  #[must_use]
+  pub const fn takes_a_colon(&self) -> bool {
+    !self.group
+  }
+
+  /// How much vertical space precedes it.
+  ///
+  /// Owned here rather than at the call site, which is the half of the
+  /// requirement that is easiest to lose: a heading drawn with the right
+  /// ink and the wrong spacing still reads as the wrong level.
+  #[must_use]
+  pub const fn space_before(&self) -> VerticalSpace {
+    if self.group {
+      VerticalSpace::SECTION
+    } else {
+      VerticalSpace::GROUP
+    }
+  }
+
+  /// The token this heading's level resolves.
+  #[must_use]
+  pub const fn token(&self) -> ComponentToken {
+    if self.group {
+      ComponentToken::AtTitleH2
+    } else {
+      ComponentToken::AtTitleH1
+    }
+  }
+}
+
+/// A sentence a reader reads rather than scans.
+///
+/// Wraps rather than being wrapped: the measure and the indent are the
+/// component's, and what this carries is only the claim that the text is
+/// PROSE and therefore takes the body ink. A caller cannot pick that ink
+/// because there is no argument to pick it with.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Prose(String);
+
+impl Prose {
+  /// Name a sentence.
+  #[must_use]
+  pub fn of(text: impl Into<String>) -> Self {
+    Self(text.into())
+  }
+
+  /// The sentence.
+  #[must_use]
+  pub fn as_str(&self) -> &str {
+    &self.0
+  }
+}
+
+impl Atom for Prose {
+  const TOKEN: ComponentToken = ComponentToken::AtProse;
+}
+
+/// A fact that is not there.
+///
+/// A unit struct: an absence has no payload, and the mark it draws is
+/// the row's rather than the caller's. `xi show` ends a row with no
+/// description in a bare dash, and before this row existed that dash was
+/// a character somebody typed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct EmptyMarker;
+
+impl EmptyMarker {
+  /// The mark an absence draws.
+  ///
+  /// ASCII, and a row anyway: the vocabulary is the set of marks that
+  /// carry a meaning, not the set that happens to be non-ASCII. The
+  /// delta markers are in the glyph table on the same argument.
+  pub const MARK: &'static str = "-";
+}
+
+impl Atom for EmptyMarker {
+  const TOKEN: ComponentToken = ComponentToken::AtEmpty;
 }

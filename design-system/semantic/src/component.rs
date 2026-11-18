@@ -161,6 +161,20 @@ pub enum ComponentToken {
   MolFlagLabel,
   /// A name and the target it resolves to. `default :: nix-shell`.
   MolQualifier,
+  /// A name a whole view answers to. `Dependency Graph`.
+  ///
+  /// Two heading rows rather than one with a level argument, for the
+  /// reason this layer exists: the failure it prevents is six callers
+  /// rounding one threshold six ways. A caller names WHICH KIND of
+  /// heading it has, and the level follows from that.
+  AtTitleH1,
+  /// A group inside a view. `packages`, `devShells`, `checks`.
+  AtTitleH2,
+  /// A sentence a reader reads rather than scans.
+  AtProse,
+  /// A fact that is not there. The trailing dash on a row with no
+  /// description.
+  AtEmpty,
 }
 
 impl ComponentToken {
@@ -189,6 +203,10 @@ impl ComponentToken {
     Self::AtTransferPush,
     Self::MolFlagLabel,
     Self::MolQualifier,
+    Self::AtTitleH1,
+    Self::AtTitleH2,
+    Self::AtProse,
+    Self::AtEmpty,
   ];
 
   /// The class the reference document marks this token with.
@@ -218,6 +236,10 @@ impl ComponentToken {
       Self::AtTransferPush => "at-transfer-push",
       Self::MolFlagLabel => "mol-flag-label",
       Self::MolQualifier => "mol-qualifier",
+      Self::AtTitleH1 => "at-title-h1",
+      Self::AtTitleH2 => "at-title-h2",
+      Self::AtProse => "at-prose",
+      Self::AtEmpty => "at-empty",
     }
   }
 
@@ -275,7 +297,8 @@ impl ComponentToken {
       | Self::AtRev
       | Self::AtOriginLocal
       | Self::MolFlagLabel
-      | Self::MolQualifier => Intention::INK_3,
+      | Self::MolQualifier
+      | Self::AtProse => Intention::INK_3,
       // What the operator acts on, retypes, or must notice, plus the
       // two transfer counts.
       //
@@ -308,11 +331,15 @@ impl ComponentToken {
       // One ink for every kind, which is the whole request: a
       // `nixos-module` must look the same in `xi show` as in a doctor
       // report or the reader learns it twice.
-      Self::AtRemote | Self::AtKind | Self::AtFlagDefault => Intention::INK_2,
-      // Ground truth and absence, both deliberately recessed.
-      Self::AtPathStore | Self::MolElision | Self::MolRemain => {
-        Intention::INK_4
+      Self::AtTitleH1 => Intention::INK_1,
+      Self::AtRemote | Self::AtKind | Self::AtFlagDefault | Self::AtTitleH2 => {
+        Intention::INK_2
       },
+      // Ground truth and absence, both deliberately recessed.
+      Self::AtPathStore
+      | Self::MolElision
+      | Self::MolRemain
+      | Self::AtEmpty => Intention::INK_4,
       // The one split in the delta family that is meaning, not drift.
       // Slower than usual, and a dirty tree. Both are warnings: one
       // says the run took longer than its history predicts, the other
@@ -356,6 +383,10 @@ impl ComponentToken {
       Self::AtTransferPush => "12",
       Self::MolFlagLabel => "default, delimited",
       Self::MolQualifier => "default :: nix-shell",
+      Self::AtTitleH1 => "Dependency Graph",
+      Self::AtTitleH2 => "packages",
+      Self::AtProse => "Yet another nix cli helper",
+      Self::AtEmpty => "-",
     }
   }
 
@@ -433,6 +464,33 @@ impl ComponentToken {
       Self::MolDeltaOver => {
         "Slower than its usual. Something to look at. The sign and the glyph \
          carry it without colour."
+      },
+      Self::AtTitleH1 => {
+        "The loudest ink, and the only row that uses it. A view's own name is \
+         the one thing a reader looks for when they do not yet know what they \
+         are looking at. A heading that competed with its own content would be \
+         a heading nobody needs; one that did not stand out at all is a line \
+         of prose that happens to come first."
+      },
+      Self::AtTitleH2 => {
+        "The same ink as a kind, deliberately. A group name IS the identity of \
+         what follows it: `packages` says what the next eleven rows are, \
+         exactly as `nixos-module` says what one row is. Two heading rows \
+         rather than one with a level argument, because a level a caller picks \
+         is a level six callers round six ways."
+      },
+      Self::AtProse => {
+        "Recessed, because prose is read and the rows around it are scanned. A \
+         description at full strength competes with the name it describes, \
+         which is the wrong way round: the reader finds the name first and \
+         reads the sentence only if the name was the one they wanted."
+      },
+      Self::AtEmpty => {
+        "The most recessed ink there is, for the one thing on a surface that \
+         carries no information. A row with no description still needs the \
+         column to line up, so something has to be drawn, and whatever is \
+         drawn must not read as content. This is the row that stops that mark \
+         being a hyphen somebody typed."
       },
       Self::AtKind => {
         "Identity, not severity. Every kind wears one ink, so a `nixos-module` \

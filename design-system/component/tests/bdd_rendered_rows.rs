@@ -42,11 +42,14 @@ use std::{collections::BTreeSet, fmt::Write as _, fs, path::PathBuf};
 use xi_design_component::{
   Pen,
   Surface,
+  empty,
   flag,
   kind,
+  prose,
   pulled,
   pushed,
   qualified,
+  title,
 };
 use xi_design_semantic::{
   Capabilities,
@@ -54,6 +57,8 @@ use xi_design_semantic::{
   Environment,
   FlagLabel,
   Kind,
+  Prose,
+  Title,
   TransferPull,
   TransferPush,
 };
@@ -72,6 +77,10 @@ const ROWS: &[ComponentToken] = &[
   ComponentToken::AtTransferPush,
   ComponentToken::MolFlagLabel,
   ComponentToken::MolQualifier,
+  ComponentToken::AtTitleH1,
+  ComponentToken::AtTitleH2,
+  ComponentToken::AtProse,
+  ComponentToken::AtEmpty,
 ];
 
 fn corpus_path() -> PathBuf {
@@ -116,10 +125,31 @@ fn specimens() -> Vec<(&'static str, String)> {
           )
           .expect("draws");
         },
+        ComponentToken::AtTitleH1 => {
+          title(&mut pen, &Title::view("Dependency Graph")).expect("draws");
+        },
+        ComponentToken::AtTitleH2 => {
+          title(&mut pen, &Title::group("packages")).expect("draws");
+        },
+        ComponentToken::AtProse => {
+          prose(&mut pen, &Prose::of("Yet another nix cli helper"))
+            .expect("draws");
+        },
+        ComponentToken::AtEmpty => empty(&mut pen).expect("draws"),
         other => panic!("{} has no specimen in this file", other.class()),
       }
     }
-    out.push((row.class(), text));
+    // The corpus records a SPAN, not a layout. A heading owns the blank
+    // space before it, so drawing one emits newlines; a capture that
+    // kept them would break the `class<TAB>text` shape and record a row
+    // whose text begins with an empty line. What the corpus is evidence
+    // for is "which rows does a surface draw", so the span is the part
+    // worth keeping.
+    //
+    // That the space IS emitted is asserted separately, below, because
+    // trimming it here would otherwise hide a title that had stopped
+    // spacing itself.
+    out.push((row.class(), text.trim().to_owned()));
   }
   out
 }
@@ -194,8 +224,77 @@ fn the_requested_shapes_are_what_is_drawn() {
 
   // A kind is a word a reader learns once.
   assert_eq!(find("at-kind"), "module");
+
+  // A view heading takes a colon and a group heading does not, which is
+  // the convention `xi show` already prints and which no longer depends
+  // on a caller remembering it.
+  let view = find("at-title-h1");
+  let group = find("at-title-h2");
+  assert!(
+    view.trim_end().ends_with("Dependency Graph:"),
+    "a view heading takes its colon: {view:?}"
+  );
+  assert!(
+    group.trim_end().ends_with("packages"),
+    "a group heading takes no colon: {group:?}"
+  );
+  assert!(
+    !group.trim_end().ends_with(':'),
+    "a group heading takes no colon: {group:?}"
+  );
+
+  // And the two carry DIFFERENT inks, which is the request. Asserted on
+  // the resolved palette entry rather than on the bytes, because this
+  // capture is Tier 0 and has no ink in it at all.
+  assert_ne!(
+    ComponentToken::AtTitleH1
+      .intention()
+      .ink(xi_design_semantic::Scheme::Dark)
+      .palette_name(),
+    ComponentToken::AtTitleH2
+      .intention()
+      .ink(xi_design_semantic::Scheme::Dark)
+      .palette_name(),
+    "an h1 and an h2 must not resolve one ink"
+  );
 }
 
+/// Scenario: a heading owns the space before it.
+///
+/// The half `specimens` deliberately trims away, asserted here so the
+/// trimming cannot hide its loss. A heading with the right ink and the
+/// wrong spacing still reads as the wrong level, and the spacing is the
+/// easiest of the three things a title owns to leave at a call site.
+///
+/// A view heading is set off further than a group heading, because it
+/// introduces everything below it where a group heading is one of
+/// several.
+#[test]
+fn a_heading_owns_the_space_before_it() {
+  let draw = |heading: &Title| -> String {
+    let mut text = String::new();
+    {
+      let capabilities = Capabilities::detect(&Environment::tty("dumb"));
+      let mut pen = Pen::new(&mut text, Surface::new(capabilities));
+      title(&mut pen, heading).expect("draws");
+    }
+    text
+  };
+  let view = draw(&Title::view("Dependency Graph"));
+  let group = draw(&Title::group("packages"));
+
+  let leading = |text: &str| text.chars().take_while(|c| *c == '\n').count();
+  assert!(
+    leading(&view) > 0,
+    "a view heading draws no space before it: {view:?}"
+  );
+  assert!(
+    leading(&view) > leading(&group),
+    "a view heading must be set off further than a group heading: {} vs {}",
+    leading(&view),
+    leading(&group)
+  );
+}
 /// Scenario: the corpus on disk is what the renderer draws.
 ///
 /// Regenerating is running the renderer, so this cannot drift the way a

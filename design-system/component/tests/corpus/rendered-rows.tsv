@@ -8,3 +8,7 @@ at-transfer-pull	↓ 369
 at-transfer-push	↑ 12
 mol-flag-label	❮default❯
 mol-qualifier	default :: nix-shell
+at-title-h1	Dependency Graph:
+at-title-h2	packages
+at-prose	Yet another nix cli helper
+at-empty	-

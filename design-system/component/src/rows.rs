@@ -29,11 +29,15 @@
 use core::fmt;
 
 use xi_design_semantic::{
+  Atom,
   ComponentToken,
+  EmptyMarker,
   FlagLabel,
   GlyphRole,
   Kind,
+  Prose,
   Qualifier,
+  Title,
   TransferPull,
   TransferPush,
 };
@@ -123,4 +127,60 @@ pub fn pushed(pen: &mut Pen<'_>, count: TransferPush) -> fmt::Result {
   pen.glyph(GlyphRole::TransferPush)?;
   pen.plain(" ")?;
   pen.inked(ComponentToken::AtTransferPush, &count.get().to_string())
+}
+
+/// Draw a heading, with its own ink, punctuation and spacing.
+///
+/// Three things a call site used to decide and no longer can: which ink
+/// the level takes, whether a colon follows, and how much blank space
+/// precedes. The last is the one easiest to lose - a heading with the
+/// right ink and the wrong spacing still reads as the wrong level - so
+/// it is drawn here rather than left to whoever calls this.
+///
+/// `xi show` is the surface this is measured against: its operation line
+/// is a view heading and `packages`, `devShells`, `checks`, `formatter`,
+/// `overlays`, `nixosModules` and `homeManagerModules` are group
+/// headings.
+///
+/// # Errors
+///
+/// Propagates whatever the pen's writer returns.
+pub fn title(pen: &mut Pen<'_>, title: &Title) -> fmt::Result {
+  pen.vertical(title.space_before())?;
+  pen.inked(title.token(), title.text())?;
+  if title.takes_a_colon() {
+    pen.inked(title.token(), ":")?;
+  }
+  Ok(())
+}
+
+/// Draw a sentence in the body ink.
+///
+/// The ink is the row's and there is no argument to override it, which
+/// is the whole of the row: a description at full strength competes with
+/// the name it describes, and that is the wrong way round.
+///
+/// Wrapping is not done here. A sentence that needs to fit a measure
+/// goes through [`wrap`](crate::wrap) first, and this draws the result;
+/// the measure belongs to the surface and not to the sentence.
+///
+/// # Errors
+///
+/// Propagates whatever the pen's writer returns.
+pub fn prose(pen: &mut Pen<'_>, prose: &Prose) -> fmt::Result {
+  pen.inked(Prose::TOKEN, prose.as_str())
+}
+
+/// Draw the mark that says a fact is not there.
+///
+/// A row with no description still needs its column to line up, so
+/// something must be drawn, and whatever is drawn must not read as
+/// content. Before this row existed that mark was a hyphen somebody
+/// typed at each of the sites that needed one.
+///
+/// # Errors
+///
+/// Propagates whatever the pen's writer returns.
+pub fn empty(pen: &mut Pen<'_>) -> fmt::Result {
+  pen.inked(EmptyMarker::TOKEN, EmptyMarker::MARK)
 }
