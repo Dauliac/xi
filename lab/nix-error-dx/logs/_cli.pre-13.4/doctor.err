@@ -1,0 +1,5 @@
+Error: 
+   0: [91m1 health check(s) failed[0m
+
+Location:
+   [35mcrates/xi-flake/src/doctor.rs[0m:[35m1504[0m

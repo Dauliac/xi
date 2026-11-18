@@ -1,0 +1,37 @@
+error:
+       … from call site
+         at /nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/flake.nix:36:83:
+           35|         in
+           36|         lib.mapAttrs' (name: _: lib.nameValuePair (lib.removeSuffix ".nix" name) (load name)) (
+             |                                                                                   ^
+           37|           lib.filterAttrs isCase (builtins.readDir dir)
+
+       … while calling 'load'
+         at /nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/flake.nix:34:18:
+           33|           isCase = n: t: t == "regular" && lib.hasSuffix ".nix" n;
+           34|           load = name: import (dir + ("/" + name)) ctx;
+             |                  ^
+           35|         in
+
+       … from call site
+         at /nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/flake.nix:34:24:
+           33|           isCase = n: t: t == "regular" && lib.hasSuffix ".nix" n;
+           34|           load = name: import (dir + ("/" + name)) ctx;
+             |                        ^
+           35|         in
+
+       … while calling anonymous lambda
+         at /nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/cases/eval/e03-type-error.nix:3:1:
+            2| # Real-world trigger: an option that used to be a submodule became a string.
+            3| _ctx:
+             | ^
+            4| let
+
+       … while selecting an attribute
+         at /nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/cases/eval/e03-type-error.nix:7:1:
+            6| in
+            7| settings.listenAddress
+             | ^
+            8|
+
+       error: expected a set but found a string: "listenAddress=0.0.0.0"

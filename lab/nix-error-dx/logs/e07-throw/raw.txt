@@ -1,0 +1,9 @@
+error:
+       … while calling the 'throw' builtin
+         at /nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/cases/eval/e07-throw.nix:11:7:
+           10|     else
+           11|       throw "unsupported URL scheme '${scheme}': xi only speaks https, got it from sources.toml";
+             |       ^
+           12| in
+
+       error: unsupported URL scheme 'gopher': xi only speaks https, got it from sources.toml

@@ -1,0 +1,2 @@
+[0m[Kcopying "/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake" to the store[0m[K[K[31;1merror:[0m flake '[35;1mpath:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake[0m' does not provide attribute [35;1m'packages.x86_64-linux.totally-bogus-package', 'legacyPackages.x86_64-linux.totally-bogus-package' or 'totally-bogus-package'[0m[0m
+[0m[K[K

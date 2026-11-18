@@ -1,0 +1,9 @@
+[0m[Kcopying "/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake" to the store[0m[Kevaluating derivation 'path:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake#b01-exit-one'[0m[K[0m[Kquerying [1mb01-exit-one[0m on https://cache.nixos.org[0m[K[[32;1m0[0m/1 built, [32;1m0.0[0m KiB DL] [0m[K[[34;1m1[0m/[32;1m0[0m/1 built, [32;1m0.0[0m KiB DL] building [1mb01-exit-one[0m[0m[K[K[31;1merror:[0m [0mbuilder for '[35;1m/nix/store/7mr4hs0kwfzgrvzha2kl1fnccpfcg20d-b01-exit-one.drv[0m' failed with exit code 1;
+       last 4 log lines:
+       > preparing workspace
+       > resolving dependencies
+       > step 3/3: linking
+       > fatal: refusing to link against a stale artifact
+       For full logs, run:
+              [1mnix log /nix/store/7mr4hs0kwfzgrvzha2kl1fnccpfcg20d-b01-exit-one.drv[0m[0m
+[0 built ([31;1m1 failed[0m), [32;1m0.0[0m KiB DL][0m[K[K

@@ -1,0 +1,11 @@
+{
+  "nix_version": "nix (Nix) 2.34.8",
+  "nix_bin": "/nix/store/bxgja2ppiqi6w2bgn0r07d7mgnl1k6k2-nix-2.34.8/bin/nix",
+  "xi_shim": "/nix/store/al2a9k578d6621f3l68xx836kc65x1js-nix/bin/nix",
+  "captured_xi_variant": true,
+  "captured_by": "lab/nix-error-dx/harness/run.sh",
+  "columns": 100,
+  "pty_capture": true,
+  "log_lines_default": "25",
+  "sandbox": "true"
+}

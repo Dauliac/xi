@@ -1,0 +1,71 @@
+@nix {"action":"msg","level":4,"msg":"evaluating file '«nix-internal»/derivation-internal.nix'"}
+@nix {"action":"start","id":16764313918242816,"level":4,"parent":0,"text":"copying \"/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake\" to the store","type":0}
+@nix {"action":"stop","id":16764313918242816}
+@nix {"action":"msg","level":4,"msg":"evaluating file '/nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/flake.nix'"}
+@nix {"action":"msg","level":4,"msg":"evaluating file '/nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/flake.nix'"}
+@nix {"action":"start","id":16764313918242817,"level":3,"parent":0,"text":"evaluating ''","type":0}
+[1mpath:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake?lastModified=1794403566&narHash=sha256-dHXTtQ4Ry3p7rBWlgQBSFcHWAJoxq3K3OVbCnFdhmG8%3D[0m
+@nix {"action":"start","id":16764313918242818,"level":3,"parent":0,"text":"evaluating 'eval'","type":0}
+[32;1m├───[0m[1meval[0m: [35;1munknown[0m
+@nix {"action":"stop","id":16764313918242818}
+@nix {"action":"start","id":16764313918242819,"level":3,"parent":0,"text":"evaluating 'modules'","type":0}
+[32;1m├───[0m[1mmodules[0m: [35;1munknown[0m
+@nix {"action":"stop","id":16764313918242819}
+@nix {"action":"start","id":16764313918242820,"level":3,"parent":0,"text":"evaluating 'packages'","type":0}
+[32;1m└───[0m[1mpackages[0m
+@nix {"action":"start","id":16764313918242821,"level":3,"parent":0,"text":"evaluating 'packages.x86_64-linux'","type":0}
+[32;1m    └───[0m[1mx86_64-linux[0m
+@nix {"action":"start","id":16764313918242822,"level":3,"parent":0,"text":"evaluating 'packages.x86_64-linux.b01-exit-one'","type":0}
+[32;1m        ├───[0m[1mb01-exit-one[0m: package 'b01-exit-one'
+@nix {"action":"stop","id":16764313918242822}
+@nix {"action":"start","id":16764313918242823,"level":3,"parent":0,"text":"evaluating 'packages.x86_64-linux.b02-command-not-found'","type":0}
+[32;1m        ├───[0m[1mb02-command-not-found[0m: package 'b02-command-not-found'
+@nix {"action":"stop","id":16764313918242823}
+@nix {"action":"start","id":16764313918242824,"level":3,"parent":0,"text":"evaluating 'packages.x86_64-linux.b03-compile-error'","type":0}
+[32;1m        ├───[0m[1mb03-compile-error[0m: package 'b03-compile-error'
+@nix {"action":"stop","id":16764313918242824}
+@nix {"action":"start","id":16764313918242825,"level":3,"parent":0,"text":"evaluating 'packages.x86_64-linux.b04-no-output'","type":0}
+[32;1m        ├───[0m[1mb04-no-output[0m: package 'b04-no-output'
+@nix {"action":"stop","id":16764313918242825}
+@nix {"action":"start","id":16764313918242826,"level":3,"parent":0,"text":"evaluating 'packages.x86_64-linux.b05-hash-mismatch'","type":0}
+[32;1m        ├───[0m[1mb05-hash-mismatch[0m: package 'b05-hash-mismatch'
+@nix {"action":"stop","id":16764313918242826}
+@nix {"action":"start","id":16764313918242827,"level":3,"parent":0,"text":"evaluating 'packages.x86_64-linux.b06-network-in-sandbox'","type":0}
+[32;1m        ├───[0m[1mb06-network-in-sandbox[0m: package 'b06-network-in-sandbox'
+@nix {"action":"stop","id":16764313918242827}
+@nix {"action":"start","id":16764313918242828,"level":3,"parent":0,"text":"evaluating 'packages.x86_64-linux.b07-long-log'","type":0}
+[32;1m        ├───[0m[1mb07-long-log[0m: package 'b07-long-log'
+@nix {"action":"stop","id":16764313918242828}
+@nix {"action":"start","id":16764313918242829,"level":3,"parent":0,"text":"evaluating 'packages.x86_64-linux.b08-check-phase'","type":0}
+[32;1m        ├───[0m[1mb08-check-phase[0m: package 'b08-check-phase-0.1.0'
+@nix {"action":"stop","id":16764313918242829}
+@nix {"action":"start","id":16764313918242830,"level":3,"parent":0,"text":"evaluating 'packages.x86_64-linux.b09-timeout'","type":0}
+[32;1m        ├───[0m[1mb09-timeout[0m: package 'b09-timeout'
+@nix {"action":"stop","id":16764313918242830}
+@nix {"action":"start","id":16764313918242831,"level":3,"parent":0,"text":"evaluating 'packages.x86_64-linux.b10-collision'","type":0}
+[32;1m        ├───[0m[1mb10-collision[0m: package 'b10-collision'
+@nix {"action":"stop","id":16764313918242831}
+@nix {"action":"start","id":16764313918242832,"level":3,"parent":0,"text":"evaluating 'packages.x86_64-linux.b11-wrong-system'","type":0}
+[32;1m        ├───[0m[1mb11-wrong-system[0m: package 'b11-wrong-system'
+@nix {"action":"stop","id":16764313918242832}
+@nix {"action":"start","id":16764313918242833,"level":3,"parent":0,"text":"evaluating 'packages.x86_64-linux.c01-success'","type":0}
+[32;1m        ├───[0m[1mc01-success[0m: package 'c01-success'
+@nix {"action":"stop","id":16764313918242833}
+@nix {"action":"start","id":16764313918242834,"level":3,"parent":0,"text":"evaluating 'packages.x86_64-linux.f02-not-a-derivation'","type":0}
+@nix {"action":"msg","level":1,"msg":"\u001b[35;1mwarning:\u001b[0m packages.x86_64-linux.f02-not-a-derivation.name is not a derivation"}
+@nix {"action":"stop","id":16764313918242834}
+@nix {"action":"start","id":16764313918242835,"level":3,"parent":0,"text":"evaluating 'packages.x86_64-linux.p01-unfree'","type":0}
+[32;1m        ├───[0m[1mp01-unfree[0m: package 'p01-unfree'
+@nix {"action":"stop","id":16764313918242835}
+@nix {"action":"start","id":16764313918242836,"level":3,"parent":0,"text":"evaluating 'packages.x86_64-linux.p02-broken'","type":0}
+[32;1m        ├───[0m[1mp02-broken[0m: package 'p02-broken'
+@nix {"action":"stop","id":16764313918242836}
+@nix {"action":"start","id":16764313918242837,"level":3,"parent":0,"text":"evaluating 'packages.x86_64-linux.p03-insecure'","type":0}
+[32;1m        ├───[0m[1mp03-insecure[0m: package 'p03-insecure'
+@nix {"action":"stop","id":16764313918242837}
+@nix {"action":"start","id":16764313918242838,"level":3,"parent":0,"text":"evaluating 'packages.x86_64-linux.p04-unsupported-platform'","type":0}
+[32;1m        └───[0m[1mp04-unsupported-platform[0m: package 'p04-unsupported-platform'
+@nix {"action":"stop","id":16764313918242838}
+@nix {"action":"stop","id":16764313918242821}
+@nix {"action":"stop","id":16764313918242820}
+@nix {"action":"stop","id":16764313918242817}

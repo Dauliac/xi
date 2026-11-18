@@ -1,0 +1,22 @@
+name                exit  stdout  stderr leaks xi source?
+doctor                 1      35       5 yes
+show                   0      34       1 no
+lib                    0       1       1 no
+test-list              0      13       1 no
+develop-status         0       8       0 no
+develop-list           1       0       5 yes
+daemon-status          0       0       1 no
+vm-list                1       0       8 yes
+vm-status              1       0       8 yes
+cache-status           0      10       0 no
+cache-doctor           0       4       0 no
+auth-status            1       0       6 yes
+os-info                1       0       5 yes
+sources-status         1       0       5 yes
+home-status            0       7       0 no
+agent-stage            0       1       0 no
+agent-validate         0       1       0 no
+deploy-plan            0       5       0 no
+help-word              2       0       7 no
+typo                   2       0       7 no
+deploy-help            0     392       0 no

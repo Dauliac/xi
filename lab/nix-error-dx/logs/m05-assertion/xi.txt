@@ -1,0 +1,10 @@
+error:
+       … while calling the 'throw' builtin
+         at /nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/cases/module/m05-assertion.nix:30:3:
+           29| else
+           30|   throw "Failed assertions:\n${lib.concatMapStringsSep "\n" (a: "- ${a.message}") failed}"
+             |   ^
+           31|
+
+       error: Failed assertions:
+       - xi.sources.remote is set but xi.sources.branch is empty; set a branch or unset the remote

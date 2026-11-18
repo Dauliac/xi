@@ -1,0 +1,3 @@
+> nix build → xi build
+> Building flake output "path:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake#c01-success"
+Finished at 23:27:59 after 0s

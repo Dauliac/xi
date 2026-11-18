@@ -1,0 +1,75 @@
+> nix build → xi build
+> Building flake output "path:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake#p02-broken"
+error:
+       … in the condition of the assert statement
+         at «https://releases.nixos.org/nixos/unstable/nixos-26.11pre1027867.d407951447dc/nixexprs.tar.xz?lastModified=1783224372&narHash=sha256-FGQ8TfSm9WviNE/fQAWsKs%2By4GkX8fU4EScewpw54Y8%3D&rev=d407951447dcd00442e97087bf374aad70c04cea»/lib/customisation.nix:416:13:
+          415|           drvPath =
+          416|             assert condition;
+             |             ^
+          417|             drv.drvPath;
+
+       … while evaluating the attribute 'handled'
+         at «https://releases.nixos.org/nixos/unstable/nixos-26.11pre1027867.d407951447dc/nixexprs.tar.xz?lastModified=1783224372&narHash=sha256-FGQ8TfSm9WviNE/fQAWsKs%2By4GkX8fU4EScewpw54Y8%3D&rev=d407951447dcd00442e97087bf374aad70c04cea»/pkgs/stdenv/generic/check-meta.nix:737:11:
+          736|           valid = if problems.error == null then "warn" else "no";
+          737|           handled = handle {
+             |           ^
+          738|             inherit attrs meta;
+
+       (stack trace truncated; use '--show-trace' to show the full, detailed trace)
+
+       error: Refusing to evaluate package 'p02-broken' in /nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/cases/policy/p02-broken.nix:7 because it has problems:
+       - broken: This package is broken.
+
+       See also https://nixos.org/manual/nixpkgs/unstable#sec-problems
+       To allow evaluation regardless, use:
+       - Nixpkgs import: import nixpkgs { config = <below code>; }
+       - NixOS: nixpkgs.config = <below code>;
+       - nix-* commands: Put below code in ~/.config/nixpkgs/config.nix
+
+         {
+           problems.handlers = {
+             p02-broken.broken = "warn"; # or "ignore"
+           };
+         }
+┏━ 1 Errors:
+┃ error:
+┃        … in the condition of the assert statement
+┃          at «https://releases.nixos.org/nixos/unstable/nixos-26.11pre1027867.d407951447dc/nixexprs.tar.xz?lastModified=1783224372&narHash=sha256-FGQ8TfSm9WviNE/fQAWsKs%2By4GkX8fU4EScewpw54Y8%3D&rev=d407951447dcd00442e97087bf374aad70c04cea»/lib/customisation.nix:416:13:
+┃           415|           drvPath =
+┃           416|             assert condition;
+┃              |             ^
+┃           417|             drv.drvPath;
+┃
+┃        … while evaluating the attribute 'handled'
+┃          at «https://releases.nixos.org/nixos/unstable/nixos-26.11pre1027867.d407951447dc/nixexprs.tar.xz?lastModified=1783224372&narHash=sha256-FGQ8TfSm9WviNE/fQAWsKs%2By4GkX8fU4EScewpw54Y8%3D&rev=d407951447dcd00442e97087bf374aad70c04cea»/pkgs/stdenv/generic/check-meta.nix:737:11:
+┃           736|           valid = if problems.error == null then "warn" else "no";
+┃           737|           handled = handle {
+┃              |           ^
+┃           738|             inherit attrs meta;
+┃
+┃        (stack trace truncated; use '--show-trace' to show the full, detailed trace)
+┃
+┃        error: Refusing to evaluate package 'p02-broken' in /nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/cases/policy/p02-broken.nix:7 because it has problems:
+┃        - broken: This package is broken.
+┃
+┃        See also https://nixos.org/manual/nixpkgs/unstable#sec-problems
+┃        To allow evaluation regardless, use:
+┃        - Nixpkgs import: import nixpkgs { config = <below code>; }
+┃        - NixOS: nixpkgs.config = <below code>;
+┃        - nix-* commands: Put below code in ~/.config/nixpkgs/config.nix
+┃
+┃          {
+┃            problems.handlers = {
+┃              p02-broken.broken = "warn"; # or "ignore"
+┃            };
+┃          }
+┣━━━
+┗━ ∑ ⚠ Exited with 1 errors reported by nix at 23:27:43 after 0s
+
+Did you mean one of these?
+  path:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake#packages.x86_64-linux.p02-broken
+Error:
+   0: Command exited with status ExitStatus(Exited(1))
+
+Location:
+   crates/xi-flake/src/lib.rs:1266

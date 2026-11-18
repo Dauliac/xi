@@ -1,0 +1,8 @@
+> nix flake show → xi show
+error: unexpected argument '--option' found
+
+  tip: to pass '--option' as a value, use '-- --option'
+
+Usage: .xi-wrapped show <FLAKE_REF> [-- <EXTRA_ARGS>...]
+
+For more information, try '--help'.

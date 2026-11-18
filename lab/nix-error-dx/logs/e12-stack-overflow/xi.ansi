@@ -1,0 +1,7 @@
+[0m[Kcopying "/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake" to the store[0m[K[K[31;1merror:[0m stack overflow; max-call-depth exceeded
+       [34;1mat [35;1m/nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/cases/eval/e12-stack-overflow.nix:6:13[0m:
+            5| let
+            6|   spin = n: spin (n + 1);
+             |             [31;1m^[0m
+            7| in[0m
+[0m[K[K

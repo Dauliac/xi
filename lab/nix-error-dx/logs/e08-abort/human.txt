@@ -1,0 +1,9 @@
+error:
+       … while calling the 'abort' builtin
+         at /nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/cases/eval/e08-abort.nix:5:1:
+            4| _ctx:
+            5| abort "internal invariant violated: generation index went backwards (42 -> 41)"
+             | ^
+            6|
+
+       error: evaluation aborted with the following error message: 'internal invariant violated: generation index went backwards (42 -> 41)'

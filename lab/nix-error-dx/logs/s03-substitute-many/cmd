@@ -1,0 +1,1 @@
+nix copy --to local?root=/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/.sub-fixture/store --from file:///home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/.sub-fixture/cache /nix/store/yyk9ni3f5qvzcsavbizvkj1yiavcxf45-s03-many-paths --no-check-sigs --option warn-dirty false

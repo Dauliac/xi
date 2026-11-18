@@ -1,0 +1,10 @@
+{
+  "id": "x03-bad-installable",
+  "layer": "cli",
+  "exit_human": 1,
+  "exit_pipe": 1,
+  "exit_xi": 1,
+  "duration_ms": 168,
+  "lines": { "human": 1, "pipe": 1, "trace": 1, "raw": 1, "json": 16, "xi": 30 },
+  "bytes": { "human": 428, "pipe": 428, "trace": 428, "raw": 428, "json": 4599, "xi": 3352 }
+}

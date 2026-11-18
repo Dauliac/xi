@@ -1,0 +1,10 @@
+{
+  "id": "b09-timeout",
+  "layer": "build",
+  "exit_human": 1,
+  "exit_pipe": 1,
+  "exit_xi": 1,
+  "duration_ms": 6165,
+  "lines": { "human": 1, "pipe": 4, "trace": 4, "raw": 4, "json": 41, "xi": 37 },
+  "bytes": { "human": 126, "pipe": 293, "trace": 293, "raw": 293, "json": 4003, "xi": 4092 }
+}

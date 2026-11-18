@@ -1,0 +1,82 @@
+error:
+       … from call site
+         at /nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/flake.nix:36:83:
+           35|         in
+           36|         lib.mapAttrs' (name: _: lib.nameValuePair (lib.removeSuffix ".nix" name) (load name)) (
+             |                                                                                   ^
+           37|           lib.filterAttrs isCase (builtins.readDir dir)
+
+       … while calling 'load'
+         at /nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/flake.nix:34:18:
+           33|           isCase = n: t: t == "regular" && lib.hasSuffix ".nix" n;
+           34|           load = name: import (dir + ("/" + name)) ctx;
+             |                  ^
+           35|         in
+
+       … from call site
+         at /nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/flake.nix:34:24:
+           33|           isCase = n: t: t == "regular" && lib.hasSuffix ".nix" n;
+           34|           load = name: import (dir + ("/" + name)) ctx;
+             |                        ^
+           35|         in
+
+       … while calling anonymous lambda
+         at /nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/cases/module/m04-option-type-mismatch.nix:4:1:
+            3| # Useful as a positive example of what good looks like.
+            4| { lib, ... }:
+             | ^
+            5| (lib.evalModules {
+
+       … from call site
+         at /nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/cases/module/m04-option-type-mismatch.nix:5:1:
+            4| { lib, ... }:
+            5| (lib.evalModules {
+             | ^
+            6|   modules = [
+
+       … while calling anonymous lambda
+         at «https://releases.nixos.org/nixos/unstable/nixos-26.11pre1027867.d407951447dc/nixexprs.tar.xz?lastModified=1783224372&narHash=sha256-FGQ8TfSm9WviNE/fQAWsKs%2By4GkX8fU4EScewpw54Y8%3D&rev=d407951447dcd00442e97087bf374aad70c04cea»/lib/attrsets.nix:1192:17:
+         1191|         mapAttrs (
+         1192|           name: value:
+             |                 ^
+         1193|           if isAttrs value && cond value then recurse (path ++ [ name ]) value else f (path ++ [ name ]) value
+
+       … from call site
+         at «https://releases.nixos.org/nixos/unstable/nixos-26.11pre1027867.d407951447dc/nixexprs.tar.xz?lastModified=1783224372&narHash=sha256-FGQ8TfSm9WviNE/fQAWsKs%2By4GkX8fU4EScewpw54Y8%3D&rev=d407951447dcd00442e97087bf374aad70c04cea»/lib/attrsets.nix:1193:85:
+         1192|           name: value:
+         1193|           if isAttrs value && cond value then recurse (path ++ [ name ]) value else f (path ++ [ name ]) value
+             |                                                                                     ^
+         1194|         );
+
+       … while calling anonymous lambda
+         at «https://releases.nixos.org/nixos/unstable/nixos-26.11pre1027867.d407951447dc/nixexprs.tar.xz?lastModified=1783224372&narHash=sha256-FGQ8TfSm9WviNE/fQAWsKs%2By4GkX8fU4EScewpw54Y8%3D&rev=d407951447dcd00442e97087bf374aad70c04cea»/lib/modules.nix:282:71:
+          281|           # For definitions that have an associated option
+          282|           declaredConfig = mapAttrsRecursiveCond (v: !isOption v) (_: v: v.value) options;
+             |                                                                       ^
+          283|
+
+       … while evaluating the attribute 'value'
+         at «https://releases.nixos.org/nixos/unstable/nixos-26.11pre1027867.d407951447dc/nixexprs.tar.xz?lastModified=1783224372&narHash=sha256-FGQ8TfSm9WviNE/fQAWsKs%2By4GkX8fU4EScewpw54Y8%3D&rev=d407951447dcd00442e97087bf374aad70c04cea»/lib/modules.nix:1149:7:
+         1148|     // {
+         1149|       value = addErrorContext "while evaluating the option `${showOption loc}':" value;
+             |       ^
+         1150|       inherit (res.defsFinal') highestPrio;
+
+       … while evaluating the option `networking.hostName':
+
+       … while evaluating the attribute 'mergedValue'
+         at «https://releases.nixos.org/nixos/unstable/nixos-26.11pre1027867.d407951447dc/nixexprs.tar.xz?lastModified=1783224372&narHash=sha256-FGQ8TfSm9WviNE/fQAWsKs%2By4GkX8fU4EScewpw54Y8%3D&rev=d407951447dcd00442e97087bf374aad70c04cea»/lib/modules.nix:1246:5:
+         1245|     # Type-check the remaining definitions, and merge them. Or throw if no definitions.
+         1246|     mergedValue =
+             |     ^
+         1247|       if isDefined then
+
+       … while calling the 'throw' builtin
+         at «https://releases.nixos.org/nixos/unstable/nixos-26.11pre1027867.d407951447dc/nixexprs.tar.xz?lastModified=1783224372&narHash=sha256-FGQ8TfSm9WviNE/fQAWsKs%2By4GkX8fU4EScewpw54Y8%3D&rev=d407951447dcd00442e97087bf374aad70c04cea»/lib/modules.nix:1261:11:
+         1260|           in
+         1261|           throw "A definition for option `${showOption loc}' is not of type `${type.description}'. Definition values:${showDefs allInvalid}"
+             |           ^
+         1262|       else if type.emptyValue ? value then
+
+       error: A definition for option `networking.hostName' is not of type `string'. Definition values:
+       - In `modules/hosts/alpha.nix': 42

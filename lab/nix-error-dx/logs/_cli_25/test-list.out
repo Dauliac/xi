@@ -1,0 +1,16 @@
+runTests (0 tests)
+checks (14 checks)
+  · lint-vale
+  · treefmt
+  · xi
+  · xi-arch
+  · xi-clippy
+  · xi-doc
+  · xi-inventory
+  · xi-sources-home-manager-activation
+  · xi-sources-module-fixtures
+  · xi-sources-nixos
+  · xi-sources-nixos-module-system-manager-clash
+  · xi-sources-nixos-sources-module
+  · xi-sources-option-parity
+  · xi-xtask-tests

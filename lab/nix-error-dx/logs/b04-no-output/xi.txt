@@ -1,0 +1,38 @@
+> nix build → xi build
+> Building flake output "path:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake#b04-no-output"
+this derivation will be built:
+nix-output-monitor error: DerivationReadError /nix/store/gpnbaf3km91p4518kzqxvdcjdwnwi89z-xgcc-15.2.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/l5v9p9a83fwhbpjg1dkif81czzysb6lx-gettext-1.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/gpnbaf3km91p4518kzqxvdcjdwnwi89z-xgcc-15.2.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/gpnbaf3km91p4518kzqxvdcjdwnwi89z-xgcc-15.2.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/l5v9p9a83fwhbpjg1dkif81czzysb6lx-gettext-1.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/gpnbaf3km91p4518kzqxvdcjdwnwi89z-xgcc-15.2.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/qlb1647jp7grq5fgp66fhk5qr9rzr1j6-gcc-15.2.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/9ca645c8sncnhqbnyv978j1f9ibafhq5-gettext-1.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/9ca645c8sncnhqbnyv978j1f9ibafhq5-gettext-1.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/9ca645c8sncnhqbnyv978j1f9ibafhq5-gettext-1.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/9ca645c8sncnhqbnyv978j1f9ibafhq5-gettext-1.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/9ca645c8sncnhqbnyv978j1f9ibafhq5-gettext-1.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/qlb1647jp7grq5fgp66fhk5qr9rzr1j6-gcc-15.2.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/qlb1647jp7grq5fgp66fhk5qr9rzr1j6-gcc-15.2.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/gpnbaf3km91p4518kzqxvdcjdwnwi89z-xgcc-15.2.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/qlb1647jp7grq5fgp66fhk5qr9rzr1j6-gcc-15.2.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+  /nix/store/97dhdbmm0jg9rhnw26splpgzz8lmkbcr-b04-no-output.drv
+b04-no-output> building '/nix/store/97dhdbmm0jg9rhnw26splpgzz8lmkbcr-b04-no-output.drv'
+b04-no-output> building artifact
+b04-no-output> build finished successfully
+error: builder for '/nix/store/97dhdbmm0jg9rhnw26splpgzz8lmkbcr-b04-no-output.drv' failed to produce output path for output 'out' at '/nix/store/97dhdbmm0jg9rhnw26splpgzz8lmkbcr-b04-no-output.drv.chroot/nix/store/4612yakmh7py21q122f1xqd6qfmm8882-b04-no-output'
+┏━ 1 Errors:
+┃ error: builder for '/nix/store/97dhdbmm0jg9rhnw26splpgzz8lmkbcr-b04-no-output.drv' failed to produce output path for output 'out' at '/nix/store/97dhdbmm0jg9rhnw26splpgzz8lmkbcr-b04-no-output.drv.chroot/nix/store/4612yakmh7py21q122f1xqd6qfmm8882-b04-no-output'
+┣━ Dependency Graph:
+┃ ⏵ b04-no-output
+┣━━━ Builds
+┗━ ∑ ⏵ 1 │ ✔ 0 │ ⏸ 0 │ ⚠ Exited with 1 errors reported by nix at 23:26:23 after 0s
+
+Did you mean one of these?
+  path:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake#packages.x86_64-linux.b04-no-output
+Error:
+   0: Command exited with status ExitStatus(Exited(1))
+
+Location:
+   crates/xi-flake/src/lib.rs:1266

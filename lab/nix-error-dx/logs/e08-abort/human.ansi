@@ -1,0 +1,10 @@
+[0m[Kcopying "/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake" to the store[0m[K[K[31;1merror:[0m
+       … while calling the '[35;1mabort[0m' builtin
+         [34;1mat [35;1m/nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/cases/eval/e08-abort.nix:5:1[0m:
+            4| _ctx:
+            5| abort "internal invariant violated: generation index went backwards (42 -> 41)"
+             | [31;1m^[0m
+            6|
+
+       [31;1merror:[0m evaluation aborted with the following error message: '[35;1minternal invariant violated: generation index went backwards (42 -> 41)[0m'[0m
+[0m[K[K

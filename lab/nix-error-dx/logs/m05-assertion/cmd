@@ -1,0 +1,1 @@
+nix eval path:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake#modules.m05-assertion --option warn-dirty false

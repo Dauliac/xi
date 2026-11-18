@@ -1,0 +1,4 @@
+error:
+       … while evaluating the flake output attribute 'packages.x86_64-linux.f02-not-a-derivation'
+
+       error: string 'this is a string, not a derivation' has 0 entries in its context. It should only have exactly one entry

@@ -1,0 +1,1 @@
+nix eval path:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake#eval.e12-stack-overflow --option max-call-depth 500 --option warn-dirty false

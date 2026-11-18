@@ -1,0 +1,8 @@
+error:
+       … while updating the lock file of flake 'path:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake/cases/subflakes/bad-input?lastModified=1794402969&narHash=sha256-gAY7QZkI3haIsVf5RHFJ1SpR0oh8ZGbh7g3y8r5nBWA%3D'
+
+       … while updating the flake input 'vendored'
+
+       … while fetching the input 'path:/var/empty/xi-lab-no-such-flake'
+
+       error: path '//var/empty/xi-lab-no-such-flake' does not exist

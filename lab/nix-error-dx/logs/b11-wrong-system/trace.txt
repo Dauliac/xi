@@ -1,0 +1,3 @@
+this derivation will be built:
+  /nix/store/h165nc1kf95ka6m6wdzwnaxri1nlbvpa-b11-wrong-system.drv
+error: a 'aarch64-darwin' with features {} is required to build '/nix/store/h165nc1kf95ka6m6wdzwnaxri1nlbvpa-b11-wrong-system.drv', but I am a 'x86_64-linux' with features {benchmark, big-parallel, kvm, nixos-test, uid-range}

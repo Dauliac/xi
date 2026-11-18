@@ -1,0 +1,15 @@
+[0m[Kcopying "/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake" to the store[0m[K[K[31;1merror:[0m
+       … while calling the '[35;1mimport[0m' builtin
+         [34;1mat [35;1m/nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/flake.nix:34:24[0m:
+           33|           isCase = n: t: t == "regular" && lib.hasSuffix ".nix" n;
+           34|           load = name: import (dir + ("/" + name)) ctx;
+             |                        [31;1m^[0m
+           35|         in
+
+       [31;1merror:[0m syntax error, unexpected '=', expecting ';'
+       [34;1mat [35;1m/nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/cases/eval/e01-syntax-error.nix:7:8[0m:
+            6|   host = "alpha"
+            7|   port = 8080;
+             |        [31;1m^[0m
+            8| in[0m
+[0m[K[K

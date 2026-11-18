@@ -1,0 +1,1 @@
+nix build --no-link path:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake#b06-network-in-sandbox --option warn-dirty false

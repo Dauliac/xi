@@ -1,0 +1,9 @@
+[0m[Kcopying "/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake/cases/subflakes/bad-input" to the store[0m[K[K[31;1merror:[0m
+       … while updating the lock file of flake '[35;1mpath:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake/cases/subflakes/bad-input?lastModified=1794402969&narHash=sha256-gAY7QZkI3haIsVf5RHFJ1SpR0oh8ZGbh7g3y8r5nBWA%3D[0m'
+
+       … while updating the flake input '[35;1mvendored[0m'
+
+       … while fetching the input '[35;1mpath:/var/empty/xi-lab-no-such-flake[0m'
+
+       [31;1merror:[0m path '[35;1m//var/empty/xi-lab-no-such-flake[0m' does not exist[0m
+[0m[K[K

@@ -1,0 +1,26 @@
+name                exit  stdout  stderr blast leaks xi source?
+doctor                 0      45       0 ro    no
+show                   0      29       1 ro    no
+lib                    0       1       1 ro    no
+test-list              0      16       1 ro    no
+develop-status         0      18       0 ro    no
+develop-list           1       0       1 ro    no
+daemon-status          0       0       1 ro    no
+vm-list                0       4       0 ro    no
+vm-status              1       0       1 ro    no
+cache-status           0       1       0 ro    no
+cache-doctor           0       4       0 ro    no
+auth-status            1       0       2 ro    no
+os-info                1       0       1 ro    no
+sources-status         1       0       1 ro    no
+home-status            0      18       0 ro    no
+agent-stage            0       1       0 ro    no
+agent-validate         0       1       0 ro    no
+deploy-plan            1       6       1 ro    no
+help-word              0      65       0 ro    no
+typo                   2       0       6 ro    no
+deploy-help            0      82       0 ro    no
+agent-install-user     0       1       0 cwd   no
+agent-install-project     0       1       0 cwd   no
+init                   0       0       3 cwd   no
+update-no-flake        1       0       4 cwd   no

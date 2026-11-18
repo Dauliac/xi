@@ -1,0 +1,5 @@
+Error: 
+   0: [91mNo cached devshell. Run 'xi develop' or enter the flake directory first.[0m
+
+Location:
+   [35mcrates/xi-develop/src/lib.rs[0m:[35m183[0m

@@ -1,0 +1,19 @@
+> nix build → xi build
+> Building flake output "path:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake#b11-wrong-system"
+this derivation will be built:
+  /nix/store/h165nc1kf95ka6m6wdzwnaxri1nlbvpa-b11-wrong-system.drv
+error: a 'aarch64-darwin' with features {} is required to build '/nix/store/h165nc1kf95ka6m6wdzwnaxri1nlbvpa-b11-wrong-system.drv', but I am a 'x86_64-linux' with features {benchmark, big-parallel, kvm, nixos-test, uid-range}
+┏━ 1 Errors:
+┃ error: a 'aarch64-darwin' with features {} is required to build '/nix/store/h165nc1kf95ka6m6wdzwnaxri1nlbvpa-b11-wrong-system.drv', but I am a 'x86_64-linux' with features {benchmark, big-parallel, kvm, nixos-test, uid-range}
+┣━ Dependency Graph:
+┃ ⏸ b11-wrong-system-aarch64-darwin
+┣━━━ Builds
+┗━ ∑ ⏵ 0 │ ✔ 0 │ ⏸ 1 │ ⚠ Exited with 1 errors reported by nix at 23:27:18 after 0s
+
+Did you mean one of these?
+  path:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake#packages.x86_64-linux.b11-wrong-system
+Error:
+   0: Command exited with status ExitStatus(Exited(1))
+
+Location:
+   crates/xi-flake/src/lib.rs:1266

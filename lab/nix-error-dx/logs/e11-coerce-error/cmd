@@ -1,0 +1,1 @@
+nix eval path:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake#eval.e11-coerce-error --option warn-dirty false

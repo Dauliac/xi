@@ -1,0 +1,30 @@
+[32m>[0m nix build → xi build
+[32m>[0m Building flake output "path:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake#packages.x86_64-linux"
+[?25l[0m[K[K[?2026h[31;1merror:[0m expected flake output attribute '[35;1mpackages.x86_64-linux[0m' to be a derivation or path but found [35;1ma set[0m: { b01-exit-one = [35;1m«thunk»[0m; b02-command-not-found = [35;1m«thunk»[0m; b03-compile-error = [35;1m«thunk»[0m; b04-no-output = [35;1m«thunk»[0m; b05-hash-mismatch = [35;1m«thunk»[0m; b06-network-in-sandbox = [35;1m«thunk»[0m; b07-long-log = [35;1m«thunk»[0m; b08-check-phase = [35;1m«thunk»[0m; b09-timeout = [35;1m«thunk»[0m; b10-collision = [35;1m«thunk»[0m; [2m«7 attributes elided»[0m }
+┏━[1;31m 1 Errors: [0m
+┃ [31;1merror:[0m expected flake output attribute '[35;1mpackages.x86_64-linux[0m' to be a derivation or path but found [35;1ma set[0m: { b01-exit-one = [35;1m«thunk»[0m; b02-command-not-found = [35;1m«thunk»[0m; b03-compile-error = [35;1m«thunk»[0m; b04-no-output = [35;1m«thunk»[0m; b05-hash-mismatch = [35;1m«thunk»[0m; b06-network-in-sandbox = [35;1m«thunk»[0m; b07-long-log = [35;1m«thunk»[0m; b08-check-phase = [35;1m«thunk»[0m; b09-timeout = [35;1m«thunk»[0m; b10-collision = [35;1m«thunk»[0m; [2m«7 attributes elided»[0m }[0m
+┣━━━                                                            
+┗━ ∑ [1m[31m⚠ Exited with 1 errors reported by nix at 23:27:57 after 0s[0m[0m[?2026l[?25h
+
+[1mAvailable attributes:[0m
+  [36mpath:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake#eval.type[0m
+  [36mpath:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake#modules.type[0m
+  [36mpath:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake#packages.x86_64-linux.b01-exit-one[0m
+  [36mpath:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake#packages.x86_64-linux.b02-command-not-found[0m
+  [36mpath:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake#packages.x86_64-linux.b03-compile-error[0m
+  [36mpath:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake#packages.x86_64-linux.b04-no-output[0m
+  [36mpath:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake#packages.x86_64-linux.b05-hash-mismatch[0m
+  [36mpath:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake#packages.x86_64-linux.b06-network-in-sandbox[0m
+  [36mpath:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake#packages.x86_64-linux.b07-long-log[0m
+  [36mpath:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake#packages.x86_64-linux.b08-check-phase[0m
+  [36mpath:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake#packages.x86_64-linux.b09-timeout[0m
+  [36mpath:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake#packages.x86_64-linux.b10-collision[0m
+  [36mpath:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake#packages.x86_64-linux.b11-wrong-system[0m
+  [36mpath:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake#packages.x86_64-linux.c01-success[0m
+  [36mpath:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake#packages.x86_64-linux.f02-not-a-derivation[0m
+  [2m... and 4 more[0m
+Error: 
+   0: [91mCommand exited with status ExitStatus(Exited(1))[0m
+
+Location:
+   [35mcrates/xi-flake/src/lib.rs[0m:[35m1266[0m

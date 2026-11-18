@@ -1,0 +1,56 @@
+error:
+       … from call site
+         at /nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/flake.nix:36:83:
+           35|         in
+           36|         lib.mapAttrs' (name: _: lib.nameValuePair (lib.removeSuffix ".nix" name) (load name)) (
+             |                                                                                   ^
+           37|           lib.filterAttrs isCase (builtins.readDir dir)
+
+       … while calling 'load'
+         at /nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/flake.nix:34:18:
+           33|           isCase = n: t: t == "regular" && lib.hasSuffix ".nix" n;
+           34|           load = name: import (dir + ("/" + name)) ctx;
+             |                  ^
+           35|         in
+
+       … from call site
+         at /nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/flake.nix:34:24:
+           33|           isCase = n: t: t == "regular" && lib.hasSuffix ".nix" n;
+           34|           load = name: import (dir + ("/" + name)) ctx;
+             |                        ^
+           35|         in
+
+       … while calling anonymous lambda
+         at /nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/cases/eval/e05-infinite-recursion.nix:4:1:
+            3| # file, no attribute, and no cycle. --show-trace barely helps.
+            4| _ctx:
+             | ^
+            5| let
+
+       … while evaluating the attribute 'x'
+         at /nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/cases/eval/e05-infinite-recursion.nix:7:5:
+            6|   a = {
+            7|     x = b.x + 1;
+             |     ^
+            8|   };
+
+       … while evaluating the attribute 'x'
+         at /nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/cases/eval/e05-infinite-recursion.nix:10:5:
+            9|   b = {
+           10|     x = a.x + 1;
+             |     ^
+           11|   };
+
+       … while evaluating the attribute 'x'
+         at /nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/cases/eval/e05-infinite-recursion.nix:7:5:
+            6|   a = {
+            7|     x = b.x + 1;
+             |     ^
+            8|   };
+
+       error: infinite recursion encountered
+       at /nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/cases/eval/e05-infinite-recursion.nix:7:5:
+            6|   a = {
+            7|     x = b.x + 1;
+             |     ^
+            8|   };

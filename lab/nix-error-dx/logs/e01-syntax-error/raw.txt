@@ -1,0 +1,14 @@
+error:
+       … while calling the 'import' builtin
+         at /nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/flake.nix:34:24:
+           33|           isCase = n: t: t == "regular" && lib.hasSuffix ".nix" n;
+           34|           load = name: import (dir + ("/" + name)) ctx;
+             |                        ^
+           35|         in
+
+       error: syntax error, unexpected '=', expecting ';'
+       at /nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/cases/eval/e01-syntax-error.nix:7:8:
+            6|   host = "alpha"
+            7|   port = 8080;
+             |        ^
+            8| in

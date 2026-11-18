@@ -1,0 +1,1 @@
+{"schema":"xi.agent/v1","command":"stage","generated":"2026-11-18T08:50:00.914193774Z","duration_ms":10,"data":{"entries":[{"path":"lab","git-status":"untracked","staged":false}],"clean":false}}

@@ -1,0 +1,5 @@
+[0m[Kcopying "/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake" to the store[0m[Kevaluating derivation 'path:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake#f02-not-a-derivation'[0m[K[K[31;1merror:[0m
+       … while evaluating the flake output attribute 'packages.x86_64-linux.f02-not-a-derivation'
+
+       [31;1merror:[0m string '[35;1mthis is a string, not a derivation[0m' has [35;1m0[0m entries in its context. It should only have exactly one entry[0m
+[0m[K[K

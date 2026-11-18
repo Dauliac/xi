@@ -1,0 +1,22 @@
+path:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake?lastModified=1794403566&narHash=sha256-dHXTtQ4Ry3p7rBWlgQBSFcHWAJoxq3K3OVbCnFdhmG8%3D
+├───eval: unknown
+├───modules: unknown
+└───packages
+    └───x86_64-linux
+        ├───b01-exit-one: package 'b01-exit-one'
+        ├───b02-command-not-found: package 'b02-command-not-found'
+        ├───b03-compile-error: package 'b03-compile-error'
+        ├───b04-no-output: package 'b04-no-output'
+        ├───b05-hash-mismatch: package 'b05-hash-mismatch'
+        ├───b06-network-in-sandbox: package 'b06-network-in-sandbox'
+        ├───b07-long-log: package 'b07-long-log'
+        ├───b08-check-phase: package 'b08-check-phase-0.1.0'
+        ├───b09-timeout: package 'b09-timeout'
+        ├───b10-collision: package 'b10-collision'
+        ├───b11-wrong-system: package 'b11-wrong-system'
+        ├───c01-success: package 'c01-success'
+warning: packages.x86_64-linux.f02-not-a-derivation.name is not a derivation
+        ├───p01-unfree: package 'p01-unfree'
+        ├───p02-broken: package 'p02-broken'
+        ├───p03-insecure: package 'p03-insecure'
+        └───p04-unsupported-platform: package 'p04-unsupported-platform'

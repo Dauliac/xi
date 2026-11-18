@@ -1,0 +1,10 @@
+{
+  "id": "b02-command-not-found",
+  "layer": "build",
+  "exit_human": 1,
+  "exit_pipe": 1,
+  "exit_xi": 1,
+  "duration_ms": 993,
+  "lines": { "human": 6, "pipe": 9, "trace": 9, "raw": 9, "json": 42, "xi": 48 },
+  "bytes": { "human": 395, "pipe": 582, "trace": 582, "raw": 582, "json": 4691, "xi": 4804 }
+}

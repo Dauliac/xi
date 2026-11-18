@@ -1,0 +1,24 @@
+[0m[Kcopying "/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake" to the store[0m[K[K[31;1merror:[0m
+       … while evaluating the attribute '[35;1mx[0m'
+         [34;1mat [35;1m/nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/cases/eval/e05-infinite-recursion.nix:7:5[0m:
+            6|   a = {
+            7|     x = b.x + 1;
+             |     [31;1m^[0m
+            8|   };
+
+       … while evaluating the attribute '[35;1mx[0m'
+         [34;1mat [35;1m/nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/cases/eval/e05-infinite-recursion.nix:10:5[0m:
+            9|   b = {
+           10|     x = a.x + 1;
+             |     [31;1m^[0m
+           11|   };
+
+       [35;1m(stack trace truncated; use '--show-trace' to show the full, detailed trace)[0m
+
+       [31;1merror:[0m infinite recursion encountered
+       [34;1mat [35;1m/nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/cases/eval/e05-infinite-recursion.nix:7:5[0m:
+            6|   a = {
+            7|     x = b.x + 1;
+             |     [31;1m^[0m
+            8|   };[0m
+[0m[K[K

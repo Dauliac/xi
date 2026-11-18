@@ -1,0 +1,20 @@
+@nix {"action":"start","id":14242919007387648,"level":6,"parent":0,"text":"querying info about missing paths","type":0}
+@nix {"action":"stop","id":14242919007387648}
+@nix {"action":"start","id":14242919007387649,"level":0,"parent":0,"text":"","type":102}
+@nix {"action":"start","id":14242919007387650,"level":0,"parent":0,"text":"","type":104}
+@nix {"action":"start","id":14242919007387651,"level":0,"parent":0,"text":"","type":103}
+@nix {"action":"start","id":14242919007387652,"level":6,"parent":0,"text":"querying info about missing paths","type":0}
+@nix {"action":"stop","id":14242919007387652}
+@nix {"action":"stop","id":14242919007387651}
+@nix {"action":"stop","id":14242919007387650}
+@nix {"action":"stop","id":14242919007387649}
+@nix {"action":"start","fields":["/nix/store/rrj9bk48fgppawy8wgx2cr9sr2csxk5f-c01-success","file:///home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/.sub-fixture/cache"],"id":14242919007387653,"level":4,"parent":0,"text":"querying info about '/nix/store/rrj9bk48fgppawy8wgx2cr9sr2csxk5f-c01-success' on 'file:///home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/.sub-fixture/cache'","type":109}
+@nix {"action":"stop","id":14242919007387653}
+@nix {"action":"start","id":14242919007387654,"level":3,"parent":0,"text":"copying 1 paths","type":103}
+@nix {"action":"result","fields":[100,288],"id":14242919007387654,"type":106}
+@nix {"action":"result","fields":[0,1,1,0],"id":14242919007387654,"type":105}
+@nix {"action":"start","fields":["/nix/store/rrj9bk48fgppawy8wgx2cr9sr2csxk5f-c01-success","file:///home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/.sub-fixture/cache","local://"],"id":14242919007387655,"level":3,"parent":0,"text":"copying path '/nix/store/rrj9bk48fgppawy8wgx2cr9sr2csxk5f-c01-success' from 'file:///home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/.sub-fixture/cache'","type":100}
+@nix {"action":"result","fields":[288,288,0,0],"id":14242919007387655,"type":105}
+@nix {"action":"stop","id":14242919007387655}
+@nix {"action":"result","fields":[1,1,0,0],"id":14242919007387654,"type":105}
+@nix {"action":"stop","id":14242919007387654}

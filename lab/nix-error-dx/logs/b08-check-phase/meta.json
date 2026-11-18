@@ -1,0 +1,10 @@
+{
+  "id": "b08-check-phase",
+  "layer": "build",
+  "exit_human": 1,
+  "exit_pipe": 1,
+  "exit_xi": 1,
+  "duration_ms": 1199,
+  "lines": { "human": 23, "pipe": 26, "trace": 26, "raw": 26, "json": 64, "xi": 99 },
+  "bytes": { "human": 956, "pipe": 1143, "trace": 1143, "raw": 1143, "json": 7792, "xi": 6662 }
+}

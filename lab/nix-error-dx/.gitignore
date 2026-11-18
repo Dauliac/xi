@@ -1,0 +1,8 @@
+# The substitution fixture: a seeded binary cache and a throwaway chroot
+# store, rebuilt by harness/run.sh on every run. Machine-local and ~9 MB, so
+# the captures under logs/ are the artefact worth committing, not this.
+.sub-fixture/
+
+# The checkers import each other (render_spec and audit_measure both reuse
+# check_tiers' parser), so running them leaves bytecode behind.
+__pycache__/

@@ -1,0 +1,15 @@
+error:
+       … from call site
+         at /nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/cases/eval/e10-arity-mismatch.nix:13:1:
+           12| in
+           13| mkService {
+             | ^
+           14|   name = "api";
+
+       error: function 'mkService' called with unexpected argument 'prot'
+       at /nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/cases/eval/e10-arity-mismatch.nix:7:5:
+            6|   mkService =
+            7|     {
+             |     ^
+            8|       name,
+       Did you mean port?

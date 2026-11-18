@@ -1,0 +1,75 @@
+> nix build → xi build
+> Building flake output "path:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake#b03-compile-error"
+this derivation will be built:
+nix-output-monitor error: DerivationReadError /nix/store/gpnbaf3km91p4518kzqxvdcjdwnwi89z-xgcc-15.2.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/l5v9p9a83fwhbpjg1dkif81czzysb6lx-gettext-1.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/gpnbaf3km91p4518kzqxvdcjdwnwi89z-xgcc-15.2.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/gpnbaf3km91p4518kzqxvdcjdwnwi89z-xgcc-15.2.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/l5v9p9a83fwhbpjg1dkif81czzysb6lx-gettext-1.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/gpnbaf3km91p4518kzqxvdcjdwnwi89z-xgcc-15.2.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/qlb1647jp7grq5fgp66fhk5qr9rzr1j6-gcc-15.2.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/9ca645c8sncnhqbnyv978j1f9ibafhq5-gettext-1.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/9ca645c8sncnhqbnyv978j1f9ibafhq5-gettext-1.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/9ca645c8sncnhqbnyv978j1f9ibafhq5-gettext-1.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/9ca645c8sncnhqbnyv978j1f9ibafhq5-gettext-1.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/9ca645c8sncnhqbnyv978j1f9ibafhq5-gettext-1.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/qlb1647jp7grq5fgp66fhk5qr9rzr1j6-gcc-15.2.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/qlb1647jp7grq5fgp66fhk5qr9rzr1j6-gcc-15.2.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/gpnbaf3km91p4518kzqxvdcjdwnwi89z-xgcc-15.2.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/qlb1647jp7grq5fgp66fhk5qr9rzr1j6-gcc-15.2.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+  /nix/store/r6n03rdd3x14ql8008iiwkwgdxmzks67-b03-compile-error.drv
+b03-compile-error> building '/nix/store/r6n03rdd3x14ql8008iiwkwgdxmzks67-b03-compile-error.drv'
+b03-compile-error> compiling main.c
+b03-compile-error> main.c: In function 'main':
+b03-compile-error> main.c:5:20: error: 'cuont' undeclared (first use in this function); did you mean 'count'?
+b03-compile-error>     5 |     printf("%d\n", cuont);
+b03-compile-error>       |                    ^~~~~
+b03-compile-error>       |                    count
+b03-compile-error> main.c:5:20: note: each undeclared identifier is reported only once for each function it appears in
+b03-compile-error> main.c:4:9: error: unused variable 'count' [-Werror=unused-variable]
+b03-compile-error>     4 |     int count = 3;
+b03-compile-error>       |         ^~~~~
+b03-compile-error> cc1: all warnings being treated as errors
+error: builder for '/nix/store/r6n03rdd3x14ql8008iiwkwgdxmzks67-b03-compile-error.drv' failed with exit code 1;
+       last 11 log lines:
+       > compiling main.c
+       > main.c: In function 'main':
+       > main.c:5:20: error: 'cuont' undeclared (first use in this function); did you mean 'count'?
+       >     5 |     printf("%d\n", cuont);
+       >       |                    ^~~~~
+       >       |                    count
+       > main.c:5:20: note: each undeclared identifier is reported only once for each function it appears in
+       > main.c:4:9: error: unused variable 'count' [-Werror=unused-variable]
+       >     4 |     int count = 3;
+       >       |         ^~~~~
+       > cc1: all warnings being treated as errors
+       For full logs, run:
+        nix log /nix/store/r6n03rdd3x14ql8008iiwkwgdxmzks67-b03-compile-error.drv
+┏━ 1 Errors:
+┃ error: builder for '/nix/store/r6n03rdd3x14ql8008iiwkwgdxmzks67-b03-compile-error.drv' failed with exit code 1;
+┃        last 11 log lines:
+┃        > compiling main.c
+┃        > main.c: In function 'main':
+┃        > main.c:5:20: error: 'cuont' undeclared (first use in this function); did you mean 'count'?
+┃        >     5 |     printf("%d\n", cuont);
+┃        >       |                    ^~~~~
+┃        >       |                    count
+┃        > main.c:5:20: note: each undeclared identifier is reported only once for each function it appears in
+┃        > main.c:4:9: error: unused variable 'count' [-Werror=unused-variable]
+┃        >     4 |     int count = 3;
+┃        >       |         ^~~~~
+┃        > cc1: all warnings being treated as errors
+┃        For full logs, run:
+┃               nix log /nix/store/r6n03rdd3x14ql8008iiwkwgdxmzks67-b03-compile-error.drv
+┣━ Dependency Graph:
+┃ ⚠ b03-compile-error failed with exit code 1 after ⏱ 0s
+┣━━━
+┗━ ∑ ⚠ Exited after 1 build failures at 23:26:19 after 0s
+
+Did you mean one of these?
+  path:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake#packages.x86_64-linux.b03-compile-error
+Error:
+   0: Command exited with status ExitStatus(Exited(1))
+
+Location:
+   crates/xi-flake/src/lib.rs:1266

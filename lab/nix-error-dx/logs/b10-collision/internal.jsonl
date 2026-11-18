@@ -1,0 +1,46 @@
+@nix {"action":"msg","level":4,"msg":"evaluating file '«nix-internal»/derivation-internal.nix'"}
+@nix {"action":"start","id":16685595757641728,"level":4,"parent":0,"text":"evaluating derivation 'path:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake#b10-collision'","type":0}
+@nix {"action":"start","id":16685595757641729,"level":4,"parent":0,"text":"copying \"/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake\" to the store","type":0}
+@nix {"action":"stop","id":16685595757641729}
+@nix {"action":"msg","level":4,"msg":"evaluating file '/nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/flake.nix'"}
+@nix {"action":"msg","level":4,"msg":"evaluating file '/nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/flake.nix'"}
+@nix {"action":"stop","id":16685595757641728}
+@nix {"action":"start","id":16685711721758720,"level":6,"parent":0,"text":"querying info about missing paths","type":0}
+@nix {"action":"stop","id":16685711721758720}
+@nix {"action":"msg","level":3,"msg":"this derivation will be built:"}
+@nix {"action":"msg","level":3,"msg":"  /nix/store/43bqfnn08k0gqb0il2z39b7p91kwcvnf-b10-collision.drv"}
+@nix {"action":"start","id":16685711721758721,"level":0,"parent":0,"text":"","type":102}
+@nix {"action":"start","id":16685711721758722,"level":0,"parent":0,"text":"","type":104}
+@nix {"action":"start","id":16685711721758723,"level":0,"parent":0,"text":"","type":103}
+@nix {"action":"result","fields":[0,1,0,0],"id":16685711721758722,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":16685711721758723,"type":105}
+@nix {"action":"result","fields":[101,0],"id":16685711721758721,"type":106}
+@nix {"action":"result","fields":[100,0],"id":16685711721758721,"type":106}
+@nix {"action":"result","fields":[0,7,0,0],"id":16685711721758722,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":16685711721758723,"type":105}
+@nix {"action":"result","fields":[101,0],"id":16685711721758721,"type":106}
+@nix {"action":"result","fields":[100,0],"id":16685711721758721,"type":106}
+@nix {"action":"result","fields":[0,1,0,0],"id":16685711721758722,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":16685711721758723,"type":105}
+@nix {"action":"result","fields":[101,0],"id":16685711721758721,"type":106}
+@nix {"action":"result","fields":[100,0],"id":16685711721758721,"type":106}
+@nix {"action":"start","fields":["/nix/store/43bqfnn08k0gqb0il2z39b7p91kwcvnf-b10-collision.drv","",1,1],"id":16685711721758724,"level":3,"parent":0,"text":"building '/nix/store/43bqfnn08k0gqb0il2z39b7p91kwcvnf-b10-collision.drv'","type":105}
+@nix {"action":"result","fields":["structuredAttrs is enabled"],"id":16685711721758724,"type":101}
+@nix {"action":"result","fields":[0,1,1,0],"id":16685711721758722,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":16685711721758723,"type":105}
+@nix {"action":"result","fields":[101,0],"id":16685711721758721,"type":106}
+@nix {"action":"result","fields":[100,0],"id":16685711721758721,"type":106}
+@nix {"action":"result","fields":["pkgs.buildEnv error: two given paths contain a conflicting subpath:"],"id":16685711721758724,"type":101}
+@nix {"action":"result","fields":["  `/nix/store/yiby4i3p62wmbv0zjmhimwjnc5j41aca-xi-tool/bin/xi-tool' and"],"id":16685711721758724,"type":101}
+@nix {"action":"result","fields":["  `/nix/store/rwg96fzg3swqs7ri5nap9nqcmqb98kbk-xi-tool/bin/xi-tool'"],"id":16685711721758724,"type":101}
+@nix {"action":"result","fields":["hint: this may be caused by two different versions of the same package in buildEnv's `paths` parameter"],"id":16685711721758724,"type":101}
+@nix {"action":"result","fields":["hint: `pkgs.nix-diff` can be used to compare derivations"],"id":16685711721758724,"type":101}
+@nix {"action":"stop","id":16685711721758724}
+@nix {"action":"result","fields":[0,0,0,1],"id":16685711721758722,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":16685711721758723,"type":105}
+@nix {"action":"result","fields":[101,0],"id":16685711721758721,"type":106}
+@nix {"action":"result","fields":[100,0],"id":16685711721758721,"type":106}
+@nix {"action":"stop","id":16685711721758723}
+@nix {"action":"stop","id":16685711721758722}
+@nix {"action":"stop","id":16685711721758721}
+@nix {"action":"msg","column":null,"file":null,"level":0,"line":null,"msg":"\u001b[31;1merror:\u001b[0m \u001b[0mbuilder for '\u001b[35;1m/nix/store/43bqfnn08k0gqb0il2z39b7p91kwcvnf-b10-collision.drv\u001b[0m' failed with exit code 255;\n       last 6 log lines:\n       > structuredAttrs is enabled\n       > pkgs.buildEnv error: two given paths contain a conflicting subpath:\n       >   `/nix/store/yiby4i3p62wmbv0zjmhimwjnc5j41aca-xi-tool/bin/xi-tool' and\n       >   `/nix/store/rwg96fzg3swqs7ri5nap9nqcmqb98kbk-xi-tool/bin/xi-tool'\n       > hint: this may be caused by two different versions of the same package in buildEnv's `paths` parameter\n       > hint: `pkgs.nix-diff` can be used to compare derivations\n       For full logs, run:\n       \t\u001b[1mnix log /nix/store/43bqfnn08k0gqb0il2z39b7p91kwcvnf-b10-collision.drv\u001b[0m","raw_msg":"\u001b[0mbuilder for '\u001b[35;1m/nix/store/43bqfnn08k0gqb0il2z39b7p91kwcvnf-b10-collision.drv\u001b[0m' failed with exit code 255;\nlast 6 log lines:\n> structuredAttrs is enabled\n> pkgs.buildEnv error: two given paths contain a conflicting subpath:\n>   `/nix/store/yiby4i3p62wmbv0zjmhimwjnc5j41aca-xi-tool/bin/xi-tool' and\n>   `/nix/store/rwg96fzg3swqs7ri5nap9nqcmqb98kbk-xi-tool/bin/xi-tool'\n> hint: this may be caused by two different versions of the same package in buildEnv's `paths` parameter\n> hint: `pkgs.nix-diff` can be used to compare derivations\nFor full logs, run:\n\t\u001b[1mnix log /nix/store/43bqfnn08k0gqb0il2z39b7p91kwcvnf-b10-collision.drv\u001b[0m"}

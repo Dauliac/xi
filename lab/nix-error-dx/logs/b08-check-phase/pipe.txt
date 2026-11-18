@@ -1,0 +1,26 @@
+this derivation will be built:
+  /nix/store/csk2wwy3q7bxiw4iqnpaz3xz6jfz1r6s-b08-check-phase-0.1.0.drv
+building '/nix/store/csk2wwy3q7bxiw4iqnpaz3xz6jfz1r6s-b08-check-phase-0.1.0.drv'...
+error: builder for '/nix/store/csk2wwy3q7bxiw4iqnpaz3xz6jfz1r6s-b08-check-phase-0.1.0.drv' failed with exit code 1;
+       last 19 log lines:
+       > Running phase: patchPhase
+       > Running phase: updateAutotoolsGnuConfigScriptsPhase
+       > Running phase: configurePhase
+       > no configure script, doing nothing
+       > Running phase: buildPhase
+       > compiling 42 modules
+       > Running phase: checkPhase
+       > running 3 tests
+       > test config::parses_minimal ............ ok
+       > test config::rejects_bad_port .......... FAILED
+       > test config::roundtrips ................ ok
+       >
+       > failures:
+       >     config::rejects_bad_port
+       >       assertion failed: port <= 65535
+       >       left:  99999
+       >       right: 65535
+       >
+       > test result: FAILED. 2 passed; 1 failed
+       For full logs, run:
+               nix log /nix/store/csk2wwy3q7bxiw4iqnpaz3xz6jfz1r6s-b08-check-phase-0.1.0.drv

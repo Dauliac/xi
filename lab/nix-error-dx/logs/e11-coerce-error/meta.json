@@ -1,0 +1,10 @@
+{
+  "id": "e11-coerce-error",
+  "layer": "eval",
+  "exit_human": 1,
+  "exit_pipe": 1,
+  "exit_xi": 1,
+  "duration_ms": 155,
+  "lines": { "human": 9, "pipe": 9, "trace": 37, "raw": 9, "json": 15, "xi": 9 },
+  "bytes": { "human": 341, "pipe": 341, "trace": 1671, "raw": 341, "json": 3694, "xi": 341 }
+}
