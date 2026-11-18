@@ -223,6 +223,15 @@ Cross-links to `xi-output-design-system`, whose beads this change touches:
       disagree, which is worse than leaving both alone. The port is the whole
       surface or none of it. Bead xi-fd93.
 - [ ] 8.3 Port `xi-core/src/cli_help.rs` onto `Title` and `ProseBlock`.
+      Measured, and bigger than this line: the heading cannot become a `Title`
+      on its own, because `xi-core` may not name the component tier and a
+      renderer renders a `View` rather than a fragment. The `Commands:` section
+      is an `Inventory` - counted groups of named things, noun `commands` - and
+      after 8.1 the component already draws its group heading, name column and
+      description. But `UsageBlock` carries flag groups and not command groups,
+      so the page is not expressible as one block, and taking the heading
+      without the page would put two renderers on one surface. Bead xi-s7q9
+      carries the analysis and the surface.
 - [ ] 8.4 Delete `xi-core/src/style.rs`. Its colour constants are already empty
       strings and its `bold`, `dim` and `colored` are already identity
       functions; the ten call sites that keep it compiling are what remains.
