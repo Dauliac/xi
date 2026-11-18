@@ -208,18 +208,36 @@ fn write_subject(pen: &mut Pen<'_>, subject: &Subject) -> fmt::Result {
 }
 
 fn write_report(pen: &mut Pen<'_>, report: &Report) -> fmt::Result {
-  if let Some(subject) = &report.subject {
-    write_subject(pen, subject)?;
-  }
-  for (index, block) in report.blocks.iter().enumerate() {
-    if index > 0 {
+  // Whether anything has been drawn yet, so a section is separated from
+  // what came before it rather than from nothing. A report with notes
+  // and no blocks - which is what a one-line answer like
+  // `xi cache clear` is - used to open with a blank line, because the
+  // space before the notes was written whenever there were notes rather
+  // than whenever there was something above them.
+  //
+  // Same rule `xi flake show`'s `push_word` states for a space and the
+  // diff's fact list states for the qualifier rule: a separator is only
+  // written when there is already something before it.
+  let mut drawn = match &report.subject {
+    Some(subject) => {
+      write_subject(pen, subject)?;
+      true
+    },
+    None => false,
+  };
+  for block in &report.blocks {
+    if drawn {
       pen.vertical(VerticalSpace::SECTION)?;
     }
     Drawable::of(block).write(pen, Indent::NONE)?;
+    drawn = true;
   }
   if !report.notes.is_empty() {
-    pen.vertical(VerticalSpace::SECTION)?;
+    if drawn {
+      pen.vertical(VerticalSpace::SECTION)?;
+    }
     write_notes(pen, &report.notes, Indent::NONE)?;
+    drawn = true;
   }
   // `all_remedies`, never `remedies`: the finding owns its remedy and
   // the report prints it exactly once, worst finding first. A renderer
@@ -227,7 +245,9 @@ fn write_report(pen: &mut Pen<'_>, report: &Report) -> fmt::Result {
   // ended up saying `xi update` seven times.
   let remedies = report.all_remedies();
   if !remedies.is_empty() {
-    pen.vertical(VerticalSpace::SECTION)?;
+    if drawn {
+      pen.vertical(VerticalSpace::SECTION)?;
+    }
     write_remedies(pen, &remedies, Indent::NONE)?;
   }
   Ok(())

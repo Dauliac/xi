@@ -232,9 +232,55 @@ Cross-links to `xi-output-design-system`, whose beads this change touches:
       so the page is not expressible as one block, and taking the heading
       without the page would put two renderers on one surface. Bead xi-s7q9
       carries the analysis and the surface.
-- [ ] 8.4 Delete `xi-core/src/style.rs`. Its colour constants are already empty
-      strings and its `bold`, `dim` and `colored` are already identity
-      functions; the ten call sites that keep it compiling are what remains.
+- [x] 8.4a Delete the identity shell in `xi-core/src/style.rs`.
+      Measured before deleting: `style::bold`, `style::dim`, `style::colored`,
+      `Icon::color` and all eight `color::*` constants had **zero** call sites
+      outside the file. The module doc said they were "kept as identity
+      functions so that the six consuming crates keep compiling while their
+      own owners remove the call sites"; those owners had finished, and the
+      shell was being maintained for nobody. Same shape as
+      `PackageDiff::to_notification_raw` in 8.2a, found the same way.
+      `style::color` still appears in `xi-search`'s tests, deliberately: it is
+      a banned token in a list that fails the build if one reappears, and a
+      guard naming something that no longer exists is the guard working.
+      `no_identity_wrapper_came_back` reads the non-test half of the source, so
+      a reintroduced identity function fails rather than compiles.
+- [x] 8.4b Port `crates/xi/src/cache/mod.rs`, which held 23 of the 43 `Icon`
+      call sites and is in the one crate that may name a renderer.
+      `xi cache doctor` was eleven `format_args!` lines plus a `usize` of
+      problems threaded up to decide the exit code. It is a `HealthCheck` now,
+      which it always was: the fold drops the repeated check name, states the
+      remedy once instead of inside each sentence, and its own tally replaces
+      the "every configured target looks healthy" line that this function
+      printed by comparing a counter to zero. The exit code is
+      `has_failure()`.
+      The other twelve were one line, one severity, one message - which is
+      exactly `Note { outcome, text }`, "a piece of prose attached to a report
+      rather than to a row". `say(sink, stream, outcome, text)` is the one
+      helper. It takes the stream because one of the twelve writes to stderr,
+      and hiding that in a helper would move a stream decision away from the
+      call site that owns it.
+      `Icon::Loading` is the one variant with no `Outcome` to map onto, and
+      that is the finding rather than a gap: the design system's answer to "in
+      flight" is a frame of a pinned region, not a mark on an append-only
+      line. That site is `Outcome::Info` now.
+      Measured: 43 `Icon` call sites down to 20.
+- [x] 8.4d Fix the leading blank line a note-only report opened with.
+      Found by the port, not by reading: `write_report` wrote
+      `VerticalSpace::SECTION` above the notes whenever there were notes,
+      rather than whenever there was something above them, and the same for
+      the remedies. A one-line answer is the shape that exposes it and nothing
+      asserted on those bytes. `tests/bdd_report_spacing.rs` now does, in both
+      directions: no leading blank, and the space between two sections kept.
+- [ ] 8.4c The remaining 20 `Icon` sites. `xi-develop/src/ui.rs` (5, behind 19
+      callers of its five helpers), `xi-develop/src/daemon/protocol.rs` (5),
+      `xi-vm/src/vm.rs` (4), `xi-flake/src/locate.rs` (3),
+      `xi-core/src/cache.rs` (2), `xi-develop/src/lib.rs` (1). All in consumer
+      crates, so each needs a `&dyn Renderer` threaded the way 8.2b threaded
+      one to the devshell delta. `Icon` itself cannot be deleted until they
+      are: it fuses three facade vocabularies (`Outcome`, `RowState::Running`,
+      `Change`), and its own module documentation now carries the mapping
+      table so each site can say which of the three it meant.
 - [ ] 8.5 Work the remaining allowlist entries from 2.4 down to zero, or restate
       any that turn out to be a spec question rather than a port, the way the
       `inquire` entry already is.

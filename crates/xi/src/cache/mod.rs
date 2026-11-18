@@ -9,7 +9,18 @@ use xi_core::{
   glyph,
   sink::{Sink, Stream},
   sources::credentials::Secret,
-  style::Icon,
+};
+use xi_view::{
+  Block,
+  HealthCheck,
+  Note,
+  Observation,
+  Outcome,
+  Remedy,
+  Renderer as _,
+  Report,
+  View,
+  ViewName,
 };
 
 use self::args::{CacheCommand, CacheProxy, PosthookCommand, RetryArgs};
@@ -25,10 +36,7 @@ impl CacheProxy {
       CacheCommand::Retry(ref args) => retry(args, sink),
       CacheCommand::Clear => {
         cache_queue::clear();
-        sink.line(
-          Stream::Out,
-          format_args!("{} cache push queue cleared", Icon::Success.glyph()),
-        );
+        say(sink, Stream::Out, Outcome::Ok, "cache push queue cleared");
         Ok(())
       },
       CacheCommand::Doctor => doctor(sink),
@@ -41,59 +49,106 @@ impl CacheProxy {
   }
 }
 
-/// `xi cache doctor`: for each configured target, check credential
-/// files, endpoint reachability, signing key readability, and that the
-/// effective pull key is actually resolvable. Exits non-zero (via an
-/// error) when any check fails, naming the specific problem.
+/// `xi cache doctor`: for each configured target, check its credential
+/// files, its endpoint's reachability, its signing key, and whether the
+/// effective pull key resolves.
+///
+/// # It is a `HealthCheck`, which it always was
+///
+/// This was eleven `format_args!` lines writing a glyph and a sentence into
+/// a sink, one per check per target, with a `usize` of problems threaded
+/// back up to decide the exit code. That is a health check written out by
+/// hand: `xi doctor` already produces [`Observation`]s and folds them, and
+/// the only thing that made this surface different was that nobody had
+/// said so.
+///
+/// Three things the fold gives for free, which the hand-written version
+/// could not:
+///
+/// * **The repeated check name goes.** Eight targets with an unreadable
+///   credentials file were eight lines each naming the check; folding groups
+///   them by `(check, outcome)` and states the instances under one finding.
+/// * **The remedy is stated once.** `doctor_pull_key`'s message carried "set
+///   `pull_public_key` or `signing_key`" inline, in the middle of a sentence;
+///   it is a [`Remedy`] now, and `Remedies` deduplicates it across targets.
+/// * **The tally replaces the verdict line.** "every configured target looks
+///   healthy" was a line this function decided to print by comparing a counter
+///   to zero. The component counts its own findings, so there is nothing to
+///   keep in step.
+///
+/// # Errors
+///
+/// Bails when any finding is a failure, which is what makes the exit code
+/// a property of the observations rather than of a counter.
 fn doctor(sink: &Sink) -> Result<()> {
   let targets = crate::config::ConfigStore::load_default()
     .and_then(|store| store.config())
     .map(|config| config.cache.targets)
     .unwrap_or_default();
 
-  if targets.is_empty() {
-    sink.line(
-      Stream::Out,
-      format_args!(
-        "{} no [cache.<name>] targets configured",
-        Icon::Warn.glyph()
-      ),
-    );
-    return Ok(());
+  let health = HealthCheck::folded(observe(&targets));
+  let failed = health.has_failure();
+  let view = View::report(
+    ViewName::DoctorReport,
+    Report::new().with(Block::HealthCheck(health)),
+  );
+  for line in crate::live::renderer().render_to_string(&view).lines() {
+    sink.line(Stream::Out, line);
   }
 
-  let mut problems = 0_usize;
-  for target in &targets {
-    sink.line(Stream::Out, &target.name);
-    problems += doctor_credentials(target, sink);
-    problems += doctor_endpoint(target, sink);
-    problems += doctor_signing_key(target, sink);
-    problems += doctor_pull_key(target, sink);
-  }
-
-  if problems == 0 {
-    sink.line(
-      Stream::Out,
-      format_args!(
-        "{} every configured target looks healthy",
-        Icon::Success.glyph()
-      ),
-    );
-    Ok(())
-  } else {
+  if failed {
     color_eyre::eyre::bail!(
-      "{problems} problem(s) found across {} target(s)",
+      "cache configuration problems found across {} target(s)",
       targets.len()
     )
   }
+  Ok(())
 }
 
-fn doctor_credentials(target: &CacheTarget, sink: &Sink) -> usize {
+/// Everything the cache checks found, as raw observations.
+///
+/// No target is a special case here: "no targets configured" is an
+/// observation like any other, because a reader asking `xi cache doctor`
+/// with nothing configured is asking the same question as one with eight
+/// targets and deserves the same shape of answer.
+fn observe(targets: &[CacheTarget]) -> Vec<Observation> {
+  if targets.is_empty() {
+    return vec![
+      Observation::new(
+        "cache-targets",
+        "no cache targets are configured",
+        Outcome::Warn,
+        "none found in config.toml",
+      )
+      .with_remedy(Remedy::always(
+        "xi cache --help",
+        "see how to declare a cache target",
+      )),
+    ];
+  }
+
+  let mut found = Vec::new();
+  for target in targets {
+    found.extend(check_credentials(target));
+    found.extend(check_endpoint(target));
+    found.extend(check_signing_key(target));
+    found.extend(check_pull_key(target));
+  }
+  found
+}
+
+/// Whether each credentials file this target names can be read.
+///
+/// Two observations at most, one per file, because a readable access key
+/// and an unreadable secret key are two different answers and folding them
+/// into one would lose the half that matters.
+fn check_credentials(target: &CacheTarget) -> Vec<Observation> {
+  const CHECK: &str = "cache-credentials";
   let Some(credentials) = &target.credentials else {
-    return 0;
+    return Vec::new();
   };
 
-  let mut problems = 0;
+  let mut found = Vec::new();
   for (label, path) in [
     ("access-key-id-file", &credentials.access_key_id_file),
     (
@@ -104,119 +159,161 @@ fn doctor_credentials(target: &CacheTarget, sink: &Sink) -> usize {
     let Some(path) = path else {
       continue;
     };
-    match Secret::from_file(std::path::Path::new(path)) {
+    found.push(match Secret::from_file(std::path::Path::new(path)) {
       Ok(_) => {
-        sink.line(
-          Stream::Out,
-          format_args!(
-            "  {} {label} mounted and readable",
-            Icon::Success.glyph()
-          ),
-        );
+        Observation::new(
+          CHECK,
+          "credentials are mounted and readable",
+          Outcome::Ok,
+          format!("{}: {label}", target.name),
+        )
       },
       Err(e) => {
-        sink.line(
-          Stream::Out,
-          format_args!("  {} {label} ({path}): {e}", Icon::Error.glyph()),
-        );
-        problems += 1;
+        Observation::new(
+          CHECK,
+          "a credentials file could not be read",
+          Outcome::Fail,
+          format!("{}: {label} ({path}): {e}", target.name),
+        )
       },
-    }
+    });
   }
-  problems
+  found
 }
 
-fn doctor_endpoint(target: &CacheTarget, sink: &Sink) -> usize {
+/// Whether this target's pull endpoint answers.
+///
+/// A non-http(s) `pull_url` is [`Outcome::Info`] rather than a pass: the
+/// check did not run, and reporting it as healthy would be claiming
+/// something nothing verified. That distinction was already here, as the
+/// comment explaining why the line used `Icon::Info` instead of a
+/// hand-typed dash.
+fn check_endpoint(target: &CacheTarget) -> Vec<Observation> {
+  const CHECK: &str = "cache-endpoint";
   let Some(pull_url) = &target.pull_url else {
-    return 0;
+    return Vec::new();
   };
   if !pull_url.starts_with("http://") && !pull_url.starts_with("https://") {
-    // `Icon::Info` (the table's `state-stated` row) rather than the
-    // hand-typed `-` this line used to dim: a skipped check is a state
-    // reported with no verdict attached to it, which is that row's
-    // meaning word for word, and the `-` was a marker chosen at the call
-    // site with no row at all.
-    sink.line(
-      Stream::Out,
-      format_args!(
-        "  {} endpoint reachability: skipped (pull_url is not http(s))",
-        Icon::Info.glyph()
-      ),
-    );
-    return 0;
+    return vec![Observation::new(
+      CHECK,
+      "endpoint reachability was not checked",
+      Outcome::Info,
+      format!("{}: pull_url is not http(s)", target.name),
+    )];
   }
 
-  match cache::check_endpoint_reachable(pull_url) {
+  vec![match cache::check_endpoint_reachable(pull_url) {
     Ok(()) => {
-      sink.line(
-        Stream::Out,
-        format_args!(
-          "  {} endpoint reachable ({pull_url})",
-          Icon::Success.glyph()
-        ),
-      );
-      0
+      Observation::new(
+        CHECK,
+        "the endpoint is reachable",
+        Outcome::Ok,
+        format!("{}: {pull_url}", target.name),
+      )
     },
     Err(e) => {
-      sink.line(
-        Stream::Out,
-        format_args!("  {} endpoint {pull_url}: {e}", Icon::Error.glyph()),
-      );
-      1
+      Observation::new(
+        CHECK,
+        "the endpoint could not be reached",
+        Outcome::Fail,
+        format!("{}: {pull_url}: {e}", target.name),
+      )
     },
-  }
+  }]
 }
 
-fn doctor_signing_key(target: &CacheTarget, sink: &Sink) -> usize {
+/// Whether this target's signing key reads and converts.
+fn check_signing_key(target: &CacheTarget) -> Vec<Observation> {
+  const CHECK: &str = "cache-signing-key";
   match cache::check_signing_key(target) {
-    None => 0,
+    None => Vec::new(),
     Some(Ok(_)) => {
-      sink.line(
-        Stream::Out,
-        format_args!(
-          "  {} signing key readable and converts to a public key",
-          Icon::Success.glyph()
-        ),
-      );
-      0
+      vec![Observation::new(
+        CHECK,
+        "the signing key reads and converts to a public key",
+        Outcome::Ok,
+        target.name.clone(),
+      )]
     },
     Some(Err(e)) => {
-      sink.line(
-        Stream::Out,
-        format_args!("  {} signing key: {e}", Icon::Error.glyph()),
-      );
-      1
+      vec![Observation::new(
+        CHECK,
+        "the signing key could not be used",
+        Outcome::Fail,
+        format!("{}: {e}", target.name),
+      )]
     },
   }
 }
 
-fn doctor_pull_key(target: &CacheTarget, sink: &Sink) -> usize {
+/// Whether a trusted public key can be resolved for this target.
+///
+/// The failure carries a [`Remedy`]. It used to carry the same advice
+/// inside its own sentence - "set `pull_public_key` or `signing_key`", in
+/// parentheses, in the middle of the message - which meant eight targets
+/// printed the advice eight times and no renderer could tell it from the
+/// finding.
+fn check_pull_key(target: &CacheTarget) -> Vec<Observation> {
+  const CHECK: &str = "cache-pull-key";
   if target.pull_url.is_none() {
-    return 0;
+    return Vec::new();
   }
-  cache::resolve_pull_public_key(target).map_or_else(
+  vec![cache::resolve_pull_public_key(target).map_or_else(
     || {
-      sink.line(
-        Stream::Out,
-        format_args!(
-          "  {} pull_url is configured but no trusted public key could be \
-           resolved (set pull_public_key or signing_key)",
-          Icon::Error.glyph()
-        ),
-      );
-      1
+      Observation::new(
+        CHECK,
+        "pull_url is set but no trusted public key could be resolved",
+        Outcome::Fail,
+        target.name.clone(),
+      )
+      .with_remedy(Remedy::always(
+        "xi cache --help",
+        "set `pull_public_key` or `signing_key` on the target",
+      ))
     },
     |key| {
-      sink.line(
-        Stream::Out,
-        format_args!(
-          "  {} effective trusted public key resolved ({key})",
-          Icon::Success.glyph()
-        ),
-      );
-      0
+      Observation::new(
+        CHECK,
+        "a trusted public key resolved",
+        Outcome::Ok,
+        format!("{}: {key}", target.name),
+      )
     },
-  )
+  )]
+}
+
+/// Say one thing, with its severity, through the design system.
+///
+/// The shape twelve call sites in this module were writing by hand as
+/// `format_args!("{} {message}", Icon::X.glyph())`. A [`Note`] is "a piece
+/// of prose attached to a report rather than to a row", and it carries an
+/// [`Outcome`] - so the glyph, the ink and the spacing are decided one tier
+/// up, and the call site says only what it means.
+///
+/// What this replaces is not just a glyph. It is the decision that a
+/// severity is drawn as a glyph *at all*: a note rendered where colour and
+/// unicode are unavailable comes back with the outcome's word beside the
+/// mark, which is the tier floor the design system owns and that no
+/// `format_args!` here could honour.
+fn say(sink: &Sink, stream: Stream, outcome: Outcome, text: impl Into<String>) {
+  let view = View::report(
+    ViewName::StatusReport,
+    Report::new().noting(Note::new(outcome, text)),
+  );
+  for line in crate::live::renderer().render_to_string(&view).lines() {
+    sink.line(stream, line);
+  }
+}
+
+/// "push" or "pushes", for `n` of them.
+///
+/// One function, because five call sites each wrote
+/// `if n == 1 { "" } else { "es" }` inline and a sixth would have been the
+/// one that got it wrong. It is not a design-system row: pluralising an
+/// English noun is a fact about the sentence, not about how the sentence
+/// is drawn, and `Unit`'s own words are the ones the facade governs.
+const fn pushes(n: u64) -> &'static str {
+  if n == 1 { "push" } else { "pushes" }
 }
 
 /// Load queue config from config.toml, falling back to defaults.
@@ -237,20 +334,18 @@ fn status(sink: &Sink) -> Result<()> {
   let config = load_queue_config();
 
   if entries.is_empty() {
-    sink.line(
-      Stream::Out,
-      format_args!("{} cache push queue is empty", Icon::Success.glyph()),
-    );
+    say(sink, Stream::Out, Outcome::Ok, "cache push queue is empty");
     return Ok(());
   }
 
-  sink.line(
+  say(
+    sink,
     Stream::Out,
-    format_args!(
-      "{} {} pending cache push{}:",
-      Icon::Warn.glyph(),
+    Outcome::Warn,
+    format!(
+      "{} pending cache {}",
       entries.len(),
-      if entries.len() == 1 { "" } else { "es" }
+      pushes(entries.len() as u64)
     ),
   );
   sink.line(
@@ -302,12 +397,11 @@ fn status(sink: &Sink) -> Result<()> {
 fn retry(args: &RetryArgs, sink: &Sink) -> Result<()> {
   let count = cache_queue::pending_count();
   if count == 0 {
-    sink.line(
+    say(
+      sink,
       Stream::Out,
-      format_args!(
-        "{} cache push queue is empty, nothing to retry",
-        Icon::Success.glyph()
-      ),
+      Outcome::Ok,
+      "cache push queue is empty, nothing to retry",
     );
     return Ok(());
   }
@@ -321,13 +415,15 @@ fn retry(args: &RetryArgs, sink: &Sink) -> Result<()> {
     config.max_size = size;
   }
 
-  sink.line(
+  // `Outcome::Info` and not a loading glyph. This line says work is
+  // starting, and the design system's answer to "in flight" is a frame
+  // of a pinned region rather than a mark on an append-only line -
+  // which is why `Icon::Loading` had no `Outcome` to map onto.
+  say(
+    sink,
     Stream::Out,
-    format_args!(
-      "{} retrying {count} queued push{}...",
-      Icon::Loading.glyph(),
-      if count == 1 { "" } else { "es" }
-    ),
+    Outcome::Info,
+    format!("retrying {count} queued {}", pushes(count as u64)),
   );
 
   let result = cache_queue::drain(
@@ -336,13 +432,14 @@ fn retry(args: &RetryArgs, sink: &Sink) -> Result<()> {
   );
 
   if result.succeeded > 0 {
-    sink.line(
+    say(
+      sink,
       Stream::Out,
-      format_args!(
-        "{} {} push{} succeeded",
-        Icon::Success.glyph(),
+      Outcome::Ok,
+      format!(
+        "{} {} succeeded",
         result.succeeded,
-        if result.succeeded == 1 { "" } else { "es" }
+        pushes(u64::from(result.succeeded))
       ),
     );
   }
@@ -363,13 +460,14 @@ fn retry(args: &RetryArgs, sink: &Sink) -> Result<()> {
     );
   }
   if result.failed > 0 {
-    sink.line(
+    say(
+      sink,
       Stream::Out,
-      format_args!(
-        "{} {} push{} still failing",
-        Icon::Warn.glyph(),
+      Outcome::Warn,
+      format!(
+        "{} {} still failing",
         result.failed,
-        if result.failed == 1 { "" } else { "es" }
+        pushes(u64::from(result.failed))
       ),
     );
     if args.clear_on_failure {
@@ -462,22 +560,22 @@ fn posthook_enable(sink: &Sink) -> Result<()> {
 
       match outcome {
         AmendOutcome::Added => {
-          sink.line(
+          say(
+            sink,
             Stream::Out,
-            format_args!(
-              "{} registered xi as post-build-hook in {}",
-              Icon::Success.glyph(),
+            Outcome::Ok,
+            format!(
+              "registered xi as post-build-hook in {}",
               paths.nix_conf.display()
             ),
           );
         },
         AmendOutcome::AlreadyPresent => {
-          sink.line(
+          say(
+            sink,
             Stream::Out,
-            format_args!(
-              "{} xi is already registered as post-build-hook",
-              Icon::Success.glyph()
-            ),
+            Outcome::Ok,
+            "xi is already registered as post-build-hook",
           );
         },
       }
@@ -496,12 +594,11 @@ fn posthook_disable(sink: &Sink) -> Result<()> {
     color_eyre::eyre::eyre!("failed to read posthook receipt: {e}")
   })?
   else {
-    sink.line(
+    say(
+      sink,
       Stream::Out,
-      format_args!(
-        "{} xi is not registered as post-build-hook (no receipt found)",
-        Icon::Warn.glyph()
-      ),
+      Outcome::Warn,
+      "xi is not registered as post-build-hook (no receipt found)",
     );
     return Ok(());
   };
@@ -521,11 +618,12 @@ fn posthook_disable(sink: &Sink) -> Result<()> {
     color_eyre::eyre::eyre!("failed to remove posthook receipt: {e}")
   })?;
 
-  sink.line(
+  say(
+    sink,
     Stream::Out,
-    format_args!(
-      "{} unregistered xi as post-build-hook from {}",
-      Icon::Success.glyph(),
+    Outcome::Ok,
+    format!(
+      "unregistered xi as post-build-hook from {}",
       receipt.nix_conf.display()
     ),
   );
@@ -564,11 +662,12 @@ fn posthook_run(sink: &Sink) -> Result<()> {
     let push_result =
       cache::push_to_cache(&cache_args, std::path::Path::new(path));
     if push_result.required_failed() {
-      sink.line(
+      say(
+        sink,
         Stream::Err,
-        format_args!(
-          "{} required cache target failed to push {path} from post-build-hook",
-          Icon::Error.glyph()
+        Outcome::Fail,
+        format!(
+          "required cache target failed to push {path} from post-build-hook"
         ),
       );
     }
