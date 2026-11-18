@@ -644,3 +644,137 @@ fn an_atom_spells_a_path_the_way_the_facade_does() {
   // the enclosing command line is already printing it.
   assert_eq!(PathAtom::of(&PathRef::argv("xi buidl")).spelled(), None);
 }
+
+/// Scenario: and the rows added after the corpus obey the same rule.
+///
+/// Task 5.7. The scenario above reads the reference document's corpus,
+/// so it can only speak for the sixteen classes that corpus contains.
+/// Twelve rows were added after it: a kind, two flags, two transfer
+/// directions, two heading levels, prose, an absence, and two molecules.
+/// None appears in that file, by the same accident of history that made
+/// a second corpus necessary.
+///
+/// The rule they have to obey is identical, and for these rows it is
+/// stronger than a corpus could show: a row resolves exactly one
+/// intention BY CONSTRUCTION, because `intention()` is a wildcard-free
+/// match and a row cannot exist without an arm. So this asserts the
+/// property the corpus asserts statistically, over the whole inventory,
+/// and it would catch the one thing the construction cannot - a row
+/// resolving an intention that is not a real palette entry.
+#[test]
+fn every_row_in_the_inventory_resolves_one_real_entry() {
+  for token in ComponentToken::ALL {
+    let mut entries = BTreeSet::new();
+    for scheme in [Scheme::Dark, Scheme::Light] {
+      let name = token.intention().ink(scheme).palette_name();
+      assert!(
+        name.starts_with("p-"),
+        "{} resolves {name}, which is not a palette entry",
+        token.class()
+      );
+      entries.insert(name);
+    }
+    // Two schemes, two entries, never one: a row that resolved the
+    // same colour on a light and a dark ground would be unreadable on
+    // one of them, and the palette is built as two ladders precisely
+    // so that cannot happen by omission.
+    assert_eq!(
+      entries.len(),
+      2,
+      "{} resolves one entry across both schemes: {entries:?}",
+      token.class()
+    );
+  }
+}
+
+/// Scenario: two rows share an ink only on purpose.
+///
+/// The per-row check above cannot see this. Rows sharing an ink is
+/// legitimate and sometimes right - `at-kind` and `at-title-h2` share
+/// one because a group name IS the identity of what follows it - but
+/// sharing by accident means two meanings a reader cannot tell apart on
+/// the colour channel, and nothing would say so.
+///
+/// So every shared ink is declared, with the reason, and a new sharer
+/// fails until somebody writes down why. The first draft of this test
+/// tried to pair each row with its glyph and assert the two channels
+/// never collide; that could not be written, because a glyph belongs to
+/// a molecule's `PARTS` and `ComponentToken` has no access to them. A
+/// test that cannot reach what it claims to check is worse than none,
+/// so this checks the thing it can see.
+#[test]
+fn every_shared_ink_is_declared_with_its_reason() {
+  // Each entry: the palette name, and the rows that may share it.
+  // Sorted, so the assertion message reads the same every run.
+  let declared: BTreeMap<&str, Vec<&str>> = BTreeMap::from([
+    // A fact about the run, and the structure that frames one. Both
+    // recede so the content wins.
+    ("p-ash-500", vec![
+      "at-dur",
+      "at-dur-pred",
+      "at-origin-local",
+      "at-prose",
+      "at-rate",
+      "at-rev",
+      "mol-flag-label",
+      "mol-qualifier",
+    ]),
+    // What the operator acts on, retypes or must notice, plus the two
+    // transfer counts, which sit here because they are drawn beside
+    // the transfer glyphs and a glyph must agree with its ink.
+    ("p-cyan-d", vec![
+      "at-installable",
+      "at-origin-remote",
+      "at-path-input",
+      "at-path-work",
+      "at-transfer-pull",
+      "at-transfer-push",
+      "mol-inflight",
+    ]),
+    // Identity: which thing, not how it is going.
+    ("p-ash-300", vec![
+      "at-flag-default",
+      "at-kind",
+      "at-remote",
+      "at-title-h2",
+    ]),
+    // Ground truth and absence, both deliberately recessed.
+    ("p-ash-700", vec![
+      "at-empty",
+      "at-path-store",
+      "mol-elision",
+      "mol-remain",
+    ]),
+    // Slower than usual, and a dirty tree. Each is the fact most
+    // likely to explain a surprise in its own surface.
+    ("p-violet-d", vec!["at-flag-dirty", "mol-delta-over"]),
+  ]);
+
+  let mut actual: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+  for token in ComponentToken::ALL {
+    actual
+      .entry(token.intention().ink(Scheme::Dark).palette_name())
+      .or_default()
+      .push(token.class());
+  }
+  for rows in actual.values_mut() {
+    rows.sort_unstable();
+  }
+
+  for (entry, rows) in &actual {
+    if rows.len() == 1 {
+      continue;
+    }
+    let expected = declared.get(entry).unwrap_or_else(|| {
+      panic!(
+        "{} rows share {entry} and nothing declares why: {rows:?}",
+        rows.len()
+      )
+    });
+    assert_eq!(
+      rows, expected,
+      "the rows sharing {entry} changed; if that is deliberate, say why in \
+       the declaration above"
+    );
+  }
+}
