@@ -145,6 +145,7 @@
 //!   tables in step until the table can move down into `xi-design-semantic`.
 
 pub mod components;
+pub mod diff;
 pub mod elide;
 pub mod glyphs;
 pub mod graph;
@@ -157,12 +158,13 @@ mod sgr;
 pub mod surface;
 
 pub use components::{Component, write_envelope};
-pub use elide::{Drawn, write_elision};
 // `wrap` moved down into the semantic tier in task 5.6, because
 // wrapping is a measure decision and that is the tier that counts
 // display columns. Not re-exported here: two paths to one wrapper is
 // the smell this change exists to remove, and the callers inside this
 // crate name the tier below directly.
+pub use diff::{Change, Diff, Mode, Row, diff};
+pub use elide::{Drawn, write_elision};
 pub use graph::{DependencyGraph, Node, Transfers, dependency_graph};
 pub use line::{Drawable, Line};
 pub use primitives::{BAR_CELLS, Fill, Primitive, Sweep, write_value};
