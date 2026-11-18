@@ -10,12 +10,12 @@
 //!
 //! The **synthetic** ones write a workspace into a temp directory whose
 //! answer is known by construction, and drive the real binary against it.
-//! They are the ones that matter today: `xi-ui`, `xi-tokens` and `xi-live`
-//! are sections 4, 5 and 6 of the plan and are not in the tree, so a rule
-//! tested only against the live workspace would be a rule tested against an
-//! empty set. Each renderer scenario below builds the workspace that *will*
-//! exist and asserts the rule already decides it correctly, which is the
-//! whole reason the rule is written before its subject.
+//! They are the ones that matter today: `xi-design-component`,
+//! `xi-design-semantic` and `xi-live` are sections 4, 5 and 6 of the plan and
+//! are not in the tree, so a rule tested only against the live workspace would
+//! be a rule tested against an empty set. Each renderer scenario below builds
+//! the workspace that *will* exist and asserts the rule already decides it
+//! correctly, which is the whole reason the rule is written before its subject.
 //!
 //! The **live** ones run the binary against this workspace, so the claim
 //! "no edge runs from a consumer to a renderer" is about this repository and
@@ -39,9 +39,9 @@ use serde_json::Value;
 ///
 /// These are the three crates where presentation is allowed to live, which
 /// is the membership test `rules.rs` states and the only one that survives
-/// contact with all of them: `xi-ui` implements the trait and draws,
-/// `xi-tokens` is the ink and width vocabulary itself, and `xi-live` emits
-/// escape sequences and drives a `&dyn Renderer`.
+/// contact with all of them: `xi-design-component` implements the trait and
+/// draws, `xi-design-semantic` is the ink and width vocabulary itself, and
+/// `xi-live` emits escape sequences and drives a `&dyn Renderer`.
 ///
 /// `xi-nixlog` was a fourth entry until bead xi-w0ie and is deliberately not
 /// one now: a typed model of nix's internal-json stream, no terminal, no
@@ -50,15 +50,17 @@ use serde_json::Value;
 ///
 /// Do not restate that test as "implements the `Renderer` trait", however
 /// much it sounds like the rule. The production implementors are `Plain` in
-/// the facade and `Json` and `Line` in `xi-ui`; `xi-tokens` implements none
-/// and `xi-live`'s only `impl Renderer` are the test doubles in its own
-/// `tests/`. That test would evict two of the three names above.
+/// the facade and `Json` and `Line` in `xi-design-component`;
+/// `xi-design-semantic` implements none and `xi-live`'s only `impl Renderer`
+/// are the test doubles in its own `tests/`. That test would evict two of the
+/// three names above.
 ///
 /// The copy of this list that decides the gate lives in `rules.rs`; this one
 /// is the test's independent statement of the same set, which is why both
 /// have to be edited for the reclassification to take, and why the scenarios
 /// below assert the outcome rather than the list.
-const RENDERERS: &[&str] = &["xi-ui", "xi-tokens", "xi-live"];
+const RENDERERS: &[&str] =
+  &["xi-design-component", "xi-design-semantic", "xi-live"];
 
 /// The composition root: the one crate that may name a renderer.
 ///
@@ -279,11 +281,17 @@ fn the_root_may_name_a_renderer_and_a_consumer_still_may_not() {
   // GIVEN the workspace the requirement "Composition happens once, at the
   // binary's root" describes: the root picks a concrete renderer, and an
   // ordinary consumer does not.
-  let names_renderer =
-    ["[dependencies]", "xi-view = \"0.1.0\"", "xi-ui = \"0.1.0\""];
+  let names_renderer = [
+    "[dependencies]",
+    "xi-view = \"0.1.0\"",
+    "xi-design-component = \"0.1.0\"",
+  ];
 
   let fixture = Fixture::new("root-names-renderer");
-  fixture.crate_named("xi-ui", &["[dependencies]", "xi-view = \"0.1.0\""]);
+  fixture.crate_named("xi-design-component", &[
+    "[dependencies]",
+    "xi-view = \"0.1.0\"",
+  ]);
   fixture.crate_named(ROOT, &names_renderer);
 
   // WHEN the gate runs
@@ -304,7 +312,10 @@ fn the_root_may_name_a_renderer_and_a_consumer_still_may_not() {
   // same renderer, the same table, one crate that is not the root: it
   // must FAIL.
   let control = Fixture::new("root-control-consumer");
-  control.crate_named("xi-ui", &["[dependencies]", "xi-view = \"0.1.0\""]);
+  control.crate_named("xi-design-component", &[
+    "[dependencies]",
+    "xi-view = \"0.1.0\"",
+  ]);
   control.crate_named("xi-core", &names_renderer);
 
   let (control_code, control_payload) = run_json(&control.root);
@@ -327,14 +338,25 @@ fn rootness_is_one_name_and_cannot_be_claimed_by_resemblance() {
   // switches off the class that the whole inversion rests on, so the
   // membership test has to be one name compared with `==`.
   let fixture = Fixture::new("root-resemblance");
-  fixture.crate_named("xi-ui", &["[dependencies]", "xi-view = \"0.1.0\""]);
-  fixture.crate_named("xi-core", &["[dependencies]", "xi-ui = \"0.1.0\""]);
-  fixture.crate_named("my-xi", &["[dependencies]", "xi-ui = \"0.1.0\""]);
+  fixture.crate_named("xi-design-component", &[
+    "[dependencies]",
+    "xi-view = \"0.1.0\"",
+  ]);
+  fixture.crate_named("xi-core", &[
+    "[dependencies]",
+    "xi-design-component = \"0.1.0\"",
+  ]);
+  fixture.crate_named("my-xi", &[
+    "[dependencies]",
+    "xi-design-component = \"0.1.0\"",
+  ]);
   // Directory `xi`, package `impostor`: cargo links by package name, so
   // the gate must too. A rule keyed on the directory would hand rootness
   // out with `mv`.
-  fixture
-    .crate_in_dir(ROOT, "impostor", &["[dependencies]", "xi-ui = \"0.1.0\""]);
+  fixture.crate_in_dir(ROOT, "impostor", &[
+    "[dependencies]",
+    "xi-design-component = \"0.1.0\"",
+  ]);
 
   // WHEN the gate runs
   let (code, payload) = run_json(&fixture.root);
@@ -365,7 +387,7 @@ fn a_renderer_naming_the_composition_root_fails_the_gate() {
   // a renderer" implies the converse.
   let fixture = Fixture::new("renderer-names-root");
   fixture.crate_named(ROOT, &[]);
-  fixture.crate_named("xi-ui", &[
+  fixture.crate_named("xi-design-component", &[
     "[dependencies]",
     "xi-view = \"0.1.0\"",
     "xi = \"0.1.0\"",
@@ -574,8 +596,8 @@ fn facade_adoption_is_reported_and_never_gated() {
 
 #[test]
 fn the_renderer_crates_are_known_by_name_before_they_exist() {
-  // GIVEN that xi-ui, xi-tokens and xi-live are sections 4 to 6 of the
-  // plan, and that they land one at a time
+  // GIVEN that xi-design-component, xi-design-semantic and xi-live are sections
+  // 4 to 6 of the plan, and that they land one at a time
   let (_, payload) = run_json(&workspace_root());
   let known: Vec<&Value> = payload["renderers_present"]
     .as_array()
@@ -610,8 +632,14 @@ fn the_renderer_crates_are_known_by_name_before_they_exist() {
 fn a_consumer_naming_a_renderer_fails_the_gate() {
   // GIVEN a consumer that names a renderer in [dependencies]
   let fixture = Fixture::new("consumer-to-renderer");
-  fixture.crate_named("xi-ui", &["[dependencies]", "xi-view = \"0.1.0\""]);
-  fixture.crate_named("xi-core", &["[dependencies]", "xi-ui = \"0.1.0\""]);
+  fixture.crate_named("xi-design-component", &[
+    "[dependencies]",
+    "xi-view = \"0.1.0\"",
+  ]);
+  fixture.crate_named("xi-core", &[
+    "[dependencies]",
+    "xi-design-component = \"0.1.0\"",
+  ]);
 
   // WHEN the gate runs
   let (code, payload) = run_json(&fixture.root);
@@ -635,8 +663,14 @@ fn a_consumer_naming_a_renderer_in_its_dev_table_fails_the_gate() {
   // deliberately does not, because a renderer in the test graph is a
   // renderer whose internals a consumer's test can reach.
   let fixture = Fixture::new("dev-edge");
-  fixture.crate_named("xi-ui", &["[dependencies]", "xi-view = \"0.1.0\""]);
-  fixture.crate_named("xi-core", &["[dev-dependencies]", "xi-ui = \"0.1.0\""]);
+  fixture.crate_named("xi-design-component", &[
+    "[dependencies]",
+    "xi-view = \"0.1.0\"",
+  ]);
+  fixture.crate_named("xi-core", &[
+    "[dev-dependencies]",
+    "xi-design-component = \"0.1.0\"",
+  ]);
 
   // WHEN the gate runs
   let (code, payload) = run_json(&fixture.root);
@@ -654,10 +688,13 @@ fn a_consumer_naming_a_renderer_in_its_dev_table_fails_the_gate() {
 fn a_renamed_renderer_dependency_cannot_hide_the_edge() {
   // GIVEN a consumer that names a renderer under another key
   let fixture = Fixture::new("renamed");
-  fixture.crate_named("xi-ui", &["[dependencies]", "xi-view = \"0.1.0\""]);
+  fixture.crate_named("xi-design-component", &[
+    "[dependencies]",
+    "xi-view = \"0.1.0\"",
+  ]);
   fixture.crate_named("xi-core", &[
     "[dependencies]",
-    "ui = { package = \"xi-ui\", version = \"0.1.0\" }",
+    "ui = { package = \"xi-design-component\", version = \"0.1.0\" }",
   ]);
 
   // WHEN the gate runs
@@ -677,7 +714,7 @@ fn a_renderer_naming_a_consumer_fails_the_gate() {
   // GIVEN a renderer that reaches back into a consumer for its input types
   let fixture = Fixture::new("renderer-to-consumer");
   fixture.crate_named("xi-core", &[]);
-  fixture.crate_named("xi-ui", &[
+  fixture.crate_named("xi-design-component", &[
     "[dependencies]",
     "xi-view = \"0.1.0\"",
     "xi-core = \"0.1.0\"",
@@ -702,7 +739,7 @@ fn a_renderer_is_classified_by_its_package_name_not_its_directory() {
   // back into a consumer
   let fixture = Fixture::new("renderer-renamed-dir");
   fixture.crate_named("xi-core", &[]);
-  fixture.crate_in_dir("zz-probe", "xi-ui", &[
+  fixture.crate_in_dir("zz-probe", "xi-design-component", &[
     "[dependencies]",
     "xi-view = \"0.1.0\"",
     "xi-core = \"0.1.0\"",
@@ -724,9 +761,10 @@ fn a_renderer_is_classified_by_its_package_name_not_its_directory() {
 
 #[test]
 fn a_consumer_is_not_a_renderer_for_sitting_in_a_renderer_directory() {
-  // GIVEN an ordinary consumer parked in a directory named `xi-ui`
+  // GIVEN an ordinary consumer parked in a directory named
+  // `xi-design-component`
   let fixture = Fixture::new("consumer-renamed-dir");
-  fixture.crate_in_dir("xi-ui", "app", &[]);
+  fixture.crate_in_dir("xi-design-component", "app", &[]);
 
   // WHEN the gate runs
   let (code, payload) = run_json(&fixture.root);
@@ -748,14 +786,15 @@ fn a_consumer_is_not_a_renderer_for_sitting_in_a_renderer_directory() {
 fn a_renderer_that_skips_the_facade_fails_the_gate() {
   // GIVEN a renderer that does not depend on the trait it implements
   let fixture = Fixture::new("renderer-skips-facade");
-  fixture.crate_named("xi-tokens", &[]);
+  fixture.crate_named("xi-design-semantic", &[]);
 
   // WHEN the gate runs
   let (code, payload) = run_json(&fixture.root);
 
-  // THEN the positive half of the rule - "xi-ui, xi-tokens and xi-live also
-  // depend on xi-view" - is enforced for the side that can be, because a
-  // renderer with no facade edge is not an implementor.
+  // THEN the positive half of the rule - "xi-design-component,
+  // xi-design-semantic and xi-live also depend on xi-view" - is enforced for
+  // the side that can be, because a renderer with no facade edge is not an
+  // implementor.
   assert_eq!(broken(&payload, "renderer-skips-facade"), 1, "{payload:#}");
   assert_eq!(code, 1, "{payload:#}");
 }
@@ -794,8 +833,14 @@ fn a_renderer_pointing_at_the_facade_passes() {
 fn the_facade_naming_a_renderer_fails_the_gate() {
   // GIVEN a facade that re-exports its implementation
   let fixture = Fixture::new("re-export");
-  fixture.crate_named("xi-ui", &["[dependencies]", "xi-view = \"0.1.0\""]);
-  fixture.crate_named(FACADE, &["[dependencies]", "xi-ui = \"0.1.0\""]);
+  fixture.crate_named("xi-design-component", &[
+    "[dependencies]",
+    "xi-view = \"0.1.0\"",
+  ]);
+  fixture.crate_named(FACADE, &[
+    "[dependencies]",
+    "xi-design-component = \"0.1.0\"",
+  ]);
 
   // WHEN the gate runs
   let (code, payload) = run_json(&fixture.root);

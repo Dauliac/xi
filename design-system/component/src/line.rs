@@ -12,7 +12,7 @@
 
 use core::fmt;
 
-use xi_tokens::{Gap, Indent, Measure, VerticalSpace};
+use xi_design_semantic::{Gap, Indent, Measure, VerticalSpace};
 use xi_view::{
   Applicability,
   Block,
@@ -44,9 +44,9 @@ use crate::{
 /// One drawable part of a view: a primitive, a component, or a board.
 ///
 /// Named `Drawable` rather than `Part` because
-/// [`xi_tokens::Part`](xi_tokens::Part) already owns that word for a
-/// piece of a molecule. Two unrelated public types called `Part`, both
-/// reachable from a consumer that imports both crates, is the
+/// [`xi_design_semantic::Part`](xi_design_semantic::Part) already owns that
+/// word for a piece of a molecule. Two unrelated public types called `Part`,
+/// both reachable from a consumer that imports both crates, is the
 /// two-vocabulary problem this change exists to end, in miniature.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Drawable<'a> {
@@ -320,7 +320,7 @@ fn write_board(pen: &mut Pen<'_>, board: &Board) -> fmt::Result {
       pen.vertical(VerticalSpace::SECTION)?;
     }
     // A seam, drawn from the one glyph the vocabulary has for it.
-    pen.glyph(xi_tokens::GlyphRole::Rule)?;
+    pen.glyph(xi_design_semantic::GlyphRole::Rule)?;
     pen.plain(&format!(" {}", band.label))?;
     pen.newline()?;
     for block in &band.blocks {
@@ -377,11 +377,14 @@ fn write_remedies(
 ) -> fmt::Result {
   for remedy in remedies.entries() {
     pen.indent(indent)?;
-    pen.glyph(xi_tokens::GlyphRole::Transition)?;
+    pen.glyph(xi_design_semantic::GlyphRole::Transition)?;
     pen.plain(" ")?;
-    pen.inked(xi_tokens::ComponentToken::AtInstallable, &remedy.command)?;
+    pen.inked(
+      xi_design_semantic::ComponentToken::AtInstallable,
+      &remedy.command,
+    )?;
     pen.gap(Gap::FACT)?;
-    pen.glyph(xi_tokens::GlyphRole::Aside)?;
+    pen.glyph(xi_design_semantic::GlyphRole::Aside)?;
     pen.plain(&format!(" {}", remedy.what))?;
     match &remedy.applicability {
       Applicability::Always => {},

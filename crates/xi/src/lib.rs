@@ -133,8 +133,8 @@ pub fn main() -> Result<()> {
   // second one appears. Every crate below this line receives the sink;
   // none of them may build one.
   //
-  // Where the capability cascade goes: task 4.3, in `xi-tokens`, is what
-  // will resolve the tier, the colour decision and the stream here, and
+  // Where the capability cascade goes: task 4.3, in `xi-design-semantic`, is
+  // what will resolve the tier, the colour decision and the stream here, and
   // hand the result to the sink/renderer constructed on this line. It
   // does not exist yet, so nothing is faked in its place - the sink is
   // built unconditionally and the cascade will slot in above it.

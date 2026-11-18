@@ -1,8 +1,8 @@
-# A vendored snapshot of the two tables a crate outside `xi-tokens` can
+# A vendored snapshot of the two tables a crate outside `xi-design-semantic` can
 # reach an intention through: `ComponentToken::class() -> intention()`
 # and `GlyphRole::row() -> intention()`.
 # Columns: kind (component|glyph), row key, intention name.
-# Regenerate at the source (crates/xi-tokens/src/{component,glyph}.rs);
+# Regenerate at the source (design-system/semantic/src/{component,glyph}.rs);
 # do not edit here.
 kind	row	intention
 component	at-dur	ink-3

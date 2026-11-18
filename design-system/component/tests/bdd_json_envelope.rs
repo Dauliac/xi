@@ -10,13 +10,13 @@
 //! would reinterpret an existing value in silence, which is the one
 //! failure a version number cannot warn anybody about.
 
-use xi_ui::json::{Json as JsonRenderer, command_for};
+use xi_design_component::json::{Json as JsonRenderer, command_for};
 use xi_view::{Block, Envelope, Json, Renderer as _, Report, View, ViewName};
 
 /// The seven `command` values `xi agent` has published since it shipped.
 ///
-/// Copied rather than imported: `xi-ui` is a renderer and may not name a
-/// consumer crate, which the architecture gate enforces. The copy is
+/// Copied rather than imported: `xi-design-component` is a renderer and may not
+/// name a consumer crate, which the architecture gate enforces. The copy is
 /// what the disjointness test checks against, and
 /// `the_seven_are_still_what_xi_agent_publishes` is the guard that it
 /// has not drifted.

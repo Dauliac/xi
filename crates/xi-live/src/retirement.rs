@@ -18,7 +18,7 @@
 //! have been slow" - and an `Error` here would invite a `?` at a call
 //! site that would turn a cosmetic degradation into a non-zero exit.
 //!
-//! The contrast worth naming is [`Refusal`](xi_tokens::Refusal), which
+//! The contrast worth naming is [`Refusal`](xi_design_semantic::Refusal), which
 //! *is* an `Error`: refusing a string that cannot be aligned is a
 //! question with a right answer the caller must handle. Retiring is a
 //! decision already taken.

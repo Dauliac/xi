@@ -10,8 +10,43 @@
 //! that emits one, and no `Style`. An escape byte in this crate would be
 //! a renderer smuggled into the token layer, and
 //! `tests/bdd_manifest_discipline.rs` fails the build on one.
+//!
+//! # Why this module declares its own [`Rgb`]
+//!
+//! `xi-design-primitive` has an `Rgb` already, and this is not an
+//! oversight or a copy left behind by the tier split. It is the split's
+//! load-bearing detail.
+//!
+//! The hermetic rule is that `xi-design-component` may name
+//! `xi-design-semantic` and nothing below it. A crate graph enforces most
+//! of that on its own, since `component`'s manifest does not list
+//! `primitive` and naming it is `E0433`. The one move a crate graph cannot
+//! see is a **re-export**: if `Ink::rgb` returned
+//! `xi_design_primitive::Rgb`, then a renderer would reach a primitive
+//! type through a path cargo permits, and the rule would be back to being
+//! prose.
+//!
+//! So the channel triple a renderer receives is this tier's own, built
+//! from the entry rather than borrowed from it. Ten duplicated lines buy a
+//! boundary that holds without an allowlist, which is the trade the
+//! `layer-reexport-leak` gate class (task 2.1) is written to keep.
 
-use crate::palette::{Primitive, Rgb};
+use xi_design_primitive::Primitive;
+
+/// A colour channel triple, as the tier above receives it.
+///
+/// Distinct from `xi_design_primitive::Rgb` on purpose: see the module
+/// documentation. This one is an *answer*, reachable only off an [`Ink`]
+/// that was already resolved; that one is an entry's field, one tier down.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Rgb {
+  /// Red.
+  pub r: u8,
+  /// Green.
+  pub g: u8,
+  /// Blue.
+  pub b: u8,
+}
 
 /// A colour that has been resolved all the way down from a component
 /// token.
@@ -33,7 +68,12 @@ impl Ink {
   /// The 24-bit value.
   #[must_use]
   pub const fn rgb(self) -> Rgb {
-    self.primitive.rgb
+    let channels = self.primitive.rgb;
+    Rgb {
+      r: channels.r,
+      g: channels.g,
+      b: channels.b,
+    }
   }
 
   /// The nearest entry in the 256-colour cube.

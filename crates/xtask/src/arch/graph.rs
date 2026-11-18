@@ -28,10 +28,10 @@
 //!
 //! # What a renamed dependency does
 //!
-//! `ui = { package = "xi-ui" }` declares an edge to `xi-ui` under the key
-//! `ui`. The key is what a reader sees; the `package` value is what cargo
-//! links. This module resolves to the `package` value when one is present,
-//! so a rename cannot hide an edge.
+//! `ui = { package = "xi-design-component" }` declares an edge to
+//! `xi-design-component` under the key `ui`. The key is what a reader sees; the
+//! `package` value is what cargo links. This module resolves to the `package`
+//! value when one is present, so a rename cannot hide an edge.
 
 use std::{
   collections::{BTreeMap, BTreeSet},
@@ -123,9 +123,9 @@ pub enum Role {
   /// [`UI_DEFINITION_CRATES`] already states in its own prose. Checked
   /// against the three crates on the list:
   ///
-  /// * `xi-ui` implements the `Renderer` trait and draws.
-  /// * `xi-tokens` owns the capability cascade, the ink, the glyphs, the space
-  ///   and the width. It *is* the presentation vocabulary.
+  /// * `xi-design-component` implements the `Renderer` trait and draws.
+  /// * `xi-design-semantic` owns the capability cascade, the ink, the glyphs,
+  ///   the space and the width. It *is* the presentation vocabulary.
   /// * `xi-live` emits the escape sequences in its own `csi` module and drives
   ///   a `&dyn Renderer` through `Pinned::rendered`.
   ///
@@ -133,13 +133,13 @@ pub enum Role {
   /// trait the facade defines", and bead xi-w0ie quoted that line as
   /// authority for moving `xi-nixlog` off the list. The line is false.
   /// Measured across the workspace, the only production implementors are
-  /// `Plain` in the facade and `Json` and `Line` in `xi-ui`; `xi-tokens`
-  /// implements none and `xi-live`'s only `impl Renderer` are test doubles
-  /// under its `tests/`. Applied honestly the old test empties this list
-  /// down to `xi-ui`, so it cannot be what separates these crates from a
-  /// consumer. It was applied to `xi-nixlog` alone, which is how a rule
-  /// that is false in general survives: nobody checks it against the
-  /// members it would also evict.
+  /// `Plain` in the facade and `Json` and `Line` in `xi-design-component`;
+  /// `xi-design-semantic` implements none and `xi-live`'s only `impl
+  /// Renderer` are test doubles under its `tests/`. Applied honestly the old
+  /// test empties this list down to `xi-design-component`, so it cannot be
+  /// what separates these crates from a consumer. It was applied to
+  /// `xi-nixlog` alone, which is how a rule that is false in general
+  /// survives: nobody checks it against the members it would also evict.
   ///
   /// `xi-nixlog` leaves under the real test and the conclusion is
   /// unchanged. It names `Renderer` nowhere in `src/`, its manifest is
@@ -285,12 +285,30 @@ impl Graph {
   }
 }
 
+/// The directories a workspace member can live under.
+///
+/// Two, and the second is not decoration. The design system is three
+/// crates under `design-system/`, one per token tier, and they sit beside
+/// `crates/` rather than inside it because `crates/*` would match the
+/// grouping directory (which holds no manifest) and cargo's `exclude` is
+/// prefix-based, so excluding the parent excludes the tiers with it.
+///
+/// A gate that scanned only `crates/` would therefore stop seeing the
+/// renderers entirely, and would **pass by blindness**: a consumer naming
+/// `xi-design-semantic` would be an edge to a crate the graph had never
+/// heard of, and the `consumer-to-renderer` class would find nothing to
+/// report. That is the single worst failure mode a gate has, so the roots
+/// are named here rather than assumed, and
+/// `tests/bdd_architecture_classes.rs` asserts every workspace member is
+/// reachable from one of them.
+pub const MEMBER_ROOTS: &[&str] = &["crates", "design-system"];
+
 /// Read the workspace at `root`.
 ///
 /// # Errors
 ///
-/// Fails if the root manifest or `crates/` cannot be read, or if any
-/// manifest under either is not valid TOML.
+/// Fails if the root manifest or any directory in [`MEMBER_ROOTS`] cannot
+/// be read, or if any manifest under one of them is not valid TOML.
 pub fn read(root: &Path) -> Result<Graph, String> {
   let root_manifest = root.join("Cargo.toml");
   let text = fs::read_to_string(&root_manifest)
@@ -298,15 +316,27 @@ pub fn read(root: &Path) -> Result<Graph, String> {
   let workspace_deps = workspace_dependencies(&text)
     .map_err(|e| format!("{}: {e}", root_manifest.display()))?;
 
-  let crates_dir = root.join("crates");
   let mut dirs: Vec<(String, PathBuf)> = Vec::new();
-  let entries = fs::read_dir(&crates_dir)
-    .map_err(|e| format!("read {}: {e}", crates_dir.display()))?;
-  for entry in entries {
-    let entry = entry.map_err(|e| format!("read crates/: {e}"))?;
-    let path = entry.path();
-    if path.is_dir() && path.join("Cargo.toml").is_file() {
-      dirs.push((entry.file_name().to_string_lossy().into_owned(), path));
+  for member_root in MEMBER_ROOTS {
+    let dir = root.join(member_root);
+    // A root that is absent is not an error: a synthetic workspace in
+    // `crates/xtask/tests/` declares whichever roots its scenario needs,
+    // and a scenario about consumer edges has no design system in it.
+    if !dir.is_dir() {
+      continue;
+    }
+    let entries =
+      fs::read_dir(&dir).map_err(|e| format!("read {}: {e}", dir.display()))?;
+    for entry in entries {
+      let entry = entry.map_err(|e| format!("read {member_root}/: {e}"))?;
+      let path = entry.path();
+      if path.is_dir() && path.join("Cargo.toml").is_file() {
+        // Stored root-relative, so a report distinguishes
+        // `crates/xi-view` from `design-system/semantic` instead of
+        // printing a bare directory name that two roots could share.
+        let name = entry.file_name().to_string_lossy().into_owned();
+        dirs.push((format!("{member_root}/{name}"), path));
+      }
     }
   }
   dirs.sort();
@@ -434,8 +464,8 @@ const TABLES: &[(&str, Table)] = &[
 
 /// The package a dependency entry resolves to.
 ///
-/// `ui = { package = "xi-ui" }` is an edge to `xi-ui`, not to `ui`, so a
-/// rename cannot hide one.
+/// `ui = { package = "xi-design-component" }` is an edge to
+/// `xi-design-component`, not to `ui`, so a rename cannot hide one.
 fn package_of(key: &str, item: &toml_edit::Item) -> String {
   item
     .as_table_like()

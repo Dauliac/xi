@@ -131,7 +131,7 @@
 
 use core::{fmt, time::Duration};
 
-use xi_tokens::Motion;
+use xi_design_semantic::Motion;
 use xi_view::Outcome;
 
 use crate::{
@@ -326,7 +326,7 @@ impl Region {
   /// `at` is time elapsed since the region opened, supplied by the
   /// caller because nothing below the composition root reads a clock -
   /// the same reason
-  /// [`Environment`](xi_tokens::Environment) is a value rather than a
+  /// [`Environment`](xi_design_semantic::Environment) is a value rather than a
   /// call to `std::env`. It is required to advance; a value that does
   /// not is treated as too soon, so a caller holding a clock that
   /// jumped backwards gets a skipped frame rather than a torn one.

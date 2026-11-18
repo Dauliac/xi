@@ -28,8 +28,8 @@
 
 use std::{fs, path::PathBuf};
 
-use xi_tokens::{AmbiguousPolicy, Measure, columns};
-use xi_ui::Line;
+use xi_design_component::Line;
+use xi_design_semantic::{AmbiguousPolicy, Measure, columns};
 use xi_view::{
   Absence,
   Block,

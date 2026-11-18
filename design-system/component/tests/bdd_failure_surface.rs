@@ -22,7 +22,7 @@
 
 use std::time::Duration;
 
-use xi_ui::Line;
+use xi_design_component::Line;
 use xi_view::{
   BuildContext,
   Failure,
@@ -285,8 +285,8 @@ fn a_path_is_prefixed_the_same_way_on_every_surface() {
 ///
 /// `show_path` here is a delegation, and that is the whole of what this
 /// crate may do with the rule: the previous round of this change found
-/// `xi-ui` re-exporting the bar-cell glyphs so a caller could draw a
-/// fabricated progress fill by hand. A second copy of the prefix table
+/// `xi-design-component` re-exporting the bar-cell glyphs so a caller could
+/// draw a fabricated progress fill by hand. A second copy of the prefix table
 /// is the same shape of leak.
 #[test]
 fn the_surface_restates_no_part_of_the_prefix_rule() {
@@ -297,7 +297,7 @@ fn the_surface_restates_no_part_of_the_prefix_rule() {
     xi_view::PathRef::argv("xi buidl"),
   ] {
     assert_eq!(
-      xi_ui::show_path(&reference),
+      xi_design_component::show_path(&reference),
       reference.spelled(),
       "the surface must not spell a path its own way"
     );

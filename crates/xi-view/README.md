@@ -20,7 +20,7 @@ Every other rule in this crate is that one made structural.
            +----------------------+
                   ^
                   | implement it
-        xi-ui   xi-tokens   xi-live
+        xi-design-component   xi-design-semantic   xi-live
 ```
 
 Both sides point at the middle. Three properties fall out of that, and a
@@ -35,9 +35,9 @@ convention cannot give any of them:
 - **A consumer's test needs no terminal.** It builds a model and renders
   it with `Plain`. No environment variable, no tty, no global.
 
-## What belongs here, and what belongs in `xi-ui`
+## What belongs here, and what belongs in `xi-design-component`
 
-| here (`xi-view`)                         | there (`xi-ui`, `xi-tokens`, `xi-live`)       |
+| here (`xi-view`)                         | there (`xi-design-component`, `xi-design-semantic`, `xi-live`)       |
 | ---------------------------------------- | --------------------------------------------- |
 | what happened, as data                   | what it looks like                            |
 | `Outcome`, `RowState`, `SkipCause`       | the hue and the glyph each one resolves to    |
@@ -138,7 +138,7 @@ consumer can unit-test without a terminal. It consults nothing: not
 `isatty`, not `TERM`, not `NO_COLOR`, not a width.
 
 The styled renderers (`Line`, `Tui`) and the machine target (`Json`) live
-in `xi-ui`. `Plain` lives here only because it needs nothing, which is the
+in `xi-design-component`. `Plain` lives here only because it needs nothing, which is the
 condition the facade's manifest rule actually checks. It sits behind the
 default-on `plain` feature so moving it later is a feature flip rather
 than a refactor.

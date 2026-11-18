@@ -27,7 +27,7 @@
 //!            +----------------------+
 //!                   ^
 //!                   | implement it
-//!         xi-ui   xi-tokens   xi-live
+//!         xi-design-component   xi-design-semantic   xi-live
 //! ```
 //!
 //! Both sides point at the middle. That is the whole of the inversion,
@@ -35,9 +35,9 @@
 //! facade: a consumer's test would drag a terminal in through the back
 //! door.
 //!
-//! # What belongs here, and what belongs in `xi-ui`
+//! # What belongs here, and what belongs in `xi-design-component`
 //!
-//! | here (`xi-view`)                              | there (`xi-ui`, `xi-tokens`, `xi-live`)       |
+//! | here (`xi-view`)                              | there (`xi-design-component`, `xi-design-semantic`, `xi-live`)       |
 //! | --------------------------------------------- | --------------------------------------------- |
 //! | what happened, as data                         | what it looks like                            |
 //! | [`Outcome`], [`RowState`], [`SkipCause`]       | the hue and the glyph each one resolves to    |

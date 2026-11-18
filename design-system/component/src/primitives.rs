@@ -22,7 +22,7 @@
 
 use core::fmt;
 
-use xi_tokens::{Gap, Indent, Measure, Motion};
+use xi_design_semantic::{Gap, Indent, Measure, Motion};
 use xi_view::{
   Bar,
   Beneath,
@@ -143,8 +143,8 @@ pub const BAR_CELLS: usize = 20;
 /// ```compile_fail
 /// use core::time::Duration;
 ///
-/// use xi_tokens::DurationPredicted;
-/// use xi_ui::Fill;
+/// use xi_design_semantic::DurationPredicted;
+/// use xi_design_component::Fill;
 /// // E0308: a predicted quantity is not a measured total.
 /// let _ = Fill::of(&DurationPredicted::of(Duration::from_secs(130)), 20);
 /// ```
@@ -153,7 +153,7 @@ pub const BAR_CELLS: usize = 20;
 ///
 /// ```compile_fail
 /// use xi_view::{Bar, Unit};
-/// use xi_ui::Fill;
+/// use xi_design_component::Fill;
 /// let bar = Bar::unmeasured(Unit::StoreBytes, 4096);
 /// let Bar::Indeterminate(inner) = bar else { panic!() };
 /// // E0308: an indeterminate bar carries no proportion to fill with.
@@ -206,7 +206,7 @@ pub struct Sweep {
 }
 
 impl Sweep {
-  /// How long one step lasts: `spin.frame`, from `xi-tokens`.
+  /// How long one step lasts: `spin.frame`, from `xi-design-semantic`.
   pub const FRAME: Motion = Motion::SPIN_FRAME;
 
   /// The sweep at `frame`, in `cells` cells.
@@ -260,7 +260,7 @@ fn write_determinate(pen: &mut Pen<'_>, bar: &DeterminateBar) -> fmt::Result {
   }
   pen.plain("] ")?;
   pen.inked(
-    xi_tokens::ComponentToken::AtRate,
+    xi_design_semantic::ComponentToken::AtRate,
     &format!("{}/{} {}", bar.done(), bar.total(), bar.unit().word()),
   )?;
   pen.newline()
@@ -284,7 +284,7 @@ fn write_indeterminate(
   }
   pen.plain("] ")?;
   pen.inked(
-    xi_tokens::ComponentToken::AtRate,
+    xi_design_semantic::ComponentToken::AtRate,
     &format!("{} {}", bar.done(), bar.unit().word()),
   )?;
   pen.plain(", total not reported")?;
@@ -313,7 +313,7 @@ pub fn write_value(pen: &mut Pen<'_>, value: &Value) -> fmt::Result {
       // which is a different claim. The word `absent` carries it, and
       // the crate documentation records the missing row.
       pen.plain("absent ")?;
-      pen.glyph(xi_tokens::GlyphRole::Aside)?;
+      pen.glyph(xi_design_semantic::GlyphRole::Aside)?;
       pen.plain(&format!(" {}", absence.because))
     },
     Value::State { outcome, text } => {
@@ -435,7 +435,7 @@ fn write_status_list(
     }
     if let Some(note) = &row.note {
       pen.plain(" ")?;
-      pen.glyph(xi_tokens::GlyphRole::Aside)?;
+      pen.glyph(xi_design_semantic::GlyphRole::Aside)?;
       pen.plain(" ")?;
       // A space, the aside glyph and a space.
       used += 3;
@@ -510,7 +510,7 @@ fn write_tree_node(
     // so neither is drawn: inventing one here would be a second glyph
     // vocabulary, which is the drift the table exists to prevent.
     Branch::Last => {
-      pen.glyph(xi_tokens::GlyphRole::TreeLastChild)?;
+      pen.glyph(xi_design_semantic::GlyphRole::TreeLastChild)?;
       pen.plain(" ")?;
     },
     // The same two columns, left blank. Every sibling at one depth
@@ -604,7 +604,10 @@ fn write_frame(
     pen.plain(&format!("{} ", Gutter::Beneath.mark()))?;
     match row {
       Beneath::Store(store) => {
-        pen.inked(xi_tokens::ComponentToken::AtPathStore, &show_path(store))?;
+        pen.inked(
+          xi_design_semantic::ComponentToken::AtPathStore,
+          &show_path(store),
+        )?;
       },
       Beneath::Source(location) => write_located(pen, location)?,
       // Plain, and deliberately not `AtPathStore`. A rung is not a
@@ -653,7 +656,7 @@ fn write_frame(
     pen.indent(indent)?;
     pen.plain(&format!("     {} ", Gutter::Body.mark()))?;
     pen.roled(
-      xi_tokens::GlyphRole::OutcomeFailed,
+      xi_design_semantic::GlyphRole::OutcomeFailed,
       &format!("line {}: {}", span.line, span.message),
     )?;
     pen.newline()?;
@@ -726,7 +729,10 @@ fn write_carets(
   pen.indent(indent)?;
   pen.plain(&format!("     {} ", Gutter::Body.mark()))?;
   pen.pad_to(0, offset)?;
-  pen.roled(xi_tokens::GlyphRole::OutcomeFailed, &"^".repeat(width))?;
+  pen.roled(
+    xi_design_semantic::GlyphRole::OutcomeFailed,
+    &"^".repeat(width),
+  )?;
   pen.plain(&format!(" {}", span.message))?;
   pen.newline()
 }
@@ -742,7 +748,7 @@ fn write_summary(
   for (index, tally) in summary.tallies().iter().enumerate() {
     if index > 0 {
       pen.plain(" ")?;
-      pen.glyph(xi_tokens::GlyphRole::FieldSeparator)?;
+      pen.glyph(xi_design_semantic::GlyphRole::FieldSeparator)?;
       pen.plain(" ")?;
     }
     pen.glyph(role_of(tally.outcome))?;

@@ -25,6 +25,7 @@
 
 use core::{fmt, time::Duration};
 
+use xi_design_semantic::{Capabilities, Environment, Measure, Redraw, Tier};
 use xi_live::{
   Composer,
   Pending,
@@ -35,7 +36,6 @@ use xi_live::{
   Terminal,
   Unopened,
 };
-use xi_tokens::{Capabilities, Environment, Measure, Redraw, Tier};
 use xi_view::{Renderer, View, ViewName};
 
 // ---------------------------------------------------------------------------
@@ -357,7 +357,8 @@ fn no_sequence_outside_the_protocol_is_emitted() {
   // the block here is drawn by `Fixed`, which emits no escape of its
   // own, so every escape in the stream came from this crate. A real
   // renderer at Tier 1 or above puts SGR in its rows, and those bytes
-  // are `xi-ui`'s - passed through here exactly as a producer's are.
+  // are `xi-design-component`'s - passed through here exactly as a producer's
+  // are.
   let mut region = region();
   let mut pending = Pending::new();
   pending.feed("a\n");

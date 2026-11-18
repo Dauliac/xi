@@ -8,7 +8,7 @@
 //! sequence of any kind", Tier 2 synchronised output, Tier 3 OSC 8 -
 //! and colour is a *separate* axis of the same cascade. So a tier
 //! fallback in this crate drops SGR and drops hyperlinks; it does not
-//! swap glyph characters, because no capability in `xi-tokens` answers
+//! swap glyph characters, because no capability in `xi-design-semantic` answers
 //! "can this terminal render U+2713" and inventing one here would be a
 //! renderer inventing an axis.
 
@@ -19,8 +19,8 @@
   reason = "a test must be allowed to insist on the shape it set up"
 )]
 
-use xi_tokens::{Capabilities, Environment, Redraw, Tier};
-use xi_ui::{Line, Surface};
+use xi_design_component::{Line, Surface};
+use xi_design_semantic::{Capabilities, Environment, Redraw, Tier};
 use xi_view::{
   Block,
   Frame,
@@ -156,7 +156,7 @@ fn ci_is_coloured_and_append_only() {
   assert!(!capabilities.redraw().is_allowed());
   assert!(matches!(
     capabilities.redraw(),
-    Redraw::AppendOnly(xi_tokens::AppendOnly::NotATerminal)
+    Redraw::AppendOnly(xi_design_semantic::AppendOnly::NotATerminal)
   ));
 
   let bytes = render(&Environment::piped(), Block::Frame(frame()));

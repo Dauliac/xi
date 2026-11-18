@@ -22,7 +22,7 @@
   clippy::missing_panics_doc
 )]
 
-use xi_tokens::{
+use xi_design_semantic::{
   AlignedSurface,
   AmbiguousPolicy,
   Refusal,

@@ -15,7 +15,7 @@
 //! so it returns [`Styles::plain`] and the help renders monochrome. The
 //! function stays, and stays the single definition, because that is what
 //! makes the colour decision re-landable at one site once the capability
-//! cascade in `xi-tokens` exists to make it.
+//! cascade in `xi-design-semantic` exists to make it.
 //!
 //! Two consequences, stated rather than discovered:
 //!

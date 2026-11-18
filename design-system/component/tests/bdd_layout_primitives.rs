@@ -16,8 +16,8 @@
 
 use core::{num::NonZeroU64, time::Duration};
 
-use xi_tokens::{Indent, Measure};
-use xi_ui::{BAR_CELLS, Fill, Line, Primitive, Surface, Sweep};
+use xi_design_component::{BAR_CELLS, Fill, Line, Primitive, Surface, Sweep};
+use xi_design_semantic::{Indent, Measure};
 use xi_view::{
   Absence,
   Bar,
@@ -244,7 +244,7 @@ fn no_total_yet_sweeps_and_claims_nothing() {
   );
 
   // One cell advances per frame, and the frame is `spin.frame`.
-  assert_eq!(Sweep::FRAME, xi_tokens::Motion::SPIN_FRAME);
+  assert_eq!(Sweep::FRAME, xi_design_semantic::Motion::SPIN_FRAME);
   assert_eq!(Sweep::at(0, BAR_CELLS).cell(), 0);
   assert_eq!(Sweep::at(1, BAR_CELLS).cell(), 1);
   assert_eq!(
@@ -533,5 +533,8 @@ fn a_narrow_surface_draws_narrower_than_a_wide_one() {
 
 /// Columns, counted the way the crate counts them.
 fn columns_of(text: &str) -> usize {
-  xi_tokens::columns(text, xi_tokens::AmbiguousPolicy::OneCell)
+  xi_design_semantic::columns(
+    text,
+    xi_design_semantic::AmbiguousPolicy::OneCell,
+  )
 }

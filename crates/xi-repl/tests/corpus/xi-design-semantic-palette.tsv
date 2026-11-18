@@ -1,6 +1,6 @@
-# A vendored snapshot of `xi_tokens::palette`'s sixteen entries.
+# A vendored snapshot of `xi_design_primitive::palette`'s sixteen entries.
 # Columns: name, 24-bit value, nearest 256-colour entry, nearest 16-colour entry.
-# Regenerate at the source (crates/xi-tokens/src/palette.rs); do not edit here.
+# Regenerate at the source (design-system/primitive/src/palette.rs); do not edit here.
 name	rgb	ansi_256	ansi_16
 p-red-l	C62828	124	1
 p-red-d	FF6B6B	203	9

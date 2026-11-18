@@ -9,17 +9,17 @@
 //! one does not, so the bug only appears on the lines that already had
 //! the most going on. Subtracting puts the right edge on the same
 //! column at every depth, and that arithmetic lives in
-//! [`Measure::wrap_limit`] in `xi-tokens`, not here - this module is
+//! [`Measure::wrap_limit`] in `xi-design-semantic`, not here - this module is
 //! what calls it.
 //!
 //! # Why there is no `textwrap`
 //!
 //! It is in the banned set, with `unicode-width` beside it, and the ban
 //! is load-bearing rather than fussy. Both already have an opinion about
-//! how wide a character is, and `xi-tokens` is the crate that *decides*
-//! that for xi: a second answer in the dependency graph is a second
+//! how wide a character is, and `xi-design-semantic` is the crate that
+//! *decides* that for xi: a second answer in the dependency graph is a second
 //! answer, whichever of them is right. So wrapping counts columns with
-//! [`columns`](xi_tokens::columns) and nothing else.
+//! [`columns`](xi_design_semantic::columns) and nothing else.
 //!
 //! # The case that is not wrapping
 //!
@@ -31,7 +31,7 @@
 //! what separates it from [`Fitted`], the type for when content really
 //! is being thrown away.
 
-use xi_tokens::{AmbiguousPolicy, Indent, Measure, columns};
+use xi_design_semantic::{AmbiguousPolicy, Indent, Measure, columns};
 
 /// Wrap `text` to `measure`, under `indent`, in display columns.
 ///
@@ -128,7 +128,7 @@ fn break_word(
 /// built:
 ///
 /// ```compile_fail
-/// use xi_ui::Fitted;
+/// use xi_design_component::Fitted;
 /// // E0451: the fields are private, so a caller cannot claim a fit.
 /// let _ = Fitted {
 ///   kept:    "abc".to_owned(),
@@ -139,8 +139,8 @@ fn break_word(
 /// and neither is one that was measured and then quietly replaced:
 ///
 /// ```compile_fail
-/// use xi_tokens::AmbiguousPolicy;
-/// use xi_ui::Fitted;
+/// use xi_design_semantic::AmbiguousPolicy;
+/// use xi_design_component::Fitted;
 /// let mut fitted = Fitted::to("abcdef", 3, AmbiguousPolicy::OneCell);
 /// // E0616: `kept` is private, so a caller cannot swap in a string it
 /// // shortened itself and keep the measured `dropped` beside it.

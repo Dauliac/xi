@@ -22,29 +22,27 @@
 //! severity never rides on it alone: the glyph and the severity word
 //! carry it at Tier 0 where there is no hue at all.
 
-use crate::{
-  ink::Ink,
-  palette::{
-    AMBER_D,
-    AMBER_L,
-    ASH_100,
-    ASH_300,
-    ASH_500,
-    ASH_700,
-    CYAN_D,
-    CYAN_L,
-    GREEN_D,
-    GREEN_L,
-    GREY_400,
-    GREY_500,
-    GREY_700,
-    GREY_900,
-    Primitive,
-    RED_D,
-    RED_L,
-    Scheme,
-  },
+use xi_design_primitive::{
+  AMBER_D,
+  AMBER_L,
+  ASH_100,
+  ASH_300,
+  ASH_500,
+  ASH_700,
+  CYAN_D,
+  CYAN_L,
+  GREEN_D,
+  GREEN_L,
+  GREY_400,
+  GREY_500,
+  GREY_700,
+  GREY_900,
+  Primitive,
+  RED_D,
+  RED_L,
 };
+
+use crate::{ink::Ink, scheme::Scheme};
 
 /// The eight meanings, kept private so [`Intention`] has no public
 /// variant to write at a call site.

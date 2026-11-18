@@ -493,26 +493,30 @@ fn the_exemption_states_how_much_it_covers() {
 #[test]
 fn ui_definition_crates_are_exempt() {
   let fixture = Fixture::new("exempt");
-  fs::create_dir_all(fixture.root.join("crates/xi-ui/src"))
-    .expect("xi-ui dirs");
-  write(&fixture.root.join("crates/xi-ui/Cargo.toml"), &[
-    "[package]",
-    "name = \"xi-ui\"",
-    "version = \"0.1.0\"",
-    "",
-    "[dependencies]",
-    "yansi = \"1\"",
-    "inquire = \"0.9\"",
-  ]);
-  write(&fixture.root.join("crates/xi-ui/src/lib.rs"), &[
-    "pub fn p() { println!(\"{}\", \"x\".bold()); }",
-  ]);
+  fs::create_dir_all(fixture.root.join("crates/xi-design-component/src"))
+    .expect("xi-design-component dirs");
+  write(
+    &fixture.root.join("crates/xi-design-component/Cargo.toml"),
+    &[
+      "[package]",
+      "name = \"xi-design-component\"",
+      "version = \"0.1.0\"",
+      "",
+      "[dependencies]",
+      "yansi = \"1\"",
+      "inquire = \"0.9\"",
+    ],
+  );
+  write(
+    &fixture.root.join("crates/xi-design-component/src/lib.rs"),
+    &["pub fn p() { println!(\"{}\", \"x\".bold()); }"],
+  );
 
   fixture.write_baseline(&exact_classes());
   let (code, out) = run(&fixture.root, &[]);
   assert_eq!(
     code, 0,
-    "xi-ui must contribute nothing to any class, got:\n{out}"
+    "xi-design-component must contribute nothing to any class, got:\n{out}"
   );
 }
 

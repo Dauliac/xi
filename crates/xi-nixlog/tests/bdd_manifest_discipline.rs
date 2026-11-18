@@ -147,13 +147,13 @@ fn the_model_declares_only_the_dependencies_it_argued_for() {
 
 /// Scenario: the model does not name a renderer crate.
 ///
-/// `xi-ui`, `xi-tokens` and `xi-live` implement the trait `xi-view`
-/// defines. An edge from here to any of them would make this crate a
-/// renderer in a model's clothing.
+/// `xi-design-component`, `xi-design-semantic` and `xi-live` implement the
+/// trait `xi-view` defines. An edge from here to any of them would make this
+/// crate a renderer in a model's clothing.
 #[test]
 fn the_model_does_not_name_a_renderer_crate() {
   let manifest = manifest();
-  for renderer in ["xi-ui", "xi-tokens", "xi-live"] {
+  for renderer in ["xi-design-component", "xi-design-semantic", "xi-live"] {
     assert!(
       !manifest.contains(renderer),
       "the model names the renderer `{renderer}`"

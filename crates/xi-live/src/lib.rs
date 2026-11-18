@@ -14,7 +14,7 @@
 //!            +----------------------+
 //!              ^         ^         ^
 //!              |         |         |
-//!         xi-tokens <- xi-ui    xi-live
+//!         xi-design-semantic <- xi-design-component    xi-live
 //!           meaning     shape    time
 //!         -> ink,     -> align, -> when a frame
 //!            glyph,      wrap,     is written, and
@@ -22,11 +22,12 @@
 //!            motion                was left
 //! ```
 //!
-//! `xi-ui` answers "what shape does this take on a terminal". This crate
-//! answers the question `xi-ui` deliberately refuses: **when, and over
-//! what**. A settled report never moves the cursor, so `xi-ui` owns no
-//! cursor movement, no erase and no synchronised-update bracket. All
-//! three are here, and nowhere else in the workspace.
+//! `xi-design-component` answers "what shape does this take on a terminal".
+//! This crate answers the question `xi-design-component` deliberately refuses:
+//! **when, and over what**. A settled report never moves the cursor, so
+//! `xi-design-component` owns no cursor movement, no erase and no
+//! synchronised-update bracket. All three are here, and nowhere else in the
+//! workspace.
 //!
 //! # The one thing this crate owns
 //!
@@ -62,8 +63,9 @@
 //!   per frame and walks the block up the screen over a minute of building,
 //!   which is the hardest kind to find from the symptom.
 //! * **A region on a pipe.** [`Unopened::new`] returns `None` under
-//!   [`Redraw::AppendOnly`](xi_tokens::Redraw). There is no constructor that
-//!   skips the cascade, so the CI case cannot be reached by forgetting a branch
+//!   [`Redraw::AppendOnly`](xi_design_semantic::Redraw). There is no
+//!   constructor that skips the cascade, so the CI case cannot be reached by
+//!   forgetting a branch
 //!   - it is reached by the type not existing.
 //! * **A frame drawn before the plan is known.** [`Unopened`] has no `commit`,
 //!   and [`Unopened::open`] is the only way to obtain a [`Region`]. "Do not
@@ -78,10 +80,10 @@
 //! * **An escape sequence at a call site.** `csi` is a private module and
 //!   nothing in it is re-exported. A caller cannot hide the cursor without the
 //!   protocol that shows it again, which is the failure mode that leaves an
-//!   operator's terminal cursorless after a crash. This is the lesson `xi-ui`
-//!   paid for once: it made a fabricated progress fill unrepresentable through
-//!   `Fill::of` and then exported the bar cells, so a caller could draw one
-//!   anyway.
+//!   operator's terminal cursorless after a crash. This is the lesson
+//!   `xi-design-component` paid for once: it made a fabricated progress fill
+//!   unrepresentable through `Fill::of` and then exported the bar cells, so a
+//!   caller could draw one anyway.
 //! * **A frame rate set by the producer.** The `frame.interval` floor is inside
 //!   [`Region::commit`], not in a `Cadence` beside it that a caller is trusted
 //!   to consult. A rule nothing enforces is a preference, which is the finding
@@ -105,6 +107,7 @@
 //! ```
 //! use core::time::Duration;
 //!
+//! use xi_design_semantic::{Capabilities, Environment, Measure};
 //! use xi_live::{
 //!   Composer,
 //!   Pending,
@@ -114,7 +117,6 @@
 //!   Terminal,
 //!   Unopened,
 //! };
-//! use xi_tokens::{Capabilities, Environment, Measure};
 //! use xi_view::{Block, KeyVal, Plain, Report, Value, View, ViewName};
 //!
 //! // The composition root's half: it reads the size and draws the block.
@@ -245,7 +247,7 @@
 //! use core::time::Duration;
 //!
 //! use xi_live::{Pending, Pinned, Unopened};
-//! use xi_tokens::{Capabilities, Environment};
+//! use xi_design_semantic::{Capabilities, Environment};
 //! use xi_view::{Plain, Report, View, ViewName};
 //!
 //! let caps = Capabilities::detect(&Environment::tty("xterm-kitty"));
@@ -265,6 +267,7 @@
 //! ```
 //! use core::time::Duration;
 //!
+//! use xi_design_semantic::{Capabilities, Environment, Measure};
 //! use xi_live::{
 //!   Composer,
 //!   Pending,
@@ -274,7 +277,6 @@
 //!   Terminal,
 //!   Unopened,
 //! };
-//! use xi_tokens::{Capabilities, Environment, Measure};
 //! use xi_view::{Plain, Report, View, ViewName};
 //!
 //! struct Root;
@@ -314,7 +316,7 @@
 //! use core::time::Duration;
 //!
 //! use xi_live::{Composer, Pending, Pinned, Stall, Terminal, Unopened};
-//! use xi_tokens::{Capabilities, Environment, Measure};
+//! use xi_design_semantic::{Capabilities, Environment, Measure};
 //! use xi_view::{Plain, Report, View, ViewName};
 //!
 //! struct Root;
@@ -348,6 +350,7 @@
 //! ```
 //! use core::time::Duration;
 //!
+//! use xi_design_semantic::{Capabilities, Environment, Measure};
 //! use xi_live::{
 //!   Composer,
 //!   Pending,
@@ -357,7 +360,6 @@
 //!   Terminal,
 //!   Unopened,
 //! };
-//! use xi_tokens::{Capabilities, Environment, Measure};
 //! use xi_view::{Plain, Report, View, ViewName};
 //!
 //! struct Root;
@@ -393,7 +395,7 @@
 //! use core::time::Duration;
 //!
 //! use xi_live::{Composer, Pending, Pinned, Stall, Terminal, Unopened};
-//! use xi_tokens::{Capabilities, Environment, Measure};
+//! use xi_design_semantic::{Capabilities, Environment, Measure};
 //! use xi_view::{Outcome, Plain, Report, View, ViewName};
 //!
 //! struct Root;
@@ -432,8 +434,8 @@
 //! ```
 //! use core::time::Duration;
 //!
+//! use xi_design_semantic::{Capabilities, Environment, Measure};
 //! use xi_live::{Composer, Pending, Pinned, Stall, Terminal, Unopened};
-//! use xi_tokens::{Capabilities, Environment, Measure};
 //! use xi_view::{Outcome, Plain, Report, View, ViewName};
 //!
 //! struct Root;
@@ -484,14 +486,14 @@
 //! ```
 //!
 //! Its control, the same two lines against a type that **is** an
-//! `Error` and therefore must compile. [`Refusal`](xi_tokens::Refusal)
+//! `Error` and therefore must compile. [`Refusal`](xi_design_semantic::Refusal)
 //! is the deliberate contrast `retirement` draws: a string that cannot
 //! be aligned is a question with a right answer the caller must handle,
 //! and silence is not.
 //!
 //! ```
 //! fn only_errors<E: core::error::Error>() {}
-//! only_errors::<xi_tokens::Refusal>();
+//! only_errors::<xi_design_semantic::Refusal>();
 //! ```
 //!
 //! And the other half, the marker that cannot be fabricated: the only
@@ -512,8 +514,9 @@
 //!
 //! # What this crate asked for and did not get
 //!
-//! Recorded rather than worked around silently, for the reason `xi-ui`
-//! records its own: a workaround nobody wrote down becomes the design.
+//! Recorded rather than worked around silently, for the reason
+//! `xi-design-component` records its own: a workaround nobody wrote down
+//! becomes the design.
 //!
 //! * **`str`, not bytes.** Every renderer below the facade writes into a
 //!   [`core::fmt::Write`], so producer output arrives already decoded.
@@ -523,20 +526,20 @@
 //!   that distinction turned out to be worth.
 //! * **The region cannot tell what the terminal did with a marker.** The
 //!   synchronised-output capability is a list of terminal names, stated in
-//!   `xi-tokens` as a list and not a probe because probing means blocking on a
-//!   reply that may not come. A terminal on the list that ignores `CSI ? 2026
-//!   h` is therefore indistinguishable from one that honours it, and the design
-//!   answer is that the markers carry no content, so the difference is flicker
-//!   and nothing else.
+//!   `xi-design-semantic` as a list and not a probe because probing means
+//!   blocking on a reply that may not come. A terminal on the list that ignores
+//!   `CSI ? 2026 h` is therefore indistinguishable from one that honours it,
+//!   and the design answer is that the markers carry no content, so the
+//!   difference is flicker and nothing else.
 //! * **No width in the capability cascade, and that turned out to be right.**
 //!   Task 6.1 recorded the terminal size as owed by
-//!   [`Capabilities`](xi_tokens::Capabilities) and therefore as a thing this
-//!   crate was waiting for. It is not owed and the wait was mistaken: a cascade
-//!   value is detected once from an [`Environment`](xi_tokens::Environment),
-//!   and a size that is read once cannot be re-checked, which is the entire
-//!   content of the resize requirement. The size arrives through [`Composer`]
-//!   instead, on the same terms as the clock. [`terminal`] carries the
-//!   argument.
+//!   [`Capabilities`](xi_design_semantic::Capabilities) and therefore as a
+//!   thing this crate was waiting for. It is not owed and the wait was
+//!   mistaken: a cascade value is detected once from an
+//!   [`Environment`](xi_design_semantic::Environment), and a size that is read
+//!   once cannot be re-checked, which is the entire content of the resize
+//!   requirement. The size arrives through [`Composer`] instead, on the same
+//!   terms as the clock. [`terminal`] carries the argument.
 //!
 //! # What passing through costs
 //!

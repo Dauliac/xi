@@ -1,7 +1,7 @@
 //! The one module in this crate that writes an escape byte.
 //!
 //! Every other file here writes text and names a meaning. Confining the
-//! escapes to one place is the same decision `xi-tokens` takes about
+//! escapes to one place is the same decision `xi-design-semantic` takes about
 //! colour values and `xi-core::glyph` takes about glyph characters: a
 //! byte sequence written in six places is six behaviours as soon as one
 //! of them is edited.
@@ -15,9 +15,9 @@
 //!   single question a renderer asks instead of reconciling the colour axis and
 //!   the tier axis for itself.
 //! * **OSC 8 hyperlinks**, gated by [`Tier::Hyperlinks`]. This is the one place
-//!   in `xi-ui` where the tier changes the *bytes* rather than only the ink,
-//!   and it is what makes "a component owns its own tier fallback" a fact with
-//!   observable output behind it.
+//!   in `xi-design-component` where the tier changes the *bytes* rather than
+//!   only the ink, and it is what makes "a component owns its own tier
+//!   fallback" a fact with observable output behind it.
 //!
 //! There is no cursor movement, no erase, no synchronised-update bracket
 //! and no alternate screen. Those belong to a live region, which is
@@ -26,7 +26,7 @@
 
 use core::fmt;
 
-use xi_tokens::{Capabilities, Ink, Tier};
+use xi_design_semantic::{Capabilities, Ink, Tier};
 
 /// Return to the terminal's own colours.
 ///

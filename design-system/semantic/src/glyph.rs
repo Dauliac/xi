@@ -7,8 +7,8 @@
 //!
 //! Task 14.5 landed the glyph vocabulary - fourteen rows keyed by what a
 //! glyph *means* rather than by what it looks like - in
-//! `xi_core::glyph`, because `xi-tokens` did not exist yet. Task 4.4 asks
-//! for "the glyph-to-intention table as data", and the obvious reading of
+//! `xi_core::glyph`, because `xi-design-semantic` did not exist yet. Task 4.4
+//! asks for "the glyph-to-intention table as data", and the obvious reading of
 //! that is a second table here. The obvious reading is wrong: two tables
 //! of glyph characters is exactly the drift the whole change exists to
 //! end, and it would break `crates/xi-core/tests/bdd_glyph_table.rs`'s
@@ -23,8 +23,8 @@
 //!
 //! Because `xi-core` depends on `color-eyre` and `inquire`, both of which
 //! are in this crate's banned set, and because `xi-core` will depend on
-//! `xi-tokens` as soon as the ports land. An edge from the token layer up
-//! into a consumer would be the inversion run backwards and then a cycle.
+//! `xi-design-semantic` as soon as the ports land. An edge from the token layer
+//! up into a consumer would be the inversion run backwards and then a cycle.
 //!
 //! The agreement between the two tables is therefore checked rather than
 //! compiled: `tests/corpus/xi-core-glyph-table.tsv` is a vendored

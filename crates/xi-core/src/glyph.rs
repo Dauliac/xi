@@ -36,8 +36,8 @@
 //!
 //! No ink. A glyph and its ink always agree, per the same spec, but task
 //! 14.2 is busy *removing* every colour decision in the workspace and
-//! `xi-tokens` (task 4.4) is where the pairing lands. A colour field here
-//! would be a second, competing palette that 14.2 would then have to come
+//! `xi-design-semantic` (task 4.4) is where the pairing lands. A colour field
+//! here would be a second, competing palette that 14.2 would then have to come
 //! back and delete.
 //!
 //! # Using it

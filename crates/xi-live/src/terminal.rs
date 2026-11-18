@@ -26,8 +26,8 @@
 //! manifest still names no `terminal_size`, which was the part of task
 //! 6.1's note that was about the dependency rather than about the shape.
 //!
-//! [`Capabilities`]: xi_tokens::Capabilities
-//! [`Environment`]: xi_tokens::Environment
+//! [`Capabilities`]: xi_design_semantic::Capabilities
+//! [`Environment`]: xi_design_semantic::Environment
 //!
 //! # Why the trait has two methods and not one
 //!
@@ -44,12 +44,12 @@
 //! construction, so the re-check can never fire, and a caller on a
 //! terminal that really did resize would get the mispositioned block the
 //! requirement exists to prevent. That is the bar-cell mistake exactly:
-//! `xi-ui` made a fabricated progress fill unrepresentable through
-//! `Fill::of` and then exported the cell glyphs, so a caller could draw
+//! `xi-design-component` made a fabricated progress fill unrepresentable
+//! through `Fill::of` and then exported the cell glyphs, so a caller could draw
 //! one anyway. An invariant with a convenience beside it that opts out
 //! of the invariant is a comment.
 
-use xi_tokens::{AmbiguousPolicy, Measure};
+use xi_design_semantic::{AmbiguousPolicy, Measure};
 
 use crate::{
   csi::styled_columns,
@@ -116,7 +116,8 @@ impl Terminal {
   /// Whether `block`, occupying `rows` of this screen, can be drawn
   /// here, or the reason it cannot.
   ///
-  /// Named to echo [`AlignedSurface::admit`](xi_tokens::AlignedSurface::admit),
+  /// Named to echo
+  /// [`AlignedSurface::admit`](xi_design_semantic::AlignedSurface::admit),
   /// because it is the same decision one level up: that one asks whether
   /// a string can be placed in a surface that aligns by counting
   /// columns, this one asks whether a block of such strings can be

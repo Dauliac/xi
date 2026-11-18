@@ -22,8 +22,8 @@
 
 use std::{fs, path::PathBuf};
 
-use xi_tokens::{Capabilities, Environment, GlyphRole, Tier};
-use xi_ui::{Line, Surface, glyphs};
+use xi_design_component::{Line, Surface, glyphs};
+use xi_design_semantic::{Capabilities, Environment, GlyphRole, Tier};
 use xi_view::{
   Block,
   ConfigLocation,

@@ -1,7 +1,7 @@
 //! The glyph characters this crate prints, checked against the
 //! vocabulary it does not own.
 //!
-//! `xi-core` owns `meaning -> characters, width`, `xi-tokens` owns
+//! `xi-core` owns `meaning -> characters, width`, `xi-design-semantic` owns
 //! `meaning -> intention`, and this crate owns `meaning -> characters`
 //! because it is the one that prints and it may not name `xi-core`:
 //! `xi-core` is a consumer, and the architecture gate's
@@ -17,8 +17,8 @@
 //!
 //! `nix/crane.nix` builds each member from a fileset containing that
 //! member and its dependency closure; every other crate is replaced by
-//! a stub holding a `Cargo.toml` and an empty `lib.rs`. `xi-ui` does
-//! not depend on `xi-core` and must not, so inside `nix flake check`
+//! a stub holding a `Cargo.toml` and an empty `lib.rs`. `xi-design-component`
+//! does not depend on `xi-core` and must not, so inside `nix flake check`
 //! `../xi-core/src/glyph.rs` is a stub - a test reading it would check
 //! nothing while reporting success. The snapshot is the authority
 //! there; where the real file happens to be visible, one scenario
@@ -33,8 +33,13 @@
 
 use std::{collections::BTreeMap, fs, path::PathBuf};
 
-use xi_tokens::{AWAITING_A_ROW, AlignedSurface, AmbiguousPolicy, GlyphRole};
-use xi_ui::glyphs;
+use xi_design_component::glyphs;
+use xi_design_semantic::{
+  AWAITING_A_ROW,
+  AlignedSurface,
+  AmbiguousPolicy,
+  GlyphRole,
+};
 
 fn corpus_dir() -> PathBuf {
   PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/corpus")
@@ -149,7 +154,7 @@ fn a_governed_role_prints_the_vocabularys_character() {
 
 /// Scenario: the escape hatch retires itself.
 ///
-/// The five roles `xi-tokens` declares as awaiting a row are chosen
+/// The five roles `xi-design-semantic` declares as awaiting a row are chosen
 /// here. The moment one of them is governed upstream, this test fails
 /// and forces the character to be reconciled rather than letting the
 /// hatch rot open.

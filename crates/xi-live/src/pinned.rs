@@ -13,8 +13,8 @@
 //! does the splitting itself: rows come out of a `\n` split, so by
 //! construction none contains one. A `of_rows(&[&str])` beside it would
 //! make the invariant a convention again, which is the bar-cell mistake
-//! `xi-ui` already made once - a fabricated fill was unrepresentable
-//! through `Fill::of` and the cell glyphs were exported anyway.
+//! `xi-design-component` already made once - a fabricated fill was
+//! unrepresentable through `Fill::of` and the cell glyphs were exported anyway.
 //!
 //! This is also the edge that makes `xi-live` a renderer rather than a
 //! terminal utility. The block is a rendered view; the region owns
@@ -26,7 +26,7 @@
 //! an empty row after it. The split's trailing empty segment is dropped
 //! for that reason. An operator-visible blank row inside the block is a
 //! row the renderer emitted as `"\n\n"`, and that one is kept, because
-//! vertical space is a thing `xi-tokens` has a token for.
+//! vertical space is a thing `xi-design-semantic` has a token for.
 
 use xi_view::{Renderer, View};
 

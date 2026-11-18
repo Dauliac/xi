@@ -1,0 +1,30 @@
+[package]
+name                   = "xi-design-primitive"
+description            = "Tier one of the design system: raw values with no meaning - the palette, the Unicode width table, and the space and motion scales"
+version.workspace      = true
+publish                = true
+edition.workspace      = true
+license.workspace      = true
+rust-version.workspace = true
+
+# ZERO edges, and that is the whole reason this crate exists.
+#
+# `xi-design-semantic` had one edge, at the facade, because its atoms wrap
+# `xi-view`'s value types. This crate holds no atom and wraps nothing, so
+# it needs no edge - and a crate that names nothing cannot smuggle
+# anything. That property is what makes it safe for the glyph character
+# table to land here (section 3): a consumer's vocabulary and a renderer's
+# can resolve against the same single copy without either naming the
+# other, which is the deadlock `xi-design-component/src/glyphs.rs` documents today.
+#
+# Adding ANY dependency here, including `xi-view`, breaks that argument.
+# `tests/bdd_manifest_discipline.rs` fails the build on one.
+[dependencies]
+
+# Deliberately empty, as `xi-view`'s and `xi-design-semantic`' are: a test that
+# needs a dependency to assert on values is a test that could stop being
+# runnable.
+[dev-dependencies]
+
+[lints]
+workspace = true

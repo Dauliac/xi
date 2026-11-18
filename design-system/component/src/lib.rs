@@ -1,4 +1,4 @@
-//! `xi-ui` is where a view model becomes a shape: six layout
+//! `xi-design-component` is where a view model becomes a shape: six layout
 //! primitives, eight components, and one [`Renderer`] that assembles
 //! them.
 //!
@@ -14,14 +14,14 @@
 //!            +----------------------+
 //!                   ^            ^
 //!                   |            |
-//!              xi-tokens  <--  xi-ui      (and xi-live, section 6)
+//!              xi-design-semantic  <--  xi-design-component      (and xi-live, section 6)
 //!                 meaning       shape
 //!               -> ink,       -> alignment, wrapping,
 //!                  glyph,        elision, tier fallback
 //!                  space
 //! ```
 //!
-//! `xi-view` says **what happened**. `xi-tokens` says **how a meaning
+//! `xi-view` says **what happened**. `xi-design-semantic` says **how a meaning
 //! resolves**. This crate says **what shape it takes on a terminal**,
 //! and it is the first crate in the ladder allowed to write a byte.
 //!
@@ -45,16 +45,16 @@
 //!   puts caller-supplied text into a column, so a description too wide for the
 //!   surface is cut to fit *and says so*.
 //! * **Tier fallback.** One place, [`sgr`](crate::sgr), gated by
-//!   [`Capabilities::may_emit_sgr`](xi_tokens::Capabilities::may_emit_sgr) and
-//!   by [`Tier::Hyperlinks`](xi_tokens::Tier). Colour and redraw are separate
-//!   outputs of the cascade and this crate never conflates them; it also never
-//!   redraws, because a settled report does not move a cursor.
+//!   [`Capabilities::may_emit_sgr`](xi_design_semantic::Capabilities::may_emit_sgr)
+//!   and by [`Tier::Hyperlinks`](xi_design_semantic::Tier). Colour and redraw
+//!   are separate outputs of the cascade and this crate never conflates them;
+//!   it also never redraws, because a settled report does not move a cursor.
 //!
 //! # What is unrepresentable on purpose
 //!
 //! * **A fill drawn from a prediction.** [`Fill::of`] takes a
 //!   [`DeterminateBar`](xi_view::DeterminateBar). A
-//!   [`DurationPredicted`](xi_tokens::DurationPredicted) and an
+//!   [`DurationPredicted`](xi_design_semantic::DurationPredicted) and an
 //!   [`IndeterminateBar`](xi_view::IndeterminateBar) are both type errors at
 //!   that call, not runtime checks inside it. The indeterminate case is
 //!   [`Sweep`], which has no method that returns a proportion. For that type
@@ -68,10 +68,10 @@
 //! * **A silent cap.** See [`Drawn`] and [`Fitted`] above.
 //! * **A colour chosen at a call site.** [`Pen`] has no method taking a colour,
 //!   because there is no colour to pass: a caller names a
-//!   [`ComponentToken`](xi_tokens::ComponentToken) or a
-//!   [`GlyphRole`](xi_tokens::GlyphRole), and the ink is resolved from it.
-//!   `xi-tokens` makes an `Intention` unnameable; this makes an `Ink`
-//!   unconstructable one layer further out.
+//!   [`ComponentToken`](xi_design_semantic::ComponentToken) or a
+//!   [`GlyphRole`](xi_design_semantic::GlyphRole), and the ink is resolved from
+//!   it. `xi-design-semantic` makes an `Intention` unnameable; this makes an
+//!   `Ink` unconstructable one layer further out.
 //! * **An envelope that reads the terminal.** [`write_envelope`] takes a
 //!   [`core::fmt::Write`] and nothing else. There is no argument a tier could
 //!   arrive on.
@@ -79,7 +79,7 @@
 //! # Rendering, with no terminal
 //!
 //! ```
-//! use xi_ui::Line;
+//! use xi_design_component::Line;
 //! use xi_view::{
 //!   Block,
 //!   KeyVal,
@@ -120,15 +120,16 @@
 //!
 //! * **`Outcome::Info` cannot resolve the accent hue.** `xi-view` documents
 //!   `Info` as "Accent", but the only accent-bearing
-//!   [`GlyphRole`](xi_tokens::GlyphRole)s mean *in flight*, *pulling* and
-//!   *pushing*, and `Intention::ACCENT` is `pub(crate)`. So an informational
-//!   value takes the `state-stated` row, which resolves `ink-2`. The severity
-//!   word is unaffected, which is why this is a shade and not a defect.
+//!   [`GlyphRole`](xi_design_semantic::GlyphRole)s mean *in flight*, *pulling*
+//!   and *pushing*, and `Intention::ACCENT` is `pub(crate)`. So an
+//!   informational value takes the `state-stated` row, which resolves `ink-2`.
+//!   The severity word is unaffected, which is why this is a shade and not a
+//!   defect.
 //! * **No capability axis distinguishes 16-colour, 256-colour and 24-bit.**
-//!   [`Ink`](xi_tokens::Ink) offers all three and
-//!   [`Capabilities`](xi_tokens::Capabilities) answers for none, so this crate
-//!   emits the 256-colour form wherever SGR is permitted and `Ink::rgb` and
-//!   `Ink::ansi_16` are unreachable from here.
+//!   [`Ink`](xi_design_semantic::Ink) offers all three and
+//!   [`Capabilities`](xi_design_semantic::Capabilities) answers for none, so
+//!   this crate emits the 256-colour form wherever SGR is permitted and
+//!   `Ink::rgb` and `Ink::ansi_16` are unreachable from here.
 //! * **The vocabulary has no row for a stated absence.** `Value::Absent` is a
 //!   fact that is not there, and the nearest roles mean *work not started*
 //!   (which claims it is coming) and *a state with no verdict* (which claims
@@ -136,7 +137,7 @@
 //!   which costs it the Tier 0 glyph channel every other value has.
 //! * **The glyph *characters* live in a crate this one may not name.** See
 //!   [`glyphs`] for the whole argument and for the check that keeps the two
-//!   tables in step until the table can move down into `xi-tokens`.
+//!   tables in step until the table can move down into `xi-design-semantic`.
 
 pub mod components;
 pub mod elide;

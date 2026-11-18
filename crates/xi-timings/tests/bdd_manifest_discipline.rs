@@ -82,7 +82,12 @@ const ALLOWED: &[&str] = &["xi-view"];
 /// `xi-nixlog` is on this list, which is why this crate takes an
 /// `Origin` handed down by the composition root rather than parsing a
 /// build start itself.
-const UI_DEFINITION: &[&str] = &["xi-ui", "xi-tokens", "xi-live", "xi-nixlog"];
+const UI_DEFINITION: &[&str] = &[
+  "xi-design-component",
+  "xi-design-semantic",
+  "xi-live",
+  "xi-nixlog",
+];
 
 fn crate_root() -> PathBuf {
   PathBuf::from(env!("CARGO_MANIFEST_DIR"))

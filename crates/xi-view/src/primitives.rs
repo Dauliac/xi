@@ -33,17 +33,17 @@ use crate::{
 /// > is something to scan down."
 ///
 /// Named here rather than typed at each call site because three places
-/// draw located evidence - this crate's [`Plain`](crate::Plain),
-/// `xi-ui`'s `Line`, and `xi-ui`'s `ConfigLocation` - and three copies of
-/// a convention are three chances for it to drift. That is the argument
-/// that moved the path spelling into [`PathRef`](crate::PathRef), asked
-/// of the rows instead of the paths.
+/// draw located evidence: this crate's [`Plain`](crate::Plain),
+/// `xi-design-component`'s `Line`, and `xi-design-component`'s
+/// `ConfigLocation`. Three copies of a convention are three chances for it
+/// to drift, which is the argument that moved the path spelling into
+/// [`PathRef`](crate::PathRef), asked of the rows instead of the paths.
 ///
 /// This is grammar rather than ink: it says which *kind of statement* a
 /// row is, not what colour it is drawn in. The mark is here and not in
-/// `xi-tokens` for the same reason [`Outcome::word`](crate::Outcome::word)
-/// is: `xi-tokens` depends on this crate, and `Plain` lives here and must
-/// write the same marks.
+/// `xi-design-semantic` for the same reason
+/// [`Outcome::word`](crate::Outcome::word) is: `xi-design-semantic` depends on
+/// this crate, and `Plain` lives here and must write the same marks.
 ///
 /// # What is unrepresentable
 ///

@@ -197,8 +197,8 @@ fn the_ui_definition_may_name_a_presentation_crate() {
   // crate may live, each naming one
   let fixture = Fixture::new("banned-in-ui");
   for (krate, dep) in [
-    ("xi-tokens", "yansi"),
-    ("xi-ui", "ratatui"),
+    ("xi-design-semantic", "yansi"),
+    ("xi-design-component", "ratatui"),
     ("xi-live", "indicatif"),
   ] {
     fixture.krate(

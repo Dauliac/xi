@@ -42,7 +42,12 @@ const ALLOWED: &[&str] = &[FACADE, "toml_edit"];
 /// own tests, which is what the inversion exists to prevent. Named
 /// separately from [`ALLOWED`] so the failure says *why* rather than
 /// only *that*.
-const RENDERERS: &[&str] = &["xi-ui", "xi-tokens", "xi-live", "xi-nixlog"];
+const RENDERERS: &[&str] = &[
+  "xi-design-component",
+  "xi-design-semantic",
+  "xi-live",
+  "xi-nixlog",
+];
 
 /// The facade: the one UI crate a consumer may name.
 const FACADE: &str = "xi-view";
@@ -120,14 +125,14 @@ fn the_parser_finds_the_dependency_this_crate_does_declare() {
 #[test]
 fn the_parser_reads_a_dependency_subtable_as_a_dependency() {
   // The second control, on a shape this manifest does not currently
-  // use: `[dependencies.xi-ui]` names the dependency in the header, so
-  // a parser that only read `key = value` lines would harvest
+  // use: `[dependencies.xi-design-component]` names the dependency in the
+  // header, so a parser that only read `key = value` lines would harvest
   // `workspace` and never see the package.
-  let synthetic = "[dependencies.xi-ui]\nworkspace = true\n";
+  let synthetic = "[dependencies.xi-design-component]\nworkspace = true\n";
   assert!(
     declared_dependencies(synthetic)
       .iter()
-      .any(|n| n == "xi-ui"),
+      .any(|n| n == "xi-design-component"),
     "a subtable dependency is invisible to the parser"
   );
 }

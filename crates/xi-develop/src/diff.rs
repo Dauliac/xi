@@ -17,8 +17,8 @@
 //! sends over a socket for a *consumer* to print, while
 //! [`PackageDiff::print_full`] writes to this process's stderr through the
 //! sink it is handed. They differ in column width and in how many entries
-//! they elide, and reconciling that is a rendering decision for `xi-ui`,
-//! not for a diff.
+//! they elide, and reconciling that is a rendering decision for
+//! `xi-design-component`, not for a diff.
 
 use std::{collections::HashMap, time::Duration};
 

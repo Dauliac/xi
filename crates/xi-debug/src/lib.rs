@@ -10,7 +10,7 @@
 //! what turns one into bytes.
 //!
 //! ```text
-//!   xi-debug  ──depends on──▶  xi-view  ◀──implemented by──  xi-ui, xi-tokens, xi-live
+//!   xi-debug  ──depends on──▶  xi-view  ◀──implemented by──  xi-design-component, xi-design-semantic, xi-live
 //! ```
 //!
 //! `tests/bdd_manifest_discipline.rs` holds that as a regression rather

@@ -1012,8 +1012,8 @@ fn stripping_colour_loses_nothing() {
 }
 
 // ---------------------------------------------------------------------
-// xi-output-architecture / xi-ui: the same outcome renders many ways
-// ---------------------------------------------------------------------
+// xi-output-architecture / xi-design-component: the same outcome renders many
+// ways ---------------------------------------------------------------------
 
 #[test]
 fn the_same_outcome_renders_two_ways_with_no_consumer_change() {

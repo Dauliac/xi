@@ -37,7 +37,7 @@ use std::{
   path::PathBuf,
 };
 
-use xi_tokens::{
+use xi_design_semantic::{
   ComponentToken,
   GlyphRole,
   Level,
@@ -554,8 +554,9 @@ fn the_documented_example_is_what_the_speller_prints() {
 /// The leak this closes: `PathInput` exposes `input()` beside `path()`,
 /// so a caller holding an atom can write `format!("{}:{}", ..)` and get
 /// `nixpkgs:lib/modules.nix` - the input prefix without the `/` that
-/// roots the path at the input. The same shape as `xi-ui` re-exporting
-/// the bar-cell glyphs so a caller could draw a fabricated fill by hand.
+/// roots the path at the input. The same shape as `xi-design-component`
+/// re-exporting the bar-cell glyphs so a caller could draw a fabricated fill by
+/// hand.
 #[test]
 fn an_atom_spells_a_path_the_way_the_facade_does() {
   for reference in [

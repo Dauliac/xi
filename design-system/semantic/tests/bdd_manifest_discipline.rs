@@ -44,7 +44,17 @@ const BANNED: &[&str] = &[
 ];
 
 /// The one edge this crate is allowed.
-const PERMITTED: &[&str] = &["xi-view"];
+/// The closed set of edges this tier may declare.
+///
+/// Two, where `xi-design-semantic` had one, and the second is not a relaxation.
+/// `xi-design-semantic` held the primitive layer in a private module of its
+/// own, so the edge did not need declaring; the tier split moved that layer
+/// into a crate, and `xi-design-primitive` is that same layer named out
+/// loud. The guarantee got stronger in the move, because
+/// `xi-design-component` does *not* declare this edge, which turns
+/// "a renderer may not resolve a palette entry" from a visibility rule
+/// into an unresolved crate.
+const PERMITTED: &[&str] = &["xi-design-primitive", "xi-view"];
 
 fn crate_root() -> PathBuf {
   PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -120,19 +130,30 @@ fn the_token_layer_names_no_presentation_crate() {
 /// Scenario: and the permitted set is closed, so the banned set cannot
 /// go stale.
 ///
-/// A banned list only ever catches what somebody thought of. An
-/// allow-list of one catches everything else, including the crate nobody
-/// has published yet.
+/// A banned list only ever catches what somebody thought of. A closed
+/// allow-list catches everything else, including the crate nobody has
+/// published yet.
+///
+/// The two permitted edges are not interchangeable and the assertions
+/// below keep them apart. `xi-design-primitive` points *down* the ladder,
+/// at the tier this one resolves. `xi-view` points *sideways*, at the
+/// facade, and is permitted only because the facade carries what happened
+/// and has no field an ink could go in.
 #[test]
-fn the_only_edge_points_at_the_facade() {
+fn the_two_edges_point_down_the_ladder_and_sideways_at_the_facade() {
   let declared = declared_dependencies(&manifest());
   for name in &declared {
     assert!(
       PERMITTED.contains(&name.as_str()),
-      "`{name}` is not `xi-view`; the token layer resolves the facade's \
-       meaning and depends on nothing else"
+      "`{name}` is neither the tier below nor the facade; this tier resolves \
+       the primitive layer into meaning and depends on nothing else"
     );
   }
+  assert!(
+    declared.iter().any(|d| d == "xi-design-primitive"),
+    "the edge at the tier below is what this crate resolves against: \
+     {declared:?}"
+  );
   assert!(
     declared.iter().any(|d| d == "xi-view"),
     "the edge at the facade is the one this crate is supposed to have: \
@@ -140,14 +161,48 @@ fn the_only_edge_points_at_the_facade() {
   );
 }
 
+/// Scenario: and the tier below is named, not re-exported.
+///
+/// This is the half of the hermetic rule a crate graph cannot enforce.
+/// `xi-design-component` is kept off the primitive layer by its manifest,
+/// which makes naming an entry `E0433`. A `pub use` here would hand the
+/// same entry over through a path cargo permits, and the rule would be
+/// back to being a paragraph.
+///
+/// Checked here on the crate root's source, which catches the careless
+/// case. The determined case - an alias, an associated type, a trait
+/// method's return - is what the `layer-reexport-leak` gate class reads
+/// out of rustdoc JSON in task 2.1. Two mechanisms, and this one's limit
+/// is written down rather than assumed.
+#[test]
+fn the_crate_root_does_not_re_export_a_primitive_type() {
+  let root = fs::read_to_string(crate_root().join("src/lib.rs"))
+    .expect("this crate has a root module");
+
+  for (n, line) in code_lines(&root) {
+    if !line.contains("pub use xi_design_primitive") {
+      continue;
+    }
+    // `UNICODE_VERSION` is a `&'static str`. A renderer has to be able
+    // to state which Unicode version its widths came from; it must not
+    // be able to reach the table they came out of. A value crossing the
+    // boundary is not a handle on the tier below, and a type is.
+    assert!(
+      line.contains("UNICODE_VERSION"),
+      "src/lib.rs:{n} re-exports the tier below, which is the one move the \
+       crate graph cannot see: {line}"
+    );
+  }
+}
+
 /// Scenario: and it does not name a sibling renderer.
 ///
-/// `xi-ui` and `xi-live` are built on top of this crate. An edge back up
-/// would invert the inversion and then cycle.
+/// `xi-design-component` and `xi-live` are built on top of this crate. An edge
+/// back up would invert the inversion and then cycle.
 #[test]
 fn the_token_layer_does_not_name_a_renderer_or_a_consumer() {
   let manifest = manifest();
-  for crate_name in ["xi-ui", "xi-live", "xi-nixlog", "xi-core"] {
+  for crate_name in ["xi-design-component", "xi-live", "xi-nixlog", "xi-core"] {
     assert!(
       !manifest.contains(crate_name),
       "the token layer names `{crate_name}`"
@@ -204,8 +259,8 @@ fn no_source_line_names_a_presentation_crate() {
 
 /// Scenario: a colour smuggled through as bytes is still a colour.
 ///
-/// This crate decides *which* colour. Emitting one is `xi-ui`'s, and the
-/// difference is the boundary: an escape byte here would be a renderer
+/// This crate decides *which* colour. Emitting one is `xi-design-component`'s,
+/// and the difference is the boundary: an escape byte here would be a renderer
 /// that had moved downward, where no test for it exists.
 #[test]
 fn no_source_line_carries_an_escape_sequence() {
@@ -318,7 +373,7 @@ fn a_dependency_subtable_is_read_as_a_dependency() {
   // GIVEN the shapes a manifest can declare a dependency in
   let manifest = [
     "[package]",
-    "name = \"xi-tokens\"",
+    "name = \"xi-design-semantic\"",
     "",
     "[dependencies]",
     "xi-view.workspace = true",
@@ -350,9 +405,9 @@ fn a_dependency_subtable_is_read_as_a_dependency() {
 /// thing. It can come back as a *naming* split just as easily: `Block`
 /// meant "a drawable region" at `xi_view`'s root and "the blank lines
 /// between regions" at this crate's, and `Elision` meant the model on
-/// one side and the resolution on the other. `xi-ui` depends on both, so
-/// it would have met the ambiguity on every plain import and been pushed
-/// into aliases - which is how a reader ends up unable to tell which
+/// one side and the resolution on the other. `xi-design-component` depends on
+/// both, so it would have met the ambiguity on every plain import and been
+/// pushed into aliases - which is how a reader ends up unable to tell which
 /// crate `Block::SECTION` came from.
 ///
 /// The structural half is below: both roots are glob-imported and the
@@ -360,7 +415,7 @@ fn a_dependency_subtable_is_read_as_a_dependency() {
 /// by both crates makes its use here E0659, so this stops compiling the
 /// day the collision returns.
 mod the_two_vocabularies_import_together {
-  use xi_tokens::*;
+  use xi_design_semantic::*;
   use xi_view::*;
 
   #[test]

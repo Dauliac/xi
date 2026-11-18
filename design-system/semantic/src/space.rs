@@ -12,10 +12,12 @@
 //! edit.
 //!
 //! ```compile_fail
-//! use xi_tokens::{Gap, Indent, Measure};
+//! use xi_design_semantic::{Gap, Indent, Measure};
 //! // A gap is not an indent, even at the same number of cells.
 //! let _ = Measure::LIVE.wrap_limit(Gap::FACT);
 //! ```
+
+use xi_design_primitive::scale;
 
 /// Leading space before a line's content, in terminal cells.
 ///
@@ -26,11 +28,11 @@ pub struct Indent(u16);
 
 impl Indent {
   /// No indent.
-  pub const NONE: Self = Self(0);
+  pub const NONE: Self = Self(scale::STEP_0);
   /// One nesting step: a row under its heading.
-  pub const ENTRY: Self = Self(2);
+  pub const ENTRY: Self = Self(scale::STEP_2);
   /// Evidence under the finding it belongs to.
-  pub const EVIDENCE: Self = Self(4);
+  pub const EVIDENCE: Self = Self(scale::STEP_4);
 
   /// An indent of `cells`.
   #[must_use]
@@ -57,9 +59,9 @@ pub struct Gap(u16);
 
 impl Gap {
   /// Between two facts packed into one line.
-  pub const FACT: Self = Self(2);
+  pub const FACT: Self = Self(scale::STEP_2);
   /// Between two aligned columns.
-  pub const COLUMN: Self = Self(3);
+  pub const COLUMN: Self = Self(scale::STEP_3);
 
   /// A gap of `cells`.
   #[must_use]
@@ -86,8 +88,8 @@ impl Gap {
 /// region* - `Frame`, `Tree`, `StatusList`, `Bar`. Two crates on either
 /// side of one boundary exporting `Block` for "a region" and "the blank
 /// lines between regions" is the vocabulary split this whole change
-/// exists to end, reappearing as a naming split: `xi-ui` depends on
-/// both, so it would meet the ambiguity on every import. The design
+/// exists to end, reappearing as a naming split: `xi-design-component` depends
+/// on both, so it would meet the ambiguity on every import. The design
 /// token keeps its spelling in the sentence above; the Rust name says
 /// which of the two things it is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -95,9 +97,9 @@ pub struct VerticalSpace(u16);
 
 impl VerticalSpace {
   /// Between two sections of one report.
-  pub const SECTION: Self = Self(1);
+  pub const SECTION: Self = Self(scale::STEP_1);
   /// Between two groups of sections.
-  pub const GROUP: Self = Self(2);
+  pub const GROUP: Self = Self(scale::STEP_2);
 
   /// A block of `lines`.
   #[must_use]
@@ -126,13 +128,13 @@ impl Measure {
   /// the live components actually produce, and `audit_measure.py`
   /// re-checks it on every edit. Changing this number without having
   /// measured is the defect that check exists to catch.
-  pub const LIVE: Self = Self(63);
+  pub const LIVE: Self = Self(scale::COLUMNS_63);
   /// What a surface falls back to when the terminal's width is unknown.
-  pub const FALLBACK: Self = Self(80);
+  pub const FALLBACK: Self = Self(scale::COLUMNS_80);
   /// Prose, which reads badly much wider than this.
-  pub const PROSE: Self = Self(68);
+  pub const PROSE: Self = Self(scale::COLUMNS_68);
   /// A framed block, the widest surface xi draws.
-  pub const FRAME: Self = Self(100);
+  pub const FRAME: Self = Self(scale::COLUMNS_100);
 
   /// A measure of `columns`.
   #[must_use]

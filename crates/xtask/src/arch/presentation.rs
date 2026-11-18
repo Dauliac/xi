@@ -9,7 +9,8 @@
 //! > `ratatui`, `indicatif`, `comfy-table`, `tabled`, `textwrap`,
 //! > `unicode-width`, `terminal_size`, `dialoguer` and `inquire`
 //! > **WHEN** the workspace manifests are read
-//! > **THEN** each appears only in `xi-tokens`, `xi-ui` or `xi-live`
+//! > **THEN** each appears only in `xi-design-semantic`, `xi-design-component`
+//! > or `xi-live`
 //! > **AND** a new crate added to that list fails the check until it is
 //! > placed
 //!
@@ -103,7 +104,12 @@ pub const BANNED: &[&str] = &[
 /// facade's exclusion is a scenario of its own - so they stay written out
 /// separately. See the module documentation for why `xi-view` is held out and
 /// why `xi-nixlog` is no longer a special case at all.
-pub const PRESENTATION_HOMES: &[&str] = &["xi-tokens", "xi-ui", "xi-live"];
+pub const PRESENTATION_HOMES: &[&str] = &[
+  "xi-design-component",
+  "xi-design-primitive",
+  "xi-design-semantic",
+  "xi-live",
+];
 
 /// What a manifest cannot reveal about presentation.
 pub const BLIND_SPOTS: &[&str] = &[
@@ -186,7 +192,9 @@ fn finding(node: &CrateNode, dep: &str, shipped: &[Table]) -> Finding {
   Finding {
     class:  CLASS,
     key:    format!("{} -> {dep}", node.name),
-    origin: format!("crates/{}/Cargo.toml", node.dir),
+    // `node.dir` is root-relative; see `edges::manifest_of` for why
+    // re-prefixing `crates/` here was not merely cosmetic.
+    origin: format!("{}/Cargo.toml", node.dir),
     detail: format!(
       "[{}] names the presentation crate `{dep}`; it may appear only in {}",
       tables.join("], ["),

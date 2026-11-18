@@ -18,8 +18,8 @@ toml_edit.workspace         = true
 tracing.workspace           = true
 which.workspace             = true
 xi-core.workspace           = true
-xi-view.workspace       = true
 xi-sources-daemon.workspace = true
+xi-view.workspace           = true
 
 [dev-dependencies]
 serial_test.workspace        = true

@@ -21,7 +21,7 @@
 //!   `reedline`'s `Highlighter` trait requires - see "Where `nu-ansi-term`
 //!   sits" below.
 //! * **Task 4.1's layering, as far as a consumer can reach it.** A [`Role`] no
-//!   longer *is* a colour. It names a row of `xi-tokens`' subcomponent
+//!   longer *is* a colour. It names a row of `xi-design-semantic`' subcomponent
 //!   inventory or of its glyph table, that row resolves one [`Intention`], and
 //!   only an intention resolves an [`Ink`]. The direction is one-way here for
 //!   the same reason it is there: [`Ink`] has no public constructor,
@@ -35,23 +35,23 @@
 //! classification, and the edge rule (task 15.2) says a consumer may name
 //! `xi-view` and nothing else in the UI definition - in *any* dependency
 //! table, `[dev-dependencies]` included. So `xi-repl` cannot write
-//! `xi-tokens.workspace = true`, and the import that would make
+//! `xi-design-semantic.workspace = true`, and the import that would make
 //! [`Role::intention`] a compile-time fact is not available to it today.
 //!
 //! The same problem has the same answer it has one layer down:
-//! `xi-tokens` cannot name `xi-core` either (it would be a cycle), so it
-//! vendors `xi_core::glyph::TABLE` into
-//! `crates/xi-tokens/tests/corpus/xi-core-glyph-table.tsv` and *checks*
-//! the join rather than compiling it. This crate does the same, with
+//! `xi-design-semantic` cannot name `xi-core` either (it would be a cycle), so
+//! it vendors `xi_core::glyph::TABLE` into
+//! `crates/xi-design-semantic/tests/corpus/xi-core-glyph-table.tsv` and
+//! *checks* the join rather than compiling it. This crate does the same, with
 //! three files under `tests/corpus/` and `tests/bdd_palette_resolution.rs`
 //! asking the join's questions: every row a role names exists in
-//! `xi-tokens`, resolves the intention this file claims, and - for the
-//! default theme - resolves the exact palette entry `xi-tokens` resolves.
-//! Nothing is duplicated except as a snapshot that a test reads, so
+//! `xi-design-semantic`, resolves the intention this file claims, and - for the
+//! default theme - resolves the exact palette entry `xi-design-semantic`
+//! resolves. Nothing is duplicated except as a snapshot that a test reads, so
 //! nothing can drift silently.
 //!
 //! **This is a hole, not a design.** See `open_questions` on bead
-//! `xi-bi97`: the right end state is `xi-repl` naming `xi-tokens`
+//! `xi-bi97`: the right end state is `xi-repl` naming `xi-design-semantic`
 //! directly, which needs either the edge rule to admit a consumer that
 //! renders its own interactive surface, or the composition root to hand
 //! a resolved palette down the way it hands a `Sink` down.
@@ -76,26 +76,26 @@
 //! conversion is a rendering detail at the `reedline` boundary, not a
 //! second palette.
 //!
-//! # The themes, and the one axis `xi-tokens` does not have
+//! # The themes, and the one axis `xi-design-semantic` does not have
 //!
-//! `xi-tokens` resolves one palette per *scheme* - a dark ground and a
+//! `xi-design-semantic` resolves one palette per *scheme* - a dark ground and a
 //! light one - and has no theme axis at all. The repl has had
 //! its named themes since `openspec/changes/xi-repl`, they are selectable
 //! from `--theme` and from `config.toml`'s `[repl]` section, and deleting
 //! them would be a visible regression in a tool used daily.
 //!
-//! The split that keeps both: **the meaning is `xi-tokens`', the
+//! The split that keeps both: **the meaning is `xi-design-semantic`', the
 //! resolution is the theme's.** [`Role::row`] and [`Role::intention`] are
 //! the same for every theme - a boolean `false` carries the failure glyph's
 //! intention whichever theme is on - and a theme supplies one ink per
 //! intention, seven inks rather than the eleven colours this file used to
-//! carry per theme. [`ThemeName::Default`] supplies `xi-tokens`' own dark
-//! palette, verbatim, so the default repl and every other `xi` surface
+//! carry per theme. [`ThemeName::Default`] supplies `xi-design-semantic`' own
+//! dark palette, verbatim, so the default repl and every other `xi` surface
 //! resolve the same bytes; the curated themes supply their own
 //! published values for the same seven meanings.
 //!
-//! **Both of `xi-tokens`' schemes are reachable.** Before a review of this
-//! bead the default theme carried the dark column only, which silently
+//! **Both of `xi-design-semantic`' schemes are reachable.** Before a review of
+//! this bead the default theme carried the dark column only, which silently
 //! dropped something the palette it replaced had: the old default was
 //! named ANSI (`yansi::Color::Cyan`, `Color::Primary`), so a terminal with
 //! a light background resolved it to its own legible values. Hardcoding
@@ -103,18 +103,18 @@
 //! `--theme`. [`ThemeName::DefaultLight`] is the light column of the same
 //! table, selectable as `--theme light`, and [`Ground`] is the axis that
 //! says which way round a theme is written - the one piece of
-//! `xi_tokens::Scheme` a consumer needs and cannot name.
+//! `xi_design_semantic::Scheme` a consumer needs and cannot name.
 //!
-//! A theme pack belongs in `xi-tokens`' palette layer, beside the scheme.
-//! Until it exists, these tables live here keyed **by intention**
+//! A theme pack belongs in `xi-design-semantic`' palette layer, beside the
+//! scheme. Until it exists, these tables live here keyed **by intention**
 //! rather than by role, so moving them down is a transposition and not a
 //! redesign.
 //!
 //! # Eleven roles, seven inks: which pairs share, and why
 //!
-//! `xi-tokens` publishes eight intentions and a crate outside it can
+//! `xi-design-semantic` publishes eight intentions and a crate outside it can
 //! reach seven (see `tests/bdd_palette_resolution.rs`'s
-//! `ink_1_is_unreachable_from_outside_xi_tokens`). Eleven roles over
+//! `ink_1_is_unreachable_from_outside_xi_design_semantic`). Eleven roles over
 //! seven inks collide four times, always - that is arithmetic, not a
 //! choice - so the only decision available is *which* four, and it is
 //! made here rather than fallen into:
@@ -138,7 +138,7 @@ use std::{fmt, str::FromStr};
 
 /// A curated, named color theme.
 ///
-/// `Default` and [`Self::DefaultLight`] are `xi-tokens`' own two
+/// `Default` and [`Self::DefaultLight`] are `xi-design-semantic`' own two
 /// columns - its dark scheme and its light one - and the rest are real
 /// values lifted from each theme's own published palette. Every curated
 /// theme is written for a dark ground; [`ThemeName::ground`] is what says
@@ -176,8 +176,8 @@ pub const ALL: &[ThemeName] = &[
 impl ThemeName {
   /// Which way round the ground this theme is written for is.
   ///
-  /// The one bit of `xi_tokens::Scheme` a consumer needs: an ink ladder
-  /// recedes *towards* the ground, so "ink-4 is more recessed than
+  /// The one bit of `xi_design_semantic::Scheme` a consumer needs: an ink
+  /// ladder recedes *towards* the ground, so "ink-4 is more recessed than
   /// ink-3" means a lower luma on a dark ground and a higher one on a
   /// light ground. Without this the ladder check would have to be
   /// written once per direction, or - as it was - written for dark only
@@ -233,11 +233,11 @@ impl std::error::Error for UnknownTheme {}
 
 /// Which way round a terminal's background is.
 ///
-/// `xi_tokens::Scheme` by another name, for the same reason every other
-/// type in this file is a mirror: the edge rule forbids this crate from
-/// naming `xi-tokens` at all. Two variants and no third, because the
-/// thing it describes has two states and `xi-tokens` resolves a palette
-/// column for each.
+/// `xi_design_semantic::Scheme` by another name, for the same reason every
+/// other type in this file is a mirror: the edge rule forbids this crate from
+/// naming `xi-design-semantic` at all. Two variants and no third, because the
+/// thing it describes has two states and `xi-design-semantic` resolves a
+/// palette column for each.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Ground {
   /// Light text on a dark background.
@@ -247,8 +247,8 @@ pub enum Ground {
 }
 
 impl Ground {
-  /// The spelling `tests/corpus/xi-tokens-intentions.tsv` uses for this
-  /// scheme's column.
+  /// The spelling `tests/corpus/xi-design-semantic-intentions.tsv` uses for
+  /// this scheme's column.
   #[must_use]
   pub const fn column(self) -> &'static str {
     match self {
@@ -288,10 +288,10 @@ impl FromStr for ThemeName {
 /// The seven meanings this crate can reach, kept private so [`Intention`]
 /// has no public variant to write at a call site.
 ///
-/// Seven and not eight: `xi-tokens`' `ink-1` is resolved by no public
+/// Seven and not eight: `xi-design-semantic`' `ink-1` is resolved by no public
 /// `ComponentToken` and by no public `GlyphRole`, so a crate outside
-/// `xi-tokens` has no row that reaches it. That is a finding about
-/// `xi-tokens`, recorded on bead `xi-bi97`, not a meaning this crate
+/// `xi-design-semantic` has no row that reaches it. That is a finding about
+/// `xi-design-semantic`, recorded on bead `xi-bi97`, not a meaning this crate
 /// chose to leave out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Semantic {
@@ -306,10 +306,10 @@ enum Semantic {
 
 /// A meaning that resolves exactly one ink per theme.
 ///
-/// Opaque, like the `xi_tokens::Intention` it mirrors: there is no public
-/// variant, no public constructor and no `from_name`, so the only way to
+/// Opaque, like the `xi_design_semantic::Intention` it mirrors: there is no
+/// public variant, no public constructor and no `from_name`, so the only way to
 /// obtain one is to name a [`Role`] and ask it. [`Intention::name`] *is*
-/// public, which `xi-tokens` deliberately does not do - the reason the
+/// public, which `xi-design-semantic` deliberately does not do - the reason the
 /// two differ is that this crate's table is a vendored snapshot and the
 /// test that keeps it honest has to join on the name. A name is not a
 /// selector while nothing turns one back into an [`Intention`], and
@@ -318,7 +318,7 @@ enum Semantic {
 pub struct Intention(Semantic);
 
 impl Intention {
-  /// The intention's name, spelled as `xi-tokens` spells it.
+  /// The intention's name, spelled as `xi-design-semantic` spells it.
   #[must_use]
   pub const fn name(self) -> &'static str {
     match self.0 {
@@ -332,7 +332,7 @@ impl Intention {
     }
   }
 
-  /// Whether this is one of `xi-tokens`' four semantic hues.
+  /// Whether this is one of `xi-design-semantic`' four semantic hues.
   ///
   /// `false` for the three reachable ink levels. A surface that needs to
   /// know "is this carrying severity?" asks this and never the colour.
@@ -350,17 +350,17 @@ impl Intention {
 
 // -- layer three, borrowed: the rows a role names -----------------------
 
-/// Which of `xi-tokens`' two tables a [`Row`] is from.
+/// Which of `xi-design-semantic`' two tables a [`Row`] is from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum RowKind {
-  /// A row of `xi_tokens::ComponentToken`, keyed by its `class()`.
+  /// A row of `xi_design_semantic::ComponentToken`, keyed by its `class()`.
   Component,
-  /// A row of `xi_tokens::GlyphRole`, keyed by its `row()`.
+  /// A row of `xi_design_semantic::GlyphRole`, keyed by its `row()`.
   Glyph,
 }
 
 impl RowKind {
-  /// The spelling `tests/corpus/xi-tokens-rows.tsv` uses.
+  /// The spelling `tests/corpus/xi-design-semantic-rows.tsv` uses.
   #[must_use]
   pub const fn label(self) -> &'static str {
     match self {
@@ -370,7 +370,7 @@ impl RowKind {
   }
 }
 
-/// One row of `xi-tokens`' vocabulary, named rather than imported.
+/// One row of `xi-design-semantic`' vocabulary, named rather than imported.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Row {
   kind: RowKind,
@@ -384,7 +384,7 @@ impl Row {
     self.kind
   }
 
-  /// The key `xi-tokens` spells the row with.
+  /// The key `xi-design-semantic` spells the row with.
   #[must_use]
   pub const fn name(self) -> &'static str {
     self.name
@@ -405,10 +405,10 @@ const fn glyph(name: &'static str) -> Row {
   }
 }
 
-/// Every thing the repl paints, and the `xi-tokens` row it borrows.
+/// Every thing the repl paints, and the `xi-design-semantic` row it borrows.
 ///
-/// **Every one of these is a borrow.** `xi-tokens`' inventory is sixteen
-/// rows about *a run* - durations, store paths, rates, revisions - and
+/// **Every one of these is a borrow.** `xi-design-semantic`' inventory is
+/// sixteen rows about *a run* - durations, store paths, rates, revisions - and
 /// nineteen glyph roles about *an outcome*. It has no row for a string
 /// literal, an attrset key, a Nix keyword or a brace, because nothing in
 /// the design it was written from prints a syntax tree. So each role
@@ -417,8 +417,8 @@ const fn glyph(name: &'static str) -> Row {
 /// of that row's rationale is being leant on.
 ///
 /// Leaning on the *colour* instead is exactly the defect the token layer
-/// exists to prevent - `xi-tokens`' own rationale records a git rev that
-/// "wore the success intention in three places, which quietly claimed a
+/// exists to prevent - `xi-design-semantic`' own rationale records a git rev
+/// that "wore the success intention in three places, which quietly claimed a
 /// clean tree". A Nix integer wearing the warning hue because it used to
 /// be yellow would be the same mistake, so the hues moved and the
 /// meanings did not.
@@ -488,7 +488,7 @@ impl Role {
     }
   }
 
-  /// The `xi-tokens` row this role borrows.
+  /// The `xi-design-semantic` row this role borrows.
   ///
   /// Exhaustive and wildcard-free: a new role cannot be added without a
   /// row being chosen for it in the same edit.
@@ -507,11 +507,11 @@ impl Role {
     }
   }
 
-  /// The intention [`Role::row`]'s row resolves, as `xi-tokens` resolves
-  /// it.
+  /// The intention [`Role::row`]'s row resolves, as `xi-design-semantic`
+  /// resolves it.
   ///
   /// This is the claim `tests/bdd_palette_resolution.rs` checks against
-  /// the vendored snapshot, so a value here that `xi-tokens` disagrees
+  /// the vendored snapshot, so a value here that `xi-design-semantic` disagrees
   /// with fails the build rather than quietly painting the wrong thing.
   #[must_use]
   pub const fn intention(self) -> Intention {
@@ -529,7 +529,7 @@ impl Role {
   /// Why that row and not another, and what the borrow costs.
   ///
   /// Carried in the code rather than in a commit message for the same
-  /// reason `xi_tokens::ComponentToken::rationale` is: the lookup a
+  /// reason `xi_design_semantic::ComponentToken::rationale` is: the lookup a
   /// reader needs must not depend on a tracker being open.
   #[must_use]
   pub const fn rationale(self) -> &'static str {
@@ -563,8 +563,8 @@ impl Role {
         "`at-rate` is \"measured, so it reads like every other measurement\". \
          An integer in a rendered value is a measurement with the unit left \
          off. It was yellow, and the warning hue on a plain number is the \
-         defect `xi-tokens` records against a git rev that \"wore the success \
-         intention ... which quietly claimed a clean tree\"."
+         defect `xi-design-semantic` records against a git rev that \"wore the \
+         success intention ... which quietly claimed a clean tree\"."
       },
       Self::Text => {
         "`at-path-work` is \"a path the operator can open ... the one thing \
@@ -598,17 +598,18 @@ impl Role {
          nothing borrowed."
       },
       Self::Dim => {
-        "`mol-elision` is the row `xi-tokens` files under \"ground truth and \
-         absence, both deliberately recessed\". A `null` is a stated absence, \
-         and a comment or a package description is content the author left \
-         beside the value rather than in it. The nearer-sounding row, `aside`, \
-         resolves `ink-3`, which is where a number already is - and painting \
-         `42` and `# a note` the same bytes is the one distinction a syntax \
-         highlighter exists to make. So this takes the recessed rung it shares \
-         with a brace instead, which no line can confuse it with. `null` stays \
-         the weakest fit in this table, and `xi-ui` records the same hole - \
-         \"the vocabulary has no row for a stated absence\" - so the two \
-         surfaces are short of the same row rather than of two."
+        "`mol-elision` is the row `xi-design-semantic` files under \"ground \
+         truth and absence, both deliberately recessed\". A `null` is a stated \
+         absence, and a comment or a package description is content the author \
+         left beside the value rather than in it. The nearer-sounding row, \
+         `aside`, resolves `ink-3`, which is where a number already is - and \
+         painting `42` and `# a note` the same bytes is the one distinction a \
+         syntax highlighter exists to make. So this takes the recessed rung it \
+         shares with a brace instead, which no line can confuse it with. \
+         `null` stays the weakest fit in this table, and `xi-design-component` \
+         records the same hole - \"the vocabulary has no row for a stated \
+         absence\" - so the two surfaces are short of the same row rather than \
+         of two."
       },
     }
   }
@@ -621,8 +622,8 @@ impl Role {
 /// No public constructor: the single way to obtain one is
 /// [`Palette::ink`], which is `role -> row -> intention -> ink` arriving
 /// at its end. Carries the palette entry's name for the same reason
-/// `xi_tokens::Ink` does - so a test can say *which* entry a role landed
-/// on without being able to name one.
+/// `xi_design_semantic::Ink` does - so a test can say *which* entry a role
+/// landed on without being able to name one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Ink {
   name: &'static str,
@@ -661,8 +662,8 @@ impl Ink {
   /// intention have all already been resolved.
   ///
   /// The 24-bit form, which is what the five curated themes have always
-  /// emitted. `xi-ui` emits the 256-colour form instead, for a stated
-  /// reason that applies here too - "no capability axis distinguishes
+  /// emitted. `xi-design-component` emits the 256-colour form instead, for a
+  /// stated reason that applies here too - "no capability axis distinguishes
   /// 16-colour, 256-colour and 24-bit" - so the two surfaces disagree
   /// about the encoding while agreeing about the colour. That divergence
   /// is recorded on bead `xi-bi97`; it resolves when the capability
@@ -730,8 +731,8 @@ impl Palette {
 
   /// A palette that emits no escape byte at all.
   ///
-  /// `xi-ui`'s `Surface::plain()` by another name, and for the same two
-  /// users: a golden test, and a surface whose width is measured by
+  /// `xi-design-component`'s `Surface::plain()` by another name, and for the
+  /// same two users: a golden test, and a surface whose width is measured by
   /// something with no notion of an escape sequence. It still resolves
   /// every role, so a plain rendering and a coloured one differ in their
   /// bytes and never in their text.
@@ -759,9 +760,9 @@ impl Palette {
   /// is a worse place for it to live than inside the one colour crate
   /// this crate is allowed to carry.
   ///
-  /// Named for `xi-ui`'s `Pen::inked`, which does the same job one layer
-  /// down, and deliberately **not** `paint`: `paint` is `yansi`'s own
-  /// builder spelling and the inventory gate counts `.paint(` as a
+  /// Named for `xi-design-component`'s `Pen::inked`, which does the same job
+  /// one layer down, and deliberately **not** `paint`: `paint` is `yansi`'s
+  /// own builder spelling and the inventory gate counts `.paint(` as a
   /// styling decision taken at a call site. These call sites name a role
   /// and *cannot* name a colour, so counting them would have the gate
   /// measuring the opposite of what happened here.
@@ -786,7 +787,7 @@ impl Palette {
 
   const fn inks(self) -> Inks {
     match self.theme {
-      // `xi-tokens`' own dark palette, verbatim. The entry names are
+      // `xi-design-semantic`' own dark palette, verbatim. The entry names are
       // that crate's, so `tests/bdd_palette_resolution.rs` can join
       // this table against the vendored snapshot of it and fail if the
       // two ever disagree about a value.
@@ -801,7 +802,7 @@ impl Palette {
           ink_4:   Ink::of("p-ash-700", 0x55, 0x63, 0x5F),
         }
       },
-      // `xi-tokens`' own *light* palette, verbatim, and the reason the
+      // `xi-design-semantic`' own *light* palette, verbatim, and the reason the
       // repl still has something to offer a terminal with a light
       // background. The entry names are that crate's, so the same join
       // that checks the dark column checks this one.
@@ -936,8 +937,8 @@ mod tests {
   }
 
   #[test]
-  fn the_default_theme_resolves_xi_tokens_own_dark_palette() {
-    // The exact entries `xi-tokens`' `Intention::primitive` resolves
+  fn the_default_theme_resolves_xi_design_semantic_own_dark_palette() {
+    // The exact entries `xi-design-semantic`' `Intention::primitive` resolves
     // under `Scheme::Dark`. `tests/bdd_palette_resolution.rs` checks the
     // values against the vendored snapshot; this pins the *names*, which
     // is what makes a failure there readable.
@@ -953,9 +954,9 @@ mod tests {
 
   #[test]
   fn no_two_intentions_resolve_one_value_in_any_theme() {
-    // `xi-tokens` asserts this of its own palette: two meanings that land
-    // on one entry are two meanings a reader cannot tell apart. A theme
-    // pack that broke it would be a theme in which `true` and `false`
+    // `xi-design-semantic` asserts this of its own palette: two meanings that
+    // land on one entry are two meanings a reader cannot tell apart. A
+    // theme pack that broke it would be a theme in which `true` and `false`
     // look the same.
     for theme in ALL {
       let inks = Palette::of(*theme).inks();
@@ -993,11 +994,11 @@ mod tests {
 
   #[test]
   fn every_themes_ink_levels_recede() {
-    // The same property `xi-tokens` asserts of its two ladders: a ladder
-    // whose rungs are not ordered is not a ladder, and "ink-4 is more
-    // recessed than ink-3" has to be true of the values. Which direction
-    // that is depends on the ground - receding means approaching the
-    // background - so the check reads `ThemeName::ground` rather than
+    // The same property `xi-design-semantic` asserts of its two ladders: a
+    // ladder whose rungs are not ordered is not a ladder, and "ink-4 is
+    // more recessed than ink-3" has to be true of the values. Which
+    // direction that is depends on the ground - receding means approaching
+    // the background - so the check reads `ThemeName::ground` rather than
     // assuming every theme is dark, which is what let the light column
     // be left out of the table entirely for one revision.
     for theme in ALL {
@@ -1049,13 +1050,13 @@ mod tests {
 
   #[test]
   fn every_sharing_is_one_of_the_four_that_was_decided() {
-    // Eleven roles over the seven intentions a crate outside `xi-tokens`
-    // can reach collide four times, always. The only decision available
-    // is which four, and this is it, written down so a fifth cannot
-    // appear quietly and so one of these cannot move without the edit
-    // that moves it saying so. Two sharings were rejected on review and
-    // must never come back: `structural`/`keyword` (every Nix keyword
-    // indistinguishable from a brace, on the bottom rung) and
+    // Eleven roles over the seven intentions a crate outside
+    // `xi-design-semantic` can reach collide four times, always. The only
+    // decision available is which four, and this is it, written down so a
+    // fifth cannot appear quietly and so one of these cannot move without
+    // the edit that moves it saying so. Two sharings were rejected on
+    // review and must never come back: `structural`/`keyword` (every Nix
+    // keyword indistinguishable from a brace, on the bottom rung) and
     // `number`/`dim` (`42` and `# a note` in the same bytes).
     const DECIDED: &[(&str, &str)] = &[
       ("bool-false", "error"),
@@ -1108,9 +1109,9 @@ mod tests {
   }
 
   #[test]
-  fn the_light_theme_resolves_xi_tokens_own_light_palette() {
+  fn the_light_theme_resolves_xi_design_semantic_own_light_palette() {
     // The other half of
-    // `the_default_theme_resolves_xi_tokens_own_dark_palette`.
+    // `the_default_theme_resolves_xi_design_semantic_own_dark_palette`.
     // `tests/bdd_palette_resolution.rs` checks the values against the
     // vendored snapshot's `light` column; this pins the names.
     let palette = Palette::of(ThemeName::DefaultLight);
@@ -1139,8 +1140,8 @@ mod tests {
 
   #[test]
   fn a_severity_role_never_takes_a_recessed_ink() {
-    // `xi-tokens`' own guard, asked of this crate's roles: a boolean, an
-    // error and a warning carry a verdict, so they cannot resolve an ink
+    // `xi-design-semantic`' own guard, asked of this crate's roles: a boolean,
+    // an error and a warning carry a verdict, so they cannot resolve an ink
     // level - which is also what keeps them legible with colour stripped,
     // since the word is all that is left.
     for role in [Role::BoolTrue, Role::BoolFalse, Role::Error, Role::Warning] {

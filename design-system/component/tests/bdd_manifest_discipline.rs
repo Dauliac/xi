@@ -1,11 +1,11 @@
 //! The dependency choice, recorded as a regression rather than as a
 //! paragraph in a review.
 //!
-//! `xi-ui` is part of the **UI definition**, so `xi-output-architecture`
-//! permits a terminal, colour, width, prompt or progress crate here -
-//! this is one of the three crates the banned set is allowed to live in
-//! at all. That makes the discipline a judgement rather than a rule, and
-//! a judgement nothing checks is a preference. So the judgement is
+//! `xi-design-component` is part of the **UI definition**, so
+//! `xi-output-architecture` permits a terminal, colour, width, prompt or
+//! progress crate here - this is one of the three crates the banned set is
+//! allowed to live in at all. That makes the discipline a judgement rather than
+//! a rule, and a judgement nothing checks is a preference. So the judgement is
 //! written down here with its reasons, and the build fails when it
 //! changes.
 //!
@@ -14,7 +14,7 @@
 //! Two dependencies. `xi-view`, because this crate implements the
 //! `Renderer` trait that crate declares and the architecture gate's
 //! `renderer-skips-facade` class fails a renderer that does not name
-//! it. `xi-tokens`, because it is the one place meaning becomes ink,
+//! it. `xi-design-semantic`, because it is the one place meaning becomes ink,
 //! glyph, space and measure, and a renderer that resolved its own
 //! colours or counted its own display columns would be the measured
 //! drift (a duration in seven inks, a store path in three) reappearing
@@ -25,11 +25,11 @@
 //!
 //! | candidate | what it would have done | why not |
 //! | --------- | ----------------------- | ------- |
-//! | `unicode-width` | display columns | `xi-tokens::width` already decides this, from a generated table. A second answer in the graph is a second answer, whichever is right. |
+//! | `unicode-width` | display columns | `xi-design-semantic::width` already decides this, from a generated table. A second answer in the graph is a second answer, whichever is right. |
 //! | `textwrap` | `prose::wrap` | it brings `unicode-width` with it, and the wrapping rule here is four lines because the limit subtracts the gutter rather than being configurable. |
 //! | `anstyle` | the SGR bytes in `sgr.rs` | twelve lines of `write!`, against a crate whose `Style::new().bold()` builder is itself a presentation decision taken at a call site - which is what this change is removing everywhere else. |
 //!
-//! `xi-view` reached zero dependencies and `xi-tokens` one. Every edge
+//! `xi-view` reached zero dependencies and `xi-design-semantic` one. Every edge
 //! added here is an edge the workspace architecture gate must then
 //! excuse, and an excuse is how a boundary stops being one.
 
@@ -47,8 +47,8 @@ use std::{fs, path::PathBuf};
 ///
 /// Carried even though this crate is one of the three homes the set is
 /// *allowed* in: the permission is for the UI definition as a whole and
-/// the argument above is that `xi-ui` still does not need any of them.
-/// A list that only existed where it was forbidden could never record
+/// the argument above is that `xi-design-component` still does not need any of
+/// them. A list that only existed where it was forbidden could never record
 /// that.
 const BANNED: &[&str] = &[
   "yansi",
@@ -69,7 +69,14 @@ const BANNED: &[&str] = &[
 ];
 
 /// Exactly what this crate may name, in any table.
-const PERMITTED: &[&str] = &["xi-view", "xi-tokens"];
+const PERMITTED: &[&str] = &["xi-view", "xi-design-semantic"];
+
+/// The tier below the one below. Naming it from here is the whole thing
+/// the three-crate split exists to prevent, and its absence from
+/// [`PERMITTED`] is not the assertion: `the_renderer_cannot_reach_the_
+/// primitive_tier` is, because a name missing from an allow-list is a
+/// weaker claim than a name whose presence is a failure.
+const THE_TIER_BELOW_THE_TIER_BELOW: &str = "xi-design-primitive";
 
 fn crate_root() -> PathBuf {
   PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -141,8 +148,38 @@ fn the_renderer_names_the_facade() {
 fn the_renderer_names_the_token_layer() {
   let declared = declared_dependencies(&manifest());
   assert!(
-    declared.iter().any(|d| d == "xi-tokens"),
+    declared.iter().any(|d| d == "xi-design-semantic"),
     "ink, glyph, space and measure are decided in one place: {declared:?}"
+  );
+}
+
+/// Scenario: and it cannot reach the tier below that one.
+///
+/// This is the hermetic rule, and it is the reason the design system is
+/// three crates rather than three modules. `xi-design-semantic` held the
+/// palette in a private module, so "a renderer may not resolve a palette entry"
+/// was a visibility rule inside one crate. Now the palette is a crate this
+/// manifest does not name, which makes
+/// `xi_design_primitive::AMBER_D` an `E0433` - an unresolved crate, not a
+/// private item. There is no attribute that allows it and no
+/// configuration that downgrades it, because it is a property of the build
+/// graph rather than of this crate's source.
+///
+/// The half this cannot see is a re-export from the tier between: if
+/// `xi-design-semantic` wrote `pub use xi_design_primitive::Rgb`, the
+/// entry would arrive here through a path cargo permits and this test
+/// would still pass. That half is asserted on the other side, by
+/// `xi-design-semantic`'s `the_crate_root_does_not_re_export_a_primitive_
+/// type`, and read properly out of rustdoc JSON by the
+/// `layer-reexport-leak` gate class in task 2.1.
+#[test]
+fn the_renderer_cannot_reach_the_primitive_tier() {
+  let declared = declared_dependencies(&manifest());
+  assert!(
+    !declared.iter().any(|d| d == THE_TIER_BELOW_THE_TIER_BELOW),
+    "`{THE_TIER_BELOW_THE_TIER_BELOW}` is two tiers down; naming it here \
+     would turn the hermetic rule back into a paragraph. A renderer names a \
+     meaning and is handed an `Ink`: {declared:?}"
   );
 }
 
@@ -240,7 +277,7 @@ fn code_lines(text: &str) -> impl Iterator<Item = (usize, &str)> {
 /// Scenario: every escape byte in the crate is in one file.
 ///
 /// This is the half of the discipline a manifest cannot see. `xi-view`
-/// and `xi-tokens` assert they carry **no** escape byte; this crate is
+/// and `xi-design-semantic` assert they carry **no** escape byte; this crate is
 /// the one that writes them, so the assertion that is actually
 /// available is confinement: one module, named in the crate
 /// documentation, which is what makes "the tier fallback lives in one

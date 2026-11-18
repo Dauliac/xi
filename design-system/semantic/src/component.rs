@@ -14,8 +14,8 @@
 //! > NOT name anything but the level directly below it."
 //!
 //! [`Level`] names all six so the rule is stateable; this crate owns the
-//! bottom four. `Component` and `View` are `xi-ui`'s and the consumers',
-//! and they appear here only as the top of the ladder.
+//! bottom four. `Component` and `View` are `xi-design-component`'s and the
+//! consumers', and they appear here only as the top of the ladder.
 //!
 //! # Why the inventory is small
 //!
@@ -31,21 +31,48 @@ use crate::intention::Intention;
 /// Where something sits in the composition ladder.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Level {
-  /// A raw value with no meaning. `xi-tokens`, crate-private.
+  /// A raw value with no meaning. `xi-design-primitive`.
   Primitive,
-  /// A meaning with one resolution. `xi-tokens`.
+  /// A meaning with one resolution. `xi-design-semantic`.
   Intention,
-  /// One value a console prints. `xi-tokens`.
+  /// One value a console prints. `xi-design-semantic`.
   Atom,
-  /// Several atoms in a fixed order. `xi-tokens`.
+  /// Several atoms in a fixed order. `xi-design-semantic`.
   Molecule,
-  /// A shape that owns alignment, wrapping or tier fallback. `xi-ui`.
+  /// A shape that owns alignment, wrapping or tier fallback.
+  /// `xi-design-component`.
   Component,
   /// A named invocation's whole output. The consumer's.
   View,
 }
 
 impl Level {
+  /// Which crate owns this level.
+  ///
+  /// Six levels, three crates, and [`View`](Level::View) answers `None`
+  /// because a view is the consumer's and no design-system crate holds
+  /// one. That asymmetry is the point: the ladder has a top that this
+  /// system defines the vocabulary for and does not own.
+  ///
+  /// The mapping is worth stating as data rather than as prose because
+  /// the two are now independently checkable. [`Level::below`] says which
+  /// level a level may name; this says which crate it lives in; and a
+  /// crate's manifest says which crates it may name. The three have to
+  /// agree, and `tests/bdd_token_layers.rs` is where they are made to:
+  /// if a level's crate could name a level two steps down, either this
+  /// mapping is wrong or a manifest is.
+  #[must_use]
+  pub const fn owning_crate(self) -> Option<&'static str> {
+    match self {
+      Self::Primitive => Some("xi-design-primitive"),
+      Self::Intention | Self::Atom | Self::Molecule => {
+        Some("xi-design-semantic")
+      },
+      Self::Component => Some("xi-design-component"),
+      Self::View => None,
+    }
+  }
+
   /// The level directly below this one, which is the only level it may
   /// name.
   #[must_use]

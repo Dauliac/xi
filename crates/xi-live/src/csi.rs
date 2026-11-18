@@ -1,11 +1,11 @@
 //! The one module in this crate that writes an escape byte, and since
 //! bead xi-dqc4 the one that recognises one.
 //!
-//! The same decision `xi-ui::sgr` takes, for the same reason and with one
-//! extra consequence. `xi-ui` confines SGR and OSC 8 to one file because
-//! "a byte sequence written in six places is six behaviours as soon as
-//! one of them is edited". Here the sequences are not independent of each
-//! other: hide-cursor without show-cursor leaves the operator's terminal
+//! The same decision `xi-design-component::sgr` takes, for the same reason and
+//! with one extra consequence. `xi-design-component` confines SGR and OSC 8 to
+//! one file because "a byte sequence written in six places is six behaviours as
+//! soon as one of them is edited". Here the sequences are not independent of
+//! each other: hide-cursor without show-cursor leaves the operator's terminal
 //! without a cursor after xi exits, and an erase without the matching
 //! redraw leaves a hole. The protocol is the unit, not the sequence.
 //!
@@ -13,10 +13,10 @@
 //! are spelled `pub` because the module they are in is not: a caller
 //! outside the crate cannot name `csi` at all, and therefore cannot
 //! reach `HIDE_CURSOR` and assemble half of the protocol. That is deliberate
-//! and it is the lesson from the bar cells: `xi-ui` made a fabricated progress
-//! fill unrepresentable through `Fill::of` and then exported the cell glyphs,
-//! so a caller could draw one anyway. An invariant with a public escape hatch
-//! beside it is a comment.
+//! and it is the lesson from the bar cells: `xi-design-component` made a
+//! fabricated progress fill unrepresentable through `Fill::of` and then
+//! exported the cell glyphs, so a caller could draw one anyway. An invariant
+//! with a public escape hatch beside it is a comment.
 //!
 //! # What is here, and what is deliberately not
 //!
@@ -29,8 +29,8 @@
 //! which measures a row a renderer has already styled. It is here for
 //! the same reason the protocol is: knowing the shape of an escape
 //! sequence is this file's job and nowhere else's in the crate. Its own
-//! doc records why `xi-tokens` refused it, which is the more interesting
-//! half of the answer.
+//! doc records why `xi-design-semantic` refused it, which is the more
+//! interesting half of the answer.
 //!
 //! There is **no** `CSI r`. The requirement is titled "redrawn by
 //! erase-and-rewrite, not a scroll region" and says a DECSTBM scroll
@@ -45,7 +45,7 @@
 
 use core::fmt;
 
-use xi_tokens::{AmbiguousPolicy, classify};
+use xi_design_semantic::{AmbiguousPolicy, classify};
 
 /// The escape byte itself, named once.
 ///
@@ -123,21 +123,21 @@ pub fn erase_upward(out: &mut dyn fmt::Write, rows: u16) -> fmt::Result {
 /// How many display columns `text` occupies once a renderer has styled
 /// it.
 ///
-/// `xi_tokens::columns` is the measure for *content*: it counts every
+/// `xi_design_semantic::columns` is the measure for *content*: it counts every
 /// character, which is right for a value on its way into a layout and is
 /// what `AlignedSurface` refuses an escape byte on behalf of. This is
 /// the measure for a row a renderer has already finished with, where an
 /// escape sequence is present legitimately and occupies no cell.
 ///
-/// # Why this is here and not in `xi-tokens`
+/// # Why this is here and not in `xi-design-semantic`
 ///
 /// It was written there first, and that crate's own gate refused it.
 /// `no_source_line_carries_an_escape_sequence` says why: "this crate
-/// decides *which* colour. Emitting one is `xi-ui`'s, and the difference
-/// is the boundary." Recognising a sequence is knowing how `xi-ui`
-/// spells a colour, which is the same renderer knowledge pointing the
-/// same direction, so the token layer is the wrong home even though
-/// width is otherwise its subject.
+/// decides *which* colour. Emitting one is `xi-design-component`'s, and the
+/// difference is the boundary." Recognising a sequence is knowing how
+/// `xi-design-component` spells a colour, which is the same renderer knowledge
+/// pointing the same direction, so the token layer is the wrong home even
+/// though width is otherwise its subject.
 ///
 /// This module is the right one by the same argument that put the
 /// protocol here: it is this crate's escape vocabulary, and a measure
@@ -148,9 +148,9 @@ pub fn erase_upward(out: &mut dyn fmt::Write, rows: u16) -> fmt::Result {
 ///
 /// # Why it is needed at all
 ///
-/// Measuring a styled row with `xi_tokens::columns` does not overcount
-/// by a little. `xi-ui` writes a 256-colour ink as `ESC [ 38;5;240 m`
-/// and closes it with `ESC [ 0 m`; the `ESC` classifies `Zero`, but
+/// Measuring a styled row with `xi_design_semantic::columns` does not overcount
+/// by a little. `xi-design-component` writes a 256-colour ink as `ESC [
+/// 38;5;240 m` and closes it with `ESC [ 0 m`; the `ESC` classifies `Zero`, but
 /// every remaining byte of both sequences is printable ASCII and so
 /// classifies `Narrow`. One coloured glyph therefore measures 13 columns
 /// wider than it draws, and a fit check over such a row refuses blocks
@@ -159,8 +159,8 @@ pub fn erase_upward(out: &mut dyn fmt::Write, rows: u16) -> fmt::Result {
 ///
 /// # What is skipped, and why only this
 ///
-/// Exactly the shapes `xi-ui::sgr` can write, because that module is the
-/// only place in the workspace that styles a row and it confines itself
+/// Exactly the shapes `xi-design-component::sgr` can write, because that module
+/// is the only place in the workspace that styles a row and it confines itself
 /// to three:
 ///
 /// * `ESC [ ... m`, the colour and the reset. Skipped whole. The general CSI
@@ -189,9 +189,9 @@ pub fn styled_columns(text: &str, policy: AmbiguousPolicy) -> usize {
     }
     match chars.next() {
       // CSI: parameter and intermediate bytes, then one final byte in
-      // 0x40..=0x7E. `m` is the only final byte `xi-ui` writes; the
-      // range is accepted anyway, so this measures rows correctly rather
-      // than measuring only the rows written today.
+      // 0x40..=0x7E. `m` is the only final byte `xi-design-component` writes;
+      // the range is accepted anyway, so this measures rows correctly
+      // rather than measuring only the rows written today.
       Some('[') => {
         for byte in chars.by_ref() {
           if matches!(byte, '\u{40}'..='\u{7e}') {
@@ -199,8 +199,8 @@ pub fn styled_columns(text: &str, policy: AmbiguousPolicy) -> usize {
           }
         }
       },
-      // OSC: terminated by ST (`ESC \`) or by BEL. `xi-ui` writes ST;
-      // BEL is accepted because it is the older spelling of the same
+      // OSC: terminated by ST (`ESC \`) or by BEL. `xi-design-component` writes
+      // ST; BEL is accepted because it is the older spelling of the same
       // terminator and terminals still emit it.
       Some(']') => {
         while let Some(byte) = chars.next() {
@@ -261,17 +261,20 @@ mod tests {
   }
   #[test]
   fn a_styled_row_is_measured_by_what_it_draws_not_by_what_it_carries() {
-    // The exact sequence `xi-ui::sgr` writes for a 256-colour ink, around
-    // the band rule glyph the live region's block opens with.
+    // The exact sequence `xi-design-component::sgr` writes for a 256-colour
+    // ink, around the band rule glyph the live region's block opens with.
     let coloured = "\u{1b}[38;5;240m\u{2500}\u{1b}[0m";
 
     assert_eq!(styled_columns(coloured, AmbiguousPolicy::OneCell), 1);
 
     // The positive control, and the reason this function exists. If
-    // `xi_tokens::columns` had measured a styled row correctly all along,
-    // the assertion above would hold for the wrong reason and deleting
-    // `styled_columns` would leave the suite green.
-    assert_eq!(xi_tokens::columns(coloured, AmbiguousPolicy::OneCell), 14);
+    // `xi_design_semantic::columns` had measured a styled row correctly all
+    // along, the assertion above would hold for the wrong reason and
+    // deleting `styled_columns` would leave the suite green.
+    assert_eq!(
+      xi_design_semantic::columns(coloured, AmbiguousPolicy::OneCell),
+      14
+    );
   }
 
   #[test]
@@ -281,7 +284,7 @@ mod tests {
     for text in ["", "doing: building derivation hello", "\u{2500} building"] {
       assert_eq!(
         styled_columns(text, AmbiguousPolicy::OneCell),
-        xi_tokens::columns(text, AmbiguousPolicy::OneCell),
+        xi_design_semantic::columns(text, AmbiguousPolicy::OneCell),
         "{text:?}"
       );
     }
@@ -302,7 +305,8 @@ mod tests {
     // is the failure mode, so the control shows the naive measure doing
     // exactly that.
     assert!(
-      xi_tokens::columns(&linked, AmbiguousPolicy::OneCell) > uri.len(),
+      xi_design_semantic::columns(&linked, AmbiguousPolicy::OneCell)
+        > uri.len(),
       "the control must show the naive measure counting the target"
     );
   }

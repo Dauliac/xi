@@ -65,8 +65,8 @@ use xi_core::glyph::{self, Glyph};
 /// `xtask` is the gate itself plus the manpage generators.
 const EXEMPT_CRATES: &[&str] = &[
   "xi-view",
-  "xi-ui",
-  "xi-tokens",
+  "xi-design-component",
+  "xi-design-semantic",
   "xi-live",
   "xi-nixlog",
   "xtask",
@@ -609,8 +609,8 @@ fn the_corpus_lives_inside_the_crate() {
 ///
 /// `audit_glyph_table.py`'s "documented but never printed" direction. A
 /// row nothing prints is dead vocabulary: it tells a reader to expect a
-/// glyph they will never meet, and it is one more thing `xi-tokens` would
-/// have to carry forward for no reason.
+/// glyph they will never meet, and it is one more thing `xi-design-semantic`
+/// would have to carry forward for no reason.
 #[test]
 fn no_row_is_vocabulary_nothing_prints() {
   // GIVEN the one table

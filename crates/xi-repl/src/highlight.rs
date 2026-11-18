@@ -17,9 +17,9 @@
 //!
 //! The colour *choices* are not made in this file. [`role_for`] maps a
 //! token kind to a [`Role`], and the [`Palette`] it was handed resolves
-//! the role through the `xi-tokens` row it names - see [`crate::theme`].
-//! A `nu_ansi_term::Style` appears only at the end of that chain, as the
-//! shape `reedline` wants; nothing here can name a colour.
+//! the role through the `xi-design-semantic` row it names - see
+//! [`crate::theme`]. A `nu_ansi_term::Style` appears only at the end of that
+//! chain, as the shape `reedline` wants; nothing here can name a colour.
 //!
 //! The palette is a value, carried on the highlighter. Two editors built
 //! with two themes do not interfere, which is what task 15.4 asks for and

@@ -1,20 +1,40 @@
-//! Layer one: the palette, and the only place a colour value is written.
+//! Tier one: the palette, and the only place a colour value is written.
 //!
-//! A [`Primitive`] is a raw colour with a name and no meaning. It is
-//! `pub(crate)` and it will stay that way: the three-layer rule says only
-//! the intention layer may resolve a primitive, and a type a renderer
-//! cannot name is that rule expressed as a type rather than as a
-//! paragraph. The reference document had the same rule in prose for three
-//! passes and broke it in 166 places.
+//! A [`Primitive`] is a raw colour with a name and no meaning. It is `pub`
+//! here, where it was `pub(crate)` in `xi-design-semantic`, and the guarantee
+//! is unchanged because the boundary moved outward with it: the tier that
+//! resolves a primitive is now a *crate* that names this one, and the tier
+//! that renders is a crate that does not. `xi-design-component`'s manifest
+//! does not list `xi-design-primitive`, so naming [`AMBER_D`] from a
+//! renderer is `E0433`, an unresolved crate, rather than a visibility
+//! error. That is a stronger stop than `pub(crate)` ever was: a
+//! visibility error is a property of one crate's source, and an
+//! unresolved crate is a property of the build graph.
+//!
+//! The companion half of the guarantee is not here and cannot be. It is
+//! that `xi-design-semantic` must not re-export these types, and a
+//! re-export is the one move a crate graph cannot see, so the
+//! `layer-reexport-leak` gate class checks it from outside. `Ink` carries
+//! its own channel triple for exactly that reason rather than handing back
+//! an [`Rgb`].
+//!
+//! The reference document had this rule in prose for three passes and
+//! broke it in 166 places.
 //!
 //! # What is deliberately missing
 //!
-//! Grounds. The reference document carries `--ground`, `--surface`,
+//! **Grounds.** The reference document carries `--ground`, `--surface`,
 //! `--rule` and `--console`, because an HTML page owns its background. A
 //! terminal does not: the background belongs to the operator, and a token
 //! crate that picked one would be fighting a theme it cannot see. So the
 //! palette here is the ink half of the document's palette, and the
 //! omission is a decision rather than an oversight.
+//!
+//! **A scheme.** The `Scheme` enum used to live in this file and has moved
+//! up into `xi-design-semantic`. A scheme is not a raw value: it is the
+//! input to a resolution, which makes it semantic. This tier holds the two
+//! entries a scheme chooses between and does not know that it is being
+//! chosen from.
 
 /// A colour channel triple.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -34,30 +54,12 @@ impl Rgb {
   }
 }
 
-/// Which resolution of the palette applies.
-///
-/// The document resolves its intentions twice: once for a light page and
-/// once for the dark consoles. A terminal has the same two cases, so the
-/// scheme is an input to resolution rather than a second set of
-/// intentions.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Scheme {
-  /// Dark ground. The consoles' own resolution, and xi's default.
-  Dark,
-  /// Light ground.
-  ///
-  /// `xi-output-tokens` records that this one **cannot pass**: red,
-  /// amber and green are not mutually separable under deuteranopia on a
-  /// light ground at any saturation, "and the mitigation is structural
-  /// rather than chromatic". That mitigation is the glyph and the
-  /// severity word, which every surface carries anyway.
-  Light,
-}
-
 /// One palette entry: a name, a colour, and the two approximations a
 /// terminal that cannot take 24-bit colour needs.
 ///
-/// Crate-private on purpose. See the module documentation.
+/// Reachable only from the tier directly above. See the module
+/// documentation for why that is now a manifest fact rather than a
+/// visibility one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Primitive {
   /// The entry's name, spelled as the reference document spells it.

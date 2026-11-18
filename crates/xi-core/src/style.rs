@@ -30,9 +30,9 @@
 //! [`Icon`] itself. A status glyph is vocabulary, not styling, and task
 //! 14.5 gives it one governed home: every variant now resolves through
 //! [`crate::glyph`], so the character is chosen by the table rather than
-//! by whoever typed it. `xi-tokens` (task 4.4) is where the icon-to-ink
-//! pairing eventually lands, with the ink attached again on the far side
-//! of the capability cascade.
+//! by whoever typed it. `xi-design-semantic` (task 4.4) is where the
+//! icon-to-ink pairing eventually lands, with the ink attached again on the far
+//! side of the capability cascade.
 
 use crate::glyph;
 

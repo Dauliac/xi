@@ -15,8 +15,8 @@
   reason = "a test must be allowed to insist on the shape it set up"
 )]
 
-use xi_tokens::{AmbiguousPolicy, Indent, Measure, columns};
-use xi_ui::{Fitted, Line, wrap};
+use xi_design_component::{Fitted, Line, wrap};
+use xi_design_semantic::{AmbiguousPolicy, Indent, Measure, columns};
 use xi_view::{Note, Outcome, Renderer, Report, View, ViewName};
 
 /// The real line, from `logs/_cli/home-status.out`.

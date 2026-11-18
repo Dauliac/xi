@@ -11,7 +11,7 @@
 //! | layer | what it makes impossible |
 //! | ----- | ------------------------ |
 //! | `xi_view::Listing` | capping without computing the omission |
-//! | `xi_tokens::ElidedCount` | carrying the count without the reason |
+//! | `xi_design_semantic::ElidedCount` | carrying the count without the reason |
 //! | [`Drawn`] here | *drawing* a capped sequence without drawing the omission |
 //!
 //! The third is the one this crate owes. `Listing::capped` already makes
@@ -23,7 +23,7 @@
 //! [`Listing`] whole:
 //!
 //! ```compile_fail
-//! use xi_ui::Drawn;
+//! use xi_design_component::Drawn;
 //! // There is no constructor taking a bare slice, so a renderer cannot
 //! // be handed rows that have already lost their omission.
 //! let rows = vec![1_u8, 2, 3];
@@ -40,12 +40,12 @@
 //! Because "capped at 5", "all pending" and "`--all` shows them" are
 //! three different instructions to the reader and exactly one of them
 //! tells them how to see the rest. `xi_view::ElisionReason` has no
-//! variant without a cause and `xi_tokens::ElidedCount::reason` is not
+//! variant without a cause and `xi_design_semantic::ElidedCount::reason` is not
 //! an `Option`; this is the last link, where it reaches a terminal.
 
 use core::fmt;
 
-use xi_tokens::{ElidedCount, Indent, Molecule as _, Part};
+use xi_design_semantic::{ElidedCount, Indent, Molecule as _, Part};
 use xi_view::{Elision, Listing, Unit};
 
 use crate::surface::Pen;
@@ -134,7 +134,7 @@ impl<'a, T> Drawn<'a, T> {
 ///
 /// The first four are [`ElidedCount::PARTS`], in the order the molecule
 /// fixes; a call site cannot reorder them because the order is a
-/// constant in `xi-tokens` and this function is the only reader of it.
+/// constant in `xi-design-semantic` and this function is the only reader of it.
 /// The reason comes after, in the sentence the *component* writes
 /// around the molecule, which is where the molecule's own
 /// documentation puts it.
@@ -163,7 +163,7 @@ pub fn write_elision(
       Part::Label => pen.inked(molecule.token(), "elided")?,
       // The molecule's shape has no sign and no duration slot. The
       // match is exhaustive rather than wildcarded so that a part added
-      // to `xi-tokens` cannot be dropped silently here.
+      // to `xi-design-semantic` cannot be dropped silently here.
       Part::Sign | Part::Duration => {},
     }
   }

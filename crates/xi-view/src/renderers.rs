@@ -18,8 +18,9 @@ use crate::views::View;
 
 /// Turns a view model into bytes.
 ///
-/// Four implementations are expected: `Line` and `Tui` in `xi-ui`, `Json`
-/// in `xi-ui`, and [`Plain`] here. Adding a fifth touches no consumer.
+/// Four implementations are expected: `Line` and `Tui` in
+/// `xi-design-component`, `Json` in `xi-design-component`, and [`Plain`] here.
+/// Adding a fifth touches no consumer.
 pub trait Renderer {
   /// Render `view` into `out`.
   ///
@@ -94,10 +95,10 @@ mod reference {
   /// nothing: not `isatty`, not `TERM`, not `NO_COLOR`, not a width.
   ///
   /// The *styled* renderers (`Line`, `Tui`) and the machine target
-  /// (`Json`) live in `xi-ui`, below the facade, where a colour crate is
-  /// allowed. `Plain` lives here only because it needs nothing, which is
-  /// the condition the facade's manifest rule actually checks. It sits
-  /// behind the default-on `plain` feature so moving it later is a
+  /// (`Json`) live in `xi-design-component`, below the facade, where a colour
+  /// crate is allowed. `Plain` lives here only because it needs nothing,
+  /// which is the condition the facade's manifest rule actually checks. It
+  /// sits behind the default-on `plain` feature so moving it later is a
   /// feature flip rather than a refactor.
   #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
   pub struct Plain {
@@ -653,8 +654,8 @@ mod reference {
     // carry a store path. That is the property no primitive has, and
     // reusing the grammar is what makes it read as the same kind of
     // statement: "this is where it came from". This renderer spelled it
-    // `[from ...]` and `shadowing:` while `xi-ui` spelled it with the
-    // gutter, so one component had two shapes depending on which
+    // `[from ...]` and `shadowing:` while `xi-design-component` spelled it with
+    // the gutter, so one component had two shapes depending on which
     // surface drew it.
     writeln!(out, "{:indent$}{} = {}", "", location.key, location.value)?;
     writeln!(

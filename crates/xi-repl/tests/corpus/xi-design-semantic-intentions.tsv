@@ -1,6 +1,6 @@
-# A vendored snapshot of `xi_tokens::Intention::inventory()`.
+# A vendored snapshot of `xi_design_semantic::Intention::inventory()`.
 # Columns: name, is_hue, recession (- for a hue), light entry, dark entry.
-# Regenerate at the source (crates/xi-tokens/src/intention.rs); do not edit here.
+# Regenerate at the source (design-system/semantic/src/intention.rs); do not edit here.
 name	is_hue	recession	light	dark
 danger	yes	-	p-red-l	p-red-d
 warning	yes	-	p-amber-l	p-amber-d

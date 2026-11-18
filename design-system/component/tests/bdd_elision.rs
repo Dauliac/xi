@@ -15,8 +15,8 @@
   reason = "a test must be allowed to insist on the shape it set up"
 )]
 
-use xi_tokens::{AmbiguousPolicy, Measure, columns};
-use xi_ui::{Drawn, Line, Surface};
+use xi_design_component::{Drawn, Line, Surface};
+use xi_design_semantic::{AmbiguousPolicy, Measure, columns};
 use xi_view::{
   Block,
   Elision,

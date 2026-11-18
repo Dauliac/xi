@@ -4,10 +4,10 @@
 //! because each one is a fact about the host and every layer below this
 //! is forbidden to read it:
 //!
-//! * [`environment`] turns the process into an [`Environment`]. `xi-tokens`
-//!   refuses to do this itself, and says so in a test named "the cascade reads
-//!   its inputs from a value, never from the process": if
-//!   `Capabilities::detect` read `std::env` or `isatty`, "every test of it
+//! * [`environment`] turns the process into an [`Environment`].
+//!   `xi-design-semantic` refuses to do this itself, and says so in a test
+//!   named "the cascade reads its inputs from a value, never from the process":
+//!   if `Capabilities::detect` read `std::env` or `isatty`, "every test of it
 //!   would need a serialised global and the composition root would have been
 //!   smuggled downward".
 //! * [`Host`] implements [`Composer`], which `xi-live` declares and
@@ -21,11 +21,11 @@
 //!
 //! The size needs a syscall and the obvious crate for it is banned.
 //! `terminal_size` is in the architecture gate's presentation set, so it
-//! may live only in `xi-tokens`, `xi-ui` or `xi-live`, and all three
-//! refuse it: `xi-tokens` by an allow-list of exactly one dependency,
-//! `xi-live` because its own module doc says "the manifest still names no
-//! `terminal_size`, which was the part of task 6.1's note that was about
-//! the dependency rather than about the shape".
+//! may live only in `xi-design-semantic`, `xi-design-component` or `xi-live`,
+//! and all three refuse it: `xi-design-semantic` by an allow-list of exactly
+//! one dependency, `xi-live` because its own module doc says "the manifest
+//! still names no `terminal_size`, which was the part of task 6.1's note that
+//! was about the dependency rather than about the shape".
 //!
 //! `rustix` is not a presentation crate. It wraps a syscall and has no
 //! opinion about layout, colour or width, which is what the banned set is
@@ -44,9 +44,9 @@ use xi_core::{
   sink::{Sink, Stream},
   steps::StepBoard,
 };
+use xi_design_component::{Line, Surface};
+use xi_design_semantic::{Capabilities, Environment, Measure};
 use xi_live::{Composer, Pending, Pinned, Region, Stall, Terminal, Unopened};
-use xi_tokens::{Capabilities, Environment, Measure};
-use xi_ui::{Line, Surface};
 use xi_view::{Band, Block, Board, KeyVal, Outcome, Value, View, ViewName};
 
 /// Read this process and answer the five questions the cascade asks.
@@ -73,7 +73,7 @@ fn read(
     term_program: var("TERM_PROGRAM"),
     // Present and non-empty, whatever the value. `NO_COLOR=0` suppresses
     // and `NO_COLOR=` does not: the convention is about presence, not
-    // truth. See the field's own doc in `xi-tokens`.
+    // truth. See the field's own doc in `xi-design-semantic`.
     no_color: var("NO_COLOR").is_some_and(|value| !value.is_empty()),
     // The same presence rule, minus the one value the convention calls
     // out as meaning "no".
@@ -209,7 +209,7 @@ impl Host {
   /// row became ten rows: the fitted text, six blanks, a row holding
   /// only the elision glyph, and the key column lost.
   ///
-  /// The design already names this as the defect it is. `xi-tokens`
+  /// The design already names this as the defect it is. `xi-design-semantic`
   /// spells it out on `Refusal::ControlCharacter`: "a newline or a tab
   /// inside a row is a layout defect", and `AlignedSurface` refuses one.
   /// Nothing refused it here because this field reaches a renderer
@@ -347,8 +347,8 @@ impl Driver {
   /// This is **not** the fabricated environment refused earlier in this
   /// change. The distinction is which direction the value flows:
   /// production still calls [`environment`] and reads the host, and a
-  /// `Capabilities` handed in is precisely the unit `xi-tokens` says the
-  /// root collects and passes down, which is what makes "every scenario
+  /// `Capabilities` handed in is precisely the unit `xi-design-semantic` says
+  /// the root collects and passes down, which is what makes "every scenario
   /// below a plain unit test with no environment to restore". What would
   /// be dishonest is a path that lets the *binary* skip the cascade, and
   /// there is none: [`Driver::open`] is the only caller outside tests.
@@ -502,7 +502,7 @@ impl Composer for Steps {
     // Built here per frame rather than held, because `Composer::terminal`
     // is called twice per attempt and a surface cached at the first
     // width would outlive it.
-    let surface = xi_ui::Surface::new(self.capabilities)
+    let surface = xi_design_component::Surface::new(self.capabilities)
       .measuring(terminal.columns())
       .under(terminal.ambiguity());
     Pinned::rendered(&Line::on(surface), &view)
@@ -632,7 +632,7 @@ mod tests {
   // only by these conformance assertions, and a non-test build that
   // imported it would carry an unused import that the Justfile's
   // clippy recipe denies.
-  use xi_tokens::{AppendOnly, Redraw};
+  use xi_design_semantic::{AppendOnly, Redraw};
   use xi_view::Plain;
 
   use super::*;

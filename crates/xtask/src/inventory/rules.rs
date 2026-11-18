@@ -8,12 +8,12 @@
 //!   `build.rs` are outside the scan: they are harnesses and build plumbing,
 //!   not operator-facing output, and the demolition in section 14 does not have
 //!   to touch them.
-//! * **UI-definition crates are exempt.** `xi-view`, `xi-ui`, `xi-tokens` and
-//!   `xi-live` are where presentation is allowed to live, so they contribute
-//!   zero to every class. Any of them may be absent; the exemption is by name,
-//!   not by existence - and by the `[package] name` in each manifest rather
-//!   than by the directory under `crates/`, so the exemption cannot be claimed
-//!   by `mkdir`.
+//! * **UI-definition crates are exempt.** `xi-view`, `xi-design-component`,
+//!   `xi-design-semantic` and `xi-live` are where presentation is allowed to
+//!   live, so they contribute zero to every class. Any of them may be absent;
+//!   the exemption is by name, not by existence - and by the `[package] name`
+//!   in each manifest rather than by the directory under `crates/`, so the
+//!   exemption cannot be claimed by `mkdir`.
 //!
 //!   `xi-nixlog` **was** on this list and is not any more, by the test stated
 //!   one line above: it names no terminal and no ink, and its own crate doc
@@ -78,6 +78,10 @@ use std::{
 use serde::{Deserialize, Serialize};
 
 use super::lex::{self, LineViews};
+// The member roots are declared once, by the architecture gate, and read
+// here. Two gates scanning two different sets of directories is the drift
+// this whole change is about, one level up.
+use crate::arch::graph;
 
 /// Crates that *are* the UI definition and therefore owe nothing to this
 /// gate. Named rather than detected, so the exemption survives a crate that
@@ -109,12 +113,13 @@ use super::lex::{self, LineViews};
 ///   a way that reads as right: "a crate that implements the `Renderer`
 ///   trait", quoted from [`Role::Renderer`](crate::arch::graph::Role)'s own
 ///   doc. Measured, the production implementors are `Plain` in the facade and
-///   `Json` and `Line` in `xi-ui`; `xi-tokens` implements none, and
-///   `xi-live`'s only `impl Renderer` are test doubles under `tests/`. That
-///   test evicts `xi-tokens` and `xi-live` too, which is not the conclusion
-///   anyone wanted, so it had been applied to `xi-nixlog` alone. The
-///   presentation test survives contact with all four names; the implements
-///   test survives contact with one.
+///   `Json` and `Line` in `xi-design-component`; `xi-design-semantic`
+///   implements none, and `xi-live`'s only `impl Renderer` are test
+///   doubles under `tests/`. That test evicts `xi-design-semantic` and
+///   `xi-live` too, which is not the conclusion anyone wanted, so it had
+///   been applied to `xi-nixlog` alone. The presentation test survives
+///   contact with all four names; the implements test survives contact
+///   with one.
 ///
 /// Consequence of the move: a consumer may name `xi-nixlog`, which is what
 /// lets the crates that run `nix` read the stream they spawn. What it does
@@ -124,8 +129,24 @@ use super::lex::{self, LineViews};
 /// waved it through.
 ///
 /// [`renderers()`]: crate::arch::graph::renderers
-pub const UI_DEFINITION_CRATES: &[&str] =
-  &["xi-view", "xi-ui", "xi-tokens", "xi-live"];
+/// Five, where it was four. `xi-design-semantic` and `xi-design-component` were
+/// retired into the three design-system tiers, so the one name that used to
+/// cover the token layer now covers two: `xi-design-primitive` holds the raw
+/// values and `xi-design-semantic` resolves them. `xi-design-component` is what
+/// `xi-design-component` was.
+///
+/// The list grew by one rather than by two because the facade and
+/// `xi-live` are unchanged, and it is worth saying that the growth is not
+/// a widening of the exemption. `xi-design-primitive` has an empty
+/// `[dependencies]`, so the presentation exemption this list grants it is
+/// an exemption it never uses.
+pub const UI_DEFINITION_CRATES: &[&str] = &[
+  "xi-design-component",
+  "xi-design-primitive",
+  "xi-design-semantic",
+  "xi-live",
+  "xi-view",
+];
 
 /// Crates that are build tooling rather than an operator-facing surface.
 /// `xtask` is the gate itself plus the manpage and completion generators:
@@ -382,17 +403,34 @@ impl Acc {
 ///
 /// # Errors
 ///
-/// Fails if `crates/` cannot be read, or if a manifest under it is not
-/// valid TOML.
+/// Fails if a member root cannot be read, or if a manifest under one is
+/// not valid TOML.
 pub fn scan(root: &Path) -> Result<Inventory, String> {
-  let crates_dir = root.join("crates");
   let mut crate_dirs: Vec<(String, PathBuf)> = Vec::new();
   let mut exempt_dirs: Vec<(String, PathBuf)> = Vec::new();
 
-  let entries = fs::read_dir(&crates_dir)
-    .map_err(|e| format!("read {}: {e}", crates_dir.display()))?;
+  // Both member roots, for the reason [`MEMBER_ROOTS`] gives: the design
+  // system lives under `design-system/`, and a gate that scanned only
+  // `crates/` would pass by not looking. Here the stake is the exempt
+  // tally rather than a violation count - the three tiers ARE the UI
+  // definition, so they land in `exempt_dirs` and their size gets
+  // measured and printed rather than capped. Missing them would make the
+  // exemption look smaller than it is, which is the number this gate
+  // exists to keep honest.
+  let mut entries = Vec::new();
+  for member_root in graph::MEMBER_ROOTS {
+    let dir = root.join(member_root);
+    if !dir.is_dir() {
+      continue;
+    }
+    let read =
+      fs::read_dir(&dir).map_err(|e| format!("read {}: {e}", dir.display()))?;
+    for entry in read {
+      entries.push(entry.map_err(|e| format!("read {member_root}/: {e}"))?);
+    }
+  }
+
   for entry in entries {
-    let entry = entry.map_err(|e| format!("read crates/: {e}"))?;
     if !entry.path().is_dir() {
       continue;
     }

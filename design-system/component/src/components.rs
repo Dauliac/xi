@@ -31,7 +31,7 @@
 
 use core::fmt;
 
-use xi_tokens::{Gap, Indent, Measure, VerticalSpace};
+use xi_design_semantic::{Gap, Indent, Measure, VerticalSpace};
 use xi_view::{
   ConfigLocation,
   Envelope,
@@ -135,10 +135,10 @@ impl Component<'_> {
 /// Write a machine payload.
 ///
 /// **This function takes no [`Surface`](crate::Surface), no
-/// [`Capabilities`](xi_tokens::Capabilities) and no
-/// [`Tier`](xi_tokens::Tier).** That is task 5.6, and it is a signature
-/// rather than a promise: there is no argument the tier could arrive on,
-/// so "`Envelope` does not consult the tier at all" is not a rule a
+/// [`Capabilities`](xi_design_semantic::Capabilities) and no
+/// [`Tier`](xi_design_semantic::Tier).** That is task 5.6, and it is a
+/// signature rather than a promise: there is no argument the tier could arrive
+/// on, so "`Envelope` does not consult the tier at all" is not a rule a
 /// future edit could forget. A terminal tier is a fact about a human's
 /// terminal, and this block's reader is a program.
 ///
@@ -187,14 +187,14 @@ fn write_health(
     pen.plain(" ")?;
     pen.roled(role_of(finding.outcome), &finding.title)?;
     pen.gap(Gap::FACT)?;
-    pen.glyph(xi_tokens::GlyphRole::FieldSeparator)?;
+    pen.glyph(xi_design_semantic::GlyphRole::FieldSeparator)?;
     pen.plain(&format!(" {}", finding.check))?;
     pen.newline()?;
 
     let instances = Drawn::of(&finding.instances);
     for instance in instances.shown() {
       pen.indent(evidence)?;
-      pen.glyph(xi_tokens::GlyphRole::Aside)?;
+      pen.glyph(xi_design_semantic::GlyphRole::Aside)?;
       pen.plain(&format!(" {instance}"))?;
       pen.newline()?;
     }
@@ -237,7 +237,7 @@ fn write_inventory(
       // schema, and `xi vm list` in a VM-less flake has to exit 0 with
       // an inventory rather than with nothing.
       pen.gap(Gap::FACT)?;
-      pen.glyph(xi_tokens::GlyphRole::Aside)?;
+      pen.glyph(xi_design_semantic::GlyphRole::Aside)?;
       pen.plain(" none")?;
     }
     pen.newline()?;
@@ -311,7 +311,7 @@ fn write_plan(
     // The provenance column, on EVERY row and never optional: a value
     // with no provenance is a value nobody can change.
     pen.gap(Gap::COLUMN)?;
-    pen.glyph(xi_tokens::GlyphRole::FieldSeparator)?;
+    pen.glyph(xi_design_semantic::GlyphRole::FieldSeparator)?;
     pen.plain(&format!(" from {}", show_rung(&row.rung)))?;
     pen.newline()?;
   }
@@ -511,10 +511,13 @@ fn write_usage(
     let entries = indent.nested();
     for example in &usage.examples {
       pen.indent(entries)?;
-      pen.inked(xi_tokens::ComponentToken::AtInstallable, &example.command)?;
+      pen.inked(
+        xi_design_semantic::ComponentToken::AtInstallable,
+        &example.command,
+      )?;
       pen.newline()?;
       pen.indent(entries.nested())?;
-      pen.glyph(xi_tokens::GlyphRole::Aside)?;
+      pen.glyph(xi_design_semantic::GlyphRole::Aside)?;
       pen.plain(&format!(" {}", example.what))?;
       pen.newline()?;
     }
@@ -538,7 +541,7 @@ fn write_repl_turn(
   indent: Indent,
 ) -> fmt::Result {
   pen.indent(indent)?;
-  pen.glyph(xi_tokens::GlyphRole::Transition)?;
+  pen.glyph(xi_design_semantic::GlyphRole::Transition)?;
   pen.plain(&format!(" {}", turn.input))?;
   pen.newline()?;
   let answer = indent.nested();
@@ -558,9 +561,9 @@ fn write_repl_turn(
       // failed is one line of news, and a frame would push the next
       // prompt off the screen.
       pen.indent(answer)?;
-      pen.glyph(xi_tokens::GlyphRole::OutcomeFailed)?;
+      pen.glyph(xi_design_semantic::GlyphRole::OutcomeFailed)?;
       pen.plain(" ")?;
-      pen.roled(xi_tokens::GlyphRole::OutcomeFailed, summary)?;
+      pen.roled(xi_design_semantic::GlyphRole::OutcomeFailed, summary)?;
       pen.newline()
     },
   }

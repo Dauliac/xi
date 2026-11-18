@@ -34,6 +34,15 @@
 
 use core::{cell::Cell, fmt, time::Duration};
 
+use xi_design_semantic::{
+  AlignedSurface,
+  AmbiguousPolicy,
+  Capabilities,
+  Environment,
+  Measure,
+  Motion,
+  Refusal,
+};
 use xi_live::{
   Composer,
   Pending,
@@ -44,15 +53,6 @@ use xi_live::{
   Stall,
   Terminal,
   Unopened,
-};
-use xi_tokens::{
-  AlignedSurface,
-  AmbiguousPolicy,
-  Capabilities,
-  Environment,
-  Measure,
-  Motion,
-  Refusal,
 };
 use xi_view::{Renderer, View, ViewName};
 
@@ -681,7 +681,7 @@ fn ambiguous_width_doubling_triggers_the_same_path() {
   assert_eq!(region.retirement(), Some(Retirement::AmbiguityDoubles));
 
   // "The same mechanism" is the claim, so it is asserted and not
-  // asserted-adjacent: `xi-tokens` already refuses this row for this
+  // asserted-adjacent: `xi-design-semantic` already refuses this row for this
   // reason, and the region's answer is that refusal one level up rather
   // than a second opinion about ambiguity.
   assert_eq!(
@@ -901,7 +901,7 @@ fn a_coloured_block_is_judged_by_what_it_draws_not_by_what_it_carries() {
   // with a dim band rule.
 
   // GIVEN a block whose widest row draws in 10 columns and carries the
-  // exact sequence `xi-ui::sgr` writes for a 256-colour ink
+  // exact sequence `xi-design-component::sgr` writes for a 256-colour ink
   let coloured = block("\u{1b}[38;5;240m\u{2500}\u{1b}[0m building\n");
   let pane = Terminal::of(Measure::columns(20), 24);
 

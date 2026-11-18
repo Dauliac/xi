@@ -1,16 +1,17 @@
-//! The palette resolves through `xi-tokens`, checked rather than claimed.
+//! The palette resolves through `xi-design-semantic`, checked rather than
+//! claimed.
 //!
 //! Bead `xi-bi97`. `crate::theme` says three things about every painted
-//! thing in the repl: which `xi-tokens` row it borrows, which intention
-//! that row resolves, and - for the default theme - which palette entry
-//! the intention lands on. All three are assertions about a crate this
+//! thing in the repl: which `xi-design-semantic` row it borrows, which
+//! intention that row resolves, and - for the default theme - which palette
+//! entry the intention lands on. All three are assertions about a crate this
 //! one is not allowed to name (see `tests/corpus/README.md` and the edge
 //! rule in `crates/xtask/src/arch/edges.rs`), so they are joined against
-//! a vendored snapshot of `xi-tokens`' three layers instead.
+//! a vendored snapshot of `xi-design-semantic`' three layers instead.
 //!
 //! What this buys, and what it does not: a snapshot cannot notice the day
-//! `xi-tokens` changes. It notices this crate's own table drifting away
-//! from what was snapshotted, which is the drift that happens weekly
+//! `xi-design-semantic` changes. It notices this crate's own table drifting
+//! away from what was snapshotted, which is the drift that happens weekly
 //! rather than yearly, and it makes the claim in `Role::intention`
 //! falsifiable instead of decorative. The limit is stated in the corpus
 //! README rather than discovered later.
@@ -32,9 +33,9 @@ use xi_repl::theme::{Ground, Palette, ROLES, Role, RowKind, ThemeName};
 
 /// The three vendored snapshots, by file name.
 const SNAPSHOTS: &[&str] = &[
-  "xi-tokens-palette.tsv",
-  "xi-tokens-intentions.tsv",
-  "xi-tokens-rows.tsv",
+  "xi-design-semantic-palette.tsv",
+  "xi-design-semantic-intentions.tsv",
+  "xi-design-semantic-rows.tsv",
 ];
 
 fn corpus_dir() -> PathBuf {
@@ -58,11 +59,11 @@ fn rows(name: &str) -> Vec<Vec<String>> {
     .collect()
 }
 
-/// `row key -> intention name`, for both of `xi-tokens`' reachable
+/// `row key -> intention name`, for both of `xi-design-semantic`' reachable
 /// tables, keyed by `(kind, row)` so a component class and a glyph row
 /// that happened to share a spelling could not be confused.
 fn rows_table() -> BTreeMap<(String, String), String> {
-  rows("xi-tokens-rows.tsv")
+  rows("xi-design-semantic-rows.tsv")
     .into_iter()
     .map(|columns| {
       ((columns[0].clone(), columns[1].clone()), columns[2].clone())
@@ -75,13 +76,13 @@ fn rows_table() -> BTreeMap<(String, String), String> {
 /// Column 3 is the light scheme and column 4 the dark one. Both are read
 /// now; for one revision only the dark one was, which is how a hardcoded
 /// dark palette passed a test whose name says it checks "the palette
-/// `xi-tokens` resolves".
+/// `xi-design-semantic` resolves".
 fn entry_of_intention(ground: Ground) -> BTreeMap<String, String> {
   let column = match ground {
     Ground::Light => 3,
     Ground::Dark => 4,
   };
-  rows("xi-tokens-intentions.tsv")
+  rows("xi-design-semantic-intentions.tsv")
     .into_iter()
     .map(|columns| (columns[0].clone(), columns[column].clone()))
     .collect()
@@ -89,7 +90,7 @@ fn entry_of_intention(ground: Ground) -> BTreeMap<String, String> {
 
 /// `intention name -> whether the snapshot calls it a hue`.
 fn hue_flags() -> BTreeMap<String, bool> {
-  rows("xi-tokens-intentions.tsv")
+  rows("xi-design-semantic-intentions.tsv")
     .into_iter()
     .map(|columns| (columns[0].clone(), columns[1] == "yes"))
     .collect()
@@ -98,7 +99,7 @@ fn hue_flags() -> BTreeMap<String, bool> {
 /// `intention name -> how recessed the snapshot says it is`, hues
 /// omitted because the snapshot writes `-` for them.
 fn recessions() -> BTreeMap<String, u8> {
-  rows("xi-tokens-intentions.tsv")
+  rows("xi-design-semantic-intentions.tsv")
     .into_iter()
     .filter_map(|columns| {
       columns[2]
@@ -111,7 +112,7 @@ fn recessions() -> BTreeMap<String, u8> {
 
 /// `palette entry name -> 24-bit value`.
 fn palette_values() -> BTreeMap<String, (u8, u8, u8)> {
-  rows("xi-tokens-palette.tsv")
+  rows("xi-design-semantic-palette.tsv")
     .into_iter()
     .map(|columns| {
       let hex = &columns[1];
@@ -157,7 +158,7 @@ fn the_corpus_lives_inside_the_crate() {
   }
 }
 
-/// Scenario: every role names a row `xi-tokens` actually has.
+/// Scenario: every role names a row `xi-design-semantic` actually has.
 ///
 /// GIVEN the repl's eleven roles
 /// WHEN each one's borrowed row is looked up in the snapshot
@@ -174,7 +175,7 @@ fn every_role_names_a_row_that_exists() {
     let key = (row.kind().label().to_owned(), row.name().to_owned());
     assert!(
       table.contains_key(&key),
-      "role `{}` borrows {} row `{}`, which xi-tokens does not have",
+      "role `{}` borrows {} row `{}`, which xi-design-semantic does not have",
       role.name(),
       row.kind().label(),
       row.name()
@@ -185,8 +186,8 @@ fn every_role_names_a_row_that_exists() {
 /// Scenario: a role maps to the intention it claims.
 ///
 /// GIVEN a role, the row it borrows, and the intention it claims
-/// WHEN the row is resolved through the snapshot of `xi-tokens`
-/// THEN the intention `xi-tokens` resolves is the one claimed
+/// WHEN the row is resolved through the snapshot of `xi-design-semantic`
+/// THEN the intention `xi-design-semantic` resolves is the one claimed
 ///
 /// This is the bead's "assert a role maps to the intention you claim,
 /// not merely that something renders". `Role::intention` is a hand-written
@@ -203,7 +204,7 @@ fn every_role_resolves_the_intention_it_claims() {
       role.intention().name(),
       resolved,
       "role `{}` borrows {} row `{}`, which resolves `{resolved}` in \
-       xi-tokens - but theme.rs claims `{}`",
+       xi-design-semantic - but theme.rs claims `{}`",
       role.name(),
       row.kind().label(),
       row.name(),
@@ -212,12 +213,12 @@ fn every_role_resolves_the_intention_it_claims() {
   }
 }
 
-/// Scenario: the default theme is `xi-tokens`' own dark palette.
+/// Scenario: the default theme is `xi-design-semantic`' own dark palette.
 ///
 /// GIVEN the default theme
 /// WHEN each role is resolved to an ink
-/// THEN the ink is the exact palette entry `xi-tokens` resolves for that
-/// role's intention under the dark scheme, by name and by value
+/// THEN the ink is the exact palette entry `xi-design-semantic` resolves for
+/// that role's intention under the dark scheme, by name and by value
 ///
 /// The named themes are allowed their own values - that is what a theme
 /// is - but the default one is not a theme, it is `xi` resolving a
@@ -225,26 +226,26 @@ fn every_role_resolves_the_intention_it_claims() {
 /// paint one meaning two colours, which is the defect the whole token
 /// layer exists to prevent.
 #[test]
-fn the_default_theme_resolves_xi_tokens_dark_palette_exactly() {
+fn the_default_theme_resolves_xi_design_semantic_dark_palette_exactly() {
   let dark = entry_of_intention(Ground::Dark);
   let values = palette_values();
   let palette = Palette::of(ThemeName::Default);
 
   for role in ROLES {
     let intention = role.intention().name();
-    let expected_entry = dark
-      .get(intention)
-      .unwrap_or_else(|| panic!("xi-tokens has an intention `{intention}`"));
-    let expected_value = values
-      .get(expected_entry)
-      .unwrap_or_else(|| panic!("xi-tokens has an entry `{expected_entry}`"));
+    let expected_entry = dark.get(intention).unwrap_or_else(|| {
+      panic!("xi-design-semantic has an intention `{intention}`")
+    });
+    let expected_value = values.get(expected_entry).unwrap_or_else(|| {
+      panic!("xi-design-semantic has an entry `{expected_entry}`")
+    });
 
     let ink = palette.ink(*role);
     assert_eq!(
       ink.palette_name(),
       expected_entry,
       "role `{}` resolves `{intention}`, which is `{expected_entry}` in \
-       xi-tokens' dark scheme",
+       xi-design-semantic' dark scheme",
       role.name()
     );
     assert_eq!(
@@ -260,19 +261,19 @@ fn the_default_theme_resolves_xi_tokens_dark_palette_exactly() {
 /// Scenario: the repl reaches seven of the eight intentions, and the
 /// eighth is unreachable rather than unused.
 ///
-/// GIVEN `xi-tokens`' eight intentions
-/// WHEN the two tables a crate outside `xi-tokens` can reach one through
-/// are searched
+/// GIVEN `xi-design-semantic`' eight intentions
+/// WHEN the two tables a crate outside `xi-design-semantic` can reach one
+/// through are searched
 /// THEN `ink-1` appears in neither
 ///
-/// This is a finding about `xi-tokens`, pinned so it is noticed the day
-/// it is fixed rather than rediscovered. No public `ComponentToken` and
+/// This is a finding about `xi-design-semantic`, pinned so it is noticed the
+/// day it is fixed rather than rediscovered. No public `ComponentToken` and
 /// no public `GlyphRole` resolves `ink-1`, so the loudest ink level
 /// cannot be named from outside that crate at all - which is why
 /// `theme.rs` has seven meanings and not eight, and why an identifier
 /// takes `ink-2` rather than the level above it.
 #[test]
-fn ink_1_is_unreachable_from_outside_xi_tokens() {
+fn ink_1_is_unreachable_from_outside_xi_design_semantic() {
   let reachable: Vec<String> = rows_table().into_values().collect();
   assert!(
     !reachable.iter().any(|intention| intention == "ink-1"),
@@ -295,8 +296,8 @@ fn ink_1_is_unreachable_from_outside_xi_tokens() {
 /// WHEN it is read
 /// THEN it names no colour
 ///
-/// The tripwire `xi-tokens` writes against its own glyph table, asked of
-/// this one: the moment a borrow is justified by "it was already cyan",
+/// The tripwire `xi-design-semantic` writes against its own glyph table, asked
+/// of this one: the moment a borrow is justified by "it was already cyan",
 /// the table has stopped being a semantic layer and gone back to being
 /// eleven hardcoded colours with extra steps. Past tense is allowed -
 /// several rationales say what the role *used to be* and why that was
@@ -321,8 +322,8 @@ fn no_role_is_justified_by_a_colour_it_already_had() {
 /// WHEN one role is resolved under each
 /// THEN the intention is the same every time and the ink is not
 ///
-/// The split the port is built on: `xi-tokens` owns which meaning a thing
-/// carries, a theme owns only how that meaning looks. A theme that could
+/// The split the port is built on: `xi-design-semantic` owns which meaning a
+/// thing carries, a theme owns only how that meaning looks. A theme that could
 /// move a role to another intention would be a second role table.
 #[test]
 fn a_theme_changes_the_ink_and_never_the_meaning() {
@@ -359,7 +360,7 @@ fn a_theme_changes_the_ink_and_never_the_meaning() {
 /// for the wrong reason.
 #[test]
 fn the_row_kinds_match_the_snapshots_spelling() {
-  let kinds: Vec<String> = rows("xi-tokens-rows.tsv")
+  let kinds: Vec<String> = rows("xi-design-semantic-rows.tsv")
     .into_iter()
     .map(|columns| columns[0].clone())
     .collect();
@@ -373,38 +374,38 @@ fn the_row_kinds_match_the_snapshots_spelling() {
   }
 }
 
-/// Scenario: the light theme is `xi-tokens`' own light palette.
+/// Scenario: the light theme is `xi-design-semantic`' own light palette.
 ///
 /// GIVEN the `default-light` theme
 /// WHEN each role is resolved to an ink
-/// THEN the ink is the exact palette entry `xi-tokens` resolves for that
-/// role's intention under the light scheme, by name and by value
+/// THEN the ink is the exact palette entry `xi-design-semantic` resolves for
+/// that role's intention under the light scheme, by name and by value
 ///
-/// The second half of the join, and the one that was missing. `xi-tokens`
-/// resolves two columns; `theme.rs` read one, which made `xi repl` on a
-/// light terminal strictly worse than the named-ANSI palette it replaced.
-/// Checking the column is what stops it silently going away again.
+/// The second half of the join, and the one that was missing.
+/// `xi-design-semantic` resolves two columns; `theme.rs` read one, which made
+/// `xi repl` on a light terminal strictly worse than the named-ANSI palette it
+/// replaced. Checking the column is what stops it silently going away again.
 #[test]
-fn the_light_theme_resolves_xi_tokens_light_palette_exactly() {
+fn the_light_theme_resolves_xi_design_semantic_light_palette_exactly() {
   let light = entry_of_intention(Ground::Light);
   let values = palette_values();
   let palette = Palette::of(ThemeName::DefaultLight);
 
   for role in ROLES {
     let intention = role.intention().name();
-    let expected_entry = light
-      .get(intention)
-      .unwrap_or_else(|| panic!("xi-tokens has an intention `{intention}`"));
-    let expected_value = values
-      .get(expected_entry)
-      .unwrap_or_else(|| panic!("xi-tokens has an entry `{expected_entry}`"));
+    let expected_entry = light.get(intention).unwrap_or_else(|| {
+      panic!("xi-design-semantic has an intention `{intention}`")
+    });
+    let expected_value = values.get(expected_entry).unwrap_or_else(|| {
+      panic!("xi-design-semantic has an entry `{expected_entry}`")
+    });
 
     let ink = palette.ink(*role);
     assert_eq!(
       ink.palette_name(),
       expected_entry,
       "role `{}` resolves `{intention}`, which is `{expected_entry}` in \
-       xi-tokens' light scheme",
+       xi-design-semantic' light scheme",
       role.name()
     );
     assert_eq!(ink.value(), *expected_value);
@@ -433,7 +434,7 @@ fn every_intention_agrees_with_the_snapshot_about_being_a_hue() {
     assert_eq!(
       intention.is_hue(),
       *expected,
-      "role `{}` resolves `{}`; xi-tokens calls it {}a hue",
+      "role `{}` resolves `{}`; xi-design-semantic calls it {}a hue",
       role.name(),
       intention.name(),
       if *expected { "" } else { "not " }
@@ -450,7 +451,7 @@ fn every_intention_agrees_with_the_snapshot_about_being_a_hue() {
 ///
 /// The last of the five vendored columns to be joined. `theme.rs` has its
 /// own ladder and its own ordering guard; this is what ties that ordering
-/// to `xi-tokens`' rather than to itself, so a theme cannot be written
+/// to `xi-design-semantic`' rather than to itself, so a theme cannot be written
 /// against a ladder the token layer has since reordered.
 #[test]
 fn the_ink_ladder_follows_the_snapshots_recession_order() {

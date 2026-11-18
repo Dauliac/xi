@@ -26,7 +26,7 @@ terminal, no colour and no width.
      +-------------+
            ^
            |  implement it
-   xi-ui   xi-tokens   xi-live
+   xi-design-component   xi-design-semantic   xi-live
 ```
 
 ## The four traps, made unrepresentable

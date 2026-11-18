@@ -18,6 +18,8 @@
 
 use core::time::Duration;
 
+use xi_design_primitive::scale;
+
 use crate::capability::{Capabilities, Colour, Tier};
 
 /// How long a transition takes.
@@ -29,23 +31,23 @@ impl Motion {
   /// severity ever takes.
   pub const INSTANT: Self = Self(Duration::ZERO);
   /// A press acknowledging itself.
-  pub const TAP: Self = Self(Duration::from_millis(90));
+  pub const TAP: Self = Self(scale::MS_90);
   /// One value replacing another in place.
-  pub const SWAP: Self = Self(Duration::from_millis(180));
+  pub const SWAP: Self = Self(scale::MS_180);
   /// Something arriving that was not there before.
-  pub const REVEAL: Self = Self(Duration::from_millis(260));
+  pub const REVEAL: Self = Self(scale::MS_260);
   /// A region coming to rest after a burst of changes.
-  pub const SETTLE: Self = Self(Duration::from_millis(420));
+  pub const SETTLE: Self = Self(scale::MS_420);
   /// One frame of a spinner.
-  pub const SPIN_FRAME: Self = Self(Duration::from_millis(80));
+  pub const SPIN_FRAME: Self = Self(scale::MS_80);
   /// How often a live region repaints.
-  pub const FRAME_INTERVAL: Self = Self(Duration::from_millis(100));
+  pub const FRAME_INTERVAL: Self = Self(scale::MS_100);
   /// How long a partial line is given before it is treated as stalled.
-  pub const PARTIAL_GRACE: Self = Self(Duration::from_millis(250));
+  pub const PARTIAL_GRACE: Self = Self(scale::MS_250);
   /// How long silence runs before the reader is told about it.
-  pub const STALL_HINT: Self = Self(Duration::from_secs(10));
+  pub const STALL_HINT: Self = Self(scale::SECS_10);
   /// How often an append-only log emits a liveness line.
-  pub const CI_TICK: Self = Self(Duration::from_secs(30));
+  pub const CI_TICK: Self = Self(scale::SECS_30);
 
   /// A motion of `duration`.
   #[must_use]

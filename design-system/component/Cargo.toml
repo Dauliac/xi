@@ -1,0 +1,29 @@
+[package]
+name                   = "xi-design-component"
+description            = "Tier three of the design system: shapes that own alignment, wrapping, elision and tier fallback - the layout primitives, the components, and the one Renderer"
+version.workspace      = true
+publish                = true
+edition.workspace      = true
+license.workspace      = true
+rust-version.workspace = true
+
+# Two edges, and `xi-design-primitive` is deliberately NOT among them.
+#
+# `xi-design-semantic` is the tier directly below. `xi-view` declares the
+# `Renderer` trait this crate implements, and a renderer that does not
+# depend on the trait it implements is not an implementor.
+#
+# The ABSENT edge is the hermetic rule made structural: naming
+# `xi_design_primitive::AMBER_D` from here is E0433, an unresolved crate.
+# It is not a lint, so there is no attribute that allows it and no
+# configuration that downgrades it. The companion half of the rule is that
+# `xi-design-semantic` MUST NOT re-export a primitive type, which the
+# `layer-reexport-leak` gate class (task 2.1) checks.
+[dependencies]
+xi-design-semantic.workspace = true
+xi-view.workspace            = true
+
+[dev-dependencies]
+
+[lints]
+workspace = true

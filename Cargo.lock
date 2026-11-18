@@ -3663,6 +3663,8 @@ dependencies = [
  "xi-core",
  "xi-darwin",
  "xi-deploy",
+ "xi-design-component",
+ "xi-design-semantic",
  "xi-develop",
  "xi-diff",
  "xi-flake",
@@ -3671,8 +3673,6 @@ dependencies = [
  "xi-nixos",
  "xi-repl",
  "xi-search",
- "xi-tokens",
- "xi-ui",
  "xi-view",
  "xi-vm",
 ]
@@ -3789,6 +3789,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "xi-design-component"
+version = "4.5.0"
+dependencies = [
+ "xi-design-semantic",
+ "xi-view",
+]
+
+[[package]]
+name = "xi-design-primitive"
+version = "4.5.0"
+
+[[package]]
+name = "xi-design-semantic"
+version = "4.5.0"
+dependencies = [
+ "xi-design-primitive",
+ "xi-view",
+]
+
+[[package]]
 name = "xi-develop"
 version = "4.5.0"
 dependencies = [
@@ -3869,7 +3889,7 @@ dependencies = [
 name = "xi-live"
 version = "4.5.0"
 dependencies = [
- "xi-tokens",
+ "xi-design-semantic",
  "xi-view",
 ]
 
@@ -4010,21 +4030,6 @@ dependencies = [
 name = "xi-timings"
 version = "4.5.0"
 dependencies = [
- "xi-view",
-]
-
-[[package]]
-name = "xi-tokens"
-version = "4.5.0"
-dependencies = [
- "xi-view",
-]
-
-[[package]]
-name = "xi-ui"
-version = "4.5.0"
-dependencies = [
- "xi-tokens",
  "xi-view",
 ]
 

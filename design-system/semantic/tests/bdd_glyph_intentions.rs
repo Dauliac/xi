@@ -9,7 +9,7 @@
 //!
 //! "A glyph with no entry and an entry no surface prints are both
 //! errors." This file asks both of the *join* between
-//! `xi_core::glyph::TABLE` and [`xi_tokens::GlyphRole`], because that
+//! `xi_core::glyph::TABLE` and [`xi_design_semantic::GlyphRole`], because that
 //! join is where this change's version of the question lives: the first
 //! table owns `meaning -> characters`, the second owns
 //! `meaning -> intention`, and a row in either with no partner in the
@@ -18,9 +18,9 @@
 //!
 //! # Why the snapshot
 //!
-//! `xi-tokens` does not and must not depend on `xi-core`: `xi-core`
+//! `xi-design-semantic` does not and must not depend on `xi-core`: `xi-core`
 //! carries `color-eyre` and `inquire`, both banned here, and it will
-//! depend on `xi-tokens` as soon as the ports land. Reading
+//! depend on `xi-design-semantic` as soon as the ports land. Reading
 //! `../xi-core/src/glyph.rs` from disk is worse than a dependency rather
 //! than better: `nix/crane.nix` builds each member from its own
 //! dependency closure and replaces every other crate with a stub, so
@@ -41,7 +41,13 @@ use std::{
   path::PathBuf,
 };
 
-use xi_tokens::{AWAITING_A_ROW, GlyphRole, Scheme, WidthClass, classify};
+use xi_design_semantic::{
+  AWAITING_A_ROW,
+  GlyphRole,
+  Scheme,
+  WidthClass,
+  classify,
+};
 
 /// The two fixtures this file reads, listed so the guard below can
 /// assert both ship with the crate.

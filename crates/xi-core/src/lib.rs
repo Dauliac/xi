@@ -23,7 +23,7 @@
 //!   it gets measured against.
 //!
 //! Nothing here is the final home of any of it. `xi-view` is the facade,
-//! and `xi-tokens` takes the glyph-to-ink pairing; see section 15 for
+//! and `xi-design-semantic` takes the glyph-to-ink pairing; see section 15 for
 //! where composition moves to.
 
 pub mod args;

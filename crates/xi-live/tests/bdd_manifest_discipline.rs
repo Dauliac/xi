@@ -9,13 +9,13 @@
 //!
 //! # What was chosen, and against what
 //!
-//! Two dependencies, and they are `xi-ui`'s two. `xi-view`, because the
-//! pinned block is a rendered view and `Pinned::rendered` reaches it
-//! through the `Renderer` trait that crate declares; the architecture
+//! Two dependencies, and they are `xi-design-component`'s two. `xi-view`,
+//! because the pinned block is a rendered view and `Pinned::rendered` reaches
+//! it through the `Renderer` trait that crate declares; the architecture
 //! gate's `renderer-skips-facade` class fails a renderer that does not
-//! name it. `xi-tokens`, because the capability cascade decides whether
-//! a region may exist at all and `Motion::FRAME_INTERVAL` is the repaint
-//! floor - a live region that read `isatty` for itself would be the
+//! name it. `xi-design-semantic`, because the capability cascade decides
+//! whether a region may exist at all and `Motion::FRAME_INTERVAL` is the
+//! repaint floor - a live region that read `isatty` for itself would be the
 //! composition root smuggled one layer down.
 //!
 //! The candidates, named so the next reader does not re-derive the
@@ -27,9 +27,10 @@
 //! | `crossterm` | the seven sequences in `src/csi.rs` | it brings an event loop, raw mode and an alternate screen with it, and the sequences are seven `&str` constants. The dependency would be carried for twelve lines of `write_str`. |
 //! | `terminal_size` | the `ioctl` behind the re-check task 6.2 needs | the size is a fact about the host, like the clock, and this crate reads neither. `Region::commit` is handed a `Composer` that answers for the terminal, exactly as it is handed the elapsed time; reading the host here would be the composition root smuggled a layer down. Task 6.1 wrote this row saying the width belonged in the capability cascade instead, and that half is now known to be wrong - a cascade value is detected once and the whole of the resize requirement is a size that changes between two statements of one frame. `src/terminal.rs` carries the argument. The dependency is still refused, which is what this row is for. |
 //!
-//! `xi-view` reached zero dependencies, `xi-tokens` one and `xi-ui` two.
-//! Every edge added here is an edge the workspace architecture gate must
-//! then excuse, and an excuse is how a boundary stops being one.
+//! `xi-view` reached zero dependencies, `xi-design-semantic` one and
+//! `xi-design-component` two. Every edge added here is an edge the workspace
+//! architecture gate must then excuse, and an excuse is how a boundary stops
+//! being one.
 
 #![allow(
   clippy::expect_used,
@@ -65,7 +66,7 @@ const BANNED: &[&str] = &[
 ];
 
 /// Exactly what this crate may name, in any table.
-const PERMITTED: &[&str] = &["xi-view", "xi-tokens"];
+const PERMITTED: &[&str] = &["xi-view", "xi-design-semantic"];
 
 fn crate_root() -> PathBuf {
   PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -78,8 +79,9 @@ fn manifest() -> String {
 
 /// The dependency keys declared under any dependency table.
 ///
-/// The same parser `xi-view`'s and `xi-ui`'s discipline tests use, and
-/// for the same reason: `[dependencies.<name>]` names the package in the
+/// The same parser `xi-view`'s and `xi-design-component`'s discipline
+/// tests use, and for the same reason: `[dependencies.<name>]` names the
+/// package in the
 /// **header**, so a scan that only read `key = value` lines would
 /// harvest `workspace` and never see the package.
 fn declared_dependencies(manifest: &str) -> Vec<String> {
@@ -180,9 +182,9 @@ fn the_escape_sequences_are_not_exported() {
   // `src/csi.rs` is the one file here that writes an escape byte, and
   // the module is private so a caller cannot assemble half the
   // protocol - hide the cursor without the show that pairs with it, or
-  // erase without the redraw. `xi-ui` made the opposite mistake once:
-  // it made a fabricated progress fill unrepresentable through
-  // `Fill::of` and exported the bar cells anyway.
+  // erase without the redraw. `xi-design-component` made the opposite
+  // mistake once: it made a fabricated progress fill unrepresentable
+  // through `Fill::of` and exported the bar cells anyway.
   let lib = fs::read_to_string(crate_root().join("src/lib.rs"))
     .expect("this crate has a lib.rs");
   assert!(

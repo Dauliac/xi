@@ -13,8 +13,8 @@
 //! # Why this file exists rather than more unit tests
 //!
 //! `Inventory::hiding` had no production caller anywhere in the
-//! workspace: two tests in `xi-view` and `xi-ui` called it, and nothing
-//! that ships did. A component property proven only by the tests of the
+//! workspace: two tests in `xi-view` and `xi-design-component` called it, and
+//! nothing that ships did. A component property proven only by the tests of the
 //! crate that defines it is the shape this change has already been
 //! wrong about twice, in task 4.3's cascade and section 8's failure
 //! renderer, and both times the error was invisible until something

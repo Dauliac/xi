@@ -65,6 +65,7 @@
 use core::{cell::Cell, fmt, time::Duration};
 use std::{fs, path::PathBuf};
 
+use xi_design_semantic::{Capabilities, Environment, Measure, Motion};
 use xi_live::{
   Composer,
   Pending,
@@ -75,7 +76,6 @@ use xi_live::{
   Terminal,
   Unopened,
 };
-use xi_tokens::{Capabilities, Environment, Measure, Motion};
 use xi_view::{Renderer, View, ViewName};
 
 // ---------------------------------------------------------------------------

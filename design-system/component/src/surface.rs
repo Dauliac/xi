@@ -5,8 +5,8 @@
 //! Everything a renderer needs that is **not** the view model: what the
 //! terminal can be asked to do, which way round its background is, how
 //! wide it is, and whether its ambiguous characters are one cell or two.
-//! All four come from `xi-tokens`, all four are values, and none is read
-//! from the process. A [`Surface`] built in a test is indistinguishable
+//! All four come from `xi-design-semantic`, all four are values, and none is
+//! read from the process. A [`Surface`] built in a test is indistinguishable
 //! from one built at the composition root, which is what lets every
 //! scenario in `tests/` assert on bytes with no terminal anywhere.
 //!
@@ -15,15 +15,15 @@
 //! The only thing in this crate that writes. A [`Pen`] offers no method
 //! taking a colour, because there is no colour to pass: a caller names a
 //! [`ComponentToken`] or a [`GlyphRole`] and the pen resolves it. That
-//! is the layering rule arriving at its last link - `xi-tokens` makes an
-//! [`Intention`](xi_tokens::Intention) unnameable, and this makes an
-//! [`Ink`](xi_tokens::Ink) unconstructable at a call site, so the
+//! is the layering rule arriving at its last link - `xi-design-semantic` makes
+//! an [`Intention`](xi_design_semantic::Intention) unnameable, and this makes
+//! an [`Ink`](xi_design_semantic::Ink) unconstructable at a call site, so the
 //! measured defect (a duration in seven inks, a store path in three)
 //! has nowhere left to happen.
 
 use core::fmt;
 
-use xi_tokens::{
+use xi_design_semantic::{
   AlignedSurface,
   AmbiguousPolicy,
   Capabilities,
@@ -186,7 +186,7 @@ pub const fn role_of_state(state: &RowState) -> GlyphRole {
 /// Which token a path reference resolves.
 ///
 /// `None` for a path inside a runnable command line, where "the
-/// enclosing construct owns the ink" - the one `PathKind` `xi-tokens`
+/// enclosing construct owns the ink" - the one `PathKind` `xi-design-semantic`
 /// deliberately gives no atom.
 #[must_use]
 pub const fn token_of_path(path: &PathRef) -> Option<ComponentToken> {
@@ -331,10 +331,11 @@ impl<'a> Pen<'a> {
   /// applied to the text channel.
   ///
   /// This is also the only way to put a severity hue on arbitrary text
-  /// from outside `xi-tokens`: [`Intention`](xi_tokens::Intention) has
-  /// no public constructor and
-  /// [`ComponentToken`](xi_tokens::ComponentToken) has no severity row,
-  /// so a meaning is reached through the glyph table or not at all.
+  /// from outside `xi-design-semantic`:
+  /// [`Intention`](xi_design_semantic::Intention) has no public constructor
+  /// and [`ComponentToken`](xi_design_semantic::ComponentToken) has no
+  /// severity row, so a meaning is reached through the glyph table or not at
+  /// all.
   ///
   /// # Errors
   ///
@@ -416,7 +417,7 @@ impl<'a> Pen<'a> {
   /// crate. [`Fitted`] measures the drop itself and reserves one column
   /// for the marker, so the marked result is exactly as wide as the room
   /// it was given; the marker is
-  /// [`GlyphRole::ColumnElision`](xi_tokens::GlyphRole), which means
+  /// [`GlyphRole::ColumnElision`](xi_design_semantic::GlyphRole), which means
   /// "this line was cut short" rather than the `...` that would claim a
   /// *sequence* was capped.
   ///

@@ -4,23 +4,32 @@
 //! and the scenario "The dependency graph is inverted at the facade" in
 //! `specs/xi-output-architecture/spec.md`:
 //!
-//! > consumers depend on `xi-view`, and `xi-ui`, `xi-tokens` and `xi-live`
+//! > consumers depend on `xi-view`, and `xi-design-component`,
+//! > `xi-design-semantic` and `xi-live`
 //! > also depend on `xi-view`
 //! > **AND** no edge runs from a consumer to a renderer, nor from a renderer
 //! > to a consumer, so neither can reach the other's internals
 //!
-//! # Why this is written before the renderers exist
+//! # Why this was written before the renderers existed
 //!
-//! `xi-ui`, `xi-tokens` and `xi-live` are sections 4, 5 and 6 of the plan and
-//! do not exist today, so
-//! [`RendererNamesConsumer`](Class::RendererNamesConsumer)
-//! and [`RendererSkipsFacade`](Class::RendererSkipsFacade) have nothing to
-//! match. A rule written only once its subject exists is a rule the subject
-//! got to violate first: the natural way to write `xi-ui` is to reach for
-//! `xi-core`'s types, and nothing would have stopped it. Every class here is
-//! stated by *name*, exactly as [`crate::inventory::rules`] exempts crates by
-//! name, so each one fires on the day its crate lands rather than being
-//! retrofitted after the edge is already in the manifest.
+//! When this module landed, the renderer crates were sections 4, 5 and 6
+//! of the plan and did not exist, so
+//! [`RendererNamesConsumer`](Class::RendererNamesConsumer) and
+//! [`RendererSkipsFacade`](Class::RendererSkipsFacade) had nothing to
+//! match. A rule written only once its subject exists is a rule the
+//! subject got to violate first: the natural way to write a renderer is
+//! to reach for `xi-core`'s types, and nothing would have stopped it.
+//! Every class here is stated by *name*, exactly as
+//! [`crate::inventory::rules`] exempts crates by name, so each one fired
+//! on the day its crate landed rather than being retrofitted after the
+//! edge was already in the manifest.
+//!
+//! The renderers exist now: `xi-design-component`, `xi-design-semantic`,
+//! `xi-design-primitive` and `xi-live`. Writing the rules first is why
+//! the three-crate split of task 1.1 arrived with the edge classes
+//! already holding it, and why the one carve-out it needed
+//! ([`VALUE_TIER`]) had to be argued in the source rather than discovered
+//! as a red build.
 //!
 //! # What is a violation, and what is only reported
 //!
@@ -270,7 +279,9 @@ pub fn check(graph: &Graph) -> Report {
         });
       }
     }
-    if !node.tables_naming(FACADE).contains(&Table::Normal) {
+    if !node.tables_naming(FACADE).contains(&Table::Normal)
+      && node.name != VALUE_TIER
+    {
       violations.push(Violation {
         class:  Class::RendererSkipsFacade,
         origin: manifest_of(&node.dir),
@@ -333,9 +344,50 @@ pub fn check(graph: &Graph) -> Report {
   }
 }
 
+/// The one crate in the UI definition that is not an implementor.
+///
+/// # Why this is an exemption and not an allowlist entry
+///
+/// The gate's own documentation draws the line: an allowlist entry is a
+/// violation that exists today and that some bead will remove, while "an
+/// exemption is a statement that a rule does not apply, and those live in
+/// the source, named, in each class module". This is the second kind.
+///
+/// [`RendererSkipsFacade`](Class::RendererSkipsFacade) reasons that "a
+/// renderer that does not depend on the trait it implements is not an
+/// implementor". `xi-design-primitive` implements no trait and draws
+/// nothing. It is the value tier: sixteen palette entries, the Unicode
+/// width table, and the space, measure and motion scales. There is no
+/// `Renderer` for it to implement and no byte for it to write, so the
+/// rule's premise is false here rather than its conclusion being
+/// inconvenient.
+///
+/// Its empty `[dependencies]` is also load-bearing rather than incidental,
+/// which is why adding `xi-view` to silence this class would be the wrong
+/// repair. A crate that names nothing cannot smuggle anything, and that is
+/// what makes it the only legal home for the glyph character table - the
+/// table `xi-design-component/src/glyphs.rs` documents as stuck in triplicate
+/// precisely because no crate was low enough to hold it. Satisfying this class
+/// would cost the property the tier exists for.
+///
+/// It stays in
+/// [`UI_DEFINITION_CRATES`](crate::inventory::rules::UI_DEFINITION_CRATES)
+/// because the other classes do apply to it: a consumer must not name it,
+/// it must not name a consumer, and the facade must not name it. This
+/// exemption is from one class, stated once.
+const VALUE_TIER: &str = "xi-design-primitive";
+
 /// Workspace-relative path of a crate's manifest.
-fn manifest_of(name: &str) -> String {
-  format!("crates/{name}/Cargo.toml")
+///
+/// `dir` is already root-relative (`crates/xi-view`,
+/// `design-system/semantic`), because the workspace has two member roots
+/// and a bare directory name could not say which. Prefixing `crates/`
+/// here printed `crates/crates/xi-core/Cargo.toml`, a path that does not
+/// exist - which matters more than a cosmetic slip, because the allowlist
+/// is keyed on these strings and an entry can only be matched by the path
+/// the gate actually reports.
+fn manifest_of(dir: &str) -> String {
+  format!("{dir}/Cargo.toml")
 }
 
 #[cfg(test)]

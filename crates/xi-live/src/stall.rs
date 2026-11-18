@@ -56,10 +56,11 @@
 //!   `lib.rs` pins it with a `compile_fail` that has a control beside it.
 //! * **[`Stall::severity`] takes no arguments.** There is no condition under
 //!   which a stall is a failure, so there is no parameter that could select
-//!   one. [`Motion::for_severity`](xi_tokens::Motion::for_severity) is the same
-//!   shape for the same reason, and the value it returns - [`Outcome::Warn`] -
-//!   is one [`Outcome::is_failure`] already answers `false` for, so this crate
-//!   neither defines nor decides the exit-code rule. It names the existing one.
+//!   one. [`Motion::for_severity`](xi_design_semantic::Motion::for_severity) is
+//!   the same shape for the same reason, and the value it returns -
+//!   [`Outcome::Warn`] - is one [`Outcome::is_failure`] already answers `false`
+//!   for, so this crate neither defines nor decides the exit-code rule. It
+//!   names the existing one.
 //! * **[`Region::close`](crate::Region::close) is not told.** Its outcome comes
 //!   from the caller's run, and there is no parameter, field or branch by which
 //!   a stall observed during that run could reach it. "A stall must not change
@@ -165,7 +166,7 @@ impl Stall {
   /// What a stall is worth, which is a warning.
   ///
   /// Takes no arguments, because the answer does not depend on any -
-  /// the shape [`Motion::for_severity`](xi_tokens::Motion::for_severity)
+  /// the shape [`Motion::for_severity`](xi_design_semantic::Motion::for_severity)
   /// uses to say the same thing about animating a severity.
   ///
   /// [`Outcome::Warn`] rather than a severity of this crate's own, and

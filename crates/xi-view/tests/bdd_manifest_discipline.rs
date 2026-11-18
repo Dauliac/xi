@@ -127,8 +127,9 @@ fn the_facade_declares_no_dependency_at_all() {
 
 #[test]
 fn the_facade_does_not_name_a_renderer_crate() {
-  // `xi-ui`, `xi-tokens` and `xi-live` implement the trait this crate
-  // defines. An edge in the other direction would invert the inversion.
+  // `xi-design-component`, `xi-design-semantic` and `xi-live` implement the
+  // trait this crate defines. An edge in the other direction would invert the
+  // inversion.
   //
   // `xi-nixlog` is on the list for a second reason and is kept on it. Since
   // bead xi-w0ie it is a model rather than a renderer, so a consumer may
@@ -137,7 +138,12 @@ fn the_facade_does_not_name_a_renderer_crate() {
   // vocabulary, and an edge back would be a cycle before it was anything
   // else.
   let manifest = manifest();
-  for below in ["xi-ui", "xi-tokens", "xi-live", "xi-nixlog"] {
+  for below in [
+    "xi-design-component",
+    "xi-design-semantic",
+    "xi-live",
+    "xi-nixlog",
+  ] {
     assert!(
       !manifest.contains(below),
       "the facade names `{below}`, which sits below it"

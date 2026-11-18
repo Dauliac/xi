@@ -6,12 +6,12 @@
 //! > is something to scan down."
 //!
 //! The grammar existed before this task as a convention: the marks were
-//! typed as literals in `Plain::write_frame`, again in `xi-ui`'s
-//! `write_frame`, and a third time in `xi-ui`'s `write_config_location`.
-//! Three copies had already produced two shapes for one component -
-//! `Plain` packed a config row's rung onto the row as `[from cli-flag]`
-//! while `Line` drew `--> cli-flag` beneath it - and the `:::` row could
-//! carry only a store path, so a diagnostic with two places in it had
+//! typed as literals in `Plain::write_frame`, again in `xi-design-component`'s
+//! `write_frame`, and a third time in `xi-design-component`'s
+//! `write_config_location`. Three copies had already produced two shapes for
+//! one component - `Plain` packed a config row's rung onto the row as `[from
+//! cli-flag]` while `Line` drew `--> cli-flag` beneath it - and the `:::` row
+//! could carry only a store path, so a diagnostic with two places in it had
 //! nowhere to put the second one but a second frame.
 //!
 //! The scenario names are the specification's, verbatim:

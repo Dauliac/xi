@@ -45,8 +45,8 @@ which.workspace         = true
 # `no_consumer_manifest_names_a_renderer` greps this file for the name and
 # does not know a comment from a dependency - correctly, since a gate that
 # parsed TOML would be a gate with an opinion about where a name may hide.
-xi-nixlog               = { workspace = true }
-xi-view                 = { workspace = true }
+xi-nixlog = { workspace = true }
+xi-view   = { workspace = true }
 
 [dev-dependencies]
 proptest.workspace    = true

@@ -11,8 +11,8 @@
 //! **No `unicode-width`.** It is in the banned set, and the ban is not
 //! squeamishness: this is the crate that *defines* how wide a character
 //! is for xi, and a dependency that already decided would be deciding it
-//! instead. The data lives in [`crate::width_table`], generated rather
-//! than typed.
+//! instead. The data lives in [`xi_design_primitive::width_table`], generated
+//! rather than typed.
 //!
 //! **Ambiguous is one policy, not a list of exceptions.** A terminal
 //! configured for double-width ambiguity doubles *every* box-drawing
@@ -23,7 +23,7 @@
 //! already does for a terminal too narrow to hold it. That is the
 //! retirement path the requirement asks for.
 
-use crate::width_table::{AMBIGUOUS, FULLWIDTH, WIDE, ZERO};
+use xi_design_primitive::width_table::{AMBIGUOUS, FULLWIDTH, WIDE, ZERO};
 
 /// How many terminal cells a character occupies.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -140,8 +140,8 @@ const fn in_table(table: &[(u32, u32)], cp: u32) -> bool {
 /// A row a renderer has already styled is a different measure and is
 /// deliberately not this crate's: every byte of an SGR sequence but the
 /// `ESC` is printable ASCII, so this function counts a coloured glyph as
-/// fourteen cells. Recognising the sequence means knowing how `xi-ui`
-/// spells a colour, which is the renderer knowledge
+/// fourteen cells. Recognising the sequence means knowing how
+/// `xi-design-component` spells a colour, which is the renderer knowledge
 /// `no_source_line_carries_an_escape_sequence` keeps out of here. It
 /// lives in `xi_live::csi`, beside the escape vocabulary it is about.
 #[must_use]

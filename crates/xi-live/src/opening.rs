@@ -17,8 +17,8 @@
 //!
 //! That is the same move [`Pinned::rendered`](crate::Pinned::rendered)
 //! makes for a row containing a newline, and the same move the cascade
-//! gate makes for a pipe. It is also the move `xi-ui` failed to finish
-//! once: a fabricated progress fill was unrepresentable through
+//! gate makes for a pipe. It is also the move `xi-design-component` failed to
+//! finish once: a fabricated progress fill was unrepresentable through
 //! `Fill::of` and the bar cells were exported anyway, so a caller could
 //! draw one regardless. So [`Region`] has no public constructor at all -
 //! no `new`, no `Default`, no `from_capabilities`. [`Unopened::open`] is
@@ -92,7 +92,7 @@
 
 use core::fmt;
 
-use xi_tokens::Capabilities;
+use xi_design_semantic::Capabilities;
 
 use crate::{
   pending::Pending,
@@ -111,7 +111,7 @@ pub struct Unopened(Region);
 impl Unopened {
   /// A region-to-be, if `capabilities` permit one.
   ///
-  /// Returns `None` under [`Redraw::AppendOnly`](xi_tokens::Redraw),
+  /// Returns `None` under [`Redraw::AppendOnly`](xi_design_semantic::Redraw),
   /// which is the only condition. A pipe, a file and a CI log have no
   /// cursor to move, and the append-only surface they get instead is
   /// not a degraded region - it is a different renderer, and one that
@@ -122,9 +122,9 @@ impl Unopened {
   /// [`Region::commit`] emits `CSI ? 2026 h` and `CSI ? 2026 l` around
   /// every frame without consulting the tier. That is sound and it is
   /// not an assumption: the cascade returns
-  /// [`Redraw::Allowed`](xi_tokens::Redraw) only above
-  /// [`Tier::Synchronised`](xi_tokens::Tier), so a region that exists at
-  /// Tier 0 or 1 cannot be constructed - this method is the one gate and
+  /// [`Redraw::Allowed`](xi_design_semantic::Redraw) only above
+  /// [`Tier::Synchronised`](xi_design_semantic::Tier), so a region that exists
+  /// at Tier 0 or 1 cannot be constructed - this method is the one gate and
   /// it is this method's whole content.
   /// `tests/bdd_commit_protocol.rs` pins that implication against the
   /// whole environment space rather than citing it, because it belongs

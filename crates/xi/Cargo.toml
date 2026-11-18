@@ -32,6 +32,8 @@ xi-auth.workspace               = true
 xi-core.workspace               = true
 xi-darwin.workspace             = true
 xi-deploy.workspace             = true
+xi-design-component.workspace   = true
+xi-design-semantic.workspace    = true
 xi-develop.workspace            = true
 xi-diff.workspace               = true
 xi-flake.workspace              = true
@@ -40,8 +42,6 @@ xi-live.workspace               = true
 xi-nixos.workspace              = true
 xi-repl.workspace               = true
 xi-search.workspace             = true
-xi-tokens.workspace             = true
-xi-ui.workspace                 = true
 xi-view.workspace               = true
 xi-vm.workspace                 = true
 

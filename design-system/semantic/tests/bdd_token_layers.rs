@@ -2,8 +2,8 @@
 //! one precise rule about durations and deltas.
 //!
 //! The compile-time half of task 4.1 lives in `compile_fail` doctests on
-//! [`xi_tokens::Intention`] and [`xi_tokens::space`], because a rule
-//! enforced by the type system can only be tested by something that
+//! [`xi_design_semantic::Intention`] and [`xi_design_semantic::space`], because
+//! a rule enforced by the type system can only be tested by something that
 //! tries to break it and fails to build. What is here is everything that
 //! *does* compile and still has to be true.
 
@@ -16,7 +16,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use xi_tokens::{
+use xi_design_semantic::{
   Atom,
   ComponentToken,
   DurationMeasured,
@@ -59,6 +59,132 @@ fn the_chain_is_component_to_intention_to_primitive() {
       );
     }
   }
+}
+
+/// Scenario: the level ladder and the crate ladder agree.
+///
+/// Three independent statements of the same rule now exist, and the point
+/// of this test is that they are independent:
+///
+/// * `Level::below` says which level a level may name.
+/// * `Level::owning_crate` says which crate a level lives in.
+/// * each crate's manifest says which crates it may name.
+///
+/// If they drift, the design system has a layering it only claims to
+/// have. So this walks the ladder and checks that every step either
+/// stays inside one crate or crosses to a crate that step's owner is
+/// actually allowed to name.
+#[test]
+fn every_level_sits_in_exactly_one_crate_and_the_steps_are_legal() {
+  // GIVEN the three tiers and the one edge each may declare
+  //
+  // Hard-coded rather than parsed, deliberately: a test that read the
+  // manifests would agree with them by construction and assert nothing.
+  // This is the ladder as the DESIGN states it; the manifest tests in
+  // `bdd_manifest_discipline.rs` are what hold the manifests to it, and
+  // the two meeting is the check.
+  let may_name = |owner: &str| -> &'static [&'static str] {
+    match owner {
+      "xi-design-primitive" => &[],
+      "xi-design-semantic" => &["xi-design-primitive"],
+      "xi-design-component" => &["xi-design-semantic"],
+      other => panic!("{other} is not a design-system crate"),
+    }
+  };
+
+  let ladder = [
+    Level::View,
+    Level::Component,
+    Level::Molecule,
+    Level::Atom,
+    Level::Intention,
+    Level::Primitive,
+  ];
+
+  // THEN a view belongs to no design-system crate, because it is the
+  // consumer's, and every other level belongs to exactly one
+  assert_eq!(
+    Level::View.owning_crate(),
+    None,
+    "a view is the consumer's; no design-system crate owns one"
+  );
+
+  for level in ladder {
+    let Some(below) = level.below() else {
+      assert_eq!(
+        level,
+        Level::Primitive,
+        "only the bottom of the ladder has nothing below it"
+      );
+      continue;
+    };
+
+    let (Some(owner), Some(owner_below)) =
+      (level.owning_crate(), below.owning_crate())
+    else {
+      // The only level with no owner is `View`, and the step down from
+      // it lands on `Component`, which a consumer reaches through the
+      // facade rather than by naming a tier. Nothing to check here.
+      assert_eq!(level, Level::View);
+      continue;
+    };
+
+    // AND a step either stays inside one crate...
+    if owner == owner_below {
+      continue;
+    }
+
+    // ...or crosses to a crate the owner is permitted to name
+    assert!(
+      may_name(owner).contains(&owner_below),
+      "{level:?} lives in `{owner}` and names {below:?} in `{owner_below}`, \
+       which `{owner}` may not name. Either `Level::owning_crate` is wrong or \
+       a manifest is."
+    );
+  }
+}
+
+/// Scenario: and no level claims two crates.
+///
+/// The inverse of the test above. A level that answered with two crates
+/// would make "a shape sits at exactly one of six levels" false without
+/// any single assertion above noticing.
+#[test]
+fn the_three_crates_partition_the_five_owned_levels() {
+  let owned = [
+    Level::Primitive,
+    Level::Intention,
+    Level::Atom,
+    Level::Molecule,
+    Level::Component,
+  ];
+
+  let mut by_crate: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
+  for level in owned {
+    let owner = level
+      .owning_crate()
+      .expect("every level but a view has an owner");
+    by_crate
+      .entry(owner)
+      .or_default()
+      .insert(format!("{level:?}"));
+  }
+
+  // THEN exactly three crates own levels, and together they own all five
+  assert_eq!(
+    by_crate.keys().copied().collect::<Vec<_>>(),
+    vec![
+      "xi-design-component",
+      "xi-design-primitive",
+      "xi-design-semantic",
+    ],
+    "the design system is three crates: {by_crate:?}"
+  );
+  assert_eq!(
+    by_crate.values().map(BTreeSet::len).sum::<usize>(),
+    owned.len(),
+    "every owned level is claimed exactly once: {by_crate:?}"
+  );
 }
 
 /// Scenario: every component token resolves exactly one intention.
@@ -113,10 +239,11 @@ fn every_row_states_what_it_is_and_why_that_intention() {
 ///
 /// A checker has to ask questions about the eight meanings; a renderer
 /// must not be able to pick one. Both are served by handing out *text*:
-/// [`xi_tokens::Intention::inventory`] answers "which meanings are
+/// [`xi_design_semantic::Intention::inventory`] answers "which meanings are
 /// there, which are hues, what do they resolve" with rows that carry no
-/// [`xi_tokens::Intention`] and no [`xi_tokens::Ink`], so "find the
-/// warning row" ends at a palette name with nothing to hand a renderer.
+/// [`xi_design_semantic::Intention`] and no [`xi_design_semantic::Ink`], so
+/// "find the warning row" ends at a palette name with nothing to hand a
+/// renderer.
 ///
 /// This is the scenario that stops the rule going back to prose. With a
 /// public `ALL` and a public `name()`, enumerating *was* naming - one
@@ -237,8 +364,8 @@ fn the_wrap_limit_subtracts_the_indent() {
 /// Scenario: indent, gap and block are distinct even at equal values.
 ///
 /// The compile-time half is a `compile_fail` doctest on
-/// [`xi_tokens::space`]. This half states the thing that makes the rule
-/// worth having: the values coincide *today*, which is exactly when a
+/// [`xi_design_semantic::space`]. This half states the thing that makes the
+/// rule worth having: the values coincide *today*, which is exactly when a
 /// single shared type looks harmless and stops being correct silently.
 #[test]
 fn equal_values_do_not_make_one_family() {

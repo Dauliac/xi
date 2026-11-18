@@ -265,7 +265,7 @@ struct Exemption {
 const EXEMPTIONS: &[Exemption] = &[Exemption {
   path:   "crates/xi-search/src/render/common.rs",
   symbol: "HYPERLINKS_SUPPORTED",
-  bead:   "task 4.3 (the capability cascade, xi-tokens)",
+  bead:   "task 4.3 (the capability cascade, xi-design-semantic)",
   why:    "A `OnceLock<bool>` caching `supports_hyperlinks()`: not a palette, \
            but the same shape of mistake - a terminal capability decided \
            inside a library instead of received from the root. It cannot be \

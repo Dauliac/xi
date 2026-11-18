@@ -26,8 +26,8 @@
   reason = "a test must be allowed to insist on the shape it set up"
 )]
 
-use xi_tokens::{Capabilities, Environment, Scheme, Tier};
-use xi_ui::{Line, Surface, write_envelope};
+use xi_design_component::{Line, Surface, write_envelope};
+use xi_design_semantic::{Capabilities, Environment, Scheme, Tier};
 use xi_view::{Block, Envelope, Json, Renderer, Report, View, ViewName};
 
 fn payload() -> Envelope {

@@ -10,8 +10,8 @@
 //! [`args::ReplArgs::run`] from `--theme`, and an
 //! `xi_core::sink::Sink`, constructed once in `crates/xi/src/lib.rs`'s
 //! `main`. There is no global style and no `println!` anywhere below
-//! this line; see [`theme`] for which `xi-tokens` row each painted thing
-//! names, and why that table is vendored rather than imported.
+//! this line; see [`theme`] for which `xi-design-semantic` row each painted
+//! thing names, and why that table is vendored rather than imported.
 //!
 //! Phase 1 (tasks 5.1-5.3, [`completion`]): `.`/Tab-triggered attribute-path
 //! completion with a preview pane, backed by the same `ExprEval` query.

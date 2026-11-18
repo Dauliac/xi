@@ -1,5 +1,10 @@
 [workspace]
-members  = [ "crates/*" ]
+# The design system is three crates under `design-system/`, one per
+# token tier. They sit beside `crates/` rather than inside it because
+# `crates/*` would match the grouping directory, which holds no
+# manifest, and `exclude` is prefix-based so excluding the parent
+# excludes the tiers with it.
+members  = [ "crates/*", "design-system/*" ]
 resolver = "3"
 
 [workspace.package]
@@ -9,29 +14,30 @@ rust-version = "1.95.0"
 version      = "4.5.0"
 
 [workspace.dependencies]
-nix-command = { path = "crates/nix-command", version = "0.2.3" }
-xi          = { path = "crates/xi", version = "4.5.0" }
-xi-agent    = { path = "crates/xi-agent", version = "4.5.0" }
-xi-auth     = { path = "crates/xi-auth", version = "4.5.0" }
-xi-core     = { path = "crates/xi-core", version = "4.5.0" }
-xi-darwin   = { path = "crates/xi-darwin", version = "4.5.0" }
-xi-debug    = { path = "crates/xi-debug", version = "4.5.0" }
-xi-deploy   = { path = "crates/xi-deploy", version = "4.5.0" }
-xi-develop  = { path = "crates/xi-develop", version = "4.5.0" }
-xi-diff     = { path = "crates/xi-diff", version = "4.5.0" }
-xi-flake    = { path = "crates/xi-flake", version = "4.5.0" }
-xi-home     = { path = "crates/xi-home", version = "4.5.0" }
-xi-live     = { path = "crates/xi-live", version = "4.5.0" }
-xi-nixlog   = { path = "crates/xi-nixlog", version = "4.5.0" }
-xi-nixos    = { path = "crates/xi-nixos", version = "4.5.0" }
-xi-remote   = { path = "crates/xi-remote", version = "4.5.0" }
-xi-repl     = { path = "crates/xi-repl", version = "4.5.0" }
-xi-search   = { path = "crates/xi-search", version = "4.5.0" }
-xi-timings  = { path = "crates/xi-timings", version = "4.5.0" }
-xi-tokens   = { path = "crates/xi-tokens", version = "4.5.0" }
-xi-ui       = { path = "crates/xi-ui", version = "4.5.0" }
-xi-view     = { path = "crates/xi-view", version = "4.5.0" }
-xi-vm       = { path = "crates/xi-vm", version = "4.5.0" }
+nix-command         = { path = "crates/nix-command", version = "0.2.3" }
+xi                  = { path = "crates/xi", version = "4.5.0" }
+xi-agent            = { path = "crates/xi-agent", version = "4.5.0" }
+xi-auth             = { path = "crates/xi-auth", version = "4.5.0" }
+xi-core             = { path = "crates/xi-core", version = "4.5.0" }
+xi-darwin           = { path = "crates/xi-darwin", version = "4.5.0" }
+xi-debug            = { path = "crates/xi-debug", version = "4.5.0" }
+xi-deploy           = { path = "crates/xi-deploy", version = "4.5.0" }
+xi-design-component = { path = "design-system/component", version = "4.5.0" }
+xi-design-primitive = { path = "design-system/primitive", version = "4.5.0" }
+xi-design-semantic  = { path = "design-system/semantic", version = "4.5.0" }
+xi-develop          = { path = "crates/xi-develop", version = "4.5.0" }
+xi-diff             = { path = "crates/xi-diff", version = "4.5.0" }
+xi-flake            = { path = "crates/xi-flake", version = "4.5.0" }
+xi-home             = { path = "crates/xi-home", version = "4.5.0" }
+xi-live             = { path = "crates/xi-live", version = "4.5.0" }
+xi-nixlog           = { path = "crates/xi-nixlog", version = "4.5.0" }
+xi-nixos            = { path = "crates/xi-nixos", version = "4.5.0" }
+xi-remote           = { path = "crates/xi-remote", version = "4.5.0" }
+xi-repl             = { path = "crates/xi-repl", version = "4.5.0" }
+xi-search           = { path = "crates/xi-search", version = "4.5.0" }
+xi-timings          = { path = "crates/xi-timings", version = "4.5.0" }
+xi-view             = { path = "crates/xi-view", version = "4.5.0" }
+xi-vm               = { path = "crates/xi-vm", version = "4.5.0" }
 
 xi-sources-daemon        = { path = "crates/xi-sources-daemon", version = "4.5.0" }
 xi-sources-observability = { path = "crates/xi-sources-observability", version = "4.5.0" }
@@ -70,7 +76,6 @@ nix = { default-features = false, features = [
   "user",
 ], version = "0.31.1" }
 proptest = "1.9.0"
-rustix = { default-features = false, features = [ "termios" ], version = "1.1" }
 reedline = "0.52.1"
 regex = "1.12.2"
 reqwest = { default-features = false, features = [
@@ -78,6 +83,7 @@ reqwest = { default-features = false, features = [
   "json",
   "rustls",
 ], version = "0.13.1" }
+rustix = { default-features = false, features = [ "termios" ], version = "1.1" }
 # Published on crates.io as `rnix` (repo name is rnix-parser); aliased here so
 # the key matches the parser's upstream project name / the task that asked
 # for it. Not yet consumed - reserved for Phase 2 (xi-repl syntax

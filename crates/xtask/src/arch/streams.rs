@@ -197,7 +197,13 @@ pub fn check(root: &Path, graph: &Graph) -> Result<Found, String> {
     let ui = node.role != Role::Consumer;
     let mut mine = 0_usize;
 
-    let dir = root.join("crates").join(&node.dir).join("src");
+    // `node.dir` is root-relative (`crates/xi-view`,
+    // `design-system/semantic`), because the workspace has two member
+    // roots and a bare directory name could not tell them apart. Joining
+    // `crates/` here again would silently scan nothing, which this class
+    // cannot afford: a scan that finds no files reports no violations and
+    // is indistinguishable from a clean tree.
+    let dir = root.join(&node.dir).join("src");
     for path in rust_sources(&dir)? {
       let rel = path
         .strip_prefix(root)

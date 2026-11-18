@@ -253,9 +253,9 @@ fn no_host_row_carries_a_fraction() {
 /// streams, so a host board is not one of them.
 ///
 /// Filing it as a ninth would falsify that count and the test in
-/// `xi-ui` that holds it. It is a `Block`, and `xi-ui` draws it as a
-/// third `Drawable` arm beside the six primitives and the eight
-/// components.
+/// `xi-design-component` that holds it. It is a `Block`, and
+/// `xi-design-component` draws it as a third `Drawable` arm beside the six
+/// primitives and the eight components.
 ///
 /// This test guards the half that lives here: the board is reachable as
 /// a `Block` and answers for its own failure, without being routed

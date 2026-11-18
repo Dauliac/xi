@@ -43,9 +43,9 @@ const DEFINITION_MODULE: &str = "src/prompt.rs";
 
 /// Crates whose job is to *name* the banned vocabulary, and which would
 /// therefore report themselves: `xtask` is the inventory gate, which has
-/// to spell out every symbol it counts, and `xi-view`, `xi-ui`,
-/// `xi-nixlog`, `xi-tokens` and `xi-live` each carry the same banned list
-/// in their own `tests/bdd_manifest_discipline.rs`. The exemption is from
+/// to spell out every symbol it counts, and `xi-view`, `xi-design-component`,
+/// `xi-nixlog`, `xi-design-semantic` and `xi-live` each carry the same banned
+/// list in their own `tests/bdd_manifest_discipline.rs`. The exemption is from
 /// this source scan and from nothing else: each crate's own
 /// `no_source_line_names_a_presentation_crate` scans its `src/` against a
 /// strictly larger banned set, and the inventory and arch gates already
@@ -62,9 +62,9 @@ const DEFINITION_MODULE: &str = "src/prompt.rs";
 const EXEMPT_CRATES: &[&str] = &[
   "xtask",
   "xi-view",
-  "xi-ui",
+  "xi-design-component",
   "xi-nixlog",
-  "xi-tokens",
+  "xi-design-semantic",
   "xi-live",
   "xi-timings",
 ];

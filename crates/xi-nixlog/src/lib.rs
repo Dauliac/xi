@@ -26,7 +26,7 @@
 //!      +-------------+
 //!            ^
 //!            |  implement it
-//!    xi-ui   xi-tokens   xi-live
+//!    xi-design-component   xi-design-semantic   xi-live
 //! ```
 //!
 //! The edge points at `xi-view` and never back. `xi-view`'s own
