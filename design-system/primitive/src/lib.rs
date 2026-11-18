@@ -103,5 +103,7 @@ pub use palette::{
   RED_D,
   RED_L,
   Rgb,
+  VIOLET_D,
+  VIOLET_L,
 };
 pub use width_table::UNICODE_VERSION;

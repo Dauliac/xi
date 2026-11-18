@@ -113,6 +113,25 @@ pub const CYAN_L: Primitive =
 pub const CYAN_D: Primitive =
   Primitive::new("p-cyan-d", Rgb::new(0x5A, 0xD8, 0xFF), 81, 14);
 
+// The fifth hue, admitted by measurement rather than chosen. `warning`
+// resolves it, because `in-flight` took amber: an operator reading a
+// running build reads amber as the thing working right now.
+//
+// Violet because deuteranopia and protanopia preserve the blue-yellow
+// axis, and amber, green, red and cyan already occupy four of the five
+// regions along it. Measured, these two clear CIEDE2000 10 against all
+// four incumbents under deuteranopia, protanopia AND tritanopia; the
+// binding pair in both schemes is violet against cyan, at 11.8 dark and
+// 10.6 light. Five candidates per scheme were rejected first, one of
+// them (#FF79C6) only under tritanopia, at 0.9 against red.
+//
+// The numbers, the rejects and the method:
+// openspec/changes/xi-ui-design-system-layers/measurement-fifth-hue.md
+pub const VIOLET_L: Primitive =
+  Primitive::new("p-violet-l", Rgb::new(0x6D, 0x28, 0xD9), 92, 5);
+pub const VIOLET_D: Primitive =
+  Primitive::new("p-violet-d", Rgb::new(0xB3, 0x88, 0xFF), 141, 13);
+
 // -- the four recession levels, light ----------------------------------
 
 pub const GREY_900: Primitive =
@@ -144,8 +163,9 @@ pub const ASH_700: Primitive =
 /// crate is built to keep unreachable.
 #[cfg(test)]
 pub const PALETTE: &[Primitive] = &[
-  RED_L, RED_D, AMBER_L, AMBER_D, GREEN_L, GREEN_D, CYAN_L, CYAN_D, GREY_900,
-  GREY_700, GREY_500, GREY_400, ASH_100, ASH_300, ASH_500, ASH_700,
+  RED_L, RED_D, AMBER_L, AMBER_D, GREEN_L, GREEN_D, CYAN_L, CYAN_D, VIOLET_L,
+  VIOLET_D, GREY_900, GREY_700, GREY_500, GREY_400, ASH_100, ASH_300, ASH_500,
+  ASH_700,
 ];
 
 #[cfg(test)]

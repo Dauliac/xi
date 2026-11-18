@@ -108,6 +108,59 @@ fn a_severity_survives_at_tier_zero() {
   assert!(bytes.contains("ok"), "{bytes}");
 }
 
+/// Scenario: moving a hue changes nothing at Tier 0.
+///
+/// Task 4.4. `in-flight` took amber and `warning` moved to a measured
+/// violet, which is a change to one channel only. Tier 0 emits no hue at
+/// all, so the bytes an operator on a `dumb` terminal reads must be
+/// **identical** either side of that decision.
+///
+/// "No escape appears" is the weak half of that, because a render which
+/// silently dropped the severity word would also contain no escape. So
+/// this asserts the facts are present as well, and then the part that
+/// actually matters: the two rows the decision touched carry *different
+/// glyphs*. Once colour is gone the glyph is the only channel left, and
+/// two rows sharing one would be indistinguishable here however well
+/// their hues measured.
+///
+/// It is the test that makes a future repaint safe. If a later section
+/// moves a hue and this fails, the repaint reached a channel it was not
+/// supposed to touch.
+#[test]
+fn a_hue_decision_does_not_reach_tier_zero() {
+  let list = StatusList::all(vec![
+    StatusRow::new("deps", RowState::Running),
+    StatusRow::new("lint", RowState::Settled(Outcome::Warn)),
+  ]);
+  let bytes = render(&Environment::tty("dumb"), Block::StatusList(list));
+
+  // The in-flight row and the warning row are the two the hue decision
+  // touched, and at Tier 0 they are distinguished by glyph and word.
+  assert!(
+    !bytes.contains('\u{1b}'),
+    "Tier 0 emits no escape, so no hue reaches it: {bytes:?}"
+  );
+  assert!(bytes.contains("deps"), "{bytes}");
+  assert!(bytes.contains("lint"), "{bytes}");
+  assert!(
+    bytes.contains("warn"),
+    "the severity word survives: {bytes}"
+  );
+
+  // AND the two carry DIFFERENT glyphs, which is the channel that has to
+  // do the work once the colour channel is gone. Two rows sharing a
+  // glyph at Tier 0 would be indistinguishable there however well their
+  // hues measured.
+  let running = xi_design_semantic::GlyphRole::OutcomeInFlight.text();
+  let warning = xi_design_semantic::GlyphRole::NeedsAttention.text();
+  assert_ne!(
+    running, warning,
+    "in-flight and warning must differ on the glyph channel, because at Tier \
+     0 it is the only channel left"
+  );
+  assert!(bytes.contains(running), "the in-flight glyph: {bytes}");
+}
+
 /// Scenario: a located diagnostic becomes a link only at Tier 3.
 ///
 /// The one place in this crate where the tier changes the *bytes*

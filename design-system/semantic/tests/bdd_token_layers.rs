@@ -237,7 +237,7 @@ fn every_row_states_what_it_is_and_why_that_intention() {
 
 /// Scenario: the layer can be enumerated without being spoken.
 ///
-/// A checker has to ask questions about the eight meanings; a renderer
+/// A checker has to ask questions about the nine meanings; a renderer
 /// must not be able to pick one. Both are served by handing out *text*:
 /// [`xi_design_semantic::Intention::inventory`] answers "which meanings are
 /// there, which are hues, what do they resolve" with rows that carry no
@@ -253,16 +253,26 @@ fn every_row_states_what_it_is_and_why_that_intention() {
 fn the_intention_layer_is_enumerable_but_not_nameable() {
   let rows = Intention::inventory();
 
-  // THEN the eight meanings are all there, in the document's order
+  // THEN the nine meanings are all there, in the document's order
   let names: Vec<&str> = rows.iter().map(|row| row.name()).collect();
   assert_eq!(names, vec![
-    "danger", "warning", "success", "accent", "ink-1", "ink-2", "ink-3",
+    "danger",
+    "warning",
+    "success",
+    "accent",
+    "in-flight",
+    "ink-1",
+    "ink-2",
+    "ink-3",
     "ink-4",
   ]);
 
-  // AND four are hues and four are levels, which is the measured
-  // decision `help` and `info` lost at a delta-E of 0.4
-  assert_eq!(rows.iter().filter(|row| row.is_hue()).count(), 4);
+  // AND five are hues and four are levels. Five since task 4.3: the
+  // count was never the claim, the MEASUREMENT was. `help` and `info`
+  // lost a hue each at a delta-E of 0.4, and `in-flight` earned one at
+  // 11.8 dark and 10.6 light against its nearest neighbour under three
+  // dichromacy simulations. Same bar, opposite answer.
+  assert_eq!(rows.iter().filter(|row| row.is_hue()).count(), 5);
   assert_eq!(
     rows
       .iter()
@@ -286,9 +296,22 @@ fn the_intention_layer_is_enumerable_but_not_nameable() {
     .iter()
     .find(|row| row.name() == "warning")
     .expect("the layer declares a warning");
-  assert_eq!(warning.palette_name(Scheme::Dark), "p-amber-d");
+  assert_eq!(warning.palette_name(Scheme::Dark), "p-violet-d");
   assert!(warning.is_hue());
   assert_eq!(warning.recession(), None);
+
+  // AND the entry warning vacated is the one `in-flight` now holds,
+  // which is the whole of task 4.3 asserted as a palette name rather
+  // than as prose. Checked as a PAIR, because asserting only that
+  // warning left amber would pass if amber went nowhere at all.
+  let live = rows
+    .iter()
+    .find(|row| row.name() == "in-flight")
+    .expect("the layer declares an in-flight");
+  assert_eq!(live.palette_name(Scheme::Dark), "p-amber-d");
+  assert_eq!(live.palette_name(Scheme::Light), "p-amber-l");
+  assert!(live.is_hue());
+  assert_eq!(live.recession(), None);
 }
 
 /// Scenario: the inventory is closed and small.

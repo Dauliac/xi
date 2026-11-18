@@ -197,10 +197,15 @@ impl GlyphRole {
       // "A warning is never rendered as ignorable": the warning glyph
       // carries the warning intention, never a recessed ink level.
       Self::NeedsAttention | Self::DeltaChanged => Intention::WARNING,
-      // What is live, and what moves.
-      Self::OutcomeInFlight | Self::TransferPull | Self::TransferPush => {
-        Intention::ACCENT
-      },
+      // What is live. Amber, because an operator reading a running
+      // build reads amber as the thing working right now, which is what
+      // every build tool they use spends amber on.
+      Self::OutcomeInFlight => Intention::IN_FLIGHT,
+      // What moves. Deliberately NOT the same hue as what is live: a
+      // node building and bytes arriving are two different facts, and
+      // the surface this change is measured against shows them in one
+      // frame. Transfer keeps the accent.
+      Self::TransferPull | Self::TransferPush => Intention::ACCENT,
       // Identity and relation: which thing, not how it is going.
       Self::StateStated => Intention::INK_2,
       Self::Transition | Self::Aside => Intention::INK_3,

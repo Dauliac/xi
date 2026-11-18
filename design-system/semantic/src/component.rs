@@ -234,6 +234,19 @@ impl ComponentToken {
       | Self::AtRev
       | Self::AtOriginLocal => Intention::INK_3,
       // What the operator acts on, retypes, or must notice.
+      //
+      // `MolInflight` stays here, on the accent, and that is deliberate
+      // rather than an oversight now that `in-flight` is its own hue.
+      // The molecule is `↓ 23 pulling`: its glyph is `TransferPull`,
+      // which keeps the accent, and "a glyph and its ink always agree"
+      // is a rule of this layer. Moving the molecule without its glyph
+      // would put the two channels in disagreement, which is the defect
+      // the glyph-to-intention table exists to prevent.
+      //
+      // The hue that moved is the BUILD marker, `OutcomeInFlight`. A
+      // node compiling and bytes arriving are two different facts and
+      // the surface this change is measured against shows both in one
+      // frame.
       Self::AtOriginRemote
       | Self::AtPathWork
       | Self::AtPathInput

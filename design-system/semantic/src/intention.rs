@@ -13,7 +13,7 @@
 //!
 //! Here it is not a check at all. It does not compile.
 //!
-//! # Four hues, and `help` and `info` are not among them
+//! # Five hues, and `help` and `info` are not among them
 //!
 //! `xi-output-tokens` fixes the hue count at four: danger, warning,
 //! success, accent. `help` and `info` were measured at ΔE 0.4 under
@@ -40,6 +40,8 @@ use xi_design_primitive::{
   Primitive,
   RED_D,
   RED_L,
+  VIOLET_D,
+  VIOLET_L,
 };
 
 use crate::{ink::Ink, scheme::Scheme};
@@ -52,6 +54,7 @@ enum Semantic {
   Warning,
   Success,
   Accent,
+  InFlight,
   Ink1,
   Ink2,
   Ink3,
@@ -96,6 +99,7 @@ impl Intention {
   pub(crate) const WARNING: Self = Self(Semantic::Warning);
   pub(crate) const SUCCESS: Self = Self(Semantic::Success);
   pub(crate) const ACCENT: Self = Self(Semantic::Accent);
+  pub(crate) const IN_FLIGHT: Self = Self(Semantic::InFlight);
   pub(crate) const INK_1: Self = Self(Semantic::Ink1);
   pub(crate) const INK_2: Self = Self(Semantic::Ink2);
   pub(crate) const INK_3: Self = Self(Semantic::Ink3);
@@ -113,6 +117,7 @@ impl Intention {
     Self::WARNING,
     Self::SUCCESS,
     Self::ACCENT,
+    Self::IN_FLIGHT,
     Self::INK_1,
     Self::INK_2,
     Self::INK_3,
@@ -129,6 +134,7 @@ impl Intention {
       Semantic::Warning => "warning",
       Semantic::Success => "success",
       Semantic::Accent => "accent",
+      Semantic::InFlight => "in-flight",
       Semantic::Ink1 => "ink-1",
       Semantic::Ink2 => "ink-2",
       Semantic::Ink3 => "ink-3",
@@ -172,6 +178,7 @@ impl Intention {
         | Semantic::Warning
         | Semantic::Success
         | Semantic::Accent
+        | Semantic::InFlight
     )
   }
 
@@ -205,12 +212,19 @@ impl Intention {
     match (self.0, scheme) {
       (Semantic::Danger, Scheme::Dark) => RED_D,
       (Semantic::Danger, Scheme::Light) => RED_L,
-      (Semantic::Warning, Scheme::Dark) => AMBER_D,
-      (Semantic::Warning, Scheme::Light) => AMBER_L,
+      // Violet, not amber. Amber belongs to `in-flight` below, and this
+      // hue was admitted by measurement: see
+      // openspec/changes/xi-ui-design-system-layers/measurement-fifth-hue.md
+      (Semantic::Warning, Scheme::Dark) => VIOLET_D,
+      (Semantic::Warning, Scheme::Light) => VIOLET_L,
       (Semantic::Success, Scheme::Dark) => GREEN_D,
       (Semantic::Success, Scheme::Light) => GREEN_L,
       (Semantic::Accent, Scheme::Dark) => CYAN_D,
       (Semantic::Accent, Scheme::Light) => CYAN_L,
+      // The hue an operator reads as "this is the thing working right
+      // now", which is what every build tool they use spends amber on.
+      (Semantic::InFlight, Scheme::Dark) => AMBER_D,
+      (Semantic::InFlight, Scheme::Light) => AMBER_L,
       (Semantic::Ink1, Scheme::Dark) => ASH_100,
       (Semantic::Ink1, Scheme::Light) => GREY_900,
       (Semantic::Ink2, Scheme::Dark) => ASH_300,
@@ -272,15 +286,47 @@ impl IntentionRow {
 mod tests {
   use super::*;
 
+  /// Five since task 4.3, and the count is still a claim rather than an
+  /// accident.
+  ///
+  /// `xi-output-tokens` fixed it at four, and the fourth was not the
+  /// point: the point was that `help` and `info` measured at ΔE 0.4
+  /// under deuteranopia, which is not a separation, so neither earned a
+  /// hue. A fifth is admissible on exactly those terms, and this one was
+  /// measured before it was added rather than argued for afterwards.
+  ///
+  /// `in-flight` takes amber. `warning` moved to the measured violet. The
+  /// twenty-four distances and the five rejected candidates are in
+  /// `openspec/changes/xi-ui-design-system-layers/measurement-fifth-hue.md`.
   #[test]
-  fn there_are_exactly_four_hues() {
+  fn there_are_exactly_five_hues() {
     let hues = Intention::ALL.iter().filter(|i| i.is_hue()).count();
-    assert_eq!(hues, 4, "the intention layer defines exactly four hues");
+    assert_eq!(hues, 5, "the intention layer defines exactly five hues");
     let levels = Intention::ALL
       .iter()
       .filter(|i| i.recession().is_some())
       .count();
     assert_eq!(levels, 4, "and four ink levels, which are not hues");
+  }
+
+  /// Scenario: amber is what is live, and warning is not amber.
+  ///
+  /// The operator's whole request, asserted on the palette entries
+  /// rather than on prose: "the yellow is for things that are working".
+  #[test]
+  fn in_flight_is_amber_and_warning_is_not() {
+    for scheme in [Scheme::Dark, Scheme::Light] {
+      let live = Intention::IN_FLIGHT.ink(scheme).palette_name();
+      let warn = Intention::WARNING.ink(scheme).palette_name();
+      assert!(
+        live.contains("amber"),
+        "in-flight must read as amber under {scheme:?}, got {live}"
+      );
+      assert!(
+        !warn.contains("amber"),
+        "warning must have left amber under {scheme:?}, got {warn}"
+      );
+    }
   }
 
   #[test]
