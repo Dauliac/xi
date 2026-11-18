@@ -1,15 +1,15 @@
 //! `Line`: the renderer an operator actually reads, and the split that
 //! proves the inventories are closed.
 //!
-//! # The sixteen blocks are six plus eight plus two
+//! # The seventeen blocks are six plus eight plus two plus one
 //!
-//! [`Drawable`] is the union of [`Primitive`], [`Component`] and the two
-//! surfaces that stream, and
+//! [`Drawable`] is the union of [`Primitive`], [`Component`], the two
+//! surfaces that stream and a diff, and
 //! [`Drawable::of`] is a `match` over every [`Block`] variant with no
 //! wildcard arm. So "the layout primitives are six and the components
 //! are eight" is not a sentence in a document; it is a total function
-//! whose codomains have six, eight and one-apiece inhabitants, and a
-//! seventeenth block would fail to compile here.
+//! whose codomains have six, eight and one-apiece inhabitants, and an
+//! eighteenth block would fail to compile here.
 
 use core::fmt;
 
@@ -21,6 +21,7 @@ use xi_view::{
   Body,
   BuildContext,
   DependencyGraph,
+  Diff,
   Failure,
   HostBoard,
   Note,
@@ -73,14 +74,22 @@ pub enum Drawable<'a> {
   /// belongs to redraws, which is the one thing the eight state and
   /// reference surfaces never do.
   DependencyGraph(&'a DependencyGraph),
+  /// What changed between two of something.
+  ///
+  /// Apart from the eight for a different reason than the two above: a diff
+  /// neither streams nor settles into one of the eight state and reference
+  /// surfaces. It is a comparison, produced on demand, and `xi develop` and
+  /// `xi diff` both ask for one. Counting it as a ninth component would
+  /// falsify the sentence the eight are the inventory for.
+  Diff(&'a Diff),
 }
 
 impl<'a> Drawable<'a> {
   /// Classify a block.
   ///
   /// Exhaustive and wildcard-free, which is what makes the arithmetic
-  /// checkable: sixteen variants in, six primitives, eight components,
-  /// one board and one graph out.
+  /// checkable: seventeen variants in, six primitives, eight
+  /// components, one board, one graph and one diff out.
   #[must_use]
   pub const fn of(block: &'a Block) -> Self {
     match block {
@@ -110,6 +119,7 @@ impl<'a> Drawable<'a> {
       },
       Block::HostBoard(board) => Self::HostBoard(board),
       Block::DependencyGraph(graph) => Self::DependencyGraph(graph),
+      Block::Diff(diff) => Self::Diff(diff),
     }
   }
 
@@ -121,6 +131,7 @@ impl<'a> Drawable<'a> {
       Self::Component(component) => component.name(),
       Self::HostBoard(_) => "HostBoard",
       Self::DependencyGraph(_) => "DependencyGraph",
+      Self::Diff(_) => "Diff",
     }
   }
 
@@ -137,6 +148,7 @@ impl<'a> Drawable<'a> {
       // The graph owns its own indentation, one step per depth, so it
       // takes the pen rather than a column to start at.
       Self::DependencyGraph(graph) => dependency_graph(pen, graph),
+      Self::Diff(diff) => crate::diff(pen, diff, indent),
     }
   }
 }

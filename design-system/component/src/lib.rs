@@ -163,7 +163,7 @@ pub use components::{Component, write_envelope};
 // display columns. Not re-exported here: two paths to one wrapper is
 // the smell this change exists to remove, and the callers inside this
 // crate name the tier below directly.
-pub use diff::{Change, Diff, Mode, Row, diff};
+pub use diff::diff;
 pub use elide::{Drawn, write_elision};
 pub use graph::dependency_graph;
 pub use line::{Drawable, Line};

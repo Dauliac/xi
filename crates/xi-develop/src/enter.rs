@@ -5,6 +5,7 @@ use nix_command::{CommandKind, NixCommand};
 use subprocess::Exec;
 use tracing::debug;
 use xi_core::sink::Sink;
+use xi_view::Renderer;
 
 use crate::{
   args::DevelopArgs,
@@ -26,7 +27,11 @@ use crate::{
 /// # Errors
 ///
 /// Returns an error if the build or shell entry fails.
-pub fn enter(args: &DevelopArgs, sink: &Sink) -> Result<()> {
+pub fn enter(
+  args: &DevelopArgs,
+  sink: &Sink,
+  renderer: &dyn Renderer,
+) -> Result<()> {
   let flake_ref = args.flake.as_deref().unwrap_or(".");
   let target = args.target.as_deref().unwrap_or("default");
   let installable = format_installable(flake_ref, target);
@@ -54,7 +59,7 @@ pub fn enter(args: &DevelopArgs, sink: &Sink) -> Result<()> {
   }
 
   // Eval and show diff, write env files
-  let eval_result = eval_and_update(flake_ref, target, sink);
+  let eval_result = eval_and_update(flake_ref, target, sink, renderer);
   if eval_result.is_err() {
     xi_core::suggest::print_suggestions_on_failure(
       flake_ref,
@@ -169,6 +174,7 @@ fn eval_and_update(
   flake_ref: &str,
   target: &str,
   sink: &Sink,
+  renderer: &dyn Renderer,
 ) -> Result<(env_file::DevEnv, std::path::PathBuf)> {
   let Ok(fid) = dirs::flake_id_from_ref(flake_ref) else {
     let dev_env = eval_devshell(flake_ref, target, None)?;
@@ -188,7 +194,7 @@ fn eval_and_update(
 
   let diff = PackageDiff::compute(&old_packages, &new_env.packages);
   if !diff.is_empty() {
-    diff.print_full(sink);
+    diff.show(sink, renderer);
   }
 
   meta::save(&state_dir, &meta::DevShellMeta {

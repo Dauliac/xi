@@ -129,6 +129,32 @@ fn sized(raw: Option<(u16, u16)>) -> Terminal {
   )
 }
 
+/// The renderer for a settled surface, built from this process.
+///
+/// The composition root's one answer to "how should output look", and the
+/// only place in the workspace that may decide it: `xi-design-component`
+/// is a renderer and no other crate may name one. Consumers take a
+/// `&dyn Renderer` and cannot tell which implementation they were handed.
+///
+/// `Line` and not `Plain`, which is bead xi-dqc4's whole finding: `Plain`
+/// is the conformance renderer - zero dependencies, byte-identical for
+/// fixed input, which is what the golden tests and `Envelope` want - and
+/// using it for an operator's terminal produces a monochrome block on a
+/// terminal that has just been measured as able to do more.
+///
+/// Built per call rather than held, for the reason `Host::compose` gives:
+/// the terminal's width is read now, and a surface cached at an earlier
+/// width would outlive the width it was built for.
+#[must_use]
+pub fn renderer() -> Line {
+  let terminal = sized(winsize());
+  Line::on(
+    Surface::new(Capabilities::detect(&environment()))
+      .measuring(terminal.columns())
+      .under(terminal.ambiguity()),
+  )
+}
+
 /// Say one line about a region that has just become append-only, once.
 ///
 /// `xi-live`'s `retirement` module asks for exactly this and nothing

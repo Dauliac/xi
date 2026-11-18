@@ -65,7 +65,9 @@ mod reference {
     primitives::{
       Bar,
       Beneath,
+      Change,
       DependencyGraph,
+      Diff,
       Frame,
       Gutter,
       KeyVal,
@@ -294,6 +296,7 @@ mod reference {
       Block::DependencyGraph(graph) => {
         write_dependency_graph(out, graph, indent)
       },
+      Block::Diff(diff) => write_diff(out, diff, indent),
     }
   }
 
@@ -339,6 +342,51 @@ mod reference {
       graph.transfers.push,
       w = indent + 2
     )
+  }
+
+  /// A diff, as plain text.
+  ///
+  /// The marks are words here rather than glyphs, for the reason every other
+  /// arm in this renderer spells a state out: `Plain` is read by something
+  /// that is not a terminal, and `+`/`-`/`~` is a convention a person has
+  /// learned rather than a label a parser can rely on.
+  ///
+  /// The transition is drawn when both sides exist, which is the row's
+  /// business and not the mode's. See [`DiffRow`] for why one `value` field
+  /// could not express it.
+  fn write_diff(
+    out: &mut dyn fmt::Write,
+    diff: &Diff,
+    indent: usize,
+  ) -> fmt::Result {
+    writeln!(out, "{:indent$}diff:", "")?;
+    for row in diff.rows.shown() {
+      let w = indent + 2;
+      write!(out, "{:w$}{} {}", "", word_of(row.change), row.name)?;
+      match (row.before.as_deref(), row.after.as_deref()) {
+        (Some(before), Some(after)) => write!(out, " {before} -> {after}")?,
+        (Some(only), None) | (None, Some(only)) => write!(out, " {only}")?,
+        (None, None) => {},
+      }
+      writeln!(out)?;
+    }
+    if let Some(elision) = diff.rows.elided() {
+      write_elision(out, elision, indent + 2)?;
+    }
+    Ok(())
+  }
+
+  /// What happened to a row, as the one word for it.
+  ///
+  /// Exhaustive and wildcard-free, so a fifth change has to be named here
+  /// before it can reach a reader.
+  const fn word_of(change: Change) -> &'static str {
+    match change {
+      Change::Added => "added",
+      Change::Removed => "removed",
+      Change::Changed => "changed",
+      Change::Context => "same",
+    }
   }
 
   fn write_elision(

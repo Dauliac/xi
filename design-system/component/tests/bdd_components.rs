@@ -64,12 +64,12 @@ fn the_components_are_eight() {
   ]);
 }
 
-/// Scenario: the sixteen blocks are six primitives, eight components
-/// and two streaming surfaces, with nothing over.
+/// Scenario: the seventeen blocks are six primitives, eight components,
+/// two streaming surfaces and a diff, with nothing over.
 ///
 /// `Drawable::of` is a wildcard-free match over every `Block` variant, so
-/// this is checked by the compiler as well as counted here; a
-/// seventeenth block would fail to build before it failed this test.
+/// this is checked by the compiler as well as counted here; an
+/// eighteenth block would fail to build before it failed this test.
 ///
 /// The streaming two are counted apart rather than folded in.
 /// `xi-output-components` says the inventory "grows by exactly eight for
@@ -79,21 +79,32 @@ fn the_components_are_eight() {
 #[test]
 fn every_block_is_a_primitive_or_a_component() {
   let blocks = every_block();
-  assert_eq!(blocks.len(), 16, "the block inventory is closed at sixteen");
+  assert_eq!(
+    blocks.len(),
+    17,
+    "the block inventory is closed at seventeen"
+  );
 
   let mut primitives = Vec::new();
   let mut components = Vec::new();
   let mut streaming: Vec<&str> = Vec::new();
+  let mut other: Vec<&str> = Vec::new();
   for block in &blocks {
     match Drawable::of(block) {
       Drawable::Primitive(primitive) => primitives.push(primitive.name()),
       Drawable::Component(component) => components.push(component.name()),
       Drawable::HostBoard(_) => streaming.push("HostBoard"),
       Drawable::DependencyGraph(_) => streaming.push("DependencyGraph"),
+      // Neither streaming nor one of the eight. See `Drawable::Diff`:
+      // a diff is a comparison produced on demand, and counting it as
+      // a ninth component would falsify the sentence the eight are
+      // the inventory for.
+      Drawable::Diff(_) => other.push("Diff"),
     }
   }
   streaming.sort_unstable();
   assert_eq!(streaming, ["DependencyGraph", "HostBoard"]);
+  assert_eq!(other, ["Diff"]);
   primitives.sort_unstable();
   components.sort_unstable();
   let mut expected_primitives = Primitive::NAMES;
@@ -321,6 +332,9 @@ fn every_block() -> Vec<Block> {
   use xi_view::{
     Bar,
     DependencyGraph,
+    Diff,
+    DiffMode,
+    DiffRow,
     Frame,
     GraphNode,
     HostBoard,
@@ -429,6 +443,10 @@ fn every_block() -> Vec<Block> {
       }]),
       transfers: Transfers { pull: 3, push: 0 },
       summary:   Summary::new(vec![Tally::new(Outcome::Ok, 1, "built")]),
+    }),
+    Block::Diff(Diff {
+      mode: DiffMode::Data,
+      rows: Listing::all(vec![DiffRow::changed("cargo", "1.94.0", "1.95.0")]),
     }),
   ]
 }

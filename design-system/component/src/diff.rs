@@ -2,98 +2,71 @@
 //!
 //! # Why one family and not two components
 //!
-//! Section 6.6. There are two diffs in this workspace today -
-//! `xi-develop/src/diff.rs` compares environments and `xi-diff` compares
-//! store closures - and both carry raw escape sequences, which is how
+//! Section 6.6. There are two diffs in this workspace: `xi-develop`
+//! compares devshell package sets and `xi-diff` compares store closures,
+//! and both carried raw escape sequences before this change, which is how
 //! two implementations of one shape drift.
 //!
 //! The difference between them is not how a change is MARKED. It is what
-//! a row covers: a line of text in one, a named field in the other. The
+//! a row covers: a line of text in one, a named package in the other. The
 //! marks are identical in both, and they already exist as glyph roles
 //! with their inks decided: `delta-added`, `delta-removed`,
-//! `delta-changed`. So the family is one function and a mode, and the
-//! mode changes only what a row is called.
+//! `delta-changed`. So the family is one function and a mode, and the mode
+//! changes only what a row is called.
+//!
+//! # The model is the facade's
+//!
+//! [`Diff`] is an `xi-view` type and
+//! [`Block::Diff`](xi_view::Block::Diff) is a variant beside the other
+//! sixteen. A diff is produced by `xi-develop` and `xi-diff`, neither of
+//! which may name this crate, so a model living here would be a family
+//! with no possible caller - which is what the dependency-graph view's
+//! first draft was, and why that one had to move too.
 //!
 //! # What is deliberately absent
 //!
 //! No `Unchanged` mark. A diff that drew a glyph on every context line
 //! would spend its loudest channel on the rows that carry no news, and
 //! the reader would have to filter the marks to find the changes. A
-//! context row is drawn with the gap its mark would have occupied, so
-//! the columns still line up and the changed rows are the only ones
-//! wearing a glyph.
+//! context row is drawn with the gap its mark would have occupied, so the
+//! columns still line up and the changed rows are the only ones wearing a
+//! glyph.
 //!
-//! That is the same argument the elision rows make: what is absent has
-//! to take up space without claiming attention.
+//! That is the same argument the elision rows make: what is absent has to
+//! take up space without claiming attention.
+//!
+//! # The name column is measured here
+//!
+//! Not chosen by a caller, and not counted in characters. Only this module
+//! sees every row at once, so only it can know how wide the column has to
+//! be; and a column padded by character count stops lining up the moment
+//! one row holds a two-cell character, which is what the surface's own
+//! measure is for.
+//!
+//! The hardcoded width the two hand-written diffs used was both of those
+//! mistakes at once: a number picked per call site, applied by byte count.
+//! `xi-develop` used 28 in one of its two formatters and 24 in the other,
+//! for the same package names.
 
 use core::fmt;
 
-use xi_design_semantic::{ComponentToken, GlyphRole, Indent};
+use xi_design_semantic::{ComponentToken, Gap, GlyphRole, Indent};
+use xi_view::{Change, Diff, Unit};
 
-use crate::Pen;
+use crate::{Pen, write_elision};
 
-/// What a diff's rows cover.
+/// The glyph role a change wears, or `None` for context.
 ///
-/// The only thing that differs between the two modes, which is why they
-/// are one family. A mode decides what a row is CALLED, never how a
-/// change is marked.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Mode {
-  /// Each row is a line of text. `xi-develop`'s environment diff.
-  Code,
-  /// Each row is a named field. `xi-diff`'s closure comparison.
-  Data,
-}
-
-/// What happened to one row.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Change {
-  /// Present here, absent there.
-  Added,
-  /// Absent here, present there.
-  Removed,
-  /// Present on both sides, and different.
-  Changed,
-  /// Present on both sides, and the same.
-  ///
-  /// Carries no glyph, on purpose. See the module documentation.
-  Context,
-}
-
-impl Change {
-  /// The glyph role this change wears, or `None` for context.
-  ///
-  /// Exhaustive and wildcard-free, so a change added here cannot reach a
-  /// terminal until somebody decides what marks it.
-  #[must_use]
-  const fn role(self) -> Option<GlyphRole> {
-    match self {
-      Self::Added => Some(GlyphRole::DeltaAdded),
-      Self::Removed => Some(GlyphRole::DeltaRemoved),
-      Self::Changed => Some(GlyphRole::DeltaChanged),
-      Self::Context => None,
-    }
+/// Exhaustive and wildcard-free, so a change added to the facade cannot
+/// reach a terminal until somebody decides what marks it.
+#[must_use]
+const fn role_of_change(change: Change) -> Option<GlyphRole> {
+  match change {
+    Change::Added => Some(GlyphRole::DeltaAdded),
+    Change::Removed => Some(GlyphRole::DeltaRemoved),
+    Change::Changed => Some(GlyphRole::DeltaChanged),
+    Change::Context => None,
   }
-}
-
-/// One row of a diff.
-#[derive(Debug, Clone)]
-pub struct Row {
-  /// What happened to it.
-  pub change: Change,
-  /// What it is called: a line's text, or a field's name.
-  pub name:   String,
-  /// What it became, when the mode shows both sides.
-  pub value:  Option<String>,
-}
-
-/// A diff: a mode and its rows.
-#[derive(Debug, Clone)]
-pub struct Diff {
-  /// What the rows cover.
-  pub mode: Mode,
-  /// The rows, in the order they should be read.
-  pub rows: Vec<Row>,
 }
 
 /// Draw it.
@@ -106,9 +79,28 @@ pub struct Diff {
 ///
 /// Propagates whatever the pen's writer returns.
 pub fn diff(pen: &mut Pen<'_>, diff: &Diff, indent: Indent) -> fmt::Result {
-  for row in &diff.rows {
+  // One column for every name, measured over the rows that will be
+  // drawn. This is what "a component owns its alignment" means across
+  // rather than downward: the width is this function's to compute,
+  // because only it can see every row at once, and a caller that chose a
+  // number would be choosing it for rows it has not seen.
+  //
+  // Measured through the surface rather than counted in `char`s. A
+  // package name is usually ASCII and sometimes is not, and a column
+  // padded by character count is a column that does not line up the
+  // moment one row holds a two-cell character.
+  let column = diff
+    .rows
+    .shown()
+    .iter()
+    .map(|row| pen.surface().columns(&row.name))
+    .max()
+    .unwrap_or(0);
+
+  for row in diff.rows.shown() {
+    let role = role_of_change(row.change);
     pen.indent(indent)?;
-    if let Some(role) = row.change.role() {
+    if let Some(role) = role {
       pen.glyph(role)?;
       pen.plain(" ")?;
       pen.roled(role, &row.name)?;
@@ -121,20 +113,39 @@ pub fn diff(pen: &mut Pen<'_>, diff: &Diff, indent: Indent) -> fmt::Result {
       pen.inked(ComponentToken::AtProse, &row.name)?;
     }
 
-    if let Some(value) = row.value.as_ref() {
-      // A data diff names a field and then shows what it became. The
-      // transition between the two is a glyph, not an arrow somebody
-      // typed, which is the whole reason `transition` is a row.
-      pen.plain(" ")?;
-      pen.glyph(GlyphRole::Transition)?;
-      pen.plain(" ")?;
-      if let Some(role) = row.change.role() {
-        pen.roled(role, value)?;
-      } else {
-        pen.inked(ComponentToken::AtProse, value)?;
+    // One side, or both with the transition between them. Which of the
+    // three it is belongs to the row: an addition has an after and no
+    // before, a removal the reverse, and a modification shows both
+    // because showing both is the whole point of calling it a change.
+    let ink = |pen: &mut Pen<'_>, text: &str| {
+      match role {
+        Some(role) => pen.roled(role, text),
+        None => pen.inked(ComponentToken::AtProse, text),
       }
+    };
+    let sides = (row.before.as_deref(), row.after.as_deref());
+    if sides != (None, None) {
+      pen.pad_to(pen.surface().columns(&row.name), column)?;
+      pen.gap(Gap::FACT)?;
+    }
+    match sides {
+      (Some(before), Some(after)) => {
+        ink(pen, before)?;
+        pen.plain(" ")?;
+        // A glyph, not an arrow somebody typed, which is the whole
+        // reason `transition` is a row.
+        pen.glyph(GlyphRole::Transition)?;
+        pen.plain(" ")?;
+        ink(pen, after)?;
+      },
+      (Some(only), None) | (None, Some(only)) => ink(pen, only)?,
+      (None, None) => {},
     }
     pen.newline()?;
+  }
+
+  if let Some(elision) = diff.rows.elided() {
+    write_elision(pen, elision, indent, Unit::Items)?;
   }
   Ok(())
 }

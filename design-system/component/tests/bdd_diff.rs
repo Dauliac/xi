@@ -10,7 +10,7 @@
   reason = "a test must be allowed to insist on the shape it set up"
 )]
 
-use xi_design_component::{Change, Diff, Mode, Pen, Row, Surface, diff};
+use xi_design_component::{Line, Pen, Surface, diff};
 use xi_design_semantic::{
   Capabilities,
   Environment,
@@ -18,33 +18,43 @@ use xi_design_semantic::{
   Indent,
   Scheme,
 };
+use xi_view::{
+  Block,
+  Diff,
+  DiffMode,
+  DiffRow,
+  Listing,
+  Renderer,
+  Report,
+  View,
+  ViewName,
+};
 
-fn rows(with_values: bool) -> Vec<Row> {
+/// Four rows, one per change, with or without the sides.
+///
+/// `with_values` is what tells the two halves of the suite apart: the
+/// marks are asserted on rows that carry no sides, so a claim about how a
+/// change is marked cannot pass because of what is beside it.
+fn rows(with_values: bool) -> Vec<DiffRow> {
+  let side = |text: &str| with_values.then(|| text.to_owned());
   vec![
-    Row {
-      change: Change::Added,
-      name:   "PATH".to_owned(),
-      value:  with_values.then(|| "/nix/store/aaa-bin".to_owned()),
+    DiffRow::added("PATH", side("/usr/bin")),
+    DiffRow::removed("LD_PRELOAD", None),
+    if with_values {
+      DiffRow::changed("CC", "gcc", "clang")
+    } else {
+      DiffRow {
+        change: xi_view::Change::Changed,
+        name:   "CC".to_owned(),
+        before: None,
+        after:  None,
+      }
     },
-    Row {
-      change: Change::Removed,
-      name:   "LD_PRELOAD".to_owned(),
-      value:  None,
-    },
-    Row {
-      change: Change::Changed,
-      name:   "CC".to_owned(),
-      value:  with_values.then(|| "clang".to_owned()),
-    },
-    Row {
-      change: Change::Context,
-      name:   "HOME".to_owned(),
-      value:  None,
-    },
+    DiffRow::context("HOME"),
   ]
 }
 
-fn render(mode: Mode, with_values: bool, term: &str) -> String {
+fn render(mode: DiffMode, with_values: bool, term: &str) -> String {
   let mut text = String::new();
   {
     let capabilities = Capabilities::detect(&Environment::tty(term));
@@ -53,7 +63,7 @@ fn render(mode: Mode, with_values: bool, term: &str) -> String {
       &mut pen,
       &Diff {
         mode,
-        rows: rows(with_values),
+        rows: Listing::all(rows(with_values)),
       },
       Indent::NONE,
     )
@@ -70,8 +80,8 @@ fn render(mode: Mode, with_values: bool, term: &str) -> String {
 /// other.
 #[test]
 fn the_two_modes_mark_a_change_the_same_way() {
-  let code = render(Mode::Code, false, "dumb");
-  let data = render(Mode::Data, false, "dumb");
+  let code = render(DiffMode::Code, false, "dumb");
+  let data = render(DiffMode::Data, false, "dumb");
   assert_eq!(
     code, data,
     "the modes differ on how a change is marked, so they are not one family"
@@ -81,7 +91,7 @@ fn the_two_modes_mark_a_change_the_same_way() {
 /// Scenario: and the marks are the glyph rows, not characters.
 #[test]
 fn every_mark_is_a_glyph_row() {
-  let bytes = render(Mode::Data, false, "dumb");
+  let bytes = render(DiffMode::Data, false, "dumb");
   for role in [
     GlyphRole::DeltaAdded,
     GlyphRole::DeltaRemoved,
@@ -103,7 +113,7 @@ fn every_mark_is_a_glyph_row() {
 /// space a mark would have occupied and no glyph.
 #[test]
 fn a_context_row_takes_the_gap_and_no_glyph() {
-  let bytes = render(Mode::Data, false, "dumb");
+  let bytes = render(DiffMode::Data, false, "dumb");
   let context = bytes
     .lines()
     .find(|line| line.contains("HOME"))
@@ -140,21 +150,48 @@ fn a_context_row_takes_the_gap_and_no_glyph() {
   );
 }
 
-/// Scenario: the transition between two sides is a glyph, not an arrow.
+/// Scenario: the transition is drawn between two sides, and only then.
 ///
 /// `->` typed at a call site is the shape this whole change exists to
 /// remove, and `transition` has been a glyph row since before it.
+///
+/// The second half is the part the one-value model got wrong. An addition
+/// has an after and no before, so `python 3.12` is the row; drawing a
+/// transition there would read as `python -> 3.12`, which says something
+/// false about a package that was simply added. The mark belongs to the
+/// row, not to the mode.
 #[test]
-fn the_transition_is_a_row() {
-  let bytes = render(Mode::Data, true, "dumb");
+fn the_transition_separates_two_sides_and_nothing_else() {
+  let both = render(DiffMode::Data, true, "dumb");
   assert!(
-    bytes.contains(GlyphRole::Transition.text()),
-    "the transition glyph is missing:\n{bytes}"
+    both.contains(GlyphRole::Transition.text()),
+    "the transition glyph is missing:\n{both}"
   );
   assert!(
-    !bytes.contains("->"),
-    "the diff typed an arrow instead of naming the row:\n{bytes}"
+    !both.contains("->"),
+    "the diff typed an arrow instead of naming the row:\n{both}"
   );
+
+  // The changed row has both sides and wears it...
+  let changed = both
+    .lines()
+    .find(|line| line.contains("CC"))
+    .expect("the changed row is drawn");
+  assert!(
+    changed.contains(GlyphRole::Transition.text()),
+    "{changed:?}"
+  );
+
+  // ...and the added row has only an after, so it does not.
+  let added = both
+    .lines()
+    .find(|line| line.contains("PATH"))
+    .expect("the added row is drawn");
+  assert!(
+    !added.contains(GlyphRole::Transition.text()),
+    "an added row was drawn as a transition from nothing: {added:?}"
+  );
+  assert!(added.contains("/usr/bin"), "{added:?}");
 }
 
 /// Scenario: added, removed and changed resolve three different inks.
@@ -198,12 +235,94 @@ fn an_empty_diff_draws_nothing() {
     diff(
       &mut pen,
       &Diff {
-        mode: Mode::Code,
-        rows: Vec::new(),
+        mode: DiffMode::Code,
+        rows: Listing::all(Vec::new()),
       },
       Indent::NONE,
     )
     .expect("an empty diff draws");
   }
   assert!(text.is_empty(), "an empty diff drew {text:?}");
+}
+
+/// Scenario: a consumer that cannot name this crate still builds one.
+///
+/// The reason the model moved into the facade. Both diffs in this
+/// workspace are produced by consumers - `xi-develop` compares devshell
+/// package sets, `xi-diff` compares store closures - and neither may
+/// depend on `xi-design-component`. A family living here would have had
+/// no possible caller but its own test.
+///
+/// So this builds the value out of facade types only and renders it
+/// through a `&dyn Renderer`, which is the surface a consumer holds.
+#[test]
+fn the_diff_reaches_a_renderer_as_a_block() {
+  let view = View::report(
+    ViewName::StatusReport,
+    Report::new().with(Block::Diff(Diff {
+      mode: DiffMode::Data,
+      rows: Listing::all(rows(true)),
+    })),
+  );
+
+  let renderer: &dyn Renderer = &Line::on(Surface::plain());
+  let bytes = renderer.render_to_string(&view);
+
+  for fact in ["PATH", "LD_PRELOAD", "CC", "gcc", "clang"] {
+    assert!(bytes.contains(fact), "{fact} is missing:\n{bytes}");
+  }
+}
+
+/// Scenario: a diff of two identical things reports itself empty.
+///
+/// Asked rather than inferred from the row count, because a diff can be
+/// all context rows and still have nothing to report - which is exactly
+/// what a closure diff of two identical generations is.
+#[test]
+fn a_diff_of_context_rows_is_empty() {
+  let same = Diff {
+    mode: DiffMode::Code,
+    rows: Listing::all(vec![
+      DiffRow::context("HOME"),
+      DiffRow::context("PATH"),
+    ]),
+  };
+  assert!(same.is_empty(), "two identical things read as a change");
+
+  let moved = Diff {
+    mode: DiffMode::Code,
+    rows: Listing::all(vec![DiffRow::added("PATH", None)]),
+  };
+  assert!(!moved.is_empty());
+
+  // AND neither is a failure. A comparison is not a verdict: what makes
+  // a difference a problem is stated beside it.
+  assert!(!Block::Diff(moved).is_failure());
+}
+
+/// Scenario: a diff too long to draw states what it folded.
+///
+/// The same reason the dependency graph holds a `Listing`: the row count
+/// belongs to the thing being compared, and a closure diff of nine hundred
+/// paths has to be able to say so rather than printing nine hundred rows.
+#[test]
+fn a_folded_diff_states_what_it_folded() {
+  let many: Vec<DiffRow> = (0..20)
+    .map(|n| DiffRow::added(format!("pkg-{n}"), None))
+    .collect();
+  let folded = Diff {
+    mode: DiffMode::Data,
+    rows: Listing::capped(many, 3),
+  };
+
+  let mut text = String::new();
+  {
+    let capabilities = Capabilities::detect(&Environment::tty("dumb"));
+    let mut pen = Pen::new(&mut text, Surface::new(capabilities));
+    diff(&mut pen, &folded, Indent::NONE).expect("the diff draws");
+  }
+
+  assert!(text.contains("pkg-0"), "{text}");
+  assert!(!text.contains("pkg-19"), "a capped row was drawn:\n{text}");
+  assert!(text.contains("17"), "the omission is not counted:\n{text}");
 }

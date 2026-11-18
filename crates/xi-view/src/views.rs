@@ -25,6 +25,7 @@ use crate::{
   primitives::{
     Bar,
     DependencyGraph,
+    Diff,
     Frame,
     KeyVal,
     StatusList,
@@ -132,9 +133,9 @@ impl core::fmt::Display for ViewName {
 
 /// One drawable part of a view.
 ///
-/// Sixteen variants: the six layout primitives, the eight components, and
-/// two surfaces that stream. All three inventories are closed, which is
-/// what lets a renderer be written once and never revisited when a new
+/// Seventeen variants: the six layout primitives, the eight components,
+/// two surfaces that stream, and a diff. All three inventories are closed,
+/// which is what lets a renderer be written once and never revisited when a new
 /// *view* is assembled.
 ///
 /// The streaming two are counted apart on purpose.
@@ -176,6 +177,8 @@ pub enum Block {
   Envelope(Envelope),
   /// A build's dependency graph, as one frame of it.
   DependencyGraph(DependencyGraph),
+  /// What changed between two of something.
+  Diff(Diff),
 }
 
 impl Block {
@@ -221,7 +224,12 @@ impl Block {
       | Self::ConfigLocation(_)
       | Self::Usage(_)
       | Self::ReplTurn(_)
-      | Self::Envelope(_) => false,
+      | Self::Envelope(_)
+      // A diff is a comparison, not a verdict. Two things differing
+      // is the answer `xi develop` and `xi diff` were asked for; what
+      // makes a difference a problem is stated beside it, in a note
+      // or in a sibling block, exactly as for a bar or a tally.
+      | Self::Diff(_) => false,
     }
   }
 }

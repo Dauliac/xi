@@ -694,7 +694,12 @@ impl XiCommand {
       Self::Run(args) => args.run(sink),
       Self::Fmt(args) => args.run(sink),
       Self::FlakeShow(args) => args.run(sink),
-      Self::Develop(args) => args.run(sink),
+      // The first verb wired to a settled renderer, which is the
+      // same seam `Self::Build` uses for the live region one line
+      // up: the root constructs it from the capability cascade and
+      // hands it down as a trait object, so no consumer names a
+      // renderer and none can tell which it was given.
+      Self::Develop(args) => args.run(sink, &crate::live::renderer()),
       Self::Init(args) => args.run(),
       Self::Update(args) => args.run(),
       // The second verb wired to the live region. Same shape as the

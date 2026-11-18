@@ -1,5 +1,6 @@
 use color_eyre::Result;
 use xi_core::sink::{Sink, Stream};
+use xi_view::Renderer;
 
 use crate::{
   args::SwitchArgs,
@@ -17,7 +18,11 @@ use crate::{
 /// # Errors
 ///
 /// Returns an error if eval or env file writing fails.
-pub fn switch(args: &SwitchArgs, sink: &Sink) -> Result<()> {
+pub fn switch(
+  args: &SwitchArgs,
+  sink: &Sink,
+  renderer: &dyn Renderer,
+) -> Result<()> {
   let flake_ref = args.flake.as_deref().unwrap_or(".");
   let target = &args.target;
 
@@ -80,7 +85,7 @@ pub fn switch(args: &SwitchArgs, sink: &Sink) -> Result<()> {
   // Show diff
   let pkg_diff = PackageDiff::compute(&old_packages, &new_packages);
   if !pkg_diff.is_empty() {
-    pkg_diff.print_full(sink);
+    pkg_diff.show(sink, renderer);
   }
 
   // Output export statements for the shell to eval. Stdout, and nothing

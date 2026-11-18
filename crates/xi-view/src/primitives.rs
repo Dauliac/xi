@@ -914,3 +914,156 @@ impl DependencyGraph {
     in_a_row || in_the_tally
   }
 }
+
+/// What a diff's rows cover.
+///
+/// The only thing that differs between the two modes, which is why they are
+/// one family. A mode decides what a row is CALLED, never how a change is
+/// marked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DiffMode {
+  /// Each row is a line of text.
+  Code,
+  /// Each row is a named thing with a version or a value.
+  Data,
+}
+
+/// What happened to one row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Change {
+  /// Present here, absent there.
+  Added,
+  /// Absent here, present there.
+  Removed,
+  /// Present on both sides, and different.
+  Changed,
+  /// Present on both sides, and the same.
+  ///
+  /// Carries no mark, on purpose. A diff that drew a glyph on every context
+  /// row would spend its loudest channel on the rows carrying no news, and
+  /// a reader would have to filter the marks to find the changes.
+  Context,
+}
+
+/// One row of a diff: what happened, to what, and on which sides.
+///
+/// # Why two sides and not one value
+///
+/// Because the four changes need different numbers of them, and a single
+/// `value` field cannot say which. An addition has an after and no
+/// before; a removal has a before and no after; a modification has both,
+/// and showing both *is* the point - `cargo 1.94.0 -> 1.95.0` is the row,
+/// not `cargo 1.95.0`. A model with one value forces the renderer to
+/// guess, and the guess is wrong for three of the four.
+///
+/// The transition mark between them is therefore a property of the row
+/// rather than of the mode: it is drawn exactly when both sides exist.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiffRow {
+  /// What happened to it.
+  pub change: Change,
+  /// What it is called: a line's text, or a package's name.
+  pub name:   String,
+  /// What it was, when there was a before.
+  pub before: Option<String>,
+  /// What it became, when there is an after.
+  pub after:  Option<String>,
+}
+
+impl DiffRow {
+  /// A row that appeared, with what it appeared as.
+  ///
+  /// Named constructors rather than a literal, because the pairing of a
+  /// change with its sides is the invariant: `Added` with a `before` is a
+  /// contradiction, and a struct literal cannot refuse one.
+  #[must_use]
+  pub fn added(name: impl Into<String>, after: Option<String>) -> Self {
+    Self {
+      change: Change::Added,
+      name: name.into(),
+      before: None,
+      after,
+    }
+  }
+
+  /// A row that went, with what it had been.
+  #[must_use]
+  pub fn removed(name: impl Into<String>, before: Option<String>) -> Self {
+    Self {
+      change: Change::Removed,
+      name: name.into(),
+      before,
+      after: None,
+    }
+  }
+
+  /// A row that stayed and moved, with both sides.
+  #[must_use]
+  pub fn changed(
+    name: impl Into<String>,
+    before: impl Into<String>,
+    after: impl Into<String>,
+  ) -> Self {
+    Self {
+      change: Change::Changed,
+      name:   name.into(),
+      before: Some(before.into()),
+      after:  Some(after.into()),
+    }
+  }
+
+  /// A row that carries no news.
+  #[must_use]
+  pub fn context(name: impl Into<String>) -> Self {
+    Self {
+      change: Change::Context,
+      name:   name.into(),
+      before: None,
+      after:  None,
+    }
+  }
+}
+
+/// A diff: a mode and its rows.
+///
+/// # Why one family and not two components
+///
+/// There are two diffs in this workspace: `xi-develop` compares devshell
+/// package sets and `xi-diff` compares store closures. Both carried raw
+/// escape sequences before this change, which is how two implementations
+/// of one shape drift.
+///
+/// What differs between them is not how a change is MARKED. It is what a
+/// row covers: a line of text in one, a named package in the other. The
+/// marks are identical, and they already exist as glyph roles with their
+/// inks decided. So the family is one block and a mode, and the mode
+/// changes only what a row is called.
+///
+/// A [`Listing`], for the reason [`DependencyGraph`] holds one: the row
+/// count belongs to the thing being compared, not to the surface, and a
+/// closure diff of nine hundred paths has to be able to say so.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Diff {
+  /// What the rows cover.
+  pub mode: DiffMode,
+  /// The rows, in the order they should be read.
+  pub rows: Listing<DiffRow>,
+}
+
+impl Diff {
+  /// Whether anything changed.
+  ///
+  /// A diff of two identical things is a real answer and not an empty
+  /// block, which is why this is asked rather than inferred from the row
+  /// count: a diff can be all context rows and still have nothing to
+  /// report.
+  #[must_use]
+  pub fn is_empty(&self) -> bool {
+    self.rows.total() == 0
+      || self
+        .rows
+        .shown()
+        .iter()
+        .all(|row| row.change == Change::Context)
+  }
+}

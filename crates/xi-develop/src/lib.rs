@@ -34,6 +34,7 @@ use xi_core::{
   sink::{Sink, Stream},
   style::Icon,
 };
+use xi_view::Renderer;
 
 use crate::args::{DaemonAction, DevelopAction, DevelopArgs};
 
@@ -43,7 +44,12 @@ impl DevelopArgs {
   /// # Errors
   ///
   /// Returns an error if the command fails.
-  pub fn run(self, sink: &Sink) -> Result<()> {
+  /// `renderer` is the composition root's, and only the two arms that
+  /// show a package delta take it. An arm that receives it would be
+  /// saying it renders a view, exactly as `interface.rs` says of the
+  /// sink: "an arm that takes no `sink` writes nothing to a stream at
+  /// all; giving it one anyway would say it does".
+  pub fn run(self, sink: &Sink, renderer: &dyn Renderer) -> Result<()> {
     match self.action {
       Some(DevelopAction::Trust(ref a)) => {
         let flake = self.resolve_flake();
@@ -58,14 +64,14 @@ impl DevelopArgs {
       Some(DevelopAction::Activate(ref a)) => {
         activate::generate_activation_script(&a.shell, sink)
       },
-      Some(DevelopAction::Switch(ref a)) => switch::switch(a, sink),
+      Some(DevelopAction::Switch(ref a)) => switch::switch(a, sink, renderer),
       Some(DevelopAction::Exec(ref a)) => exec::exec(a),
       Some(DevelopAction::List(ref a)) => list(a, sink),
       Some(DevelopAction::Clean(ref a)) => clean(a, sink),
       Some(DevelopAction::Daemon(ref a)) => run_daemon(a, sink),
       Some(DevelopAction::Prompt(ref a)) => prompt::handle_prompt(a, sink),
       Some(DevelopAction::Status) => status::report(sink),
-      None => enter::enter(&self, sink),
+      None => enter::enter(&self, sink, renderer),
     }
   }
 

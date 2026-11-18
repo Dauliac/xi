@@ -504,8 +504,12 @@ pub use location::{Location, StoreRewrite};
 pub use primitives::{
   Bar,
   Beneath,
+  Change,
   DependencyGraph,
   DeterminateBar,
+  Diff,
+  DiffMode,
+  DiffRow,
   Frame,
   GraphNode,
   Gutter,

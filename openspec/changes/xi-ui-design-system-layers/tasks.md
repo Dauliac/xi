@@ -153,8 +153,39 @@ Cross-links to `xi-output-design-system`, whose beads this change touches:
       `xi search` to fill view models, and replace the byte-pinning test with
       one over the view model and its rendering that pins the same order and the
       same cross-view identity.
-- [ ] 8.2 Port `xi-develop/src/diff.rs` and `xi-diff/src/lib.rs` onto the `Diff`
-      family.
+- [x] 8.2a Port `xi-develop/src/diff.rs` onto the `Diff` family.
+      The family had to move into the facade first, for the reason the
+      dependency-graph model did: both diffs in this workspace are produced by
+      consumers, so a family in `xi-design-component` had no possible caller.
+      `Block::Diff` is the seventeenth variant.
+      `Row` gained two sides. One `value` field cannot say which of the four
+      changes has which: an addition has an after and no before, and drawing a
+      transition there reads as `python -> 3.12`, which is false about a
+      package that was simply added.
+      `to_notification_raw` is deleted. Its doc comment claimed the daemon sent
+      it over a socket; nothing called it but its own test, so a second table
+      with a different width and a different cap was being maintained for
+      nobody.
+      The name column is measured over the rows, through the surface. The
+      `{:<28}` it replaces was two mistakes at once: a number picked per call
+      site, applied by byte count.
+- [x] 8.2b Thread a `&dyn Renderer` from the composition root to the devshell
+      delta, which is the first settled surface to get one. `crates/xi/src/
+      live.rs::renderer` is the one site that builds it, from the capability
+      cascade, and `interface.rs` hands it to the `Develop` arm exactly as it
+      hands a `&mut dyn Monitor` to `Build`.
+      Not `Plain`. Rendering a consumer's view through the conformance renderer
+      is the monochrome block bead xi-dqc4 removed from the live region, and
+      repeating it here would have traded ink for architecture.
+- [ ] 8.2c Port `xi-diff/src/lib.rs`. Measured as possible after 8.2a:
+      `dix::DiffReport::diffs()` is public and `dix::PackageDiff` carries
+      `name`, `versions` and `status`, with `VersionDiff` mapping onto `Change`
+      almost directly. So the body can be xi's rows rather than
+      `dix::write_diff_report`'s bytes.
+      Not done with 8.2a on purpose: restyling the `<<<`/`>>>` header while the
+      body stays `dix`-styled would make the two halves of one surface
+      disagree, which is worse than leaving both alone. The port is the whole
+      surface or none of it. Bead xi-fd93.
 - [ ] 8.3 Port `xi-core/src/cli_help.rs` onto `Title` and `ProseBlock`.
 - [ ] 8.4 Delete `xi-core/src/style.rs`. Its colour constants are already empty
       strings and its `bold`, `dim` and `colored` are already identity

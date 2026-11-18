@@ -100,7 +100,7 @@ impl Renderer for Sketch {
       Body::Report(report) => report.blocks.as_slice(),
       // A failure is not made of blocks: its parts are the seven facts
       // of the failure model, and the headline is one of them rather
-      // than a seventeenth block.
+      // than an eighteenth block.
       Body::Board(_) | Body::Failure(_) => NONE,
     };
     for block in blocks {
@@ -121,6 +121,7 @@ impl Renderer for Sketch {
         Block::Envelope(_) => "envelope",
         Block::HostBoard(_) => "host-board",
         Block::DependencyGraph(_) => "graph",
+        Block::Diff(_) => "diff",
       };
       write!(out, " {kind}")?;
     }
