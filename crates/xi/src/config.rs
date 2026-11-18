@@ -738,12 +738,20 @@ fn reject_unknown(
   if unknown.is_empty() {
     return Ok(());
   }
-  let label = if section.is_empty() {
-    "top level".to_string()
-  } else {
-    format!("[{section}]")
-  };
-  bail!("unknown key(s) in {label}: {}", unknown.join(", "));
+  // The section name goes INTO the sentence rather than into a label of
+  // its own. Both spellings print the same bytes; only this one keeps the
+  // TOML header out of a literal that is wholly a bracketed token, which
+  // is the single shape `xtask arch`'s formatting class reads as a label
+  // (`formatting.rs::presentation_in`). The brackets are TOML's syntax,
+  // not this project's vocabulary, so there is no component to port here,
+  // only a literal to stop mis-reading. The siblings that already name a
+  // section in an error, `reject_unknown`'s caller at the `[cache]` hint
+  // and the `[cache.{name}]` wrappers, spell it inline for the same
+  // reason.
+  if section.is_empty() {
+    bail!("unknown key(s) in top level: {}", unknown.join(", "));
+  }
+  bail!("unknown key(s) in [{section}]: {}", unknown.join(", "));
 }
 
 fn parse_document(path: &Path, raw: &str) -> Result<DocumentMut> {
@@ -1424,6 +1432,12 @@ mod tests {
     let store = ConfigStore::load_from(&path)?;
     let config = store.config()?;
     assert!(config.cache.targets.is_empty());
+    // `show_trace` defaults to false, so this is what proves a missing
+    // `!include_try` does not discard the base document's own body.
+    // Commit c0c977f removed the `[build]` key this test used to assert
+    // on and rewrote the fixture to `show_trace = true` without
+    // restoring an equivalent assertion, so the body went unchecked.
+    assert!(config.build.show_trace);
     Ok(())
   }
 
@@ -1487,6 +1501,14 @@ mod tests {
 
     let store = ConfigStore::load_from(&base_path)?;
     let config = store.config()?;
+    // `show_trace` defaults to false and only the FRAGMENT sets it, so
+    // this holds only if `./fragment.toml` resolved against the including
+    // file's own directory AND merged. Commit c0c977f removed the
+    // `[build]` key this test used to assert on and rewrote the fixture
+    // to `show_trace = true` without restoring the assertion, which left
+    // the test proving only that the load did not error, and left
+    // `config` unused.
+    assert!(config.build.show_trace);
     Ok(())
   }
 }

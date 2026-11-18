@@ -311,7 +311,11 @@ impl DarwinReplArgs {
     let status = NixCommand::new(CommandKind::Repl)
       .args(target_installable.to_args())
       .with_required_env()
-      .run_with_logs()?;
+      // `run_inherited`: a repl is interactive by kind, so
+      // `run_with_logs` only ever short-circuited here and had no bytes
+      // to relay. See `NixCommand::run_inherited`, which names this
+      // call shape.
+      .run_inherited()?;
     if !status.success() {
       bail!("nix repl failed ({status})");
     }

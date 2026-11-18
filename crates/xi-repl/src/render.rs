@@ -3,9 +3,16 @@
 //! (`openspec/changes/xi-repl/tasks.md` task 6.2). The `Derivation` case
 //! (task 6.3) and any derivation-shaped leaf found while walking a tree
 //! (task 6.2's "using the shared renderer ... for any derivation-valued
-//! leaf") both reuse [`xi_core::nix_value::render_entry`], so a package
-//! printed by `xi repl`  -  top-level or nested  -  and one printed by
-//! `xi flake show` agree on how the name/version/`[dirty]` line looks.
+//! leaf") both reuse [`xi_core::nix_value::render_name_version`], so a
+//! package printed by `xi repl` - top-level or nested - and one printed by
+//! `xi flake show` agree on how the name and version read.
+//!
+//! That link used to name `render_entry`, which is gone: it also drew the
+//! inventory's flags (`default`, `dirty`), and every call from here passed
+//! `is_default: false` with a clean tree, so the flags it rendered were
+//! never reachable from a REPL result. The flags belong to the inventory
+//! row, and the shared part - the only part this crate ever used - is the
+//! name and its version.
 //!
 //! ## Tree rendering scope: non-interactive
 //!
@@ -91,6 +98,26 @@ fn render_derivation(
     // The recession *is* the dimming. The old spelling asked for a dim
     // attribute on top of a dim colour, which is two channels saying one
     // thing - and the second one is the one a terminal is free to ignore.
+    //
+    // The separator is a different matter, and a known defect that
+    // cannot be fixed from inside this crate. A name and the prose that
+    // qualifies it is a pair the design system already draws - the
+    // component tier's inventory row, over `name`/`version`/
+    // `description` - and what it puts between the two columns is the
+    // semantic tier's qualifier rule: one constant, whose stated reason
+    // for existing is that the separator used to be typed as text at
+    // every site that needed it, so one of the copies could end up
+    // spelled differently. This is one more such site. The rule is not
+    // reachable from here: `xi-view` exports no qualifier rule, and
+    // `xi-repl` is a consumer, so it may not name the semantic tier (see
+    // `crate::theme`, "this is a hole, not a design"). Substituting a
+    // glyph that *is* nameable (`xi_core::glyph`'s field separator or
+    // its aside) would be a third spelling of one separator, and both of
+    // those glyphs sit in `xtask`'s glyph list, so it would trade a byte
+    // the gate cannot see for one it fails on. The port is for this
+    // crate to hand an inventory-shaped view model up and let a renderer
+    // the composition root owns draw it, which needs the facade to carry
+    // the rule and `ReplArgs::run` to be handed a renderer.
     let _ = write!(line, "  -  {}", palette.inked(Role::Dim, desc));
   }
   line
@@ -221,7 +248,7 @@ fn render_array(
 
 /// If `map` carries Nix's `type = "derivation"` marker, render it as one
 /// leaf line via [`render_derivation`] (which defers to
-/// [`xi_core::nix_value::render_entry`])  -  `None` for every other
+/// [`xi_core::nix_value::render_name_version`])  -  `None` for every other
 /// attrset, which [`render_object`] then walks normally.
 fn derivation_leaf(
   palette: Palette,
@@ -240,15 +267,34 @@ fn derivation_leaf(
   Some(render_derivation(palette, name, version, description))
 }
 
-/// Strip ANSI escape sequences (CSI codes, e.g. the coloring [`render`]
-/// applies) back out of a rendered string.
+/// Strip ANSI escape sequences (CSI codes) out of a rendered string.
 ///
-/// Used by [`crate::completion`] before handing [`render`]'s output to
-/// `reedline` as a `Suggestion::description`: `reedline`'s `IdeMenu`
-/// measures description text with `unicode_width`, which has no notion of
-/// ANSI escapes and would miscount their bytes as visible columns,
-/// corrupting the preview pane's wrapping and padding. Stripping keeps the
-/// shared renderer's *text* for the preview without its color.
+/// Not this renderer's own colour, which is what the doc comment here
+/// used to claim. Since bead `xi-bi97` the preview pane asks [`render`]
+/// for `Palette::plain`, which resolves every role and emits no escape
+/// byte, so by the time [`crate::completion`] calls this there is nothing
+/// of *ours* left to strip. The two tests that hold that are the braces
+/// (`a_plain_palette_renders_the_same_text_with_no_escapes` below, and
+/// `crate::theme`'s `a_plain_palette_emits_no_escape_byte`); this is the
+/// belt.
+///
+/// What the belt is for is the escape this renderer did not write: one
+/// carried by the *evaluated value*. A Nix string read off disk, or a
+/// `meta.description` somebody coloured by hand, arrives here as content,
+/// and a palette has nothing to say about content - no choice of ink
+/// un-writes a byte that came from the expression the operator typed.
+/// That text goes on to `reedline`'s `IdeMenu` description box, which
+/// measures width with `unicode_width`, has no notion of ANSI escapes,
+/// and would count their bytes as visible columns, corrupting the box's
+/// wrapping and padding. So this is a sanitiser of untrusted text, and
+/// dropping it would cost the one thing the palette cannot cover.
+///
+/// The `\u{1b}` below is one of this file's two bytes allowlisted under
+/// `xtask`'s `formatting-outside-layers` gate (bead `xi-txm6.8.5`). It is
+/// the `xi-nixlog` ANSI-reader shape: a *parser* of escapes somebody else
+/// wrote, which a text scan cannot tell from a site that decided to emit
+/// one. Whether a parser should be exempt is a spec question, not a port,
+/// so the byte stays visible rather than hidden behind a `const`.
 #[must_use]
 pub(crate) fn strip_ansi(input: &str) -> String {
   let mut out = String::with_capacity(input.len());
@@ -339,6 +385,24 @@ mod tests {
     assert!(rendered.contains("hello"));
     assert!(rendered.contains("2.12"));
     assert!(rendered.contains("a friendly program"));
+  }
+
+  /// The whole derivation line, pinned, separator included.
+  ///
+  /// `derivation_includes_description` above asks only whether each piece
+  /// is somewhere in the string, which is true of any separator at all.
+  /// This names the one that is actually printed, so the day the
+  /// qualifier rule becomes reachable from a consumer (see the comment in
+  /// `render_derivation`) the port has exactly one assertion to change
+  /// instead of a `contains` that would keep passing over the drift.
+  #[test]
+  fn the_description_separator_is_typed_here_and_nowhere_else() {
+    let rendered = render(palette(), &ExprEvalResult::Derivation {
+      name:        Some("hello".into()),
+      version:     Some("2.12".into()),
+      description: Some("a friendly program".into()),
+    });
+    assert_eq!(strip_ansi(&rendered), "hello (2.12)  -  a friendly program");
   }
 
   #[test]

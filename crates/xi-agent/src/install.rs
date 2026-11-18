@@ -8,6 +8,7 @@ use color_eyre::eyre::{Result, eyre};
 use directories::BaseDirs;
 use include_dir::{Dir, DirEntry};
 use sha2::{Digest, Sha256};
+use xi_core::sink::Sink;
 
 use crate::{
   SKILLS,
@@ -25,14 +26,14 @@ use crate::{
 
 pub const CMD: &str = "install";
 
-/// Emit the install envelope on stdout.
+/// Emit the install envelope onto the sink's out stream.
 ///
 /// # Errors
 ///
 /// Returns an error if base directories cannot be resolved, if a skill
-/// file cannot be persisted to disk, or if writing the JSON envelope to
-/// stdout fails.
-pub fn run(args: &InstallArgs) -> Result<()> {
+/// file cannot be persisted to disk, or if the JSON envelope cannot be
+/// serialised.
+pub fn run(args: &InstallArgs, sink: &Sink) -> Result<()> {
   let start = Instant::now();
   let base_dirs =
     BaseDirs::new().ok_or_else(|| eyre!("cannot resolve base dirs"))?;
@@ -111,7 +112,7 @@ pub fn run(args: &InstallArgs) -> Result<()> {
   } else {
     Envelope::partial(CMD, payload, elapsed_ms(start), diags)
   };
-  emit(&env)?;
+  emit(sink, &env)?;
   Ok(())
 }
 

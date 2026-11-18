@@ -98,7 +98,30 @@ impl Notification {
     }
   }
 
-  /// Format with ANSI colors for terminal display.
+  /// Format for terminal display: the glyph, the `[xi]` label, the text.
+  ///
+  /// # Why this is still here, and what it is waiting on
+  ///
+  /// It is presentation parked on a protocol type, which reads like the
+  /// defect `PackageDiff::to_notification_raw` was. It is not quite that
+  /// one: **no string crosses the socket**. `PromptResponse.notifications`
+  /// carries `Notification` *values*, the daemon only ever pushes models
+  /// (`server.rs` never calls this), and every caller is on the client
+  /// side after deserialisation. So the port needs no protocol change,
+  /// which is why `daemon::lifecycle::stop` could simply stop calling it:
+  /// those two lines are a synchronous command's status lines and belong
+  /// to `crate::ui`.
+  ///
+  /// The remaining callers are all in `prompt.rs`, and they are the hard
+  /// ones. Those notifications arrive *asynchronously* in a shell prompt,
+  /// interleaved with whatever else is writing there, so the `[xi]` label
+  /// is the one thing telling the operator who is speaking - it is load
+  /// bearing in a way it was not for `daemon stop`. `xi-view` has no row
+  /// for a delimited label over arbitrary text yet, which
+  /// `xi_core::style::Icon::render_with_label` already records as the
+  /// blocker in its own words, and inventing one at a call site is what
+  /// the rule forbids. So this method survives until that row exists or
+  /// until dropping the label is decided deliberately.
   #[must_use]
   pub fn render(&self) -> String {
     use xi_core::style::Icon;

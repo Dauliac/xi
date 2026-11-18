@@ -44,31 +44,38 @@ impl DevelopArgs {
   /// # Errors
   ///
   /// Returns an error if the command fails.
-  /// `renderer` is the composition root's, and only the two arms that
-  /// show a package delta take it. An arm that receives it would be
-  /// saying it renders a view, exactly as `interface.rs` says of the
-  /// sink: "an arm that takes no `sink` writes nothing to a stream at
-  /// all; giving it one anyway would say it does".
+  ///
+  /// `renderer` is the composition root's, and it goes to every arm that
+  /// *says something* to an operator - which, now that a status line is a
+  /// `Note` on a `Report` rather than a glyph and a format string, is most
+  /// of them. The doc here used to claim the opposite, that only the two
+  /// arms showing a package delta take one and that receiving one is a
+  /// claim to render a view; that reading inverts. The rule `interface.rs`
+  /// states of the sink still holds - "an arm that takes no `sink` writes
+  /// nothing to a stream at all; giving it one anyway would say it does" -
+  /// so it is now the four arms *without* a renderer that make the claim:
+  /// `activate`, `exec` and `prompt` put bytes a shell consumes on stdout,
+  /// and `status` already owns its own view.
   pub fn run(self, sink: &Sink, renderer: &dyn Renderer) -> Result<()> {
     match self.action {
       Some(DevelopAction::Trust(ref a)) => {
         let flake = self.resolve_flake();
         let target = a.target.as_deref().unwrap_or("default");
-        trust::trust_flake(&flake, target, sink)
+        trust::trust_flake(&flake, target, sink, renderer)
       },
       Some(DevelopAction::Untrust(ref a)) => {
         let flake = self.resolve_flake();
         let target = a.target.as_deref().unwrap_or("default");
-        trust::untrust_flake(&flake, target, sink)
+        trust::untrust_flake(&flake, target, sink, renderer)
       },
       Some(DevelopAction::Activate(ref a)) => {
         activate::generate_activation_script(&a.shell, sink)
       },
       Some(DevelopAction::Switch(ref a)) => switch::switch(a, sink, renderer),
       Some(DevelopAction::Exec(ref a)) => exec::exec(a),
-      Some(DevelopAction::List(ref a)) => list(a, sink),
-      Some(DevelopAction::Clean(ref a)) => clean(a, sink),
-      Some(DevelopAction::Daemon(ref a)) => run_daemon(a, sink),
+      Some(DevelopAction::List(ref a)) => list(a, sink, renderer),
+      Some(DevelopAction::Clean(ref a)) => clean(a, sink, renderer),
+      Some(DevelopAction::Daemon(ref a)) => run_daemon(a, sink, renderer),
       Some(DevelopAction::Prompt(ref a)) => prompt::handle_prompt(a, sink),
       Some(DevelopAction::Status) => status::report(sink),
       None => enter::enter(&self, sink, renderer),
@@ -80,7 +87,11 @@ impl DevelopArgs {
   }
 }
 
-fn run_daemon(args: &args::DaemonArgs, sink: &Sink) -> Result<()> {
+fn run_daemon(
+  args: &args::DaemonArgs,
+  sink: &Sink,
+  renderer: &dyn Renderer,
+) -> Result<()> {
   match &args.action {
     DaemonAction::Start(a) => {
       let flake_root = std::path::Path::new(&a.flake);
@@ -104,7 +115,7 @@ fn run_daemon(args: &args::DaemonArgs, sink: &Sink) -> Result<()> {
     },
     DaemonAction::Stop(a) => {
       let flake_ref = a.flake.as_deref().unwrap_or(".");
-      daemon::lifecycle::stop(std::path::Path::new(flake_ref), sink)
+      daemon::lifecycle::stop(std::path::Path::new(flake_ref), sink, renderer)
     },
     DaemonAction::Status(a) => {
       let flake_ref = a.flake.as_deref().unwrap_or(".");
@@ -116,6 +127,7 @@ fn run_daemon(args: &args::DaemonArgs, sink: &Sink) -> Result<()> {
         Ok(s) => {
           ui::info(
             sink,
+            renderer,
             format!(
               "daemon {:?} | uptime {}s | target {} | {} packages | {} \
                consumers | v{}",
@@ -129,7 +141,7 @@ fn run_daemon(args: &args::DaemonArgs, sink: &Sink) -> Result<()> {
           );
         },
         Err(_) => {
-          ui::warn(sink, "daemon not running");
+          ui::warn(sink, renderer, "daemon not running");
         },
       }
       Ok(())
@@ -137,17 +149,22 @@ fn run_daemon(args: &args::DaemonArgs, sink: &Sink) -> Result<()> {
   }
 }
 
-fn clean(args: &args::CleanArgs, sink: &Sink) -> Result<()> {
+fn clean(
+  args: &args::CleanArgs,
+  sink: &Sink,
+  renderer: &dyn Renderer,
+) -> Result<()> {
   if args.all {
     let state_base = dirs::state_base();
     if state_base.exists() {
       ui::loading(
         sink,
+        renderer,
         format!("removing all cached state: {}", state_base.display()),
       );
       std::fs::remove_dir_all(&state_base)?;
     }
-    ui::success(sink, "all devshell caches cleared");
+    ui::success(sink, renderer, "all devshell caches cleared");
     return Ok(());
   }
 
@@ -158,6 +175,7 @@ fn clean(args: &args::CleanArgs, sink: &Sink) -> Result<()> {
   if state_dir.exists() {
     ui::loading(
       sink,
+      renderer,
       format!("removing cached state: {}", state_dir.display()),
     );
     std::fs::remove_dir_all(&state_dir)?;
@@ -175,6 +193,7 @@ fn clean(args: &args::CleanArgs, sink: &Sink) -> Result<()> {
     if is_trusted && hook_active {
       ui::success(
         sink,
+        renderer,
         format!(
           "devshell cache cleared {aside} will re-evaluate on next prompt"
         ),
@@ -182,6 +201,7 @@ fn clean(args: &args::CleanArgs, sink: &Sink) -> Result<()> {
     } else if is_trusted {
       ui::success(
         sink,
+        renderer,
         format!(
           "devshell cache cleared {aside} run eval \"$(xi develop activate \
            zsh)\" to enable auto-reload"
@@ -190,6 +210,7 @@ fn clean(args: &args::CleanArgs, sink: &Sink) -> Result<()> {
     } else {
       ui::success(
         sink,
+        renderer,
         format!(
           "devshell cache cleared {aside} run \"xi develop trust\" to enable \
            auto-activation"
@@ -197,7 +218,7 @@ fn clean(args: &args::CleanArgs, sink: &Sink) -> Result<()> {
       );
     }
   } else {
-    ui::info(sink, "no cached state found for this flake");
+    ui::info(sink, renderer, "no cached state found for this flake");
   }
 
   Ok(())
@@ -220,7 +241,11 @@ fn clean(args: &args::CleanArgs, sink: &Sink) -> Result<()> {
 ///
 /// Stdout, because this is the answer the invocation was asked for and a
 /// pipe downstream reads it. `--json` goes there too, for the same reason.
-fn list(args: &args::ListArgs, sink: &Sink) -> Result<()> {
+fn list(
+  args: &args::ListArgs,
+  sink: &Sink,
+  renderer: &dyn Renderer,
+) -> Result<()> {
   let flake_ref = args.flake.as_deref().unwrap_or(".");
   let fid = dirs::flake_id_from_ref(flake_ref)?;
   let state_dir = dirs::state_dir(&fid);
@@ -233,7 +258,7 @@ fn list(args: &args::ListArgs, sink: &Sink) -> Result<()> {
   })?;
 
   if m.packages.is_empty() {
-    ui::info(sink, "devshell has no packages");
+    ui::info(sink, renderer, "devshell has no packages");
     return Ok(());
   }
 

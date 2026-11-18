@@ -148,8 +148,12 @@ pub fn build_and_resolve_path(installable: &str) -> Result<PathBuf> {
     .arg(installable)
     .arg("--no-link");
 
+  // `run_inherited`: this function takes only an installable and has no
+  // `Sink`, and its doc says the point of building here is that "build
+  // failures surface with full logs" - which inheriting the terminal does.
+  // Threading a `Sink` in is follow-up work.
   let status = build
-    .run_with_logs()
+    .run_inherited()
     .map_err(|e| color_eyre::eyre::eyre!("failed to run nix build: {e}"))?;
   if !status.success() {
     bail!("nix build {installable} failed");

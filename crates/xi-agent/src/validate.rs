@@ -6,6 +6,7 @@ use std::{
 
 use chrono::Utc;
 use color_eyre::eyre::Result;
+use xi_core::sink::Sink;
 
 use crate::{
   args::ValidateArgs,
@@ -22,20 +23,20 @@ use crate::{
 
 pub const CMD: &str = "validate";
 
-/// Emit the validation plan (or execute it) on stdout.
+/// Emit the validation plan (or execute it) onto the sink's out stream.
 ///
 /// # Errors
 ///
-/// Returns an error when writing the JSON envelope to stdout fails, or
-/// when `args.run` is set and one or more blocking steps fail.
-pub fn run(args: &ValidateArgs) -> Result<()> {
+/// Returns an error when an envelope cannot be serialised, or when
+/// `args.run` is set and one or more blocking steps fail.
+pub fn run(args: &ValidateArgs, sink: &Sink) -> Result<()> {
   let start = Instant::now();
   let plan = derive_plan();
   if !args.run {
-    emit(&Envelope::ok(CMD, plan, elapsed_ms(start)))?;
+    emit(sink, &Envelope::ok(CMD, plan, elapsed_ms(start)))?;
     return Ok(());
   }
-  execute(&plan, args.fail_fast, start)
+  execute(&plan, args.fail_fast, start, sink)
 }
 
 /// Derive a plan from what the project surface actually supports.
@@ -102,10 +103,17 @@ fn xi_toml_has_section(cwd: &Path, section: &str) -> bool {
   contents.contains(&format!("[{section}]"))
 }
 
+/// Run the plan, reporting one event envelope per step as it happens.
+///
+/// The sink is threaded in rather than returned-as-a-view-model because
+/// a `Started` event has to leave the process before the step it
+/// announces runs; a function that hands one finished value back to its
+/// caller cannot stream.
 fn execute(
   plan: &ValidationPlan,
   fail_fast: bool,
   start: Instant,
+  sink: &Sink,
 ) -> Result<()> {
   use std::collections::{HashMap, HashSet};
   let mut failed: HashSet<String> = HashSet::new();
@@ -130,7 +138,7 @@ fn execute(
         duration_ms: 0,
         error:       Some("dependency failed".to_owned()),
       };
-      emit(&Envelope::ok(CMD, ev, 0))?;
+      emit(sink, &Envelope::ok(CMD, ev, 0))?;
       if step.blocking {
         all_blocking_passed = false;
       }
@@ -145,7 +153,7 @@ fn execute(
       id: step.id.clone(),
       at: Utc::now(),
     };
-    emit(&Envelope::ok(CMD, started, 0))?;
+    emit(sink, &Envelope::ok(CMD, started, 0))?;
 
     let step_start = Instant::now();
     let (status, err) = run_step(&step.command);
@@ -156,7 +164,7 @@ fn execute(
       duration_ms: dur,
       error: err,
     };
-    emit(&Envelope::ok(CMD, finished, dur))?;
+    emit(sink, &Envelope::ok(CMD, finished, dur))?;
 
     match status {
       ValidationStatus::Failed | ValidationStatus::Blocked => {
@@ -176,7 +184,7 @@ fn execute(
     total_ms: elapsed_ms(start),
     all_blocking_passed,
   };
-  emit(&Envelope::ok(CMD, complete, elapsed_ms(start)))?;
+  emit(sink, &Envelope::ok(CMD, complete, elapsed_ms(start)))?;
   if all_blocking_passed {
     Ok(())
   } else {

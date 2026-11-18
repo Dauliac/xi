@@ -19,7 +19,7 @@
 //! | consumer-to-renderer edges | [`edges`] (task 15.2) | manifest |
 //! | presentation above the facade | [`presentation`] (15.5) | manifest |
 //! | stream writes outside the root | [`streams`] (15.5) | source scan |
-//! | the value tier re-exported | [`layers`] (2.1) | source scan |
+//! | the value tier re-exported | [`layers`] (2.1) | rustdoc + scan |
 //! | formatting outside the layers | [`formatting`] (2.2) | source scan |
 //!
 //! The last two are `openspec/changes/xi-ui-design-system-layers`, and the
@@ -205,6 +205,11 @@ pub fn run(root: &Path, json: bool, bless: bool) -> Result<bool, String> {
         .iter()
         .map(|node| node.name.clone())
         .collect::<Vec<_>>(),
+      // Not gated, and not a finding: which method the layer class read
+      // its tier with. `classes[].method` is a three-word label shared
+      // with the inventory gate, so it cannot carry a schema version or a
+      // fallback reason; this can.
+      "layer_scan": &layers.method,
       "reported_not_gated": {
         "facade_adoption": &edges.adoption,
         "presentation_dev_only": &presentation.dev_only,
@@ -473,6 +478,10 @@ fn print_report(
     layers::VALUE_TIER_PACKAGE,
     layers.scanned.len()
   );
+  // Which of that class's two methods actually answered. A rustdoc pass
+  // that quietly degraded to the text scan is a weaker gate printing the
+  // same PASS, so the method is stated rather than left to be inferred.
+  println!("  a path into it is read by: {}", layers.method.label());
   println!(
     "  presentation bytes outside the layers: {} in {} file(s), with {} \
      crate(s) exempt",
@@ -575,7 +584,7 @@ fn print_report(
   for line in streams::BLIND_SPOTS {
     println!("  {line}");
   }
-  println!("  the layer class, checked by source scan:");
+  println!("  the layer class, checked by rustdoc JSON and source scan:");
   for line in layers::BLIND_SPOTS {
     println!("  {line}");
   }

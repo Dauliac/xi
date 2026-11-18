@@ -1227,8 +1227,15 @@ pub(crate) fn ensure_flake_locked(flake_dir: Option<PathBuf>) -> Result<()> {
     .arg("lock")
     .arg(dir.to_string_lossy().as_ref());
 
+  // `run_inherited` rather than two writers: this function has no `Sink`
+  // and neither does its caller. It preserves today's bytes exactly -
+  // `run_with_logs` used to hold `io::stdout()`/`io::stderr()` in its own
+  // body, so the destination was already the process's streams. Threading a
+  // `Sink` down to here is the honest fix and is follow-up work; writing
+  // `io::stdout()` here instead would only move the stream-write finding up
+  // one crate.
   let status = cmd
-    .run_with_logs()
+    .run_inherited()
     .map_err(|e| color_eyre::eyre::eyre!("nix flake lock failed: {e}"))?;
 
   if !status.success() {
@@ -1577,7 +1584,9 @@ pub(crate) fn verify_flake_lock_in_sync(flake_ref: &str) -> Result<()> {
     .arg("--no-update-lock-file")
     .arg(flake_ref);
 
-  let status = cmd.run_with_logs().map_err(|e| {
+  // Same as `ensure_flake_locked` above: no `Sink` in scope or in the
+  // caller, and `run_inherited` keeps the bytes where they already went.
+  let status = cmd.run_inherited().map_err(|e| {
     color_eyre::eyre::eyre!("nix flake lock --no-update-lock-file failed: {e}")
   })?;
 

@@ -4,7 +4,7 @@ use color_eyre::{Result, eyre::bail};
 use nix_command::{CommandKind, NixCommand};
 use subprocess::Exec;
 use tracing::debug;
-use xi_core::sink::Sink;
+use xi_core::sink::{Sink, Stream};
 use xi_view::Renderer;
 
 use crate::{
@@ -36,12 +36,16 @@ pub fn enter(
   let target = args.target.as_deref().unwrap_or("default");
   let installable = format_installable(flake_ref, target);
 
-  ensure_flake_locked(flake_ref, sink)?;
+  ensure_flake_locked(flake_ref, sink, renderer)?;
 
   // The build still happens; what went in task 10.1 is the pipe into
   // nom, and the flag that suppressed it went with the integration.
   {
-    ui::loading(sink, format!("building devshell \"{installable}\""));
+    ui::loading(
+      sink,
+      renderer,
+      format!("building devshell \"{installable}\""),
+    );
     let build_cmd = NixCommand::new(CommandKind::Build)
       .print_build_logs(false)
       .arg(&installable);
@@ -80,7 +84,7 @@ pub fn enter(
 
   // Apply nix env vars to the current process, then exec user's shell.
   // The shell inherits all env vars including the prepended PATH.
-  ui::success(sink, "entering devshell");
+  ui::success(sink, renderer, "entering devshell");
   exec_with_env(&dev_env, shell_type)?;
 
   Ok(())
@@ -270,7 +274,11 @@ fn current_nix_system() -> String {
   format!("{arch}-{os}")
 }
 
-fn ensure_flake_locked(flake_ref: &str, sink: &Sink) -> Result<()> {
+fn ensure_flake_locked(
+  flake_ref: &str,
+  sink: &Sink,
+  renderer: &dyn Renderer,
+) -> Result<()> {
   let dir = std::path::Path::new(flake_ref);
   let lock_path = dir.join("flake.lock");
   let flake_path = dir.join("flake.nix");
@@ -281,6 +289,7 @@ fn ensure_flake_locked(flake_ref: &str, sink: &Sink) -> Result<()> {
 
   ui::loading(
     sink,
+    renderer,
     format!(
       "flake.lock not found in {}, running nix flake lock",
       dir.display()
@@ -291,8 +300,15 @@ fn ensure_flake_locked(flake_ref: &str, sink: &Sink) -> Result<()> {
     .arg("lock")
     .arg(dir.to_string_lossy().as_ref());
 
+  // This call site HAS a sink - `ui::loading` above uses it - so it hands
+  // over the two writers the new signature asks for rather than inheriting
+  // the terminal. That is the whole point of `run_with_logs` taking them:
+  // the bytes now go wherever this process's sink goes, which a test can
+  // capture.
+  let mut out = sink.writer(Stream::Out);
+  let mut err = sink.writer(Stream::Err);
   let status = cmd
-    .run_with_logs()
+    .run_with_logs(&mut out, &mut err)
     .map_err(|e| color_eyre::eyre::eyre!("nix flake lock failed: {e}"))?;
 
   if !status.success() {

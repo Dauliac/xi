@@ -7,7 +7,10 @@ use std::{
 use color_eyre::eyre::Result;
 use nix_command::find_real_nix_binary;
 use serde_json::Value;
-use xi_core::flake_output::{FlakeOutput, FlakeOutputKind, current_nix_system};
+use xi_core::{
+  flake_output::{FlakeOutput, FlakeOutputKind, current_nix_system},
+  sink::Sink,
+};
 
 use crate::{
   args::OutputsArgs,
@@ -23,26 +26,27 @@ use crate::{
 
 pub const CMD: &str = "outputs";
 
-/// Emit the outputs envelope on stdout.
+/// Emit the outputs envelope onto the sink's out stream.
 ///
 /// # Errors
 ///
-/// Returns an error only when writing the JSON envelope to stdout fails.
-pub fn run(args: &OutputsArgs) -> Result<()> {
+/// Returns an error only when the envelope cannot be serialised.
+pub fn run(args: &OutputsArgs, sink: &Sink) -> Result<()> {
   let start = Instant::now();
   let system = args.system.clone().unwrap_or_else(current_nix_system);
   let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
   match collect(args, &system, &cwd) {
-    Ok(payload) => emit(&Envelope::ok(CMD, payload, elapsed_ms(start)))?,
+    Ok(payload) => emit(sink, &Envelope::ok(CMD, payload, elapsed_ms(start)))?,
     Err(diag) => {
       let payload = OutputsPayload {
         system:  system.clone(),
         outputs: Vec::new(),
         hidden:  Vec::new(),
       };
-      emit(&Envelope::partial(CMD, payload, elapsed_ms(start), vec![
-        diag,
-      ]))?;
+      emit(
+        sink,
+        &Envelope::partial(CMD, payload, elapsed_ms(start), vec![diag]),
+      )?;
     },
   }
   Ok(())

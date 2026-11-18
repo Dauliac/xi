@@ -35,7 +35,7 @@ pub fn switch(
   let old_target =
     std::env::var("__XI_TARGET").unwrap_or_else(|_| "default".into());
   if old_target == *target {
-    ui::info(sink, format!("already on devshell '{target}'"));
+    ui::info(sink, renderer, format!("already on devshell '{target}'"));
     return Ok(());
   }
 
@@ -57,7 +57,7 @@ pub fn switch(
       env_file::eval_devshell_niced(flake_ref, target, Some(&profile_path))?;
     dev_env.packages
   } else {
-    ui::loading(sink, format!("evaluating devshell '{target}'"));
+    ui::loading(sink, renderer, format!("evaluating devshell '{target}'"));
     let dev_env =
       env_file::eval_devshell_niced(flake_ref, target, Some(&profile_path))?;
 

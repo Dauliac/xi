@@ -1,6 +1,6 @@
 use std::{
   ffi::OsString,
-  io::{BufRead, Read, Write as _},
+  io::{BufRead, Read},
   path::Path,
 };
 
@@ -10,7 +10,10 @@ use color_eyre::{
 };
 use subprocess::{Exec, Redirection};
 use tracing::{debug, error, info};
-use xi_core::command::{CommandKind, NixCommand, exec_with_streaming};
+use xi_core::{
+  command::{CommandKind, NixCommand, exec_with_streaming},
+  sink::{Sink, Stream},
+};
 
 use super::{RemoteHost, get_flake_flags, get_nix_sshopts_env};
 
@@ -95,13 +98,17 @@ fn build_nix_copy_command<P: Into<OsString>>(
 }
 
 /// Copy a Nix closure from a remote host to localhost.
-pub fn copy_closure_from(host: &RemoteHost, path: &str) -> Result<()> {
+pub fn copy_closure_from(
+  host: &RemoteHost,
+  path: &str,
+  sink: &Sink,
+) -> Result<()> {
   info!("Copying result from build host '{host}'");
 
   let cmd = build_nix_copy_command(CopyDirection::FromRemote(host), path);
   debug!(?cmd, "nix copy --from");
 
-  let (exit_status, _stdout, stderr) = exec_with_streaming(cmd, true)
+  let (exit_status, _stdout, stderr) = exec_with_streaming(cmd, true, sink)
     .wrap_err("Failed to copy closure from remote host")?;
 
   if !exit_status.success() {
@@ -115,38 +122,37 @@ pub fn copy_closure_from(host: &RemoteHost, path: &str) -> Result<()> {
   Ok(())
 }
 
-/// Where a line read off a subprocess pipe is written while the copy runs.
+/// Which stream a line read off a subprocess pipe is relayed onto.
 ///
-/// Task 14.3 deleted the `indicatif` bar that used to own this write via
-/// `ProgressBar::println`. The relay is a plain function pointer rather than
-/// a method on a bar, which keeps the streaming machinery independent of any
-/// presentation decision and lets the deadlock test substitute a recorder
-/// without weakening the concurrency it exercises. Task 14.4 replaces
-/// [`relay_to_stderr`] with the single output sink.
-type LineRelay = fn(&str);
-
-/// The production relay.
-///
-/// Both pipes land on stderr because that is where they landed before: a
-/// spinner built by `ProgressBar::new_spinner()` draws on stderr, and
-/// `ProgressBar::println` writes to the draw target. Keeping stdout free of
+/// Both pipes land on stderr because that is where they landed before: the
+/// `indicatif` spinner deleted by task 14.3 drew on stderr, and
+/// `ProgressBar::println` wrote to its draw target. Keeping stdout free of
 /// subprocess chatter is also what makes `nix copy`'s caller safe to pipe.
 ///
-/// Not `eprintln!`, which panics when the write fails - and the write
-/// fails on EPIPE, which is what `xi os switch --target-host h 2>&1 | head`
-/// hands it. This runs on a reader thread, so that panic surfaces as
-/// "Stderr thread panicked" and a closure copy that was succeeding is
-/// reported as a failed deploy. What it replaced swallowed the error: the
-/// last line of indicatif's `ProgressState::println` is `let _ =
-/// drawable.draw();`. A dropped status line is not worth a failed deploy.
-fn relay_to_stderr(line: &str) {
-  let mut stderr = std::io::stderr().lock();
-  let _ = writeln!(stderr, "{line}");
-}
+/// What stood here was a `type LineRelay = fn(&str)` plus a
+/// `relay_to_stderr` that locked `std::io::stderr()` itself. The function
+/// pointer bought the streaming machinery independence from a presentation
+/// decision while the progress bar was being removed, and let the deadlock
+/// scenario substitute a recorder. A [`Sink`] is that same independence as
+/// a value rather than as a bare `fn`, so the indirection stopped paying
+/// for itself, and the raw handle was this module's last direct stream
+/// write. [`Sink::line`] keeps the one property the old write was spelled
+/// out longhand for: a failed write is dropped, not raised. EPIPE from
+/// `xi os switch --target-host h 2>&1 | head` arrives on a reader thread,
+/// where a panic surfaces as "Stderr thread panicked" and a closure copy
+/// that was succeeding is reported as a failed deploy.
+const RELAY_STREAM: Stream = Stream::Err;
 
+/// Drain `pipe` on its own thread, relaying each line onto `sink` and
+/// returning the stream in full once it closes.
+///
+/// `sink` is taken by value because the reader thread outlives this call
+/// and so needs a `'static` handle. A clone addresses the same target, so
+/// the two threads [`exec_with_stream_relay`] starts cannot disagree about
+/// where the bytes go, and one whole line goes out under one lock.
 fn spawn_stream_relay_thread<R>(
   pipe: R,
-  relay: LineRelay,
+  sink: Sink,
   stream_name: &'static str,
 ) -> std::thread::JoinHandle<Result<String>>
 where
@@ -168,7 +174,7 @@ where
       }
 
       let message = String::from_utf8_lossy(&line);
-      relay(message.trim_end_matches(['\r', '\n']));
+      sink.line(RELAY_STREAM, message.trim_end_matches(['\r', '\n']));
       output.push_str(&message);
     }
 
@@ -190,8 +196,8 @@ fn format_copy_failure(
   }
 }
 
-/// Run `cmd`, draining stdout and stderr concurrently and handing every
-/// line to `relay`.
+/// Run `cmd`, draining stdout and stderr concurrently and relaying every
+/// line onto `sink`.
 ///
 /// Both pipes are drained by their own thread and both threads are started
 /// before [`subprocess::Popen::wait`]. That ordering is the whole point: a
@@ -200,7 +206,7 @@ fn format_copy_failure(
 /// draining either, deadlocks as soon as the output outgrows the buffer.
 fn exec_with_stream_relay(
   cmd: Exec,
-  relay: LineRelay,
+  sink: &Sink,
 ) -> Result<(subprocess::ExitStatus, String, String)> {
   let mut job = cmd
     .stdout(Redirection::Pipe)
@@ -217,8 +223,10 @@ fn exec_with_stream_relay(
     .take()
     .ok_or_else(|| eyre!("Failed to capture stderr"))?;
 
-  let stdout_thread = spawn_stream_relay_thread(stdout_pipe, relay, "stdout");
-  let stderr_thread = spawn_stream_relay_thread(stderr_pipe, relay, "stderr");
+  let stdout_thread =
+    spawn_stream_relay_thread(stdout_pipe, sink.clone(), "stdout");
+  let stderr_thread =
+    spawn_stream_relay_thread(stderr_pipe, sink.clone(), "stderr");
 
   let exit_status = job
     .wait()
@@ -253,6 +261,10 @@ fn exec_with_stream_relay(
 /// * `use_substitutes` - When `true`, adds `--substitute-on-destination` to
 ///   allow the remote host to fetch missing paths from binary caches instead of
 ///   transferring them over SSH.
+/// * `sink` - Where `nix copy`'s own output is relayed, line by line, while the
+///   copy is still running. Received from the composition root and never
+///   constructed here: a library that picks its own output target cannot be
+///   piped safely and cannot be read back by a caller under test.
 ///
 /// # Returns
 ///
@@ -270,6 +282,7 @@ pub fn copy_to_remote(
   host: &RemoteHost,
   path: &Path,
   use_substitutes: bool,
+  sink: &Sink,
 ) -> Result<()> {
   let cmd = build_nix_copy_command(
     CopyDirection::ToRemote {
@@ -285,7 +298,7 @@ pub fn copy_to_remote(
   // subprocess output it relayed is the real signal and is kept.
   info!("Copying closure to remote host '{host}'");
 
-  let copy_result = exec_with_stream_relay(cmd, relay_to_stderr);
+  let copy_result = exec_with_stream_relay(cmd, sink);
 
   let (exit_status, _stdout, stderr) =
     copy_result.wrap_err("Failed to copy closure to remote host")?;
@@ -310,6 +323,7 @@ pub fn copy_closure_between_remotes(
   to_host: &RemoteHost,
   path: &str,
   use_substitutes: bool,
+  sink: &Sink,
 ) -> Result<()> {
   info!("Copying closure from '{}' to '{}'", from_host, to_host);
 
@@ -323,7 +337,7 @@ pub fn copy_closure_between_remotes(
   );
   debug!(?cmd, "nix copy between remotes");
 
-  let (exit_status, _stdout, stderr) = exec_with_streaming(cmd, true)
+  let (exit_status, _stdout, stderr) = exec_with_streaming(cmd, true, sink)
     .wrap_err("Failed to copy closure between remote hosts")?;
 
   if !exit_status.success() {
@@ -345,14 +359,7 @@ mod tests {
     clippy::panic,
     reason = "Fine in tests"
   )]
-  use std::{
-    io::Read,
-    sync::{
-      atomic::{AtomicUsize, Ordering},
-      mpsc,
-    },
-    time::Duration,
-  };
+  use std::{io::Read, sync::mpsc, time::Duration};
 
   use super::*;
 
@@ -442,25 +449,6 @@ mod tests {
     );
   }
 
-  /// Lines handed to the relay by any test in this module.
-  ///
-  /// A `LineRelay` is a bare `fn` pointer, so the recorder has to be
-  /// process-global. Only the deadlock scenario reads it, and it resets the
-  /// counter before it runs.
-  static RELAYED_LINES: AtomicUsize = AtomicUsize::new(0);
-
-  /// A relay that records rather than prints, so the deadlock scenario can
-  /// assert that every line still reached a sink without flooding the test
-  /// harness with 4000 lines.
-  // Counts every line, including the empty one a blank subprocess line
-  // becomes: `spawn_stream_relay_thread` hands the relay
-  // `message.trim_end_matches(['\r', '\n'])`, so a line that is only a
-  // newline arrives as "". `nix copy` emits blank lines, and a recorder
-  // that asserted otherwise would turn one into "Stdout thread panicked".
-  fn recording_relay(_line: &str) {
-    RELAYED_LINES.fetch_add(1, Ordering::SeqCst);
-  }
-
   /// A reader that always returns an I/O error, used to test error
   /// propagation through `spawn_stream_relay_thread`.
   struct FaultyReader;
@@ -488,12 +476,15 @@ mod tests {
   const DEADLOCK_TIMEOUT: Duration = Duration::from_secs(30);
 
   /// Scenario: a subprocess that floods both pipes is drained without
-  /// deadlocking, and every line still reaches the relay.
+  /// deadlocking, and every line still reaches the sink.
   ///
   /// This is the spinner-era `no_deadlock` guard, rewritten against the
-  /// relay that replaced `ProgressBar::println` and strengthened in two
-  /// ways: the output now exceeds the pipe buffer, and the run is bounded
-  /// by a timeout so a reintroduced deadlock is reported as a failure.
+  /// sink that replaced `ProgressBar::println` and strengthened in three
+  /// ways: the output now exceeds the pipe buffer, the run is bounded by a
+  /// timeout so a reintroduced deadlock is reported as a failure, and the
+  /// closing assertion reads the relayed text back instead of counting
+  /// calls, which also proves the two reader threads did not lose a line
+  /// to each other.
   ///
   /// It fails if the deadlock comes back. Draining stdout to completion
   /// before starting the stderr reader, or calling `job.wait()` before
@@ -503,8 +494,6 @@ mod tests {
   /// and the assertion below reports it.
   #[test]
   fn test_exec_with_stream_relay_mixed_output_no_deadlock() {
-    RELAYED_LINES.store(0, Ordering::SeqCst);
-
     // Interleaved stdout and stderr, both past the pipe buffer.
     let script = format!(
       r#"
@@ -517,9 +506,14 @@ done
     );
     let cmd = Exec::cmd("bash").arg("-c").arg(script);
 
+    // One capturing sink, written to by both reader threads and read back
+    // here: `relay_sink` is the clone the run owns, `sink` the handle this
+    // scenario keeps. Both address the same buffers.
+    let sink = Sink::capture();
+    let relay_sink = sink.clone();
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
-      let _ignored = tx.send(exec_with_stream_relay(cmd, recording_relay));
+      let _ignored = tx.send(exec_with_stream_relay(cmd, &relay_sink));
     });
 
     let result = rx.recv_timeout(DEADLOCK_TIMEOUT).unwrap_or_else(|_| {
@@ -537,64 +531,46 @@ done
     assert!(stdout.contains(&format!("stdout {DEADLOCK_LINES} ")));
     assert!(stderr.contains(&format!("stderr {DEADLOCK_LINES} ")));
 
-    // The relay replaced the bar's `println`; it must not have dropped the
-    // output on the way.
+    // The sink replaced the bar's `println`; it must not have dropped the
+    // output on the way. A line count rather than a substring match,
+    // because losing lines under load is the second failure mode this
+    // scenario covers.
     assert_eq!(
-      RELAYED_LINES.load(Ordering::SeqCst),
+      sink.captured(Stream::Err).lines().count(),
       DEADLOCK_LINES * 2,
-      "every line read off both pipes must reach the relay"
+      "every line read off both pipes must reach the sink"
     );
-  }
-
-  /// Lines, and blank lines, seen by [`blank_counting_relay`].
-  ///
-  /// Its own counters rather than [`RELAYED_LINES`], so this scenario and
-  /// the deadlock scenario cannot see each other's lines when the whole
-  /// module runs in one process.
-  static BLANK_RELAY_LINES: AtomicUsize = AtomicUsize::new(0);
-  static BLANK_RELAY_EMPTIES: AtomicUsize = AtomicUsize::new(0);
-
-  /// A relay that counts lines and, separately, blank ones.
-  fn blank_counting_relay(line: &str) {
-    BLANK_RELAY_LINES.fetch_add(1, Ordering::SeqCst);
-    if line.is_empty() {
-      BLANK_RELAY_EMPTIES.fetch_add(1, Ordering::SeqCst);
-    }
   }
 
   /// Scenario: a blank line in subprocess output is relayed, not fatal.
   ///
-  /// `spawn_stream_relay_thread` hands the relay
+  /// `spawn_stream_relay_thread` hands the sink
   /// `message.trim_end_matches(['\r', '\n'])`, so a line that is only a
   /// newline reaches it as the empty string. `nix copy` emits blank lines.
-  /// A relay that treats one as a contract violation panics on a reader
-  /// thread, and `exec_with_stream_relay` turns that into "Stdout thread
-  /// panicked" - a copy reported as failed because the subprocess pressed
-  /// return.
+  /// A sink that treated one as a contract violation would panic on a
+  /// reader thread, and `exec_with_stream_relay` turns that into "Stdout
+  /// thread panicked" - a copy reported as failed because the subprocess
+  /// pressed return. [`Sink::line`] cannot: it formats whatever it is
+  /// handed, and drops the write error rather than raising it.
   #[test]
   fn test_exec_with_stream_relay_passes_a_blank_line_through() {
     // GIVEN a subprocess whose output contains a blank line
-    BLANK_RELAY_LINES.store(0, Ordering::SeqCst);
-    BLANK_RELAY_EMPTIES.store(0, Ordering::SeqCst);
+    let sink = Sink::capture();
     let cmd = Exec::cmd("bash")
       .arg("-c")
       .arg("echo first; echo; echo last");
 
     // WHEN its output is relayed
-    let (_status, stdout, _stderr) =
-      exec_with_stream_relay(cmd, blank_counting_relay)
-        .expect("a subprocess that prints a blank line still succeeds");
+    let (_status, stdout, _stderr) = exec_with_stream_relay(cmd, &sink)
+      .expect("a subprocess that prints a blank line still succeeds");
 
-    // THEN all three lines reached the relay, one of them empty
+    // THEN all three lines reached the sink, the middle one as the empty
+    // string - which the relayed text shows directly, rather than a
+    // counter standing in for it
     assert_eq!(
-      BLANK_RELAY_LINES.load(Ordering::SeqCst),
-      3,
-      "every line reaches the relay, blank ones included"
-    );
-    assert_eq!(
-      BLANK_RELAY_EMPTIES.load(Ordering::SeqCst),
-      1,
-      "the blank line reaches the relay as the empty string"
+      sink.captured(Stream::Err),
+      "first\n\nlast\n",
+      "every line reaches the sink, the blank one as the empty string"
     );
 
     // AND the captured output still carries it verbatim
@@ -604,7 +580,7 @@ done
   #[test]
   fn test_spawn_stream_relay_thread_error_propagation() {
     let handle =
-      spawn_stream_relay_thread(FaultyReader, recording_relay, "faulty-stream");
+      spawn_stream_relay_thread(FaultyReader, Sink::capture(), "faulty-stream");
     let result = handle
       .join()
       .expect("spawn_stream_relay_thread should not panic");
@@ -620,21 +596,10 @@ done
     // This should verify that errors propagate out of
     // `exec_with_stream_relay` rather than panicking.
     let cmd = Exec::cmd("nonexistent_command_xyz_123");
-    let result = exec_with_stream_relay(cmd, recording_relay);
+    let result = exec_with_stream_relay(cmd, &Sink::capture());
     assert!(
       result.is_err(),
       "exec_with_stream_relay must propagate command start errors"
     );
-  }
-
-  /// Scenario: the production relay performs a real write.
-  ///
-  /// That `copy_to_remote` still passes `relay_to_stderr` is enforced by
-  /// the compiler rather than here: the function is private, so dropping
-  /// its only call site makes it dead code, and the crate denies warnings.
-  /// What this covers is the write itself, which libtest captures.
-  #[test]
-  fn test_production_relay_writes_the_line() {
-    relay_to_stderr("relay smoke line");
   }
 }

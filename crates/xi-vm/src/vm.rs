@@ -14,21 +14,23 @@
 //!   collapsed the pair and threaded the binary's one sink in. A test reads `xi
 //!   vm list`/`check`/`status` output back out of a [`Sink::capture`] with no
 //!   terminal involved.
-//! * **Task 14.5.** The status glyphs are [`Icon`] variants, and `Icon::glyph`
-//!   resolves each one out of `xi_core::glyph`'s single table. No character is
-//!   typed in this file. `Icon::glyph` is preferred over the older
-//!   `Icon::render` because `render` was the *styled* spelling: it is the
-//!   identity now, but naming it here would suggest this file still decides how
-//!   an icon looks.
+//! * **Task 14.5, and the `Icon` port after it.** The glyphs were `Icon`
+//!   variants resolved out of `xi_core::glyph`'s single table, which kept
+//!   characters out of this file but left the *decisions* in it. `xi vm check`
+//!   assembled each verdict out of a glyph, a `: ` delimiter and a severity
+//!   word spelled as prose, and hung a failing check's detail off a hand-rolled
+//!   `"\n  "` with nothing counting columns. `xi vm status` held an `(Icon,
+//!   &str)` pair, so one call site chose the glyph and the word together. Both
+//!   are view models now ([`crate::check_view`], [`crate::status_view`]): the
+//!   severity word, the glyph it resolves to and the fit of a long detail
+//!   belong to the component that measured the surface. No `xi_core::style`
+//!   name is left anywhere in this crate.
 
 use std::path::PathBuf;
 
 use color_eyre::Result;
-use xi_core::{
-  sink::{Sink, Stream},
-  style::Icon,
-};
-use xi_view::{Plain, Renderer as _};
+use xi_core::sink::{Sink, Stream};
+use xi_view::{Plain, Renderer as _, View};
 
 use crate::{
   args::{
@@ -42,9 +44,11 @@ use crate::{
     VmSubcommand,
   },
   build::{self, BuildVariant},
+  check_view,
   list_view,
   manifest::{self, Manifest},
   runtime,
+  status_view,
 };
 
 /// `$XDG_STATE_HOME/xi`, the same state dir `xi-sources` uses, scoped
@@ -99,7 +103,13 @@ pub fn run(args: VmArgs, sink: &Sink) -> Result<()> {
       run_connect(&declared_or_bail(declared)?, &state_dir, &sub)
     },
     VmSubcommand::Status(sub) => {
-      run_status(&declared_or_bail(declared)?, &state_dir, &sub, sink)
+      run_status(
+        &args.flake,
+        &declared_or_bail(declared)?,
+        &state_dir,
+        &sub,
+        sink,
+      )
     },
   }
 }
@@ -131,7 +141,7 @@ fn list(
   sink: &Sink,
 ) -> Result<()> {
   let Some(manifest) = declared else {
-    render(sink, flakeref, &list_view::Declared::None);
+    write(sink, &list_view::view(flakeref, &list_view::Declared::None));
     return Ok(());
   };
 
@@ -157,16 +167,22 @@ fn list(
     });
   }
 
-  render(sink, flakeref, &list_view::Declared::Some(rows));
+  write(
+    sink,
+    &list_view::view(flakeref, &list_view::Declared::Some(rows)),
+  );
   Ok(())
 }
 
-/// Write the rendered inventory to `sink`.
-fn render(sink: &Sink, flakeref: &str, declared: &list_view::Declared) {
-  for line in Plain::bare()
-    .render_to_string(&list_view::view(flakeref, declared))
-    .lines()
-  {
+/// Write a rendered view to `sink`, one line at a time.
+///
+/// The one render site in this file, which is the point: when the
+/// composition root hands a `&dyn Renderer` down (bead `xi-dqc4`), the
+/// [`Plain`] here becomes that argument and nothing else moves. Until
+/// then `xi_vm::vm::run` receives only a [`Sink`], so there is no
+/// renderer to be handed one, and `Plain::bare` is what it had.
+fn write(sink: &Sink, view: &View) {
+  for line in Plain::bare().render_to_string(view).lines() {
     sink.line(Stream::Out, line);
   }
 }
@@ -250,33 +266,12 @@ fn run_check(
     });
     sink.line(Stream::Out, serde_json::to_string_pretty(&envelope)?);
   } else {
-    for outcome in &outcomes {
-      match outcome.reason.as_deref() {
-        None => {
-          sink.line(
-            Stream::Out,
-            format_args!("{} {}: ok", Icon::Success.glyph(), outcome.name),
-          );
-        },
-        Some(reason) => {
-          sink.line(
-            Stream::Out,
-            format_args!(
-              "{} {}: failed ({reason}){}",
-              Icon::Error.glyph(),
-              outcome.name,
-              outcome
-                .detail
-                .as_deref()
-                .map(|d| format!("\n  {d}"))
-                .unwrap_or_default()
-            ),
-          );
-        },
-      }
-    }
+    write(sink, &check_view::view(flakeref, &outcomes));
   }
 
+  // The exit code still comes from the verdicts, not from the view: the
+  // `--json` branch has no view at all and must exit the same way. That
+  // the two agree is what `bdd_check_view`'s `is_failure` test pins.
   if outcomes.iter().any(|o| o.status != "ok") {
     color_eyre::eyre::bail!("one or more VM checks failed");
   }
@@ -355,6 +350,7 @@ fn run_connect(
 }
 
 fn run_status(
+  flakeref: &str,
   manifest: &Manifest,
   state_dir: &std::path::Path,
   args: &VmStatusArgs,
@@ -370,17 +366,7 @@ fn run_status(
     let envelope = serde_json::json!({ "schema_version": 1, "vms": statuses });
     sink.line(Stream::Out, serde_json::to_string_pretty(&envelope)?);
   } else {
-    for status in &statuses {
-      let (icon, running) = if status.running {
-        (Icon::Success, "running")
-      } else {
-        (Icon::Info, "stopped")
-      };
-      sink.line(
-        Stream::Out,
-        format_args!("{} {}: {running}", icon.glyph(), status.name),
-      );
-    }
+    write(sink, &status_view::view(flakeref, &statuses));
   }
   Ok(())
 }

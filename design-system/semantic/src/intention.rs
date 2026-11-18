@@ -219,6 +219,17 @@ impl Intention {
       (Semantic::Warning, Scheme::Light) => VIOLET_L,
       (Semantic::Success, Scheme::Dark) => GREEN_D,
       (Semantic::Success, Scheme::Light) => GREEN_L,
+      // `accent` against `success` is the pair bead xi-t1kr measured at
+      // 0.7 under tritanopia, which is not a separation. The fix was a
+      // repaint one tier down and NOT a remapping here, because the
+      // meaning was never wrong: `accent` is "which thing", `success` is
+      // "it went well", and an operator needs both in one frame. It was
+      // the value that was wrong. `p-cyan-d` now measures 11.2 against
+      // `p-green-d` under the same simulation.
+      //
+      // The light pair was not repainted and still measures 7.1. It is
+      // the same defect on the other scheme and wants its own
+      // measurement rather than a value copied across from the dark one.
       (Semantic::Accent, Scheme::Dark) => CYAN_D,
       (Semantic::Accent, Scheme::Light) => CYAN_L,
       // The hue an operator reads as "this is the thing working right

@@ -149,7 +149,7 @@ fn repl_command_actually_spawns_a_real_nix_repl_process() {
 /// dispatches `:raw` to - rather than just its command-builder half, so the
 /// escape hatch's whole public entry point is proven not to silently
 /// no-op. Safe to call directly despite `enter`'s own stdio-inheriting
-/// `run_with_logs`: pointing it at a flake-less directory makes real `nix
+/// `run_inherited`: pointing it at a flake-less directory makes real `nix
 /// repl` fail before it ever reads from stdin (verified by the previous
 /// test's banner/non-success assertions against the same kind of
 /// directory), so there is nothing to hang on even when stdio is

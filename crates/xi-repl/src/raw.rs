@@ -9,9 +9,18 @@
 //! This calls into `nix-command`'s existing `CommandKind::Repl`
 //! (`crates/nix-command/src/lib.rs`) exactly the way `xi-darwin`/`xi-home`/
 //! `xi-nixos` already do for their own `nix repl` passthroughs - full stdio
-//! inheritance via [`nix_command::NixCommand::run_with_logs`]. That
+//! inheritance via [`nix_command::NixCommand::run_inherited`]. That
 //! passthrough stays completely unmodified; this module only ever calls
 //! into it as a subprocess.
+//!
+//! The call used to be `run_with_logs`, which now takes the two writers
+//! the relaying path copies into. There is nothing here to hand it: a
+//! `CommandKind::Repl` is interactive, so `run_with_logs` only ever
+//! short-circuited to `run_inherited` from this site, and the one output
+//! channel this module owns is a [`Sink`], which is not a
+//! `std::io::Write`. `run_inherited` is `nix-command`'s own name for that
+//! case - "for call sites that have no writers to offer" - so the byte
+//! stream is unchanged and the signature stops claiming otherwise.
 //!
 //! There is no pty layer in this workspace, so a `trigger` expression (the
 //! one that failed, or the one typed after `:raw`) cannot be programmatically
@@ -36,7 +45,7 @@ use crate::theme::{Palette, Role};
 /// so `tests/bdd_raw_escape.rs` can assert on the exact
 /// `nix_command::NixCommand`/argv the `:raw` escape hatch would run - and,
 /// for the tests that do spawn it, drive its stdio itself - without going
-/// through [`enter`]'s own stdio-inheriting [`NixCommand::run_with_logs`]
+/// through [`enter`]'s own stdio-inheriting [`NixCommand::run_inherited`]
 /// call.
 #[must_use]
 pub fn repl_command(flake_root: &Path) -> NixCommand {
@@ -74,7 +83,7 @@ pub fn enter(
     palette.inked(Role::Warning, &hint_message(flake_root, trigger)),
   );
 
-  let status = repl_command(flake_root).run_with_logs()?;
+  let status = repl_command(flake_root).run_inherited()?;
 
   if !status.success() {
     bail!("nix repl exited with {status}");

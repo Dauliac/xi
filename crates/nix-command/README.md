@@ -13,8 +13,14 @@ wiring.
 - Chain `.arg()`, `.env()`, `.impure()`, `.interactive()`,
   `.print_build_logs()`, `.with_timeout()` to configure a `NixCommand` via the
   builder API.
-- Stdout and stderr are forwarded as they arrive using streaming execution via
-  `run_with_logs()`
+- Stdout and stderr are forwarded as they arrive via
+  `run_with_logs(&mut out, &mut err)`, which relays the child's bytes to two
+  `std::io::Write` sinks the caller owns. This crate never picks the
+  destination, so the caller decides whether that is the terminal, a capture
+  buffer in a test, or its own output sink.
+- Interactive commands (`develop`, `repl`, `run`, `shell`) inherit the
+  parent's stdio and relay nothing; `run_inherited()` is that path on its own,
+  for call sites that have no writers to offer.
 - Captured execution via `output()`; stdout and stderr are collected into
   buffers.
 
@@ -33,8 +39,10 @@ assert_eq!(cmd.argv(), [
     "nix", "build", "--print-build-logs", "--impure", "nixpkgs#hello"
 ]);
 
-// Run with streaming output
-let status = cmd.run_with_logs()?;
+// Run with streaming output, relayed to writers you own
+let mut out = std::io::stdout();
+let mut err = std::io::stderr();
+let status = cmd.run_with_logs(&mut out, &mut err)?;
 assert!(status.success());
 
 // Or capture output

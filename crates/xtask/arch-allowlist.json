@@ -33,38 +33,10 @@
     },
     {
       "class": "stream-write-outside-root",
-      "key": "crates/nix-command/src/lib.rs",
-      "count": 2,
-      "bead": "xi-rs49",
-      "why": "io::stdout()/io::stderr() write_all on the child-process relay path. Task 14.4 routes it through the Sink the composition root hands down."
-    },
-    {
-      "class": "stream-write-outside-root",
-      "key": "crates/xi-agent/src/schema.rs",
-      "count": 1,
-      "bead": "xi-rs49",
-      "why": "A locked std::io::stdout() for the schema dump. Task 14.4 routes it through the Sink."
-    },
-    {
-      "class": "stream-write-outside-root",
-      "key": "crates/xi-core/src/command.rs",
-      "count": 4,
-      "bead": "xi-rs49",
-      "why": "Four handles on the streaming-command path, which copies a child's stdout and stderr as they arrive. Sink::writer(stream) exists for exactly this shape - log::tail already uses it - so this is a port, not a design question."
-    },
-    {
-      "class": "stream-write-outside-root",
       "key": "crates/xi-core/src/failure.rs",
       "count": 1,
       "bead": "xi-rs49",
       "why": "A locked std::io::stderr() in the failure reporter. It is also the subject of 14.7, which takes the reporter's formatting opinions away; whichever lands first, the handle goes."
-    },
-    {
-      "class": "stream-write-outside-root",
-      "key": "crates/xi-remote/src/copy.rs",
-      "count": 1,
-      "bead": "xi-rs49",
-      "why": "A locked std::io::stderr() for progress output on the copy path. Task 14.4 routes it through the Sink."
     },
     {
       "class": "stream-write-outside-root",
@@ -107,13 +79,6 @@
       "count": 2,
       "bead": "xi-txm6.8.5",
       "why": "One raw escape and one \"[ ]\" - an empty Nix list, whose brackets are Nix's syntax rather than a label. The escape is real and goes with xi-repl's palette port (xi-bi97); the bracket is the same text-scan limit the TOML entries carry."
-    },
-    {
-      "class": "formatting-outside-layers",
-      "key": "crates/xi/src/config.rs",
-      "count": 1,
-      "bead": "xi-txm6.8.5",
-      "why": "FALSE POSITIVE, disclosed rather than silently skipped. The literal is a TOML table header quoted back to the operator, so the brackets belong to TOML's syntax and not to this project's vocabulary. The text scan cannot tell a config section from a label; `formatting.rs`'s blind-spot list says so, and this line is what keeps the limit visible. It goes when the site is reviewed, not when a label is ported."
     },
     {
       "class": "formatting-outside-layers",

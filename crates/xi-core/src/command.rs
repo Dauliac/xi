@@ -24,7 +24,7 @@ use crate::{
   args::NixBuildPassthroughArgs,
   installable::Installable,
   prompt,
-  sink::Sink,
+  sink::{Sink, Stream},
 };
 
 #[must_use]
@@ -47,13 +47,20 @@ pub fn get_sudo_opts() -> Vec<String> {
   })
 }
 
-/// Execute a command, streaming output to stdout/stderr while optionally
+/// Execute a command, relaying its output onto `sink` while optionally
 /// capturing it for error reporting.
 ///
 /// # Arguments
 ///
 /// * `capture_output` - When `true`, stdout and stderr are accumulated and
-///   returned as strings. When `false`, output is streamed but not captured.
+///   returned as strings. When `false`, output is relayed but not captured.
+/// * `sink` - Where the child's two pipes land, one on each of the sink's
+///   streams. What stood here was `std::io::stdout()` and `std::io::stderr()`
+///   taken inside the reader threads, which made this function its own
+///   composition root: nothing could see what the child said without capturing
+///   the process's real streams, and `xi-remote` had grown a sink-taking copy
+///   of this whole function (`copy.rs::exec_with_stream_relay`) rather than
+///   call one that wrote to the process directly.
 ///
 /// # Returns
 ///
@@ -71,6 +78,7 @@ pub fn get_sudo_opts() -> Vec<String> {
 pub fn exec_with_streaming(
   cmd: Exec,
   capture_output: bool,
+  sink: &Sink,
 ) -> Result<(subprocess::ExitStatus, String, String)> {
   let mut job = cmd
     .stdout(Redirection::Pipe)
@@ -82,7 +90,12 @@ pub fn exec_with_streaming(
     .take()
     .ok_or_else(|| eyre::eyre!("Failed to capture stdout"))?;
 
+  // Cloned rather than borrowed: the reader thread outlives this call and
+  // so needs a `'static` handle, and a clone addresses the same target, so
+  // the two threads cannot disagree about where the bytes go.
+  let out_sink = sink.clone();
   let stdout_thread = std::thread::spawn(move || {
+    let mut stdout_writer = out_sink.writer(Stream::Out);
     let mut stdout_reader = std::io::BufReader::new(stdout_pipe);
     let mut stdout_bytes = Vec::new();
     let mut stdout_buf = [0u8; 4096];
@@ -91,8 +104,12 @@ pub fn exec_with_streaming(
       match stdout_reader.read(&mut stdout_buf) {
         Ok(0) => break,
         Ok(n) => {
-          let _ = std::io::stdout().write_all(&stdout_buf[..n]);
-          let _ = std::io::stdout().flush();
+          // Dropped, not raised, as before. The common failure is a
+          // closed pipe (`xi … | head`), which arrives here rather than
+          // on the caller's thread: a reader thread that raised it would
+          // report a succeeding copy as "Stdout thread panicked".
+          let _ = stdout_writer.write_all(&stdout_buf[..n]);
+          let _ = stdout_writer.flush();
           if capture_output {
             stdout_bytes.extend_from_slice(&stdout_buf[..n]);
           }
@@ -112,7 +129,11 @@ pub fn exec_with_streaming(
   });
 
   let stderr_thread = job.stderr.take().map(|stderr_pipe| {
+    // Cloned inside the `map` so the handle is only made when there is a
+    // second pipe to drain, and so the one above is not moved twice.
+    let err_sink = sink.clone();
     std::thread::spawn(move || {
+      let mut stderr_writer = err_sink.writer(Stream::Err);
       let mut stderr_reader = std::io::BufReader::new(stderr_pipe);
       let mut stderr_bytes = Vec::new();
       let mut stderr_buf = [0u8; 4096];
@@ -121,8 +142,8 @@ pub fn exec_with_streaming(
         match stderr_reader.read(&mut stderr_buf) {
           Ok(0) => break,
           Ok(n) => {
-            let _ = std::io::stderr().write_all(&stderr_buf[..n]);
-            let _ = std::io::stderr().flush();
+            let _ = stderr_writer.write_all(&stderr_buf[..n]);
+            let _ = stderr_writer.flush();
             if capture_output {
               stderr_bytes.extend_from_slice(&stderr_buf[..n]);
             }

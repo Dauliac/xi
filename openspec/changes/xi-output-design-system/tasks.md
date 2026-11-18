@@ -175,21 +175,91 @@ text. Section 2 does not wait for it.
 
 ## 4. xi-tokens (P1)
 
-- [ ] 4.1 Palette, intention and component layers as three types, with the
+**Shipped as two crates, not one, and neither is called `xi-tokens`.** The
+tier is `xi-design-primitive` (values with no meaning, an empty
+`[dependencies]`) and `xi-design-semantic` (intention, atom, molecule),
+split that way by `xi-ui-design-system-layers` section 1 so the glyph
+character table had a crate low enough to hold it. Paths below are
+relative to `design-system/`. Evidence for the ticks:
+`cargo nextest run -p xi-design-primitive -p xi-design-semantic`, 114
+tests, 114 passing.
+
+- [x] 4.1 Palette, intention and component layers as three types, with the
       resolution direction enforced by the type system rather than by
       convention.
-- [ ] 4.2 `Ink`, `Space` (Indent, Gap and Block as **distinct** types),
+      `primitive/src/palette.rs::Primitive`,
+      `semantic/src/intention.rs::Intention` (opaque: a newtype over a
+      private `Semantic`, so no variant and no constructor is nameable)
+      and `semantic/src/component.rs::ComponentToken`, whose `intention()`
+      is the only way to obtain one. Backwards is not merely checked, it
+      is unresolvable: `xi-design-component` declares no edge to
+      `xi-design-primitive`, so naming a palette entry from a renderer is
+      E0433, an unresolved crate, which no attribute allows and no
+      configuration downgrades. Asserted in
+      `semantic/tests/bdd_token_layers.rs`, whose
+      `the_intention_layer_is_enumerable_but_not_nameable` is the opacity
+      itself.
+- [x] 4.2 `Ink`, `Space` (Indent, Gap and Block as **distinct** types),
       `Measure`, `Motion`, `Glyph` families.
-- [ ] 4.3 Capability detection cascade in one place. **Redraw and colour are
+      `semantic/src/ink.rs::Ink`, `semantic/src/space.rs` (`Indent`,
+      `Gap`, `VerticalSpace`, `Measure`, four separate newtypes),
+      `semantic/src/motion.rs::Motion`, and
+      `semantic/src/glyph.rs::GlyphRole` over `primitive/src/glyph.rs`.
+      One rename, recorded rather than silent: the `block` token is the
+      Rust type `VerticalSpace`, because `xi_view::Block` is already a
+      drawable region and `xi-design-component` depends on both, so one
+      spelling for "a region" and "the blank lines between regions" would
+      be exactly the vocabulary split this change exists to end. The three
+      are distinct as asked, and two of them are not even in the same
+      unit: `Indent` and `Gap` count cells, `VerticalSpace` counts lines.
+- [x] 4.3 Capability detection cascade in one place. **Redraw and colour are
       separate outputs** of it, not one tier number gating both.
-- [ ] 4.4 The glyph-to-intention table as data, so the pairing is checkable
+      `semantic/src/capability.rs::Capabilities::detect` is the only
+      cascade in the workspace; every other match for the name is a call
+      site or a doc example. `tier()`, `colour()` and `redraw()` are three
+      separate answers off one `Capabilities`, and `ColourSuppressed` and
+      `AppendOnly` say why each was withheld. Its inputs arrive as an
+      `Environment` value, so no layer below the root reads the process;
+      the one site that does is `crates/xi/src/live.rs::environment`.
+      Asserted in `semantic/tests/bdd_capability_cascade.rs`, whose
+      `flipping_one_axis_never_moves_the_other` is the independence
+      itself rather than two sampled environments.
+- [x] 4.4 The glyph-to-intention table as data, so the pairing is checkable
       in a unit test the way `audit_semantics.py` checks the document. The
       table is complete in both directions: a glyph with no entry and an
       entry no surface prints are both errors.
-- [ ] 4.5 Width classification: refuse Wide and Fullwidth in aligned
+      `semantic/src/glyph.rs::GlyphRole::intention`, keyed on the row
+      names of `primitive/src/glyph.rs::TABLE`, and
+      `semantic/tests/bdd_glyph_intentions.rs`,
+      `the_table_and_the_roles_cover_each_other_exactly`, is the
+      both-directions check. Two things the task did not anticipate, and
+      the implementation records both. First, the vendored TSV snapshot
+      the width check used to read is **gone**:
+      `the_classifier_is_never_more_permissive_than_the_snapshot` now maps
+      across `glyph::Width` exhaustively instead of parsing a text column,
+      so a new variant one tier down stops the build rather than reaching
+      a `panic!` arm, and a snapshot replaceable by the value it snapshots
+      was only ever a workaround for a layering defect. Second, a
+      completeness check cannot see a row name carrying two meanings, so
+      `GlyphRole::Elision` (U+2026, text truncated inside a line) and
+      `GlyphRole::ColumnElision` (rows dropped from a column, row
+      `elision-column`) are two roles with two rows, held apart by
+      `the_column_elision_is_not_a_spelling_of_the_in_line_one`.
+- [x] 4.5 Width classification: refuse Wide and Fullwidth in aligned
       surfaces; treat Ambiguous as one declared dependency with a retirement
       path.
-- [ ] 4.6 The eleven atoms and five molecules as types: `DurationMeasured`,
+      `semantic/src/width.rs`: `WidthClass::fits_an_aligned_surface`
+      refuses Wide and Fullwidth, `AlignedSurface::admit` returns a
+      `Refusal` that names the reason rather than a bare `None`, and
+      `AmbiguousPolicy` (`OneCell`, `TwoCells`) is the single declared
+      dependency on the terminal's configuration. The retirement path is
+      the surface retiring **itself** under `TwoCells` rather than an
+      exception list growing one entry per glyph, which is the shape that
+      cannot rot. Asserted in
+      `semantic/tests/bdd_width_classification.rs`, ten scenarios
+      including `ambiguity_retires_the_surface_rather_than_excepting_a_glyph`
+      and `the_classifier_answers_every_scalar_value`.
+- [x] 4.6 The eleven atoms and five molecules as types: `DurationMeasured`,
       `DurationPredicted`, `Rate`, `Rev`, `OriginLocal`, `OriginRemote`,
       `PathWorktree`, `PathInput`, `PathStore`, `Installable`, `Remote`, then
       `Elision`, `Remaining`, `InFlight`, `DeltaOver`, `DeltaUnder`. Each
@@ -197,31 +267,188 @@ text. Section 2 does not wait for it.
       cannot pass an ink. A molecule owns the order and spelling of its atoms,
       so a call site cannot vary them. This is the layering rule made
       unrepresentable rather than merely checked.
-- [ ] 4.7 `DurationPredicted` resolves the **same** intention as
+      All sixteen exist. `semantic/src/atoms.rs` carries the eleven atoms
+      under those names; `semantic/src/molecules.rs` carries `Remaining`,
+      `InFlight`, `DeltaOver`, `DeltaUnder` and the elision molecule. The
+      layering is unrepresentable as asked: every atom is a newtype whose
+      single field holds the value and nothing else, and
+      `molecules.rs::Molecule::PARTS` is an associated **constant**, not a
+      parameter, asserted by
+      `bdd_corpus_atoms.rs`,
+      `a_molecule_s_parts_are_a_constant_and_not_a_parameter`.
+      Two deviations, both recorded rather than tidied away. The elision
+      molecule is spelled `ElidedCount`, because `xi_view::Elision` is the
+      model it resolves and a crate depending on both would have to alias
+      one of them; the class is still `mol-elision`. And the inventory is
+      **twenty atoms and seven molecules** today, not eleven and five,
+      pinned by
+      `bdd_token_layers.rs::the_inventory_is_twenty_atoms_and_seven_molecules`.
+      The nine and two that arrived later are `at-kind`,
+      `at-flag-default`, `at-flag-dirty`, `at-transfer-pull`,
+      `at-transfer-push`, `at-title-h1`, `at-title-h2`, `at-prose`,
+      `at-empty`, `mol-flag-label` and `mol-qualifier`, every one of them
+      owned by `xi-ui-design-system-layers` sections 5 and 6, which track
+      them individually. So this task's own scope is met and the growth is
+      another change's ledger. **What is not reconciled is the spec**:
+      `specs/xi-output-tokens/spec.md`, scenario "The inventory is closed
+      and small", still enumerates `at-dur` through `at-remote` and the
+      five original molecules, and nothing has MODIFIED it. The whole
+      closure argument rests on that number, so the disagreement matters.
+      Fixing it is a delta-spec edit outside this task, and it is written
+      down here so it is not inherited silently a second time.
+- [x] 4.7 `DurationPredicted` resolves the **same** intention as
       `DurationMeasured`. The `~` carries the distinction; a second channel
       repeating it breaks when either is stripped. `DeltaOver` and
       `DeltaUnder` do differ, because there the difference is meaning.
+      `ComponentToken::AtDur` and `AtDurPred` are two rows resolving one
+      intention, and `MolDeltaOver` and `MolDeltaUnder` resolve two.
+      Asserted in `semantic/tests/bdd_token_layers.rs` by
+      `a_prediction_resolves_the_same_intention_as_a_measurement`,
+      `a_delta_s_two_directions_resolve_different_intentions` and
+      `the_rule_is_about_whether_the_spelling_already_says_it`, which is
+      the rule stated over the whole inventory rather than the two known
+      cases listed.
 - [ ] 4.8 A test over the corpus that no rendered atom wears an ink chosen at
       its call site, which is `audit_taxonomy.py` applied to output rather
       than to the document.
+      **Left open, and the reason is the second half of that sentence.**
+      `semantic/tests/bdd_corpus_atoms.rs` names itself task 4.8 and does
+      the work over 261 occurrences
+      (`each_class_resolves_exactly_one_intention_across_the_whole_corpus`
+      drives the measured 7 inks per duration down to 1 by construction,
+      and `every_shared_ink_is_declared_with_its_reason` closes the
+      sharing hole). But its corpus is `tests/corpus/atom-spans.tsv`,
+      extracted from `lab/nix-error-dx/design/xi-design-system.html`, and
+      the module's own documentation says so: that is
+      `audit_taxonomy.py` applied to the **document**, which is precisely
+      what this task asks it to stop being. The output side exists and is
+      deliberately partial.
+      `component/tests/bdd_everything_is_a_token.rs` pins composed writes
+      at **thirty-one remaining sites** (`COMPOSED_WRITES: usize = 31`) as
+      a ratchet that may fall and may not rise, and
+      `component/tests/bdd_rendered_rows.rs::the_corpus_matches_the_renderer`
+      asserts the rows are what this crate draws while stating that it
+      does not assert the bytes are right. So the claim holds over the
+      document and is only ratcheted over the output. This closes when the
+      ratchet reaches zero, or when a taxonomy check over rendered output
+      replaces the document extract. Ticking it now would retire the only
+      pressure left on those thirty-one sites.
 
 ## 5. xi-ui (P1, because section 2 depends on it)
 
-- [ ] 5.1 The six layout primitives (Frame, Tree, StatusList, Bar, KeyVal,
+**Shipped as `xi-design-component`.** There is no `xi-ui` crate; the name
+changed with the three-tier split, and the crate carries the six
+primitives, the eight components and the one `Line` renderer. Paths below
+are relative to `design-system/component/` unless stated otherwise.
+Evidence for the ticks: `cargo nextest run -p xi-design-component`, 137
+tests, 137 passing.
+
+- [x] 5.1 The six layout primitives (Frame, Tree, StatusList, Bar, KeyVal,
       Summary), each owning its own alignment, elision and tier fallback.
       Elision is a molecule, not a seventh primitive: it owns no layout.
-- [ ] 5.2 `Bar` requires a measured total at the type level, so a predicted
+      `src/primitives.rs::Primitive` is the closure as a type, with
+      `NAMES: [&str; 6]` beside it, so a seventh surface part is an edit
+      to that file and not something a call site can introduce. Each
+      computes its columns from its own rows and from nothing else: a
+      `KeyVal` pads to the widest key in **that** block, a `StatusList` to
+      the widest name in that list, and no primitive takes a shared width
+      or exposes a settable one. Asserted by
+      `tests/bdd_layout_primitives.rs::two_keyval_blocks_align_independently`
+      and `the_layout_primitives_are_six`. Tier fallback is
+      `tests/bdd_tier_fallback.rs`, whose
+      `tier_zero_carries_the_whole_message` is the rule rather than a
+      sample. Elision sits below as asked: it owns no layout, so it is
+      `xi_design_semantic::molecules::ElidedCount` reached through
+      `src/elide.rs`, and the placement is asserted rather than asserted
+      in prose, by
+      `../semantic/tests/bdd_corpus_atoms.rs`,
+      `elision_owns_no_layout_so_it_sits_below_the_primitives`.
+- [x] 5.2 `Bar` requires a measured total at the type level, so a predicted
       duration cannot be passed to it at all.
-- [ ] 5.3 Prose wrapping in display columns, with the limit subtracting the
+      `crates/xi-view/src/primitives.rs`: `Bar::measured` takes a
+      `NonZeroU64` total, so "no total yet" cannot be smuggled in as zero,
+      and `Bar::reported` is the only place a zero or absent total is
+      accepted, where it is converted rather than propagated. There is no
+      percentage constructor and no field a fraction could be written
+      into. The second variant, `Bar::Indeterminate`, is not an escape
+      hatch from this task: it is this change's own scenario,
+      `specs/xi-output-components/spec.md`, "No total yet is
+      indeterminate, not zero", and it draws a `Sweep` rather than a
+      `Fill` precisely so no claim is made about remaining work. The
+      predicted-duration half is
+      `tests/bdd_layout_primitives.rs`,
+      `a_predicted_duration_is_a_number_and_never_a_fill`, beside
+      `no_total_yet_sweeps_and_claims_nothing`. Note for anyone
+      reading the two documents side by side: the one-line summary above
+      is a lossy paraphrase of the spec requirement of the same name,
+      which already carries the indeterminate scenario. Nothing is
+      outstanding there.
+- [x] 5.3 Prose wrapping in display columns, with the limit subtracting the
       indent. This is what `xi home status`'s 138-column warning line needs.
-- [ ] 5.4 Elision is mandatory on every truncating primitive.
-- [ ] 5.5 The eight further components: HealthCheck, InventoryGroup,
+      Done, and **one tier lower than this task placed it**, which is the
+      deviation worth recording. The wrapper is
+      `../semantic/src/wrap.rs::wrap`, over
+      `../semantic/src/space.rs::Measure::wrap_limit`, which does the
+      subtracting; the component crate owns `src/prose.rs`, which calls
+      it, documents why adding the indent is the defect, and holds
+      `Fitted`, the type for text that really was dropped, with one
+      constructor that measures the loss itself. Wrapping moved down
+      because the pen was the escape hatch that let a call site wrap for
+      itself. The arithmetic is
+      `tests/bdd_prose_wrapping.rs::the_limit_subtracts_the_gutter`, which
+      also checks the right edge lands on the same column at every depth;
+      the unit is `wrapping_counts_display_columns`; the 138-column line
+      is `tests/bdd_corpus_surfaces.rs::home_status_wraps_its_warning`.
+      No `textwrap` and no `unicode-width` in any of the three manifests:
+      a second opinion about how wide a character is would be a second
+      answer whichever one is right.
+- [x] 5.4 Elision is mandatory on every truncating primitive.
+      `src/elide.rs::Drawn` is the only way a sequence reaches a
+      primitive, its only constructor `Drawn::of` takes a `Listing` whole,
+      and `Drawn::write_elision` is the single site the note is spelled,
+      so no primitive can iterate rows that have already lost their
+      omission. The module carries a `compile_fail` doctest proving there
+      is no slice constructor to reach for. Three layers hold the one rule
+      and the module documents the division: `xi_view::Listing` forbids
+      capping without computing the omission, `ElidedCount::reason`
+      forbids the count without the cause, `Drawn` forbids drawing one
+      without the other. `tests/bdd_elision.rs`, eight scenarios including
+      `an_elision_of_nothing_cannot_be_built`.
+- [x] 5.5 The eight further components: HealthCheck, InventoryGroup,
       ResolvedPlan, ConfigLocation, StepBoard, UsageBlock, ReplTurn,
       Envelope. Each is a shape over data another crate computed, which is
       why they live here and not in a crate of their own.
-- [ ] 5.6 `Envelope` does not consult the tier at all, and a unit test
+      `src/components.rs::Component`, closed at eight with
+      `NAMES: [&str; 8]`, each drawing a model that
+      `crates/xi-view/src/components.rs` computed. The module states, per
+      component, the property no primitive has, which is what makes eight
+      a claim rather than a count. Two of the eight carry a second
+      spelling, and only one of them is a real divergence. `Component::Usage`
+      draws the facade's `UsageBlock` and reports the specification's name, so
+      the type agrees and only the variant is shortened. `Component::Inventory`
+      is the divergence: the specification says `InventoryGroup`, `NAMES` says
+      it too, and the facade has a type by that name, but the variant holds
+      `xi_view::Inventory`, the whole set of groups plus its elision, because
+      stating what the set hid is a fact about the set and no single group can
+      carry it.
+- [x] 5.6 `Envelope` does not consult the tier at all, and a unit test
       asserts byte-identical output across tty, pipe, file, `NO_COLOR` set
       and unset (SC-ODS-021).
+      `src/components.rs::write_envelope` over `src/json.rs`, which takes
+      the writer and not the pen, so there is no surface and no indent to
+      consult.
+      `tests/bdd_envelope_ignores_the_tier.rs`,
+      `the_same_envelope_renders_identically_everywhere`, renders one
+      envelope across eight environments and both schemes, and
+      then asserts the environments really did resolve all four tiers, so
+      the identity is a property rather than an accident of a flat
+      cascade. The environments cover the five SC-ODS-021 names and three
+      more: a pipe, a file, a tty, a tty with `NO_COLOR`, a pipe with
+      `CLICOLOR_FORCE`, `TERM=dumb`, a Tier 2 tty and a Tier 3 tty. Beside
+      it, `an_envelope_never_carries_an_escape_byte`,
+      `an_envelope_is_one_json_object_per_line`,
+      `an_envelope_is_deterministic` and
+      `a_caller_string_cannot_inject_a_member_or_a_line`.
 
 ## 6. xi-live (P2)
 

@@ -1,34 +1,41 @@
 //! Unified user-facing CLI output: the crate's five status lines.
 //!
-//! # What changed in section 14, and why this module decides nothing
+//! # What this module decides, and what it stopped deciding
 //!
-//! Three strips landed here at once, and the module is small enough that
-//! all three are visible in one screen:
+//! A status line is one sentence with a severity on it, which is exactly
+//! [`Note`] on a [`Report`]. So the only decision left here is *which
+//! severity*, and the five surfaces exist to make that decision once per
+//! meaning rather than once per call site:
 //!
-//! * **14.4, one sink.** Every function took `eprintln!`. They now take a
-//!   [`Sink`] and write through it, so the write is countable and task 15.3 can
-//!   replace the payload rather than hunt for the writer. Nothing in this
-//!   module constructs a sink: it is always handed one, which is what makes the
-//!   crate's output capturable without a terminal.
-//! * **14.2, no ink.** The module docs used to annotate each line with the
-//!   colour it printed in. There is no colour any more; output is deliberately
-//!   monochrome for the duration, because `Plain` is the renderer specified
-//!   first and this is the baseline it gets measured against.
-//! * **14.5, one glyph table.** The character on each line comes from
-//!   [`xi_core::glyph`] by way of [`Icon`], never from a literal typed here.
-//!   The old module docs drew the five glyphs in prose, which made this file a
-//!   second place the vocabulary was written down; they now name the row
-//!   instead.
+//! | function | [`Outcome`] |
+//! | -------- | ----------- |
+//! | [`info`]    | [`Outcome::Info`] |
+//! | [`success`] | [`Outcome::Ok`]   |
+//! | [`loading`] | [`Outcome::Info`] |
+//! | [`warn`]    | [`Outcome::Warn`] |
+//! | [`error`]   | [`Outcome::Fail`] |
 //!
-//! # The five lines
+//! Nothing else is decided here. The glyph, the ink, the severity word and
+//! the wrapping all belong to the renderer the composition root hands down,
+//! which is why every surface takes a `&dyn Renderer` and this crate names
+//! none. The module used to pick a `style::Icon` per line and interpolate
+//! it with `xi_core::style::status_line`, which a later phase deletes
+//! outright. Two of that module's three old section-14 claims - that
+//! output is "deliberately monochrome", and that `Plain` is the renderer
+//! this crate renders through - are the ones bead xi-dqc4 exists to
+//! retract: plain output on a terminal already measured as able to do more
+//! is the defect, not the baseline.
 //!
-//! | function | icon | glyph row |
-//! | -------- | ---- | --------- |
-//! | [`loading`] | [`Icon::Loading`] | `outcome-in-flight` |
-//! | [`success`] | [`Icon::Success`] | `outcome-ok` |
-//! | [`info`]    | [`Icon::Info`]    | `state-stated` |
-//! | [`warn`]    | [`Icon::Warn`]    | `needs-attention` |
-//! | [`error`]   | [`Icon::Error`]   | `outcome-failed` |
+//! # Why [`loading`] has no outcome of its own
+//!
+//! [`Outcome`] has four values and none of them means "in flight".
+//! `style::Icon::Loading` had one, and that was the mistake: the design
+//! system's answer to in-flight is [`xi_view::RowState::Running`] inside a
+//! board or a frame - a region that gets redrawn when the work finishes -
+//! not a mark on an append-only stderr line that can never be revised.
+//! These five surfaces are append-only, so [`loading`] folds onto
+//! [`Outcome::Info`]: the line states that work started, which is true when
+//! it is written and stays true afterwards.
 //!
 //! # Why all five go to stderr
 //!
@@ -38,73 +45,94 @@
 //! landing there would corrupt it. The split is the one the `eprintln!`
 //! call sites already made, and [`Stream`] is a required argument so it
 //! cannot be re-made by accident.
-//!
-//! # Bare icons, no label
-//!
-//! Direct CLI output uses bare icons (no `[xi]` label) since the user
-//! already knows they are running xi. The `[xi]` label is reserved for
-//! daemon notifications that appear asynchronously in the shell prompt,
-//! where context is needed to distinguish them from other output; see
-//! [`crate::daemon::protocol::Notification::render`].
 
-use xi_core::{
-  sink::{Sink, Stream},
-  style::{self, Icon},
-};
+use xi_core::sink::{Sink, Stream};
+use xi_view::{Note, Outcome, Renderer, Report, View, ViewName};
 
 /// Write an info message to stderr.
-pub fn info(sink: &Sink, msg: impl Into<String>) {
-  line(sink, Icon::Info, msg);
+pub fn info(sink: &Sink, renderer: &dyn Renderer, msg: impl Into<String>) {
+  emit(sink, renderer, Outcome::Info, msg);
 }
 
 /// Write a success message to stderr.
-pub fn success(sink: &Sink, msg: impl Into<String>) {
-  line(sink, Icon::Success, msg);
+pub fn success(sink: &Sink, renderer: &dyn Renderer, msg: impl Into<String>) {
+  emit(sink, renderer, Outcome::Ok, msg);
 }
 
 /// Write a loading/progress message to stderr.
-pub fn loading(sink: &Sink, msg: impl Into<String>) {
-  line(sink, Icon::Loading, msg);
+///
+/// [`Outcome::Info`], because an append-only line cannot be revised when
+/// the work it announces finishes; see the module docs.
+pub fn loading(sink: &Sink, renderer: &dyn Renderer, msg: impl Into<String>) {
+  emit(sink, renderer, Outcome::Info, msg);
 }
 
 /// Write a warning to stderr.
-pub fn warn(sink: &Sink, msg: impl Into<String>) {
-  line(sink, Icon::Warn, msg);
+pub fn warn(sink: &Sink, renderer: &dyn Renderer, msg: impl Into<String>) {
+  emit(sink, renderer, Outcome::Warn, msg);
 }
 
 /// Write an error to stderr.
-pub fn error(sink: &Sink, msg: impl Into<String>) {
-  line(sink, Icon::Error, msg);
+pub fn error(sink: &Sink, renderer: &dyn Renderer, msg: impl Into<String>) {
+  emit(sink, renderer, Outcome::Fail, msg);
+}
+
+/// The view model the five surfaces share: one note, nothing else.
+///
+/// [`ViewName::StatusReport`] because a status line is a statement about
+/// one subject's state, and `PackageDiff::view` in this crate already
+/// named that view for the same reason. Two surfaces of one command should
+/// not answer to two names.
+fn note(outcome: Outcome, msg: impl Into<String>) -> View {
+  View::report(
+    ViewName::StatusReport,
+    Report::new().noting(Note::new(outcome, msg)),
+  )
 }
 
 /// The one write the five surfaces share.
 ///
-/// Factored out so the stream choice and the `icon + space + message`
-/// layout are each decided in exactly one place rather than five.
-fn line(sink: &Sink, icon: Icon, msg: impl Into<String>) {
-  sink.line(Stream::Err, style::status_line(icon, &msg.into()));
+/// Factored out so the stream choice is decided in exactly one place
+/// rather than five. It names a stream and nothing else: the bytes are
+/// `renderer`'s.
+fn emit(
+  sink: &Sink,
+  renderer: &dyn Renderer,
+  outcome: Outcome,
+  msg: impl Into<String>,
+) {
+  for line in renderer.render_to_string(&note(outcome, msg)).lines() {
+    sink.line(Stream::Err, line);
+  }
 }
 
 #[cfg(test)]
 mod tests {
-  use xi_core::glyph;
+  #![allow(
+    clippy::expect_used,
+    clippy::panic,
+    reason = "a test must be allowed to insist on the shape it set up"
+  )]
+
+  use xi_view::{Body, Plain};
 
   use super::*;
 
-  /// The five surfaces, paired with the glyph row each one claims.
-  const SURFACES: &[(fn(&Sink, String), &str)] = &[
-    (loading, "outcome-in-flight"),
-    (success, "outcome-ok"),
-    (info, "state-stated"),
-    (warn, "needs-attention"),
-    (error, "outcome-failed"),
+  /// The five surfaces, paired with the severity each one claims.
+  type Surface = fn(&Sink, &dyn Renderer, String);
+  const SURFACES: &[(Surface, Outcome)] = &[
+    (loading, Outcome::Info),
+    (success, Outcome::Ok),
+    (info, Outcome::Info),
+    (warn, Outcome::Warn),
+    (error, Outcome::Fail),
   ];
 
   #[test]
   fn every_surface_writes_to_stderr_and_leaves_stdout_alone() {
     for (write, _) in SURFACES {
       let sink = Sink::capture();
-      write(&sink, "a message".to_owned());
+      write(&sink, &Plain::bare(), "a message".to_owned());
 
       assert!(
         sink.captured(Stream::Err).contains("a message"),
@@ -118,33 +146,60 @@ mod tests {
     }
   }
 
+  /// Scenario: the severity is the only thing a surface chooses.
+  ///
+  /// This replaces a test that asserted each surface opened its line with
+  /// the glyph of a named `glyph::TABLE` row. The glyph is the renderer's
+  /// now - `Plain` draws none at all - so that assertion had stopped being
+  /// about this module. What is left to hold honest is the mapping, read
+  /// off the model rather than off the bytes.
   #[test]
-  #[expect(clippy::panic, reason = "a missing row is a test setup error")]
-  fn every_surface_prints_the_glyph_its_row_names() {
-    for (write, row) in SURFACES {
-      let sink = Sink::capture();
-      write(&sink, "a message".to_owned());
-      let written = sink.captured(Stream::Err);
+  fn every_surface_claims_the_outcome_its_row_names() {
+    for (_, outcome) in SURFACES {
+      let view = note(*outcome, "a message");
+      let report = match &view.body {
+        Body::Report(report) => report,
+        other => panic!("a status line is a report, not {other:?}"),
+      };
 
-      let expected = glyph::row(row)
-        .unwrap_or_else(|| panic!("glyph::TABLE has no row named {row}"));
+      assert_eq!(report.notes.len(), 1, "one line, one note");
+      assert_eq!(report.notes[0].outcome, *outcome);
       assert!(
-        written.starts_with(expected.text),
-        "{row} should open the line; got {written:?}"
+        report.blocks.is_empty(),
+        "a status line is a note, not a block: a block would make one \
+         sentence open a section"
       );
     }
   }
 
+  /// Scenario: this module places no character of its own.
+  ///
+  /// A glyph constant, an [`Icon`](xi_core::style::Icon) or a column width
+  /// here would mean the formatting came back to the call site, and the
+  /// output cannot tell the difference: bytes rendered through the
+  /// component and bytes typed by hand look identical.
   #[test]
-  fn no_surface_writes_an_escape() {
-    for (write, _) in SURFACES {
-      let sink = Sink::capture();
-      write(&sink, "a message".to_owned());
+  fn the_model_half_formats_nothing() {
+    let source = include_str!("ui.rs");
+    let body = source
+      .split("#[cfg(test)]")
+      .next()
+      .expect("the file has a non-test half");
 
+    // Code only. The documentation above has to name the icon this port
+    // deleted in order to say what was wrong with it, and that is the one
+    // place the banned tokens legitimately appear.
+    let code: String = body
+      .lines()
+      .map(|line| line.split("//").next().unwrap_or_default())
+      .collect::<Vec<_>>()
+      .join("\n");
+
+    for banned in ["glyph::", "{:<", "{:>", "style::"] {
       assert!(
-        !sink.captured(Stream::Err).contains('\u{1b}'),
-        "output went monochrome in task 14.2; an escape here means an ink \
-         decision survived"
+        !code.contains(banned),
+        "{banned} is back in the model half, so the formatting came back to \
+         the call site"
       );
     }
   }

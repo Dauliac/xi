@@ -22,29 +22,100 @@
 //! one reappears. A guard naming something that no longer exists is the
 //! guard working.
 //!
-//! # What is left, and what it is waiting on
+//! # What is left, and what each site is blocked on
 //!
-//! [`Icon`], and three functions that compose it into a line. `Icon` is
-//! the problem: it fuses three of the facade's vocabularies into one enum,
-//! which is why its remaining call sites cannot be swapped mechanically.
-//! Each one has to say which of the three it meant.
+//! [`Icon`], its three methods, and two free functions that compose it
+//! into a line. The needles `Icon::`, `style::Icon`, `status_line`,
+//! `labeled_status` and `render_with_label`, grepped over `crates/` and
+//! `design-system/` and then discounting doc comments, prose, and one
+//! banned-token list, find **four live call sites, in three files, in two
+//! crates**. Two of this module's items are named by none of them.
 //!
-//! | `Icon` | the facade | what it actually says |
-//! | ------ | ---------- | --------------------- |
-//! | `Success` | `Outcome::Ok` | a verdict |
-//! | `Error` | `Outcome::Fail` | a verdict |
-//! | `Warn` | `Outcome::Warn` | a verdict |
-//! | `Info` | `Outcome::Info` | a verdict |
-//! | `Loading` | `RowState::Running` | a *state*, not a verdict |
-//! | `Added` | `Change::Added` | a *diff row*, not a verdict |
-//! | `Removed` | `Change::Removed` | a diff row |
-//! | `Changed` | `Change::Changed` | a diff row |
+//! ## The four
 //!
-//! [`render_with_label`](Icon::render_with_label) is the other thing
-//! waiting: it writes `[{label}]`, which is the bracketed-label defect
-//! section 8.1 removed from `xi show`. The replacement wants a delimited
-//! label row over arbitrary text, and `FlagLabel` is not it - that
-//! molecule has exactly two values. Bead xi-txm6.8.4 carries both.
+//! - `xi-core/src/cache.rs:473` and `:500`, two [`labeled_status`] calls in
+//!   `drain_notification`. The view model is buildable out of what the facade
+//!   exports today; what is missing is the hand-off. `drain_notification`
+//!   returns `Option<String>` and `crates/xi/src/lib.rs:260` writes it with
+//!   `sink.line`, so the port is `-> Option<View>` plus a render loop through
+//!   `crates/xi/src/live.rs::renderer()` at the root, and both of those files
+//!   are outside this crate. While here: that function's own doc still promises
+//!   "a rendered, colored string", which 14.2 made false.
+//! - `xi-develop/src/daemon/protocol.rs:135`,
+//!   [`render_with_label`](Icon::render_with_label) in `Notification::render`.
+//!   Blocked on the facade, and the only one of the four that genuinely is. See
+//!   *The bracket* below.
+//! - `xi-develop/src/lib.rs:285`, `Icon::Info.glyph()` as the header of `fn
+//!   list`'s package table. Not blocked on the facade at all: `Inventory` and
+//!   `InventoryItem` exist and are the shape. Blocked on scope, because that
+//!   glyph is one byte of a table that also measures its own column with
+//!   `{:<width$}` and reaches for `glyph::ELISION`, and porting the glyph alone
+//!   would leave one table half drawn here and half drawn a tier up.
+//!
+//! A fifth hit, `xi-develop/src/diff.rs:453`, is not a call site: it is
+//! the string `"style::Icon"` in a banned-token list inside that file's
+//! own tests. Like `style::color` in `xi-search`, a guard naming this
+//! module is the guard working.
+//!
+//! ## Two items no caller names
+//!
+//! [`status_line`] and [`Icon::render`] have zero call sites outside this
+//! file. The only mention of either anywhere is a doc comment at
+//! `xi-develop/src/ui.rs:22`, recording that its own five helpers used to
+//! call `status_line` and that a later phase deletes it. They are
+//! therefore deletable on their own, ahead of the four call sites above,
+//! and this paragraph exists so the next pass does not have to measure
+//! again. They survive this one only because it was scoped to deleting the
+//! module whole, which those four still prevent.
+//!
+//! ## Why `Icon` cannot be swapped mechanically
+//!
+//! Because it fuses three of the facade's vocabularies into one enum, so
+//! every call site has to say which of the three it meant.
+//!
+//! | `Icon` | the facade | what it actually says | live |
+//! | ------ | ---------- | --------------------- | ---- |
+//! | `Success` | `Outcome::Ok` | a verdict | 2 |
+//! | `Error` | `Outcome::Fail` | a verdict | 2 |
+//! | `Warn` | `Outcome::Warn` | a verdict | 1 |
+//! | `Info` | `Outcome::Info` | a verdict | 2 |
+//! | `Loading` | `RowState::Running` | a *state*, not a verdict | 1 |
+//! | `Added` | `Change::Added` | a *diff row*, not a verdict | 0 |
+//! | `Removed` | `Change::Removed` | a diff row | 0 |
+//! | `Changed` | `Change::Changed` | a diff row | 0 |
+//!
+//! The `Change` column is already dead: three of the eight variants have
+//! no caller, so in practice the fusion is two vocabularies deep rather
+//! than three. `Loading` is the row with no mechanical answer even in
+//! principle. The design system's reply to "in flight" is a frame over a
+//! pinned region, not a mark on an append-only line, which is why it maps
+//! onto a `RowState` and onto no `Outcome` at all;
+//! `crates/xi/src/cache/mod.rs:418` records the same finding from the
+//! other side, having had to spell out why a line announcing that work is
+//! starting is `Outcome::Info`.
+//!
+//! ## The bracket
+//!
+//! [`render_with_label`](Icon::render_with_label) writes `[{label}]`,
+//! which is the bracketed-label defect section 8.1 removed from
+//! `xi show`. It survives because its replacement does not exist: the
+//! facade has no row for a delimited label over arbitrary text.
+//! `FlagLabel` is not it, twice over. It wraps a single `bool`, so it has
+//! exactly two words, `default` and `dirty`; and it lives in
+//! `design-system/semantic`, which a consumer may not name. Inventing the
+//! row at a call site is what the rule forbids, so the site waits.
+//!
+//! Where it survives the label is load bearing, which is what makes this a
+//! facade gap rather than a deletion. `Notification::render`'s four
+//! callers are all in `xi-develop/src/prompt.rs`, writing asynchronously
+//! into a shell prompt interleaved with whatever else writes there, so
+//! `[xi]` is the one thing saying who is speaking. No protocol change is
+//! needed to finish it: `PromptResponse.notifications` carries
+//! `Notification` values and the daemon never calls `render`, so the model
+//! already crosses the socket and only the client-side rendering is left.
+//!
+//! Bead xi-txm6.8.4 owns deleting this module, and closes when the four
+//! call sites above are ported.
 
 use crate::glyph;
 
@@ -89,6 +160,10 @@ impl Icon {
   }
 
   /// The icon, monochrome: just [`Icon::glyph`].
+  ///
+  /// Measured at zero call sites outside this file, which makes it
+  /// deletable ahead of the rest of the module. It is reached only through
+  /// [`status_line`], which has no caller either.
   #[must_use]
   pub fn render(self) -> String {
     self.glyph().to_owned()
@@ -99,8 +174,14 @@ impl Icon {
   /// The bracket is the defect, and it is the same one section 8.1 removed
   /// from `xi show`: a delimiter chosen at a call site. It survives here
   /// because the replacement is a row that does not exist yet - a delimited
-  /// label over arbitrary text, where `FlagLabel` has exactly two values -
-  /// and inventing one at this call site is what the rule forbids.
+  /// label over arbitrary text, where `FlagLabel` wraps one `bool` and so
+  /// has exactly two values - and inventing one at this call site is what
+  /// the rule forbids.
+  ///
+  /// One live caller, `xi-develop/src/daemon/protocol.rs:135`, where the
+  /// label is load bearing. The module documentation carries the argument
+  /// and the measurement; `protocol.rs` cites this item for the blocker,
+  /// so the blocker stays stated here.
   #[must_use]
   pub fn render_with_label(self, label: &str) -> String {
     format!("{} [{label}]", self.glyph())
@@ -108,6 +189,13 @@ impl Icon {
 }
 
 /// Format a status line: the icon, then the message.
+///
+/// Measured at zero call sites outside this file. `xi-develop/src/ui.rs`
+/// held the last five and ported them to `xi_view::Note` through a
+/// renderer; its module doc still names this function as the thing it
+/// stopped calling. That makes this, and the [`Icon::render`] it is the
+/// only caller of, deletable without waiting for the three ports still
+/// outstanding.
 #[must_use]
 pub fn status_line(icon: Icon, message: &str) -> String {
   format!("{} {message}", icon.render())

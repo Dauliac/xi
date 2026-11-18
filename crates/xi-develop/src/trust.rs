@@ -2,6 +2,7 @@ use std::{fs, path::Path};
 
 use color_eyre::Result;
 use xi_core::sink::{Sink, Stream};
+use xi_view::Renderer;
 
 use crate::{dirs, ui};
 
@@ -19,7 +20,12 @@ pub fn is_trusted(flake_root: &Path) -> bool {
 /// # Errors
 ///
 /// Returns an error if the trust marker cannot be written.
-pub fn trust_flake(flake_ref: &str, _target: &str, sink: &Sink) -> Result<()> {
+pub fn trust_flake(
+  flake_ref: &str,
+  _target: &str,
+  sink: &Sink,
+  renderer: &dyn Renderer,
+) -> Result<()> {
   let canonical = fs::canonicalize(flake_ref).map_err(|e| {
     color_eyre::eyre::eyre!("Cannot resolve flake path '{}': {}", flake_ref, e)
   })?;
@@ -29,7 +35,7 @@ pub fn trust_flake(flake_ref: &str, _target: &str, sink: &Sink) -> Result<()> {
   let trust_path = trust_dir.join(&fid);
   fs::write(&trust_path, "")?;
 
-  ui::success(sink, format!("trusted {}", canonical.display()));
+  ui::success(sink, renderer, format!("trusted {}", canonical.display()));
 
   // Only show shell setup instructions if the hook is not loaded.
   // The activation script sets __XI_ORIG_PATH on first load.
@@ -39,7 +45,11 @@ pub fn trust_flake(flake_ref: &str, _target: &str, sink: &Sink) -> Result<()> {
   // sources. Putting the advice there would be shell code the shell could
   // not parse.
   if std::env::var_os("__XI_ORIG_PATH").is_none() {
-    ui::info(sink, "to activate automatically, add to your shell config:");
+    ui::info(
+      sink,
+      renderer,
+      "to activate automatically, add to your shell config:",
+    );
     for advice in [
       "    bash (~/.bashrc):  eval \"$(xi develop activate bash)\"",
       "    zsh (~/.zshrc):    eval \"$(xi develop activate zsh)\"",
@@ -62,6 +72,7 @@ pub fn untrust_flake(
   flake_ref: &str,
   _target: &str,
   sink: &Sink,
+  renderer: &dyn Renderer,
 ) -> Result<()> {
   let canonical = fs::canonicalize(flake_ref).map_err(|e| {
     color_eyre::eyre::eyre!("Cannot resolve flake path '{}': {}", flake_ref, e)
@@ -70,10 +81,14 @@ pub fn untrust_flake(
   let trust_path = dirs::trust_dir().join(&fid);
   match fs::remove_file(&trust_path) {
     Ok(()) => {
-      ui::success(sink, format!("untrusted {}", canonical.display()));
+      ui::success(sink, renderer, format!("untrusted {}", canonical.display()));
     },
     Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-      ui::warn(sink, format!("already untrusted: {}", canonical.display()));
+      ui::warn(
+        sink,
+        renderer,
+        format!("already untrusted: {}", canonical.display()),
+      );
     },
     Err(e) => return Err(e.into()),
   }

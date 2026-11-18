@@ -40,7 +40,7 @@
 //!    5.2) with a `meta.description`/version preview, one further shallow
 //!    `ExprEval` per candidate, rendered through the same
 //!    [`crate::render::render`] this crate already uses for top-level results
-//!    (which itself defers to [`xi_core::nix_value::render_entry`] for
+//!    (which itself defers to [`xi_core::nix_value::render_name_version`] for
 //!    derivations) - or, for a function, real documentation (see
 //!    [`doc_preview_or_fallback`]).
 //!
@@ -89,11 +89,18 @@
 //! miscount them as visible columns, corrupting the box's wrapping/padding.
 //! The lever for that is `Palette::plain`, which resolves every role and
 //! emits no escape byte, so the preview pane is the shared renderer's
-//! *text* and not its colour. `crate::render::strip_ansi` still runs over
-//! the result, but it is a belt and not the braces: against a plain
-//! palette it has nothing left to strip, and it is kept only so a future
-//! renderer that reaches past the palette cannot corrupt the box
-//! silently.
+//! *text* and not its colour. Two tests are the braces on that:
+//! `crate::theme`'s `a_plain_palette_emits_no_escape_byte` and
+//! `crate::render`'s
+//! `a_plain_palette_renders_the_same_text_with_no_escapes`.
+//!
+//! `crate::render::strip_ansi` still runs over the result, and it is not
+//! redundant with the palette - it answers the half a palette cannot. An
+//! escape can arrive inside the *value*: a Nix string read off disk, a
+//! `meta.description` somebody coloured by hand. That is content and not
+//! ink, so no choice of palette un-writes it, and it is exactly the byte
+//! that would make `IdeMenu` miscount this box. Evaluated Nix text is the
+//! one untrusted input that lands in this pane, so it is sanitised here.
 
 use std::{path::PathBuf, sync::mpsc, thread};
 

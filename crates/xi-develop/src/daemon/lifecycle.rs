@@ -11,10 +11,11 @@ use std::{
 
 use color_eyre::Result;
 use tracing::debug;
-use xi_core::sink::{Sink, Stream};
+use xi_core::sink::Sink;
+use xi_view::Renderer;
 
 use super::client;
-use crate::dirs;
+use crate::{dirs, ui};
 
 const PID_FILE: &str = "daemon.pid";
 const STARTUP_WAIT_MS: u64 = 100;
@@ -115,18 +116,31 @@ fn start(flake_root: &Path, flake_id: &str) -> Result<()> {
 ///
 /// # Errors
 /// Returns an error if shutdown fails.
-pub fn stop(flake_root: &Path, sink: &Sink) -> Result<()> {
+///
+/// # Why these two lines stopped going through `Notification::render`
+///
+/// Both were built as a [`Notification`](super::protocol::Notification)
+/// and rendered here, which put the `[xi]` label on them. That label is
+/// for notifications arriving *asynchronously* in a shell prompt, where
+/// the operator has to be told which program is talking; `xi develop
+/// daemon stop` is an operator who typed the command and is waiting on it,
+/// so the label answered a question nobody had asked. These are statements
+/// about this run, which is `crate::ui`'s shape, and the bytes are the
+/// composition root's renderer's.
+///
+/// The trailing `...` on the first one went with it. Three dots meaning
+/// "in flight" is a mark chosen at a call site, and in-flight is exactly
+/// what `Outcome` has no value for: see `crate::ui::loading`.
+pub fn stop(
+  flake_root: &Path,
+  sink: &Sink,
+  renderer: &dyn Renderer,
+) -> Result<()> {
   let fid = dirs::flake_id(&fs::canonicalize(flake_root)?);
   let socket_path = dirs::daemon_socket_path(&fid);
 
   if client::is_alive(&socket_path) {
-    sink.line(
-      Stream::Err,
-      crate::daemon::protocol::Notification::info(
-        "devshell daemon stopping...",
-      )
-      .render(),
-    );
+    ui::info(sink, renderer, "devshell daemon stopping");
     client::shutdown(&socket_path)?;
     // Wait for socket to disappear
     for _ in 0..20 {
@@ -139,11 +153,7 @@ pub fn stop(flake_root: &Path, sink: &Sink) -> Result<()> {
 
   // Force cleanup
   cleanup_stale(&fid);
-  sink.line(
-    Stream::Err,
-    crate::daemon::protocol::Notification::success("devshell daemon stopped")
-      .render(),
-  );
+  ui::success(sink, renderer, "devshell daemon stopped");
   Ok(())
 }
 

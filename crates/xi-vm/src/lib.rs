@@ -11,6 +11,9 @@
 //! - [`attrs`][]: the flake attribute naming convention that module uses, so
 //!   the heavy build/check derivations can be built directly.
 //! - [`build`][]: `build`/`check`.
+//! - [`check_view`][]: `xi vm check`'s verdicts as a view model.
+//! - [`list_view`][]: `xi vm list`'s inventory as a view model.
+//! - [`status_view`][]: `xi vm status`'s records as a view model.
 //! - [`port`][]: runtime host-port resolution.
 //! - [`registry`][]: the per-VM running-instance record (see its header comment
 //!   for how this differs from the control-socket design the proposal
@@ -22,10 +25,12 @@
 pub mod args;
 pub mod attrs;
 pub mod build;
+pub mod check_view;
 pub mod list_view;
 pub mod manifest;
 pub mod port;
 pub mod registry;
 pub mod runtime;
 pub mod ssh_key;
+pub mod status_view;
 pub mod vm;

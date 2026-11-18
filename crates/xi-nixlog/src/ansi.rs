@@ -68,6 +68,23 @@
 //! does not exist.
 
 /// The character an escape sequence starts with.
+///
+/// This names a byte the interpreter *recognises* in a stream somebody
+/// else wrote, never one it emits. Every use below is a comparison
+/// against input - [`match_csi`], [`match_osc`], [`match_short_escape`],
+/// [`carries_escapes`] - and every output of this module ([`render`],
+/// [`plain_text`], [`plain_bytes`], [`naive_strip`]) is plain text by
+/// construction, because [`TerminalLine::put`] only ever stores ordinary
+/// characters.
+///
+/// So the `formatting-outside-layers` byte the arch gate records against
+/// this file is a false positive, and it is recorded here rather than
+/// ported: that class already requires the CSI introducer after a
+/// `\x1b`, and does not after a `\u{1b}`. A lone ESC with no introducer
+/// is a parser's input token, not ink. Asking the facade for it would
+/// make a tier-2 crate the authority on byte recognition, which is worse
+/// than the finding, so the narrowing belongs in the class rather than
+/// in this parser.
 const ESC: char = '\u{1b}';
 /// The character that terminates an OSC string in its short form.
 const BEL: char = '\u{7}';

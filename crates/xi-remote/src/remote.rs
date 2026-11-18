@@ -1506,7 +1506,7 @@ pub fn build_remote(
   let drv_path = eval_drv_path(installable)?;
 
   // Step 2: Copy derivation to build host
-  copy_to_remote(build_host, &drv_path, use_substitutes)?;
+  copy_to_remote(build_host, &drv_path, use_substitutes, sink)?;
 
   // Step 3: Build on remote
   info!("Building on remote host '{}'", build_host);
@@ -1547,6 +1547,7 @@ pub fn build_remote(
         target_host,
         &out_path,
         use_substitutes,
+        sink,
       ) {
         Ok(()) => {
           debug!(
@@ -1571,7 +1572,7 @@ pub fn build_remote(
   };
 
   if need_local_copy {
-    copy_closure_from(build_host, &out_path)?;
+    copy_closure_from(build_host, &out_path, sink)?;
   }
 
   // Create local out-link if requested and the result is in local store

@@ -110,8 +110,48 @@ pub const GREEN_D: Primitive =
   Primitive::new("p-green-d", Rgb::new(0x3D, 0xDC, 0x97), 79, 10);
 pub const CYAN_L: Primitive =
   Primitive::new("p-cyan-l", Rgb::new(0x0B, 0x6E, 0xA8), 25, 6);
+
+// Bead xi-t1kr, and a repaint rather than a nudge. This was `#5AD8FF`, a
+// pale sky blue, and under a tritanopia simulation it sat 0.7 CIEDE2000
+// from `GREEN_D`: an operator without S cones could not tell `accent`
+// from `success`. The bytes a renderer actually writes were worse than
+// the 0.7 suggests. `xi-design-component`'s `sgr.rs` emits
+// `38;5;{ansi_256}` and nothing else, so what shipped was xterm 81
+// against xterm 79, and those measure 0.0 apart: the same colour.
+//
+// Tritanopia discards the blue-yellow axis, which is the only axis green
+// and cyan differ on, so the separation has to be bought with lightness
+// instead. It is: 0.7 -> 11.2 at 24-bit, 0.0 -> 12.3 at `ansi_256`,
+// 0.0 -> 28.8 at `ansi_16`.
+//
+// Chosen under four constraints at once rather than picked for looking
+// right. Of every candidate that clears 10 at BOTH the 24-bit and the
+// `ansi_256` tier - the second is the one on the wire, and three
+// brighter teals clear the first while failing the second - this is the
+// one with the largest minimum separation against every other entry
+// (11.2, which is the fixed pair itself, so nothing is tighter than the
+// thing being fixed), and it does not erode the violet-against-cyan
+// pair that measurement-fifth-hue.md calls the binding constraint. That
+// pair improves, 11.8 -> 13.2 under deuteranopia.
+//
+// The price is luminance contrast and it is not hidden: 12.70:1 on black
+// becomes 7.90:1. That clears WCAG AA for body text on every dark ground
+// this palette is used against, and it stays above `RED_D`'s 7.57:1, so
+// `accent` is quieter than it was without becoming the quietest hue.
+// Buying chromatic discriminability with contrast is a real trade; no
+// candidate in the cyan family holds both, because every entry above
+// 8.1:1 that separates is a lavender, which collides with `VIOLET_D`.
+//
+// What this does NOT fix: dark tritanopia `danger` against `in-flight`
+// stays at 5.5, and the light scheme is worse still. Those are named as
+// scenarios in design-system/semantic/tests/bdd_hue_separation.rs so
+// that this entry cannot be read as "the dark palette clears 10".
+//
+// Reproduce, with the tool measurement-fifth-hue.md names:
+//   measure_hue_separation.py red=FF6B6B amber=FFB340 green=3DDC97 \
+//     cyan=00B0B8 violet=B388FF
 pub const CYAN_D: Primitive =
-  Primitive::new("p-cyan-d", Rgb::new(0x5A, 0xD8, 0xFF), 81, 14);
+  Primitive::new("p-cyan-d", Rgb::new(0x00, 0xB0, 0xB8), 37, 6);
 
 // The fifth hue, admitted by measurement rather than chosen. `warning`
 // resolves it, because `in-flight` took amber: an operator reading a

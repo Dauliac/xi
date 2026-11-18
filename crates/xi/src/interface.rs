@@ -740,7 +740,7 @@ impl XiCommand {
       },
       Self::Doctor(args) => args.run(sink),
       Self::Deploy(args) => crate::deploy::run(&args, &elevation, sink),
-      Self::Agent(args) => xi_agent::run(args),
+      Self::Agent(args) => xi_agent::run(args, sink),
       Self::Search(args) => args.run(sink),
       Self::Repl(args) => args.run(sink),
       Self::Vm(args) => xi_vm::vm::run(args, sink),

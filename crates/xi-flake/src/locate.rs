@@ -14,6 +14,7 @@ use std::{
 use color_eyre::{Result, eyre::bail};
 use tracing::{debug, info};
 use xi_core::sink::{Sink, Stream};
+use xi_view::{Note, Outcome, Plain, Renderer as _, Report, View, ViewName};
 
 // ---------------------------------------------------------------------------
 // Source of packages (which nixpkgs to build against)
@@ -506,8 +507,6 @@ pub fn locate_and_run(
   install_mode: bool,
   sink: &Sink,
 ) -> Result<()> {
-  use xi_core::style;
-
   let cache = LocateCache::new(cache_level, source);
 
   // --- Cache level 2: direct store path exec ---
@@ -534,13 +533,10 @@ pub fn locate_and_run(
     debug!("[locate] cache hit (choice): {cached_choice}");
     cached_choice
   } else {
-    sink.line(
-      Stream::Err,
-      style::labeled_status(
-        style::Icon::Loading,
-        "locate",
-        &format!("searching {} for '{command}'", source.label()),
-      ),
+    say(
+      sink,
+      Outcome::Info,
+      format!("searching {} for {command}", source.label()),
     );
 
     let candidates = nix_locate(command)?;
@@ -554,13 +550,10 @@ pub fn locate_and_run(
 
     let chosen = pick(&candidates, command, sink)?;
     cache.save_choice(command, &chosen);
-    sink.line(
-      Stream::Err,
-      style::labeled_status(
-        style::Icon::Success,
-        "locate",
-        &format!("found {}", source.installable(&chosen)),
-      ),
+    say(
+      sink,
+      Outcome::Ok,
+      format!("found {}", source.installable(&chosen)),
     );
     chosen
   };
@@ -602,6 +595,44 @@ pub fn locate_and_run(
   }
 
   exec_from_store(&bin_path, command, extra_args)
+}
+
+/// Say one thing about the locate run, with its severity, through the
+/// design system.
+///
+/// The three call sites wrote `style::labeled_status(icon, "locate", msg)`,
+/// which renders `"{glyph} [locate] {msg}"`: two decisions no call site may
+/// take, a glyph chosen as ink and the bracketed label section 8.1 removed
+/// from `xi show`.
+///
+/// The label is dropped rather than redrawn, and that is the finding.
+/// `"locate"` was a constant at all three sites, so it was neither a
+/// subject nor arbitrary text - it named this module, and each of the three
+/// sentences already says what the module just did. A delimited tag over
+/// arbitrary prose is the one thing `xi-view` has no row for; nothing here
+/// needed one.
+///
+/// A [`Note`] and not a status row in [`xi_view::RowState::Running`], which
+/// is what `xi_core::style`'s own table maps `Icon::Loading` to.
+/// `xi-develop`'s `ui::loading` settled that for this exact shape and
+/// recorded why: an append-only line cannot be revised when the work it
+/// announces finishes, so a line that says `running` on a stderr that
+/// scrolls says it forever. [`Outcome::Info`] is the honest severity for a
+/// statement about work in flight, and the words carry the rest.
+///
+/// `Plain::bare()` because `locate_and_run` is reached through `run` and
+/// `run_locate_via`, neither of which is handed a `&dyn Renderer`; it is
+/// what this crate's five other render sites do, and bead xi-dqc4 is the
+/// one that converts them together. Threading the composition root's
+/// renderer down to here crosses crates this change does not own.
+fn say(sink: &Sink, outcome: Outcome, text: impl Into<String>) {
+  let view = View::report(
+    ViewName::StatusReport,
+    Report::new().noting(Note::new(outcome, text)),
+  );
+  for line in Plain::bare().render_to_string(&view).lines() {
+    sink.line(Stream::Err, line);
+  }
 }
 
 /// Execute a binary directly from the nix store.
@@ -653,14 +684,7 @@ fn install_package(installable: &str, sink: &Sink) -> Result<()> {
     bail!("nix profile install exited with status {status}");
   }
 
-  sink.line(
-    Stream::Err,
-    xi_core::style::labeled_status(
-      xi_core::style::Icon::Success,
-      "locate",
-      &format!("installed {installable}"),
-    ),
-  );
+  say(sink, Outcome::Ok, format!("installed {installable}"));
 
   Ok(())
 }
