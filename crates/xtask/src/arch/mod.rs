@@ -10,7 +10,7 @@
 //! > composition root
 //! > **AND** it fails the build on any of them
 //!
-//! Three classes, in three modules, because the three are established three
+//! Five classes, in five modules, because they are established several
 //! different ways and a module that claimed otherwise would be lying in its
 //! signature:
 //!
@@ -19,6 +19,15 @@
 //! | consumer-to-renderer edges | [`edges`] (task 15.2) | manifest |
 //! | presentation above the facade | [`presentation`] (15.5) | manifest |
 //! | stream writes outside the root | [`streams`] (15.5) | source scan |
+//! | the value tier re-exported | [`layers`] (2.1) | source scan |
+//! | formatting outside the layers | [`formatting`] (2.2) | source scan |
+//!
+//! The last two are `openspec/changes/xi-ui-design-system-layers`, and the
+//! fifth is the one that reaches what the first three cannot. They check
+//! manifest edges, presentation dependencies and stream handles; none of
+//! them reads what a write CARRIES, so all three were green over a
+//! `write!(rendered, " [default]")` in a domain crate for as long as it
+//! existed.
 //!
 //! Each class states its own method in the report, and each carries its own
 //! blind-spot list, which the report prints. That is the scenario "The gate
@@ -47,7 +56,9 @@
 
 pub mod allowlist;
 pub mod edges;
+pub mod formatting;
 pub mod graph;
+pub mod layers;
 pub mod presentation;
 pub mod streams;
 
@@ -115,6 +126,8 @@ pub fn run(root: &Path, json: bool, bless: bool) -> Result<bool, String> {
   let edges = edges::check(&graph);
   let presentation = presentation::check(&graph);
   let streams = streams::check(root, &graph)?;
+  let layers = layers::check(root, &graph)?;
+  let formatting = formatting::check(root, &graph)?;
 
   let mut findings: Vec<Finding> = Vec::new();
   for broken in &edges.violations {
@@ -134,6 +147,8 @@ pub fn run(root: &Path, json: bool, bless: bool) -> Result<bool, String> {
   }
   findings.extend(presentation.findings.iter().cloned());
   findings.extend(streams.findings.iter().cloned());
+  findings.extend(layers.findings.iter().cloned());
+  findings.extend(formatting.findings.iter().cloned());
 
   let path = allowlist::path(root);
   let known = Allowlist::read(&path)?;
@@ -208,6 +223,8 @@ pub fn run(root: &Path, json: bool, bless: bool) -> Result<bool, String> {
       &edges,
       &presentation,
       &streams,
+      &layers,
+      &formatting,
       &classes,
       &findings,
       &known,
@@ -319,6 +336,20 @@ fn classes(
     findings,
     known,
   ));
+  out.push(class_line(
+    layers::CLASS,
+    layers::TITLE,
+    Method::SourceScan,
+    findings,
+    known,
+  ));
+  out.push(class_line(
+    formatting::CLASS,
+    formatting::TITLE,
+    Method::SourceScan,
+    findings,
+    known,
+  ));
   out
 }
 
@@ -351,14 +382,16 @@ fn class_line(
 /// The human report: one line per class, then the detail of anything broken.
 #[expect(
   clippy::too_many_arguments,
-  reason = "One printer over three classes, which is the point of having one \
-            report rather than three gates"
+  reason = "One printer over five classes, which is the point of having one \
+            report rather than five gates"
 )]
 fn print_report(
   graph: &graph::Graph,
   edges: &edges::Report,
   presentation: &presentation::Found,
   streams: &streams::Found,
+  layers: &layers::Found,
+  formatting: &formatting::Found,
   classes: &[ClassReport],
   findings: &[Finding],
   known: &Allowlist,
@@ -431,6 +464,21 @@ fn print_report(
     "  stream writes outside it: {} in {} file(s)",
     streams.writes(),
     streams.findings.len()
+  );
+  // Coverage, not just violations. A source-scan class that looked at
+  // nothing reports clean, and the only way a reader can tell that apart
+  // from a tree with nothing to find is the denominator.
+  println!(
+    "  the value tier is: {} ({} crate(s) scanned for a path into it)",
+    layers::VALUE_TIER_PACKAGE,
+    layers.scanned.len()
+  );
+  println!(
+    "  presentation bytes outside the layers: {} in {} file(s), with {} \
+     crate(s) exempt",
+    formatting.bytes(),
+    formatting.findings.len(),
+    formatting.exempt.len()
   );
 
   if !violations.is_empty() {
@@ -527,13 +575,22 @@ fn print_report(
   for line in streams::BLIND_SPOTS {
     println!("  {line}");
   }
+  println!("  the layer class, checked by source scan:");
+  for line in layers::BLIND_SPOTS {
+    println!("  {line}");
+  }
+  println!("  the formatting class, checked by source scan:");
+  for line in formatting::BLIND_SPOTS {
+    println!("  {line}");
+  }
 
   if violations.is_empty() && beadless.is_empty() {
     println!(
       "\nPASS: no edge runs from a consumer to a renderer, no presentation \
-       crate sits\nabove the facade and no stream is written outside the \
-       composition root, except\nthe {} finding(s) the allowlist names, each \
-       owned by a bead.",
+       crate sits\nabove the facade, no stream is written outside the \
+       composition root, the value\ntier is not re-exported and no \
+       presentation byte is written outside the design\nsystem, except the {} \
+       finding(s) the allowlist names, each owned by a bead.",
       findings.len()
     );
   } else {

@@ -5,7 +5,8 @@
     "A finding with no entry here fails the build. So does a finding whose count exceeds its entry's. There is no command that adds an entry: a new one is a hand edit, with its bead and its reason, which is exactly what makes it visible in review.",
     "`cargo run -p xtask -- arch --bless` only ever REMOVES. It drops entries the tree no longer needs and lowers counts that fell, and it refuses outright while any finding is unallowed.",
     "`bead` is required. An entry without one is a failure in its own right, so an allowlisted violation can never decay into a forgotten one.",
-    "What each class checks, by what method, and what it cannot see: crates/xtask/src/arch/{edges,presentation,streams}.rs."
+    "What each class checks, by what method, and what it cannot see: crates/xtask/src/arch/{edges,presentation,streams}.rs.",
+    "Two classes landed in task 2.1 and 2.2. `layer-reexport-leak` found NOTHING, which is a real result and not a broken scan: section 1 built the tier boundary correctly, so the class is unproven against a live violation here and its unit tests in `arch/layers.rs` carry the proof instead. `formatting-outside-layers` found 25 bytes in 12 files, narrowed from 382 in 54 by two measured refinements - only a literal that IS a bracketed token counts, and `#[cfg(test)]` fixtures are skipped - because a gate that lands red with mostly false positives is the gate that gets ignored."
   ],
   "entries": [
     {
@@ -119,6 +120,90 @@
       "count": 2,
       "bead": "xi-rs49",
       "why": "A PLACEMENT QUESTION, not only a port. xi-sources-daemon is a SECOND binary with its own main(), and these two sites are its own stdio relay and its own tracing writer - the exact two things crates/xi/src/{lib,logging}.rs do inside the composition root. Task 15.3 enforced exactly one Sink::stdio() construction site, in crates/xi, so widening streams::COMPOSITION_ROOT to a second main() would weaken that claim and was deliberately not done here. Whether a second binary gets a second root is for the spec to say; until it does, the question is written down rather than answered by a gate."
+    },
+    {
+      "class": "formatting-outside-layers",
+      "key": "crates/xi-core/src/nix_value.rs",
+      "count": 2,
+      "bead": "xi-txm6.8.1",
+      "why": "THE SITE THIS CLASS WAS WRITTEN FOR. `render_entry` builds \" [default]\" and \" [dirty]\" with `write!` in a domain crate and returns a String for a caller to place. Green on all three older classes, because it is not a manifest edge, not a presentation dependency and not a stream write. Task 8.1 deletes `render_entry` and the label becomes `mol-flag-label`."
+    },
+    {
+      "class": "formatting-outside-layers",
+      "key": "crates/xi-flake/src/show.rs",
+      "count": 3,
+      "bead": "xi-txm6.8.1",
+      "why": "Three more `[default]` labels, in the view that renders `xi show`. These were NOT found by hand during exploration - the class found them - which is the argument for having it. Same port as nix_value.rs: the label becomes a component row and the view fills a view model."
+    },
+    {
+      "class": "formatting-outside-layers",
+      "key": "crates/xi-core/src/glyph.rs",
+      "count": 3,
+      "bead": "xi-txm6.3.1",
+      "why": "Glyph characters in a CONSUMER crate: this is the triplicated table `xi-ui/src/glyphs.rs` documents as unreconcilable while no crate sits low enough to hold a character. `xi-design-primitive` now does. Task 3.1 moves the table down and these three stop being outside the layers because the layer moves under them."
+    },
+    {
+      "class": "formatting-outside-layers",
+      "key": "crates/xi-core/src/installable/mod.rs",
+      "count": 8,
+      "bead": "xi-txm6.8.5",
+      "why": "Eight bracketed annotations in usage output: \"[env: XI_FLAKE={}]\" and \"[PATH]\". Genuine labels, chosen at a call site, and exactly the shape task 5.3's `mol-flag-label` and task 6.1's `Title` exist to own. The largest single cluster outside the layers."
+    },
+    {
+      "class": "formatting-outside-layers",
+      "key": "crates/xi-core/src/cli_help.rs",
+      "count": 1,
+      "bead": "xi-txm6.8.3",
+      "why": "\"  [{group}]\" is a bracketed heading in help output, which is the h2 `Title` row of task 6.1 written by hand - including its indent. Task 8.3 ports this file onto `Title` and `ProseBlock`."
+    },
+    {
+      "class": "formatting-outside-layers",
+      "key": "crates/xi-flake/src/test.rs",
+      "count": 1,
+      "bead": "xi-txm6.8.5",
+      "why": "A raw SGR clear-screen, \"\\x1b[2J\\x1b[H\". Ink typed into a format string, which the stream class names as one of its own blind spots: it counts the write and never what the write carries."
+    },
+    {
+      "class": "formatting-outside-layers",
+      "key": "crates/xi-nixlog/src/ansi.rs",
+      "count": 1,
+      "bead": "xi-txm6.8.5",
+      "why": "A raw escape in the ANSI handling of the nix log reader. xi-nixlog is a consumer under `Role::of`, so presentation here is outside the layers even though the file's whole job is reading escapes somebody else wrote. Whether a PARSER of escapes should be exempt is a spec question, not a port; this line keeps it visible."
+    },
+    {
+      "class": "formatting-outside-layers",
+      "key": "crates/xi-repl/src/render.rs",
+      "count": 2,
+      "bead": "xi-txm6.8.5",
+      "why": "One raw escape and one \"[ ]\" - an empty Nix list, whose brackets are Nix's syntax rather than a label. The escape is real and goes with xi-repl's palette port (xi-bi97); the bracket is the same text-scan limit the TOML entries carry."
+    },
+    {
+      "class": "formatting-outside-layers",
+      "key": "crates/xi/src/config.rs",
+      "count": 1,
+      "bead": "xi-txm6.8.5",
+      "why": "FALSE POSITIVE, disclosed rather than silently skipped. The literal is a TOML table header quoted back to the operator, so the brackets belong to TOML's syntax and not to this project's vocabulary. The text scan cannot tell a config section from a label; `formatting.rs`'s blind-spot list says so, and this line is what keeps the limit visible. It goes when the site is reviewed, not when a label is ported."
+    },
+    {
+      "class": "formatting-outside-layers",
+      "key": "crates/xi-agent/src/validate.rs",
+      "count": 1,
+      "bead": "xi-txm6.8.5",
+      "why": "FALSE POSITIVE, disclosed rather than silently skipped. The literal is a TOML table header quoted back to the operator, so the brackets belong to TOML's syntax and not to this project's vocabulary. The text scan cannot tell a config section from a label; `formatting.rs`'s blind-spot list says so, and this line is what keeps the limit visible. It goes when the site is reviewed, not when a label is ported."
+    },
+    {
+      "class": "formatting-outside-layers",
+      "key": "crates/xi-deploy/src/push/config.rs",
+      "count": 1,
+      "bead": "xi-txm6.8.5",
+      "why": "FALSE POSITIVE, disclosed rather than silently skipped. The literal is a TOML table header quoted back to the operator, so the brackets belong to TOML's syntax and not to this project's vocabulary. The text scan cannot tell a config section from a label; `formatting.rs`'s blind-spot list says so, and this line is what keeps the limit visible. It goes when the site is reviewed, not when a label is ported."
+    },
+    {
+      "class": "formatting-outside-layers",
+      "key": "crates/xi-develop/src/daemon/lifecycle.rs",
+      "count": 1,
+      "bead": "xi-txm6.8.5",
+      "why": "FALSE POSITIVE, disclosed rather than silently skipped. The literal is a TOML table header quoted back to the operator, so the brackets belong to TOML's syntax and not to this project's vocabulary. The text scan cannot tell a config section from a label; `formatting.rs`'s blind-spot list says so, and this line is what keeps the limit visible. It goes when the site is reviewed, not when a label is ported."
     }
   ]
 }

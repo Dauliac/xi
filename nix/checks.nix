@@ -43,12 +43,29 @@
           }
         );
 
+        # The architecture gate. Five classes now, in two groups.
+        #
         # The edge rule of openspec/changes/xi-output-design-system task
         # 15.2, and the scenario "The dependency graph is inverted at the
         # facade": `xi-view` is the only UI crate a consumer may name.
         # Reads every crate manifest and fails when an edge runs from a
-        # consumer to a renderer (xi-ui, xi-tokens, xi-live, xi-nixlog) or
-        # back.
+        # consumer to a renderer (xi-design-component, xi-design-semantic,
+        # xi-design-primitive, xi-live) or back.
+        #
+        # Plus the two classes of openspec/changes/xi-ui-design-system-layers
+        # tasks 2.1 and 2.2, which need no attribute of their own because
+        # `xtask arch` runs every class it knows:
+        #
+        #   layer-reexport-leak        the value tier is not re-exported
+        #   formatting-outside-layers  no presentation byte outside the
+        #                              design system
+        #
+        # The second is why this attribute matters more than it used to.
+        # It is a SOURCE SCAN, and the thing it catches - a delimiter
+        # written into a format string in a domain crate - is invisible to
+        # the three manifest-and-stream classes that came before it. A
+        # demolition measured only by those reported done while
+        # `xi-core`'s ` [default]` was still there.
         #
         # Here for the same reason as `xi-inventory`: `xtask` is in
         # `_xi.workspace.excludeCrates`, so `memberTests` never reaches it,
