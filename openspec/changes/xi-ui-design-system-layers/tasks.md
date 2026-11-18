@@ -149,10 +149,46 @@ Cross-links to `xi-output-design-system`, whose beads this change touches:
 
 ## 8. The call sites the fourth class found (P2)
 
-- [ ] 8.1 Delete `xi_core::nix_value::render_entry`. Port `xi flake show` and
-      `xi search` to fill view models, and replace the byte-pinning test with
-      one over the view model and its rendering that pins the same order and the
-      same cross-view identity.
+- [x] 8.1a Delete `xi_core::nix_value::render_entry` and port `xi flake show`
+      to fill view models.
+      `InventoryItem` was `{ name, description: Option<String> }`, and
+      `xi flake show` space-joined three unrelated things into that one string:
+      the output's kind, the word `[default]`, and the prose from the
+      derivation's `meta`. By the time a renderer saw it, nothing could tell
+      which part was which - so all three got one ink and the brackets around
+      `default` were a delimiter chosen at a call site.
+      Each is a field now (`version`, `kind`, `default`, `dirty`,
+      `description`), and the component draws each as its row: `flag` for a
+      flag, whose delimiters recede while its word carries its own severity;
+      `kind` for the kind, one constant ink everywhere; `Qualifier::RULE`
+      between two facts. That is the user's request, item for item: `❮default❯`
+      with separate ink for the chevrons and the word, ` :: ` as the splitter,
+      and a derivation kind as "a component with a constant color, reused
+      everywhere".
+      Three builders carried the defect, not two: `entry_item`, the inline one
+      in `flat_members`, and `leaf_item`. The gate could only see `leaf_item`'s,
+      because the other two wrote the kind through a `&'static str` variable
+      rather than a literal - which is the blind spot the class documents, and
+      the reason the port was not finished when the gate went quiet.
+      `detect_output_kind` answers with a `FlakeOutputKind` instead of a word,
+      and `FlakeOutputKind::into_view` is the one mapping onto the facade's
+      reader-facing set.
+      `OutputKind` gained `App` and `Function`. Both were already being printed
+      as words joined into a description, and dropping them to fit the existing
+      seven-variant set would have been a quieter decision than it looks: an
+      app is run rather than built, and a function has nothing else to show.
+      `Derivation` and `Unknown` still map to nothing, which is the set's own
+      documented rule - a reader needs no word for an ordinary derivation.
+      Measured: `formatting-outside-layers` fell from 25 bytes in 12 files to
+      17 in 9, and `crates/xi-flake/src/show.rs` left the class entirely.
+- [ ] 8.1b Port `xi search`. Still uses `nix_value::render_name_version`, which
+      is the name-and-version join rather than the flag rendering, so it is a
+      smaller case than `xi flake show` was. Blocked on the same thing it was
+      before: `xi-search` has a `textwrap` edge (bead xi-8zsl) and does not
+      render through the facade.
+- [ ] 8.1c The byte-pinning test. Deferred with 8.1b, because what it is meant
+      to pin is the cross-view identity between `xi flake show` and
+      `xi search`, and half of that is not ported yet.
 - [x] 8.2a Port `xi-develop/src/diff.rs` onto the `Diff` family.
       The family had to move into the facade first, for the reason the
       dependency-graph model did: both diffs in this workspace are produced by

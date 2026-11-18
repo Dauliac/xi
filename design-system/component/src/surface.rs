@@ -449,18 +449,37 @@ impl<'a> Pen<'a> {
   /// "this line was cut short" rather than the `...` that would claim a
   /// *sequence* was capped.
   ///
-  /// `used` is how many columns this line has already spent - its
-  /// indent, its key column, its gaps. The budget is the surface's own
-  /// measure minus that, which is why a narrow surface truncates where a
-  /// wide one does not.
+  /// `used` is how many columns this line has already spent - its indent,
+  /// its key column, its gaps. The budget is the surface's own measure minus
+  /// that, which is why a narrow surface truncates where a wide one does
+  /// not.
+  ///
+  /// # Why it takes a token
+  ///
+  /// Because it is "the only way to put caller-supplied text into a column
+  /// in this crate", and for a while it wrote that text through
+  /// [`Pen::plain`] - so every fitted column was the one run of bytes on
+  /// the surface wearing no ink at all. An inventory member's description,
+  /// a key/value row's text, a frame's note and a flag's explanation were
+  /// all drawn with whatever ink the escape before them happened to leave
+  /// set.
+  ///
+  /// Found by a test asserting that every fact in an inventory row is
+  /// preceded by an SGR. Three of the four were; the description was not,
+  /// and it was the one the reader spends the most time on.
   ///
   /// # Errors
   ///
   /// Propagates whatever the underlying writer returns.
-  pub fn fitted(&mut self, text: &str, used: usize) -> fmt::Result {
+  pub fn fitted(
+    &mut self,
+    token: ComponentToken,
+    text: &str,
+    used: usize,
+  ) -> fmt::Result {
     let room = usize::from(self.surface.measure.get()).saturating_sub(used);
     let fitted = Fitted::to(text, room, self.surface.policy);
-    self.plain(fitted.kept())?;
+    self.inked(token, fitted.kept())?;
     if fitted.is_truncated() {
       self.glyph(GlyphRole::ColumnElision)?;
     }

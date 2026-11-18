@@ -32,16 +32,32 @@ impl OutputEntry {
 
 /// Detect the kind of a top-level flake output from its JSON value.
 ///
-/// Returns a human-readable label:
-/// - `"derivation"`, `"app"`, `"nixos-configuration"`, `"nixpkgs-overlay"` →
-///   known types
-/// - `"module"` → detected from naming convention (ends with Module/Modules)
-/// - `"function"` → opaque nix function (type=unknown, no name/description)
-/// - `None` → per-system category, handled differently
+/// Answers with a [`FlakeOutputKind`] rather than a word. It used to
+/// return `Option<&'static str>`, and the word went into a description
+/// string where no renderer could tell it from the derivation's own prose,
+/// which is how the kind came to be drawn in the same ink as the sentence
+/// beside it. The kind is a typed field now, and
+/// `FlakeOutputKind::into_view` is the one place it becomes something a
+/// reader sees.
+///
+/// Three sources of evidence, in order of how much they are worth:
+///
+/// | evidence | answer |
+/// | -------- | ------ |
+/// | nix named the type | that type, through `FlakeOutputKind::from_nix_type` |
+/// | nix said `unknown` or said nothing | inferred from the category name |
+/// | neither, and the category is unrecognised | `Function` |
+/// | the category is per-system | `None`, handled by `render_per_system_category` |
+///
+/// The last inference is the one worth stating: `nix flake show` reports
+/// `type: unknown` for every attribute it cannot force, and what it
+/// cannot force is a function. Reporting `None` there would leave an
+/// item with no kind and no prose, which reads as a broken entry rather
+/// than as an opaque one.
 fn detect_output_kind(
   cat_name: &str,
   value: &serde_json::Value,
-) -> Option<&'static str> {
+) -> Option<FlakeOutputKind> {
   // Per-system categories are handled by render_per_system_category
   if FlakeOutput::is_name_per_system(cat_name) {
     return None;
@@ -53,15 +69,20 @@ fn detect_output_kind(
     .and_then(serde_json::Value::as_str);
 
   match type_field {
-    Some("nixpkgs-overlay") => Some("overlay"),
-    Some("nixos-configuration") => Some("nixos-configuration"),
+    // Nix told us, so there is nothing to infer.
+    Some("nixpkgs-overlay") => Some(FlakeOutputKind::Overlay),
+    Some("nixos-configuration") => Some(FlakeOutputKind::NixosConfiguration),
+    // Nix did not say. The category name is the next best evidence, and
+    // an attribute in a category this crate does not recognise is a
+    // function: `nix flake show` reports `type: unknown` for anything it
+    // cannot force, and the things it cannot force are functions.
     Some("unknown") | None => {
-      // Infer from category name via centralized logic
       FlakeOutputKind::infer_from_category(cat_name)
-        .map(FlakeOutputKind::as_str)
-        .or(Some("function"))
+        .or(Some(FlakeOutputKind::Function))
     },
-    Some(_) => None,
+    // Every other `type` nix reports is a derivation or an app, and both
+    // are decided by `from_nix_type` rather than here.
+    Some(other) => Some(FlakeOutputKind::from_nix_type(other)),
   }
 }
 
@@ -414,12 +435,11 @@ fn discovered_members(
       out.push(leaf_item(
         &qualified,
         name,
-        FlakeOutputKind::infer_from_category(cat_name)
-          .map(FlakeOutputKind::as_str),
+        FlakeOutputKind::infer_from_category(cat_name),
       ));
     } else if let Some(child) = value.as_object() {
       if is_test_result_node(child) {
-        out.push(leaf_item(&qualified, name, Some("test")));
+        out.push(leaf_item(&qualified, name, Some(FlakeOutputKind::Test)));
       } else {
         out.extend(discovered_members(child, cat_name, &qualified));
       }
@@ -428,24 +448,32 @@ fn discovered_members(
   out
 }
 
-/// One leaf of a discovered tree, with its kind and its `[default]` tag.
-fn leaf_item(qualified: &str, name: &str, kind: Option<&str>) -> InventoryItem {
-  let mut description = String::new();
-  if let Some(k) = kind {
-    description.push_str(k);
+/// One leaf of a discovered tree, with its kind and its flags.
+///
+/// The third builder in this file to carry the same defect, and the one
+/// the architecture gate could still see after the other two were ported:
+/// it wrote the literal `[default]` into a description string, which the
+/// `formatting-outside-layers` class counts as a delimiter chosen at a
+/// call site. It was right to.
+///
+/// A leaf is `default` when that is what it is called. That is this
+/// function's own rule rather than the caller's, because a discovered tree
+/// has no sibling count to compare against - unlike the two deduplicating
+/// builders, which only mark a default when there is something else for it
+/// to be the default of.
+fn leaf_item(
+  qualified: &str,
+  name: &str,
+  kind: Option<FlakeOutputKind>,
+) -> InventoryItem {
+  let mut item = InventoryItem::bare(qualified);
+  if let Some(of) = kind.and_then(FlakeOutputKind::into_view) {
+    item = item.of_kind(of);
   }
   if name == "default" {
-    if !description.is_empty() {
-      description.push(' ');
-    }
-    description.push_str("[default]");
+    item = item.defaulted();
   }
-
-  if description.is_empty() {
-    InventoryItem::bare(qualified)
-  } else {
-    InventoryItem::described(qualified, description)
-  }
+  item
 }
 
 /// The members of a per-system category, with `default` aliases
@@ -548,32 +576,44 @@ fn flat_members(
     let entry = parse_entry(value);
     let kind = detect_output_kind(cat_name, value);
 
-    let mut description = String::new();
-    match entry.output_type.as_deref() {
-      Some("unknown") | None => {
-        if let Some(k) = kind {
-          description.push_str(k);
-        }
-      },
-      Some(t) => description.push_str(t),
-    }
+    let mut item = InventoryItem::bare(name.clone());
     if is_default {
-      push_word(&mut description, "[default]");
+      item = item.defaulted();
+    }
+    // What nix said it is, falling back to what the category implies.
+    // Both arrive as a `FlakeOutputKind` and resolve through the one
+    // mapping, so a kind reaches the renderer as a kind rather than as
+    // a word joined into prose.
+    if let Some(of) = entry
+      .output_type
+      .as_deref()
+      .map(FlakeOutputKind::from_nix_type)
+      .or(kind)
+      .and_then(FlakeOutputKind::into_view)
+    {
+      item = item.of_kind(of);
     }
     if let Some(ref d) = entry.description {
-      push_word(&mut description, d);
+      item.description = Some(d.clone());
     }
-
-    out.push(if description.is_empty() {
-      InventoryItem::bare(name.clone())
-    } else {
-      InventoryItem::described(name.clone(), description)
-    });
+    out.push(item);
   }
   out
 }
 
 /// One derivation entry, as an inventory member.
+///
+/// Each fact goes in its own field. This used to build one string -
+/// `xi_core::nix_value::render_entry` for the name, the version and the
+/// `[default]`/`[dirty]` tags, then `push_word` for the package name and
+/// the description - and by the time a renderer saw it there was no way
+/// to tell a flag from a word. See [`InventoryItem`] for the whole
+/// argument.
+///
+/// The `pkg_name` row is the one that stays prose, and deliberately: it
+/// is only ever written when the derivation's own name differs from the
+/// attribute it is reached by, which is a remark about the entry rather
+/// than a property of it.
 fn entry_item(
   attr_name: &str,
   entry: &OutputEntry,
@@ -581,33 +621,33 @@ fn entry_item(
 ) -> InventoryItem {
   let (pkg_name, version_info) = entry.split_name_version();
 
-  let (name, mut description) = if version_info.is_some() {
-    (
-      nix_value::render_entry(attr_name, version_info.as_ref(), is_default),
-      String::new(),
-    )
-  } else {
-    let mut description = String::new();
-    if let Some(n) = pkg_name
-      && n != attr_name
-    {
-      description.push_str(n);
+  let mut item = InventoryItem::bare(attr_name);
+  if let Some(info) = version_info.as_ref() {
+    item = item.at_version(info.version);
+    if info.dirty {
+      item = item.from_dirty_tree();
     }
-    if is_default {
-      push_word(&mut description, "[default]");
-    }
-    (attr_name.to_owned(), description)
-  };
+  }
+  if is_default {
+    item = item.defaulted();
+  }
 
+  // Prose, in the order a reader meets it: what the derivation calls
+  // itself when that is not what we asked for, then what it says it is.
+  let mut description = String::new();
+  if version_info.is_none()
+    && let Some(n) = pkg_name
+    && n != attr_name
+  {
+    description.push_str(n);
+  }
   if let Some(ref d) = entry.description {
     push_word(&mut description, d);
   }
-
-  if description.is_empty() {
-    InventoryItem::bare(name)
-  } else {
-    InventoryItem::described(name, description)
+  if !description.is_empty() {
+    item.description = Some(description);
   }
+  item
 }
 
 /// Append `word` to `text`, with a single space when `text` already has
@@ -844,8 +884,14 @@ mod tests {
   #[test]
   fn detect_module_from_name() {
     let val = serde_json::json!({"type": "unknown"});
-    assert_eq!(detect_output_kind("homeModules", &val), Some("module"));
-    assert_eq!(detect_output_kind("nixosModules", &val), Some("module"));
+    assert_eq!(
+      detect_output_kind("homeModules", &val),
+      Some(FlakeOutputKind::Module)
+    );
+    assert_eq!(
+      detect_output_kind("nixosModules", &val),
+      Some(FlakeOutputKind::Module)
+    );
   }
 
   #[test]
@@ -853,7 +899,7 @@ mod tests {
     let val = serde_json::json!({"type": "unknown"});
     assert_eq!(
       detect_output_kind("homeConfigurations", &val),
-      Some("configuration")
+      Some(FlakeOutputKind::Configuration)
     );
   }
 

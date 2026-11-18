@@ -266,4 +266,17 @@ const NOTE: &[&str] = &[
    an allowlisted violation can never decay into a forgotten one.",
   "What each class checks, by what method, and what it cannot see: \
    crates/xtask/src/arch/{edges,presentation,streams}.rs.",
+  "Two classes landed in task 2.1 and 2.2. `layer-reexport-leak` found \
+   NOTHING, which is a real result and not a broken scan: section 1 built the \
+   tier boundary correctly, so the class is unproven against a live violation \
+   here and its unit tests in `arch/layers.rs` carry the proof instead. \
+   `formatting-outside-layers` found 25 bytes in 12 files, narrowed from 382 \
+   in 54 by two measured refinements - only a literal that IS a bracketed \
+   token counts, and `#[cfg(test)]` fixtures are skipped - because a gate \
+   that lands red with mostly false positives is the gate that gets ignored.",
+  "This array is REGENERATED on every `--bless`, so it is the one part of \
+   this file a hand edit does not survive. It was one: the sentence above \
+   lived only in the JSON for a while, and the first bless after that \
+   silently deleted it. Anything worth keeping goes in `NOTE` in \
+   crates/xtask/src/arch/allowlist.rs.",
 ];

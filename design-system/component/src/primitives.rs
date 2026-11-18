@@ -22,7 +22,7 @@
 
 use core::fmt;
 
-use xi_design_semantic::{Gap, Indent, Measure, Motion};
+use xi_design_semantic::{ComponentToken, Gap, Indent, Measure, Motion};
 use xi_view::{
   Bar,
   Beneath,
@@ -383,7 +383,11 @@ fn write_keyval(
         // exactly this.
         let used =
           usize::from(indent.get()) + width + 1 + usize::from(Gap::FACT.get());
-        pen.fitted(text, used)?;
+        // The value of a key/value row is prose: it is whatever the
+        // producer said, and nothing about it is a fact with a row of
+        // its own. A `Value::Count` or a `Value::Path` takes its own
+        // token through `write_value`.
+        pen.fitted(ComponentToken::AtProse, text, used)?;
       },
       other => write_value(pen, other)?,
     }
@@ -443,7 +447,7 @@ fn write_status_list(
       // has left rather than written whole: a row that overhangs is the
       // defect this crate exists to end, and a row that was cut without
       // saying so is the other one.
-      pen.fitted(note, used)?;
+      pen.fitted(ComponentToken::AtProse, note, used)?;
     }
     pen.newline()?;
   }

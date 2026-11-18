@@ -798,11 +798,27 @@ impl Value {
 /// about a type: nothing here is recovered from output.
 ///
 /// `xi-core`'s `FlakeOutputKind` is the richer domain enum and maps
-/// onto this. The two are deliberately not the same type: that one
-/// answers "what did nix say this was", with `Function`, `Test` and
-/// `Unknown` among its arms; this one answers "what does a reader need
+/// onto this. The two are deliberately not the same type: that one answers
+/// "what did nix say this was"; this one answers "what does a reader need
 /// to see beside the name", and a reader needs no word at all for an
 /// ordinary derivation.
+///
+/// So the mapping is deliberately partial, and what it drops is the test
+/// of whether that distinction is real:
+///
+/// | `FlakeOutputKind` | here | why |
+/// | ----------------- | ---- | --- |
+/// | `Derivation` | nothing | the name is the whole answer |
+/// | `Unknown` | nothing | the absence of a kind, not a kind |
+/// | `NixosConfiguration` | `Configuration` | one word for every system configuration |
+/// | `Test` | `Check` | one word for everything `xi check` runs |
+/// | `App`, `Function` | themselves | see each variant for why a reader needs the word |
+///
+/// `App` and `Function` were added when `xi flake show` was ported onto
+/// this set: both were already being printed, as words joined into a
+/// description string, and dropping them to fit a seven-variant set would
+/// have been a quieter decision than it looks. An app is run rather than
+/// built, and a function has nothing else to show.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum OutputKind {
   /// A development shell. `nix-shell`.
@@ -819,6 +835,21 @@ pub enum OutputKind {
   Configuration,
   /// A check or test case. `vm-test-run`.
   Check,
+  /// A runnable app: `{ type = "app"; program = ...; }`.
+  ///
+  /// Added because a reader does need this word. The set's rule is that an
+  /// ordinary derivation needs no kind beside its name, and an app is the
+  /// case where that reasoning points the other way: `xi run .#thing` works
+  /// and `xi build .#thing` does not, so "this one is run, not built" is
+  /// exactly what the column is for.
+  App,
+  /// An opaque nix function.
+  ///
+  /// The other word a reader needs, for the opposite reason: a function has
+  /// no description to show and no output to build, so an item with no kind
+  /// and no prose beside it reads as a broken entry. Saying `function` is
+  /// what tells the reader there is nothing missing.
+  Function,
 }
 
 impl OutputKind {
@@ -831,6 +862,8 @@ impl OutputKind {
     Self::Template,
     Self::Configuration,
     Self::Check,
+    Self::App,
+    Self::Function,
   ];
 
   /// The word a reader sees.
@@ -847,6 +880,8 @@ impl OutputKind {
       Self::Template => "template",
       Self::Configuration => "configuration",
       Self::Check => "check",
+      Self::App => "app",
+      Self::Function => "function",
     }
   }
 }

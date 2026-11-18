@@ -23,6 +23,7 @@ use crate::{
     ElisionReason,
     Listing,
     Outcome,
+    OutputKind,
     Remedies,
     Remedy,
     RowState,
@@ -227,35 +228,124 @@ impl HealthCheck {
 }
 
 /// One named thing in an inventory.
+///
+/// # Why the facts are fields and not one description
+///
+/// They were one `Option<String>`, and `xi flake show` built it by
+/// space-joining three unrelated things into it: the output's kind
+/// (`nix-shell`, `nixos-module`), the word `[default]`, and the prose from
+/// the derivation's `meta`. By the time a renderer saw it, there was no
+/// way to tell which part was which, so all three got one ink and one
+/// spacing - and the brackets around `default` were a delimiter chosen at
+/// a call site.
+///
+/// Each fact is its own field now, which is what lets the tier above give
+/// each one its own row: a kind is one constant colour everywhere it
+/// appears, a flag's delimiters recede while its word carries its own
+/// severity, and what separates two facts is the qualifier rule rather
+/// than whichever character the call site typed.
+///
+/// # What is unrepresentable
+///
+/// A flag spelled as text. `default` and `dirty` are `bool`s, so no
+/// caller can put `[default]` into `description` and have it read as a
+/// flag - it would read as prose, which is what it would be.
+///
+/// A kind spelled as a word. `kind` is the facade's closed
+/// [`OutputKind`](crate::OutputKind), so `nix-shel` does not compile.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InventoryItem {
   /// Its name.
   pub name:        String,
-  /// Its description, where it has one. `None` renders as no separator at
-  /// all, rather than a dangling one with nothing after it.
+  /// Its version, when its name carried one.
+  ///
+  /// Separate from the name because the name is what a caller asks for and
+  /// the version is a fact about what they would get. Joined as
+  /// `name (1.2.3)` before this, at three different call sites.
+  pub version:     Option<String>,
+  /// What kind of output it is, when that is known.
+  pub kind:        Option<OutputKind>,
+  /// Whether a bare invocation would pick this one.
+  pub default:     bool,
+  /// Whether the tree it was built from had uncommitted changes.
+  pub dirty:       bool,
+  /// Prose about it, where there is any.
+  ///
+  /// `None` renders as no separator at all, rather than a dangling one with
+  /// nothing after it - which is the `nix-lib-docs - ` defect that reached
+  /// the screen when a call site appended the separator unconditionally.
   pub description: Option<String>,
 }
 
 impl InventoryItem {
-  /// An item with no description.
+  /// An item that is only a name.
+  ///
+  /// Every other field is added by a builder method, so a caller states
+  /// each fact it has and states nothing it does not.
   #[must_use]
   pub fn bare(name: impl Into<String>) -> Self {
     Self {
       name:        name.into(),
+      version:     None,
+      kind:        None,
+      default:     false,
+      dirty:       false,
       description: None,
     }
   }
 
-  /// An item with a description.
+  /// An item with prose about it.
   #[must_use]
   pub fn described(
     name: impl Into<String>,
     description: impl Into<String>,
   ) -> Self {
     Self {
-      name:        name.into(),
       description: Some(description.into()),
+      ..Self::bare(name)
     }
+  }
+
+  /// The same item, at `version`.
+  #[must_use]
+  pub fn at_version(mut self, version: impl Into<String>) -> Self {
+    self.version = Some(version.into());
+    self
+  }
+
+  /// The same item, known to be `kind`.
+  #[must_use]
+  pub const fn of_kind(mut self, kind: OutputKind) -> Self {
+    self.kind = Some(kind);
+    self
+  }
+
+  /// The same item, marked as what a bare invocation would pick.
+  #[must_use]
+  pub const fn defaulted(mut self) -> Self {
+    self.default = true;
+    self
+  }
+
+  /// The same item, built from a tree with uncommitted changes.
+  #[must_use]
+  pub const fn from_dirty_tree(mut self) -> Self {
+    self.dirty = true;
+    self
+  }
+
+  /// Whether it carries anything beside its name.
+  ///
+  /// What the renderer asks before it pads a column: an item that is only a
+  /// name needs no second column at all, and padding one into existence is
+  /// how a list of bare names comes to have a ragged right edge.
+  #[must_use]
+  pub const fn has_facts(&self) -> bool {
+    self.version.is_some()
+      || self.kind.is_some()
+      || self.default
+      || self.dirty
+      || self.description.is_some()
   }
 }
 

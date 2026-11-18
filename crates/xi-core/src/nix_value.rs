@@ -87,33 +87,6 @@ pub fn render_name_version(name: &str, version: Option<&str>) -> String {
   rendered
 }
 
-/// Render a full entry line segment: name, optional version, and optional
-/// `[default]` / `[dirty]` tags, in that order, matching `xi flake show`'s
-/// convention.
-///
-/// Description rendering is intentionally excluded: callers format
-/// descriptions differently (inline-dim vs. wrapped multi-line), so it stays
-/// their responsibility.
-#[must_use]
-pub fn render_entry(
-  name: &str,
-  version_info: Option<&VersionInfo<'_>>,
-  is_default: bool,
-) -> String {
-  let mut rendered =
-    render_name_version(name, version_info.map(|vi| vi.version));
-
-  if is_default {
-    let _ = write!(rendered, " [default]");
-  }
-
-  if version_info.is_some_and(|vi| vi.dirty) {
-    let _ = write!(rendered, " [dirty]");
-  }
-
-  rendered
-}
-
 #[cfg(test)]
 #[expect(clippy::expect_used, reason = "Fine in tests")]
 mod tests {
@@ -180,26 +153,5 @@ mod tests {
     let vi = vi.expect("should have version");
     assert_eq!(vi.version, "13-contrib");
     assert!(!vi.dirty);
-  }
-
-  #[test]
-  fn render_entry_orders_name_version_default_dirty_tags() {
-    // Pins the shared renderer's tag order: name, then version, then
-    // [default], then [dirty]  -  the exact sequence `xi flake show` and
-    // `xi search` must stay byte-identical on.
-    let vi = VersionInfo {
-      version: "1.0.0",
-      dirty:   true,
-    };
-    let rendered = render_entry("pkg", Some(&vi), true);
-
-    let name_pos = rendered.find("pkg").expect("name present");
-    let version_pos = rendered.find("1.0.0").expect("version present");
-    let default_pos = rendered.find("[default]").expect("default tag present");
-    let dirty_pos = rendered.find("[dirty]").expect("dirty tag present");
-
-    assert!(name_pos < version_pos);
-    assert!(version_pos < default_pos);
-    assert!(default_pos < dirty_pos);
   }
 }

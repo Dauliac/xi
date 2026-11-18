@@ -80,7 +80,13 @@ fn render_derivation(
       dirty:   false,
     }
   });
-  let mut line = nix_value::render_entry(name, version_info.as_ref(), false);
+  // `render_name_version`, not `render_entry`: this call site passed
+  // `is_default: false` every time, so the flags it rendered were
+  // never reachable from here. The flags are the inventory's, drawn
+  // as the `flag` row; what this wanted was the name and its
+  // version.
+  let mut line =
+    nix_value::render_name_version(name, version_info.map(|vi| vi.version));
   if let Some(desc) = description {
     // The recession *is* the dimming. The old spelling asked for a dim
     // attribute on top of a dim colour, which is two channels saying one

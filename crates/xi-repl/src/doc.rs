@@ -131,7 +131,13 @@ fn render_package_doc(
       dirty:   false,
     }
   });
-  let mut out = nix_value::render_entry(name, version_info.as_ref(), false);
+  // `render_name_version`, not `render_entry`: this call site passed
+  // `is_default: false` every time, so the flags it rendered were
+  // never reachable from here. The flags are the inventory's, drawn
+  // as the `flag` row; what this wanted was the name and its
+  // version.
+  let mut out =
+    nix_value::render_name_version(name, version_info.map(|vi| vi.version));
 
   if description.is_none() && long_description.is_none() {
     let _ = write!(out, "\n{}", palette.inked(Role::Dim, NO_META_MESSAGE));

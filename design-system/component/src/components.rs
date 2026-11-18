@@ -31,7 +31,17 @@
 
 use core::fmt;
 
-use xi_design_semantic::{Gap, Indent, Measure, VerticalSpace};
+use xi_design_semantic::{
+  ComponentToken,
+  FlagLabel,
+  Gap,
+  GlyphRole,
+  Indent,
+  Kind,
+  Measure,
+  Qualifier,
+  VerticalSpace,
+};
 use xi_view::{
   ConfigLocation,
   Envelope,
@@ -40,6 +50,8 @@ use xi_view::{
   HealthCheck,
   HostBoard,
   Inventory,
+  InventoryItem,
+  OutputKind,
   ReplTurn,
   ResolvedPlan,
   StepBoard,
@@ -51,6 +63,7 @@ use xi_view::{
 use crate::{
   elide::{Drawn, write_elision},
   primitives::write_tree_into,
+  rows::{flag, kind},
   surface::{Pen, role_of, role_of_state, show_rung},
 };
 
@@ -216,6 +229,23 @@ fn write_summary_line(
 
 // -- Inventory ----------------------------------------------------------
 
+/// Draw an inventory: counted groups, and a row per member.
+///
+/// # The facts are rows now, not a sentence
+///
+/// `xi flake show` used to space-join three unrelated things into one
+/// `description` string - the output's kind, the word `[default]`, and the
+/// prose from the derivation's `meta` - and this function drew the result
+/// as one fitted run of text. So all three got one ink, the brackets
+/// around `default` were a delimiter chosen at a call site, and what
+/// separated them was a space.
+///
+/// Each is its own row here: [`kind`] for the kind, which is one constant
+/// ink everywhere it appears; [`flag`] for a flag, whose delimiters recede
+/// while its word carries its own severity; `AtProse` for the prose. What
+/// separates two of them is `Qualifier::RULE`, which is the one separator
+/// in this workspace and the reason it is a row at all - it was typed as
+/// text at six sites in `xi show` alone.
 fn write_inventory(
   pen: &mut Pen<'_>,
   inventory: &Inventory,
@@ -242,23 +272,25 @@ fn write_inventory(
     pen.newline()?;
 
     let drawn = Drawn::of(&group.members);
+    // The name column, measured over the rows that will be drawn and
+    // only over the ones that need it: an item that is only a name has
+    // nothing to its right, and padding a column into existence for it
+    // is how a list of bare names comes to have a ragged right edge.
     let width = drawn
       .shown()
       .iter()
-      .map(|item| pen.surface().columns(&item.name))
+      .filter(|item| item.has_facts())
+      .map(|item| pen.surface().columns(&named(item)))
       .max()
       .unwrap_or(0);
-    // What every described row has already spent before its description
-    // starts: the indent, the padded name column and the gap.
-    let used =
-      usize::from(members.get()) + width + usize::from(Gap::COLUMN.get());
     for item in drawn.shown() {
       pen.indent(members)?;
-      pen.plain(&item.name)?;
-      if let Some(description) = &item.description {
-        pen.pad_to(pen.surface().columns(&item.name), width)?;
+      let name = named(item);
+      pen.plain(&name)?;
+      if item.has_facts() {
+        pen.pad_to(pen.surface().columns(&name), width)?;
         pen.gap(Gap::COLUMN)?;
-        pen.fitted(description, used)?;
+        write_facts(pen, item, members, width)?;
       }
       pen.newline()?;
     }
@@ -268,6 +300,168 @@ fn write_inventory(
     write_elision(pen, hidden, indent, Unit::Items)?;
   }
   Ok(())
+}
+
+/// An item's name, with its version where it has one.
+///
+/// The one place the two are joined, which is the whole point: three call
+/// sites spelled this, and `xi_core::nix_value::render_entry` existed to
+/// hold the fourth.
+///
+/// The parentheses are the last delimiter in this function that is not a
+/// row, and they are here rather than at a call site so there is exactly
+/// one of them to replace. What they are waiting on is a token for a
+/// version: a version is a fact with no row of its own today, and giving
+/// it one is an intention decision rather than a rename. Bead xi-hxja,
+/// which also covers the name itself and the group header.
+fn named(item: &InventoryItem) -> String {
+  item.version.as_deref().map_or_else(
+    || item.name.clone(),
+    |version| format!("{} ({version})", item.name),
+  )
+}
+
+/// One thing an item says about itself, beside its name.
+///
+/// A list rather than four `if`s, because what separates two facts depends
+/// on which two they are: two flags are one column of flags and take a
+/// gap, and everything else takes the qualifier rule. That is a statement
+/// about a *pair*, and a pair is only expressible once the facts are
+/// values.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Fact<'a> {
+  /// What a bare invocation would pick.
+  Default,
+  /// That the tree it came from had uncommitted changes.
+  Dirty,
+  /// What kind of output it is.
+  Kind(OutputKind),
+  /// Prose about it.
+  Prose(&'a str),
+}
+
+/// Every fact an item has, in the order a reader meets them.
+///
+/// Flags first, because they are about *this* item and a reader scanning
+/// for the default one is scanning that column. Then the kind, then the
+/// prose, which is the only one of the four that can be any length.
+fn facts_of(item: &InventoryItem) -> Vec<Fact<'_>> {
+  let mut facts = Vec::with_capacity(4);
+  if item.default {
+    facts.push(Fact::Default);
+  }
+  if item.dirty {
+    facts.push(Fact::Dirty);
+  }
+  if let Some(of) = item.kind {
+    facts.push(Fact::Kind(of));
+  }
+  if let Some(prose) = item.description.as_deref() {
+    facts.push(Fact::Prose(prose));
+  }
+  facts
+}
+
+/// What separates `before` from `after`.
+///
+/// Two flags are one column of flags about one item, so they take a gap.
+/// Every other pair is two different kinds of statement, and what divides
+/// those is the qualifier rule - the one separator in this workspace, and
+/// a row precisely because it was typed as text at six sites in `xi show`
+/// alone.
+const fn between(before: Fact<'_>, after: Fact<'_>) -> Separator {
+  match (before, after) {
+    (Fact::Default | Fact::Dirty, Fact::Default | Fact::Dirty) => {
+      Separator::Gap
+    },
+    _ => Separator::Rule,
+  }
+}
+
+/// What goes between two facts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Separator {
+  /// The space between two facts packed into one line.
+  Gap,
+  /// The qualifier rule.
+  Rule,
+}
+
+impl Separator {
+  /// Draw it.
+  fn write(self, pen: &mut Pen<'_>) -> fmt::Result {
+    match self {
+      Self::Gap => pen.gap(Gap::FACT),
+      Self::Rule => pen.inked(ComponentToken::MolQualifier, Qualifier::RULE),
+    }
+  }
+
+  /// How many columns it occupies.
+  fn columns(self, pen: &Pen<'_>) -> usize {
+    match self {
+      Self::Gap => usize::from(Gap::FACT.get()),
+      Self::Rule => pen.surface().columns(Qualifier::RULE),
+    }
+  }
+}
+
+/// Everything to the right of the name column.
+///
+/// The prose is fitted to what the line has left, so a long description
+/// truncates with the column-elision marker instead of wrapping under the
+/// name column, which is what [`Pen::fitted`] is for. What it has left is
+/// computed from the same [`Fact`] list this draws, so the budget cannot
+/// drift from what was written.
+fn write_facts(
+  pen: &mut Pen<'_>,
+  item: &InventoryItem,
+  indent: Indent,
+  column: usize,
+) -> fmt::Result {
+  let facts = facts_of(item);
+  // What the line has spent before the facts start.
+  let mut used =
+    usize::from(indent.get()) + column + usize::from(Gap::COLUMN.get());
+
+  for (index, fact) in facts.iter().enumerate() {
+    if let Some(previous) = index.checked_sub(1).and_then(|i| facts.get(i)) {
+      let separator = between(*previous, *fact);
+      separator.write(pen)?;
+      used += separator.columns(pen);
+    }
+    match *fact {
+      Fact::Default => {
+        flag(pen, FlagLabel::default_output())?;
+        used += flag_columns(pen, FlagLabel::default_output());
+      },
+      Fact::Dirty => {
+        flag(pen, FlagLabel::dirty_tree())?;
+        used += flag_columns(pen, FlagLabel::dirty_tree());
+      },
+      Fact::Kind(of) => {
+        kind(pen, Kind::of(of))?;
+        used += pen.surface().columns(Kind::of(of).word());
+      },
+      // Last by construction, so nothing is measured after it.
+      Fact::Prose(prose) => {
+        pen.fitted(ComponentToken::AtProse, prose, used)?;
+      },
+    }
+  }
+  Ok(())
+}
+
+/// How many columns a flag occupies, delimiters included.
+///
+/// The delimiters are measured through [`GlyphRole::LabelOpen`] and
+/// [`GlyphRole::LabelClose`] rather than counted as two. A chevron is one
+/// cell today and the width table is what says so; assuming the number
+/// here would be the same mistake as padding a column by byte count.
+fn flag_columns(pen: &Pen<'_>, label: FlagLabel) -> usize {
+  let columns = |text: &str| pen.surface().columns(text);
+  columns(GlyphRole::LabelOpen.text())
+    + columns(label.word())
+    + columns(GlyphRole::LabelClose.text())
 }
 
 // -- ResolvedPlan -------------------------------------------------------
@@ -495,7 +689,7 @@ fn write_flag_group(
     // A flag's description is a column, not prose: it is fitted into
     // what the surface has left and says so when it did not fit, rather
     // than running off the edge the way `xi home status` did.
-    pen.fitted(&flag.what, used)?;
+    pen.fitted(ComponentToken::AtProse, &flag.what, used)?;
     pen.newline()?;
   }
   flags.write_elision(pen, entries, Unit::Items)

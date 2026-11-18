@@ -6,16 +6,10 @@
     "`cargo run -p xtask -- arch --bless` only ever REMOVES. It drops entries the tree no longer needs and lowers counts that fell, and it refuses outright while any finding is unallowed.",
     "`bead` is required. An entry without one is a failure in its own right, so an allowlisted violation can never decay into a forgotten one.",
     "What each class checks, by what method, and what it cannot see: crates/xtask/src/arch/{edges,presentation,streams}.rs.",
-    "Two classes landed in task 2.1 and 2.2. `layer-reexport-leak` found NOTHING, which is a real result and not a broken scan: section 1 built the tier boundary correctly, so the class is unproven against a live violation here and its unit tests in `arch/layers.rs` carry the proof instead. `formatting-outside-layers` found 25 bytes in 12 files, narrowed from 382 in 54 by two measured refinements - only a literal that IS a bracketed token counts, and `#[cfg(test)]` fixtures are skipped - because a gate that lands red with mostly false positives is the gate that gets ignored."
+    "Two classes landed in task 2.1 and 2.2. `layer-reexport-leak` found NOTHING, which is a real result and not a broken scan: section 1 built the tier boundary correctly, so the class is unproven against a live violation here and its unit tests in `arch/layers.rs` carry the proof instead. `formatting-outside-layers` found 25 bytes in 12 files, narrowed from 382 in 54 by two measured refinements - only a literal that IS a bracketed token counts, and `#[cfg(test)]` fixtures are skipped - because a gate that lands red with mostly false positives is the gate that gets ignored.",
+    "This array is REGENERATED on every `--bless`, so it is the one part of this file a hand edit does not survive. It was one: the sentence above lived only in the JSON for a while, and the first bless after that silently deleted it. Anything worth keeping goes in `NOTE` in crates/xtask/src/arch/allowlist.rs."
   ],
   "entries": [
-    {
-      "class": "presentation-above-facade",
-      "key": "xi -> yansi",
-      "count": 1,
-      "bead": "xi-u2d4",
-      "why": "Task 14.2 has stripped the yansi call sites from six of the eight crates that had them; xi and xi-repl are what is left, and the manifest edge goes when the last call site does."
-    },
     {
       "class": "presentation-above-facade",
       "key": "xi-core -> inquire",
@@ -29,13 +23,6 @@
       "count": 1,
       "bead": "xi-56va",
       "why": "reedline's Highlighter trait requires nu_ansi_term::Style/Color for its StyledText buffer, so xi-repl carries a second colour vocabulary. It was in no banned list anywhere in this workspace until task 15.5 added it, which is why the gate reported green over it. Adding it is the point of the scenario's last line, 'a new crate added to that list fails the check until it is placed'."
-    },
-    {
-      "class": "presentation-above-facade",
-      "key": "xi-repl -> yansi",
-      "count": 1,
-      "bead": "xi-bi97",
-      "why": "xi-repl's palette is a OnceLock<Palette> of its own, which is also the 15.4 global-style problem. Porting it onto xi-tokens removes the global and the yansi edge in one move; 14.2 alone would leave the global."
     },
     {
       "class": "presentation-above-facade",
@@ -74,13 +61,6 @@
     },
     {
       "class": "stream-write-outside-root",
-      "key": "crates/xi-flake/src/lib.rs",
-      "count": 1,
-      "bead": "xi-rs49",
-      "why": "A writeln! onto std::io::stderr(). Task 14.4 routes it through the Sink."
-    },
-    {
-      "class": "stream-write-outside-root",
       "key": "crates/xi-remote/src/copy.rs",
       "count": 1,
       "bead": "xi-rs49",
@@ -88,59 +68,10 @@
     },
     {
       "class": "stream-write-outside-root",
-      "key": "crates/xi-remote/src/remote.rs",
-      "count": 1,
-      "bead": "xi-rs49",
-      "why": "The last print macro in xi-remote. Task 14.4 routes it through the Sink."
-    },
-    {
-      "class": "stream-write-outside-root",
-      "key": "crates/xi-repl/src/doc.rs",
-      "count": 4,
-      "bead": "xi-rs49",
-      "why": "Print macros rendering the REPL's :doc output. The REPL is interactive and writes as it goes, so it is the hardest of the stream-write sites to port and the last 14.4 should reach."
-    },
-    {
-      "class": "stream-write-outside-root",
-      "key": "crates/xi-repl/src/raw.rs",
-      "count": 1,
-      "bead": "xi-rs49",
-      "why": "A print macro on the REPL's raw-escape path. Task 14.4 routes it through the Sink."
-    },
-    {
-      "class": "stream-write-outside-root",
-      "key": "crates/xi-repl/src/session.rs",
-      "count": 7,
-      "bead": "xi-rs49",
-      "why": "Seven print macros in the REPL session loop, the largest single remaining cluster. Task 14.4 routes them through the Sink."
-    },
-    {
-      "class": "stream-write-outside-root",
       "key": "crates/xi-sources-daemon/src/main.rs",
       "count": 2,
       "bead": "xi-rs49",
       "why": "A PLACEMENT QUESTION, not only a port. xi-sources-daemon is a SECOND binary with its own main(), and these two sites are its own stdio relay and its own tracing writer - the exact two things crates/xi/src/{lib,logging}.rs do inside the composition root. Task 15.3 enforced exactly one Sink::stdio() construction site, in crates/xi, so widening streams::COMPOSITION_ROOT to a second main() would weaken that claim and was deliberately not done here. Whether a second binary gets a second root is for the spec to say; until it does, the question is written down rather than answered by a gate."
-    },
-    {
-      "class": "formatting-outside-layers",
-      "key": "crates/xi-core/src/nix_value.rs",
-      "count": 2,
-      "bead": "xi-txm6.8.1",
-      "why": "THE SITE THIS CLASS WAS WRITTEN FOR. `render_entry` builds \" [default]\" and \" [dirty]\" with `write!` in a domain crate and returns a String for a caller to place. Green on all three older classes, because it is not a manifest edge, not a presentation dependency and not a stream write. Task 8.1 deletes `render_entry` and the label becomes `mol-flag-label`."
-    },
-    {
-      "class": "formatting-outside-layers",
-      "key": "crates/xi-flake/src/show.rs",
-      "count": 3,
-      "bead": "xi-txm6.8.1",
-      "why": "Three more `[default]` labels, in the view that renders `xi show`. These were NOT found by hand during exploration - the class found them - which is the argument for having it. Same port as nix_value.rs: the label becomes a component row and the view fills a view model."
-    },
-    {
-      "class": "formatting-outside-layers",
-      "key": "crates/xi-core/src/glyph.rs",
-      "count": 3,
-      "bead": "xi-txm6.3.1",
-      "why": "Glyph characters in a CONSUMER crate: this is the triplicated table `xi-ui/src/glyphs.rs` documents as unreconcilable while no crate sits low enough to hold a character. `xi-design-primitive` now does. Task 3.1 moves the table down and these three stop being outside the layers because the layer moves under them."
     },
     {
       "class": "formatting-outside-layers",
