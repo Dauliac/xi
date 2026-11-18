@@ -146,6 +146,7 @@ pub mod json;
 pub mod line;
 pub mod primitives;
 pub mod prose;
+pub mod rows;
 mod sgr;
 pub mod surface;
 
@@ -154,6 +155,7 @@ pub use elide::{Drawn, write_elision};
 pub use line::{Drawable, Line};
 pub use primitives::{BAR_CELLS, Fill, Primitive, Sweep, write_value};
 pub use prose::{Fitted, wrap};
+pub use rows::{flag, kind, pulled, pushed, qualified};
 pub use surface::{
   Pen,
   Surface,

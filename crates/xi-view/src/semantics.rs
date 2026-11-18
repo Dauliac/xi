@@ -784,6 +784,73 @@ impl Value {
 /// The kind decides the one rooting claim the path is spelled with, which
 /// is exactly why the model carries the kind rather than a prefixed
 /// string: see [`PathRef::spelled`], which is the only place that claim
+/// What KIND of thing a flake output is.
+///
+/// A closed set, and it lives in the facade rather than in `xi-core`
+/// for the reason every other view-model type does: the consumer knows
+/// the answer and the renderer needs it, so it crosses as a typed field
+/// rather than as a word the renderer has to recognise.
+///
+/// That placement is what makes the design system's `at-kind` row
+/// possible. `xi-output-tokens` declined a row for a derivation kind,
+/// on the ground that "no pattern distinguishes `openssl-3.4.1` from
+/// any other word". Sound about a checker reading bytes, and false
+/// about a type: nothing here is recovered from output.
+///
+/// `xi-core`'s `FlakeOutputKind` is the richer domain enum and maps
+/// onto this. The two are deliberately not the same type: that one
+/// answers "what did nix say this was", with `Function`, `Test` and
+/// `Unknown` among its arms; this one answers "what does a reader need
+/// to see beside the name", and a reader needs no word at all for an
+/// ordinary derivation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum OutputKind {
+  /// A development shell. `nix-shell`.
+  Shell,
+  /// A NixOS, Home Manager or Darwin module. `nixos-module`, `module`.
+  Module,
+  /// A nixpkgs overlay. `nixpkgs-overlay`.
+  Overlay,
+  /// A library attribute set. `lib`.
+  Lib,
+  /// A flake template. `template`.
+  Template,
+  /// A system configuration: home, darwin, system-manager, nixos.
+  Configuration,
+  /// A check or test case. `vm-test-run`.
+  Check,
+}
+
+impl OutputKind {
+  /// Every kind, in the order a reader meets them in `xi show`.
+  pub const ALL: &'static [Self] = &[
+    Self::Shell,
+    Self::Module,
+    Self::Overlay,
+    Self::Lib,
+    Self::Template,
+    Self::Configuration,
+    Self::Check,
+  ];
+
+  /// The word a reader sees.
+  ///
+  /// Exhaustive and wildcard-free, so a kind cannot be added without
+  /// its spelling being decided in the same edit as its meaning.
+  #[must_use]
+  pub const fn word(self) -> &'static str {
+    match self {
+      Self::Shell => "nix-shell",
+      Self::Module => "module",
+      Self::Overlay => "nixpkgs-overlay",
+      Self::Lib => "lib",
+      Self::Template => "template",
+      Self::Configuration => "configuration",
+      Self::Check => "check",
+    }
+  }
+}
+
 /// is written.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum PathKind {

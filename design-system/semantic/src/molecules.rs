@@ -50,6 +50,14 @@ pub enum Part {
   Sign,
   /// A duration.
   Duration,
+  /// The flag word a label carries.
+  Flag,
+  /// The thing being qualified.
+  Name,
+  /// The rule between a name and its target.
+  Separator,
+  /// What the name resolves to.
+  Target,
 }
 
 /// Several atoms in a fixed order, bound to one component token.
@@ -395,4 +403,113 @@ mod tests {
       );
     }
   }
+}
+
+/// A flag with its delimiters. `❮default❯`.
+///
+/// # Why the delimiters are here and not at the call site
+///
+/// Because they were at the call site, in two of them, and that is the
+/// defect. `xi_core::nix_value::render_entry` wrote `" [default]"` and
+/// `" [dirty]"` into a `String` with `write!`, in a domain crate, and
+/// handed the result back for a caller to place. All three of the
+/// architecture gate's original classes were green over it: it is not a
+/// manifest edge, not a presentation dependency and not a stream write.
+///
+/// [`PARTS`](Molecule::PARTS) is a constant, so the order, the
+/// delimiters and the spacing cannot be varied by whoever draws one.
+///
+/// # The delimiters are glyph roles, not constants here
+///
+/// A chevron and not a bracket, which the operator asked for and which
+/// this layer has an independent reason to want: a bracket is the
+/// commonest character in a terminal, so a bracketed label competes with
+/// TOML table headers, Nix list syntax, IPv6 hosts and clap's own usage
+/// strings. The `formatting-outside-layers` gate had to be narrowed
+/// twice to stop counting all of them.
+///
+/// The characters themselves live in `xi-design-primitive`'s table, as
+/// `label-open` and `label-close`. They were declared here first, as
+/// `char` constants, and this crate's own test refused them: a glyph
+/// character in this tier's source would be a second vocabulary
+/// starting. Resolving them as [`GlyphRole`]s instead makes them
+/// checkable by the same completeness test as every other character.
+///
+/// # Two inks, one molecule
+///
+/// The delimiters recede and the word does not. This molecule's token
+/// resolves the FIRST of those; the second comes from the flag atom
+/// inside, which is why one molecule carries a recessed `default` and a
+/// warning `dirty` without branching on which it holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct FlagLabel {
+  dirty: bool,
+}
+
+impl FlagLabel {
+  /// The label a default output carries.
+  #[must_use]
+  pub const fn default_output() -> Self {
+    Self { dirty: false }
+  }
+
+  /// The label a dirty tree carries.
+  #[must_use]
+  pub const fn dirty_tree() -> Self {
+    Self { dirty: true }
+  }
+
+  /// The flag word between the delimiters.
+  #[must_use]
+  pub const fn word(self) -> &'static str {
+    if self.dirty { "dirty" } else { "default" }
+  }
+
+  /// The token the WORD resolves, which is not this molecule's own.
+  ///
+  /// `at-flag-dirty` is a warning and `at-flag-default` is
+  /// informational. The distinction lives here rather than in a
+  /// renderer's match arm, which is the point of the row existing.
+  #[must_use]
+  pub const fn word_token(self) -> ComponentToken {
+    if self.dirty {
+      ComponentToken::AtFlagDirty
+    } else {
+      ComponentToken::AtFlagDefault
+    }
+  }
+}
+
+impl Molecule for FlagLabel {
+  const PARTS: &'static [Part] = &[
+    Part::Glyph(GlyphRole::LabelOpen),
+    Part::Flag,
+    Part::Glyph(GlyphRole::LabelClose),
+  ];
+  const TOKEN: ComponentToken = ComponentToken::MolFlagLabel;
+}
+
+/// A name and the target it resolves to. `default :: nix-shell`.
+///
+/// The ` :: ` was typed as text at every site that needed it, which is
+/// six in `xi show` alone: `default :: nix-shell`,
+/// `treefmt :: treefmt-check`, `nixWrapper :: nixpkgs-overlay`,
+/// `sources :: nixos-module` and the `vm-test-run-` rows. Six copies of
+/// a separator are six chances for one of them to be spelled `->` on a
+/// Tuesday.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Qualifier;
+
+impl Qualifier {
+  /// The rule between a name and its target, with its spacing.
+  ///
+  /// The spacing is part of the constant on purpose. A separator whose
+  /// padding is decided by the caller is a separator that aligns
+  /// differently in two columns.
+  pub const RULE: &'static str = " :: ";
+}
+
+impl Molecule for Qualifier {
+  const PARTS: &'static [Part] = &[Part::Name, Part::Separator, Part::Target];
+  const TOKEN: ComponentToken = ComponentToken::MolQualifier;
 }

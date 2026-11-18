@@ -161,10 +161,18 @@ pub fn write_elision(
       },
       Part::Unit => pen.inked(molecule.token(), molecule.unit().word())?,
       Part::Label => pen.inked(molecule.token(), "elided")?,
-      // The molecule's shape has no sign and no duration slot. The
-      // match is exhaustive rather than wildcarded so that a part added
-      // to `xi-design-semantic` cannot be dropped silently here.
-      Part::Sign | Part::Duration => {},
+      // The molecule's shape has no sign, no duration, and none of the
+      // label or qualifier slots. The match is exhaustive rather than
+      // wildcarded so that a part added to `xi-design-semantic` cannot
+      // be dropped silently here, which is what happened when the flag
+      // and qualifier parts landed: this arm failed to compile and said
+      // so, which is the arm doing its job.
+      Part::Sign
+      | Part::Duration
+      | Part::Flag
+      | Part::Name
+      | Part::Separator
+      | Part::Target => {},
     }
   }
   pen.plain(" (")?;

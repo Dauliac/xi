@@ -315,8 +315,33 @@ fn the_intention_layer_is_enumerable_but_not_nameable() {
 }
 
 /// Scenario: the inventory is closed and small.
+///
+/// Sixteen atoms and seven molecules, where it was eleven and five. The
+/// numbers are a claim rather than a tally, so the growth needs its
+/// reason recorded here and not only in a commit message.
+///
+/// `xi-output-tokens` sized the original on a rule: "a shape earns a row
+/// only where it appears in more than one component, which is where
+/// drift can occur". The five it explicitly declined were a derivation
+/// name, a unit and a label, because "no pattern distinguishes
+/// `openssl-3.4.1` from any other word and a checker that pretended
+/// otherwise would recolour prose".
+///
+/// That reasoning is sound about a **checker** reading bytes and does
+/// not reach a **type**. The seven added rows are all cases where the
+/// value is known by the consumer and arrives in a typed field, so no
+/// pattern has to recognise it: a kind, two flags, two transfer
+/// directions, and the two molecules that wrap them. None is recovered
+/// from output.
+///
+/// The row that was proposed and **withdrawn** is the evidence the rule
+/// still bites: `mol-tally-cell`, a glyph beside a count, could not
+/// resolve one intention because its glyph varies across ok, failed, in
+/// flight and waiting. Every other molecule agrees with its own glyph;
+/// that one could not, so it is a composition for the `Summary`
+/// primitive rather than a row.
 #[test]
-fn the_inventory_is_eleven_atoms_and_five_molecules() {
+fn the_inventory_is_sixteen_atoms_and_seven_molecules() {
   let atoms = ComponentToken::ALL
     .iter()
     .filter(|t| t.level() == Level::Atom)
@@ -325,8 +350,8 @@ fn the_inventory_is_eleven_atoms_and_five_molecules() {
     .iter()
     .filter(|t| t.level() == Level::Molecule)
     .count();
-  assert_eq!(atoms, 11, "the atom inventory is closed");
-  assert_eq!(molecules, 5, "and so is the molecule inventory");
+  assert_eq!(atoms, 16, "the atom inventory is closed");
+  assert_eq!(molecules, 7, "and so is the molecule inventory");
   assert_eq!(ComponentToken::ALL.len(), atoms + molecules);
 }
 

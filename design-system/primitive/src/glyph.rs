@@ -257,6 +257,32 @@ pub const TABLE: &[Glyph] = &[
     meaning: "rows omitted, in a column rather than in a line",
     width:   Width::Narrow,
   },
+  // -- the label delimiters -------------------------------------------
+  //
+  // A chevron and not a bracket, and the reason is the one this tier
+  // exists for. A bracket is the commonest character in a terminal:
+  // `[default]` competes with TOML table headers, Nix list syntax, IPv6
+  // hosts and clap's own usage strings, and the `formatting-outside-
+  // layers` gate had to be narrowed twice to stop counting all of them.
+  // A chevron is this project's and nothing else's, which is what lets
+  // a reader learn it once.
+  //
+  // They are rows rather than constants in the molecule because they
+  // are CHARACTERS, and this tier is where characters live. The
+  // semantic tier's own test refuses any non-ASCII byte in its source,
+  // which is what caught them being declared there first.
+  Glyph {
+    name:    "label-open",
+    text:    "❮",
+    meaning: "the character that opens a delimited label",
+    width:   Width::Narrow,
+  },
+  Glyph {
+    name:    "label-close",
+    text:    "❯",
+    meaning: "the character that closes a delimited label",
+    width:   Width::Narrow,
+  },
 ];
 
 /// The step finished as it was asked to.

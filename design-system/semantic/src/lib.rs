@@ -194,7 +194,10 @@ pub use atoms::{
   DurationAtom,
   DurationMeasured,
   DurationPredicted,
+  FlagDefault,
+  FlagDirty,
   Installable,
+  Kind,
   NotARev,
   OriginAtom,
   OriginLocal,
@@ -206,6 +209,8 @@ pub use atoms::{
   Rate,
   Remote,
   Rev,
+  TransferPull,
+  TransferPush,
 };
 pub use capability::{
   AppendOnly,
@@ -226,9 +231,11 @@ pub use molecules::{
   DeltaUnder,
   Direction,
   ElidedCount,
+  FlagLabel,
   InFlight,
   Molecule,
   Part,
+  Qualifier,
   Remaining,
 };
 pub use motion::{Conditions, Motion};

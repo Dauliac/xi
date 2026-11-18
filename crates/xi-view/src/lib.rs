@@ -533,6 +533,7 @@ pub use semantics::{
   Note,
   Origin,
   Outcome,
+  OutputKind,
   PathKind,
   PathRef,
   Remedies,

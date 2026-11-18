@@ -117,6 +117,10 @@ pub enum GlyphRole {
   /// [`Self::Elision`]. A dropped-rows note wearing the truncation
   /// ellipsis says the wrong thing about what was lost.
   ColumnElision,
+  /// Opens a delimited label.
+  LabelOpen,
+  /// Closes one.
+  LabelClose,
 }
 
 impl GlyphRole {
@@ -141,6 +145,8 @@ impl GlyphRole {
     Self::TransferPull,
     Self::TransferPush,
     Self::ColumnElision,
+    Self::LabelOpen,
+    Self::LabelClose,
   ];
 
   /// The row key this role resolves in the value tier's table.
@@ -169,6 +175,8 @@ impl GlyphRole {
       Self::TransferPull => "transfer-pull",
       Self::TransferPush => "transfer-push",
       Self::ColumnElision => "elision-column",
+      Self::LabelOpen => "label-open",
+      Self::LabelClose => "label-close",
     }
   }
 
@@ -208,7 +216,13 @@ impl GlyphRole {
       Self::TransferPull | Self::TransferPush => Intention::ACCENT,
       // Identity and relation: which thing, not how it is going.
       Self::StateStated => Intention::INK_2,
-      Self::Transition | Self::Aside => Intention::INK_3,
+      // Relation, and the delimiters that wrap a label. Both are
+      // structure, so both recede and what they frame wins. A label's
+      // own word takes the flag atom's ink, which is how one label
+      // carries a recessed `default` and a warning `dirty`.
+      Self::Transition | Self::Aside | Self::LabelOpen | Self::LabelClose => {
+        Intention::INK_3
+      },
       // Structure and absence, both recessed so the content wins.
       Self::Elision
       | Self::ColumnElision

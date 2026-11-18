@@ -140,6 +140,27 @@ pub enum ComponentToken {
   MolDeltaOver,
   /// Faster than its usual. `▼ -18s`.
   MolDeltaUnder,
+  /// What KIND of thing an output is. `nixos-module`, `nix-shell`.
+  ///
+  /// The row `xi-output-tokens` declined, and the reason it gave was
+  /// sound about a checker and false about a type: "no pattern
+  /// distinguishes `openssl-3.4.1` from any other word". True, and
+  /// irrelevant. A kind is not discovered by scanning output; it is
+  /// known by the consumer that resolved the flake, and it arrives in
+  /// a typed field whose type is the closed kind set.
+  AtKind,
+  /// The output a bare invocation would pick. `default`.
+  AtFlagDefault,
+  /// The tree the build came from had uncommitted changes. `dirty`.
+  AtFlagDirty,
+  /// Bytes arriving from somewhere else. `369`.
+  AtTransferPull,
+  /// Bytes leaving for somewhere else. `12`.
+  AtTransferPush,
+  /// A flag with its delimiters, drawn as `label-open default label-close`.
+  MolFlagLabel,
+  /// A name and the target it resolves to. `default :: nix-shell`.
+  MolQualifier,
 }
 
 impl ComponentToken {
@@ -161,6 +182,13 @@ impl ComponentToken {
     Self::MolInflight,
     Self::MolDeltaOver,
     Self::MolDeltaUnder,
+    Self::AtKind,
+    Self::AtFlagDefault,
+    Self::AtFlagDirty,
+    Self::AtTransferPull,
+    Self::AtTransferPush,
+    Self::MolFlagLabel,
+    Self::MolQualifier,
   ];
 
   /// The class the reference document marks this token with.
@@ -183,6 +211,13 @@ impl ComponentToken {
       Self::MolInflight => "mol-inflight",
       Self::MolDeltaOver => "mol-delta-over",
       Self::MolDeltaUnder => "mol-delta-under",
+      Self::AtKind => "at-kind",
+      Self::AtFlagDefault => "at-flag-default",
+      Self::AtFlagDirty => "at-flag-dirty",
+      Self::AtTransferPull => "at-transfer-pull",
+      Self::AtTransferPush => "at-transfer-push",
+      Self::MolFlagLabel => "mol-flag-label",
+      Self::MolQualifier => "mol-qualifier",
     }
   }
 
@@ -203,7 +238,9 @@ impl ComponentToken {
       | Self::MolRemain
       | Self::MolInflight
       | Self::MolDeltaOver
-      | Self::MolDeltaUnder => Level::Molecule,
+      | Self::MolDeltaUnder
+      | Self::MolFlagLabel
+      | Self::MolQualifier => Level::Molecule,
       _ => Level::Atom,
     }
   }
@@ -227,21 +264,30 @@ impl ComponentToken {
   #[must_use]
   pub const fn intention(self) -> Intention {
     match self {
-      // A fact about the run, not a verdict on it.
+      // A fact about the run, not a verdict on it. Delimiters and
+      // separators join them: structure recedes so the content wins,
+      // and a label's own CONTENT is not this arm's business - it
+      // comes from the flag atom inside, which is how one molecule
+      // carries a recessed `default` and a warning `dirty`.
       Self::AtDur
       | Self::AtDurPred
       | Self::AtRate
       | Self::AtRev
-      | Self::AtOriginLocal => Intention::INK_3,
-      // What the operator acts on, retypes, or must notice.
+      | Self::AtOriginLocal
+      | Self::MolFlagLabel
+      | Self::MolQualifier => Intention::INK_3,
+      // What the operator acts on, retypes, or must notice, plus the
+      // two transfer counts.
       //
       // `MolInflight` stays here, on the accent, and that is deliberate
       // rather than an oversight now that `in-flight` is its own hue.
-      // The molecule is `↓ 23 pulling`: its glyph is `TransferPull`,
+      // The molecule is `|v 23 pulling`: its glyph is `TransferPull`,
       // which keeps the accent, and "a glyph and its ink always agree"
       // is a rule of this layer. Moving the molecule without its glyph
       // would put the two channels in disagreement, which is the defect
-      // the glyph-to-intention table exists to prevent.
+      // the glyph-to-intention table exists to prevent. The transfer
+      // ATOMS are here for the same reason: they are drawn beside those
+      // same glyphs.
       //
       // The hue that moved is the BUILD marker, `OutcomeInFlight`. A
       // node compiling and bytes arriving are two different facts and
@@ -251,15 +297,34 @@ impl ComponentToken {
       | Self::AtPathWork
       | Self::AtPathInput
       | Self::AtInstallable
-      | Self::MolInflight => Intention::ACCENT,
-      // Identity: which thing, not how it is going.
-      Self::AtRemote => Intention::INK_2,
+      | Self::MolInflight
+      | Self::AtTransferPull
+      | Self::AtTransferPush => Intention::ACCENT,
+      // Identity: which thing, not how it is going. A kind and a
+      // default flag are identity too - a reader scanning a column of
+      // outputs wants the NAME, and the kind beside it is how they tell
+      // two same-named things apart rather than a verdict on either.
+      //
+      // One ink for every kind, which is the whole request: a
+      // `nixos-module` must look the same in `xi show` as in a doctor
+      // report or the reader learns it twice.
+      Self::AtRemote | Self::AtKind | Self::AtFlagDefault => Intention::INK_2,
       // Ground truth and absence, both deliberately recessed.
       Self::AtPathStore | Self::MolElision | Self::MolRemain => {
         Intention::INK_4
       },
       // The one split in the delta family that is meaning, not drift.
-      Self::MolDeltaOver => Intention::WARNING,
+      // Slower than usual, and a dirty tree. Both are warnings: one
+      // says the run took longer than its history predicts, the other
+      // says the artefact corresponds to no commit. Each is the fact
+      // most likely to explain a surprise in its own surface, so
+      // neither is ever recessed.
+      //
+      // `at-flag-dirty` being here rather than beside `at-flag-default`
+      // is the reason the two flags are separate rows at all. One list
+      // of flags with one ink would have made this distinction
+      // unstateable.
+      Self::MolDeltaOver | Self::AtFlagDirty => Intention::WARNING,
       Self::MolDeltaUnder => Intention::SUCCESS,
     }
   }
@@ -284,6 +349,13 @@ impl ComponentToken {
       Self::MolInflight => "23 pulling",
       Self::MolDeltaOver => "+22s",
       Self::MolDeltaUnder => "-18s",
+      Self::AtKind => "nixos-module",
+      Self::AtFlagDefault => "default",
+      Self::AtFlagDirty => "dirty",
+      Self::AtTransferPull => "369",
+      Self::AtTransferPush => "12",
+      Self::MolFlagLabel => "default, delimited",
+      Self::MolQualifier => "default :: nix-shell",
     }
   }
 
@@ -361,6 +433,50 @@ impl ComponentToken {
       Self::MolDeltaOver => {
         "Slower than its usual. Something to look at. The sign and the glyph \
          carry it without colour."
+      },
+      Self::AtKind => {
+        "Identity, not severity. Every kind wears one ink, so a `nixos-module` \
+         reads the same in `xi show` as in a doctor report and the reader \
+         learns it once. The inventory declined this row because no pattern \
+         distinguishes a kind from a word; true of a checker and false of a \
+         type, since the kind arrives in a typed field rather than being \
+         recovered from bytes."
+      },
+      Self::AtFlagDefault => {
+        "Informational, and recessed on purpose: knowing which output a bare \
+         invocation picks matters when you are choosing, and is noise when you \
+         are reading a list of twelve."
+      },
+      Self::AtFlagDirty => {
+        "The one flag that is not informational. It says the artefact \
+         corresponds to no commit, which is the fact most likely to explain a \
+         surprise, so it carries the warning intention and is never recessed. \
+         Separate row from `at-flag-default` precisely because they resolve \
+         differently: one list of flags with one ink would have made the \
+         distinction unstateable."
+      },
+      Self::AtTransferPull => {
+        "The same intention `transfer-pull`'s glyph resolves. The arrow and \
+         the count are one statement, and a molecule whose ink disagreed with \
+         its own glyph is the defect the glyph table exists to stop."
+      },
+      Self::AtTransferPush => {
+        "As `at-transfer-pull`. Direction is carried by the glyph, which \
+         already differs; a second channel repeating it breaks when either is \
+         stripped."
+      },
+      Self::MolFlagLabel => {
+        "The DELIMITERS' ink, not the flag's. A label is two inks - the \
+         brackets recede, the word does not - and this row owns only the \
+         first. The second comes from the atom inside, which is how one \
+         molecule carries a recessed `default` and a warning `dirty` without \
+         branching."
+      },
+      Self::MolQualifier => {
+        "Structure recedes so content wins. The rule between a name and its \
+         target is scaffolding: a reader scanning `xi show` wants the names, \
+         and `::` at full strength would make the column look like a list of \
+         separators."
       },
       Self::MolDeltaUnder => {
         "Faster than its usual. Good news, so not the warning intention. The \

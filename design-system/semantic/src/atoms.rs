@@ -43,7 +43,7 @@
 
 use core::time::Duration;
 
-use xi_view::{Origin, PathKind, PathRef, Timing, Unit};
+use xi_view::{Origin, OutputKind, PathKind, PathRef, Timing, Unit};
 
 use crate::component::ComponentToken;
 
@@ -548,4 +548,111 @@ mod tests {
       "ground truth must never compete with the path above it"
     );
   }
+}
+
+/// What KIND of thing an output is.
+///
+/// Wraps the facade's closed set rather than a word, which is the whole
+/// answer to the objection that kept this row out of the inventory: a
+/// kind is never recovered from output, so no pattern has to
+/// distinguish it from an ordinary word.
+///
+/// Every kind resolves ONE intention. That is the request, exactly as
+/// put: a derivation kind is "a component with a constant color, and
+/// then it's reused everywhere". A `nixos-module` that read one way in
+/// `xi show` and another in a doctor report would be a vocabulary the
+/// reader has to learn twice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Kind(OutputKind);
+
+impl Kind {
+  /// Name a kind.
+  #[must_use]
+  pub const fn of(kind: OutputKind) -> Self {
+    Self(kind)
+  }
+
+  /// The word a reader sees, which the facade owns.
+  #[must_use]
+  pub const fn word(self) -> &'static str {
+    self.0.word()
+  }
+}
+
+impl Atom for Kind {
+  const TOKEN: ComponentToken = ComponentToken::AtKind;
+}
+
+/// The output a bare invocation would pick.
+///
+/// A unit struct, like an origin: `default` carries no payload. It is
+/// one of two values of a column, and the column is which flags an
+/// output has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct FlagDefault;
+
+impl Atom for FlagDefault {
+  const TOKEN: ComponentToken = ComponentToken::AtFlagDefault;
+}
+
+/// The tree the artefact was built from had uncommitted changes.
+///
+/// A SEPARATE type from [`FlagDefault`], not a variant of one `Flag`
+/// enum, because the two resolve different intentions: one is
+/// informational and one is a warning. A single enum would have made
+/// that difference unstateable at the type level and left it to
+/// whichever match arm drew the label.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct FlagDirty;
+
+impl Atom for FlagDirty {
+  const TOKEN: ComponentToken = ComponentToken::AtFlagDirty;
+}
+
+/// Bytes arriving from somewhere else.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct TransferPull(u64);
+
+impl TransferPull {
+  /// Name a count of arriving items.
+  #[must_use]
+  pub const fn of(count: u64) -> Self {
+    Self(count)
+  }
+
+  /// How many.
+  #[must_use]
+  pub const fn get(self) -> u64 {
+    self.0
+  }
+}
+
+impl Atom for TransferPull {
+  const TOKEN: ComponentToken = ComponentToken::AtTransferPull;
+}
+
+/// Bytes leaving for somewhere else.
+///
+/// Its own type rather than a direction field, for the reason
+/// [`FlagDirty`] is its own type: a renderer that took a direction
+/// would be a renderer deciding which arrow to draw.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct TransferPush(u64);
+
+impl TransferPush {
+  /// Name a count of departing items.
+  #[must_use]
+  pub const fn of(count: u64) -> Self {
+    Self(count)
+  }
+
+  /// How many.
+  #[must_use]
+  pub const fn get(self) -> u64 {
+    self.0
+  }
+}
+
+impl Atom for TransferPush {
+  const TOKEN: ComponentToken = ComponentToken::AtTransferPush;
 }
