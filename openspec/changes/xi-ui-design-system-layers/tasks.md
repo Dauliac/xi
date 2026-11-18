@@ -1,0 +1,151 @@
+# Tasks: xi-ui-design-system-layers
+
+Order matters at the top and stops mattering at section 4. Sections 1 and 2 are
+the hermeticity; everything after is inventory, which is additive and
+parallelisable once the crates exist.
+
+Cross-links to `xi-output-design-system`, whose beads this change touches:
+
+| bead      | what this change does to it                                                                     |
+| --------- | ----------------------------------------------------------------------------------------------- |
+| task 15.6 | performs it; the glyph table moves into the primitive crate                                     |
+| `xi-8zsl` | closes it; wrapping lands beside width, which is the reason its allowlist entry already records |
+| `xi-bi97` | makes it cheaper; `xi-repl`'s palette has a crate to port onto                                  |
+| `xi-56va` | unchanged; reedline's `nu_ansi_term` requirement is not a layering problem                      |
+| `xi-rs49` | unchanged; stream writes are the third gate class, not the fourth                               |
+| `xi-m89v` | unchanged; where a prompt lives is still an open spec question                                  |
+| `xi-ieox` | feeds it; the un-extracted atoms it measures are candidates for section 5                       |
+
+## 1. The three crates (P0, blocks everything)
+
+- [x] 1.1 Create `design-system/{primitive,semantic,component}` with manifests
+      stating their one permitted edge each, and add `design-system/*` to the
+      workspace members glob.
+- [x] 1.2 Move the palette, the Unicode width table, the raw space scale and the
+      raw motion thresholds into `primitive`. Make `Rgb` private to the crate.
+      `primitive` has zero dependencies, including no `xi-view`.
+- [x] 1.3 Move `Intention`, `Ink`, `ComponentToken`, the atoms, the molecules,
+      the capability cascade and width classification into `semantic`. Move
+      `Scheme` up into it, since a scheme is a resolution mode and not a raw
+      value.
+- [x] 1.4 Move `Pen`, `Surface`, the six primitives, the eight components,
+      elision, SGR, the JSON envelope and `Line` into `component`.
+- [x] 1.5 Retire `xi-tokens` and `xi-ui`. Update `crates/xi`, `crates/xi-live`
+      and the workspace dependency table. No behaviour change in this section:
+      every existing test passes unmodified except for its imports.
+- [x] 1.6 Teach `Level` which crate owns each level, with `View` answering that
+      no design-system crate does, and assert the ladder and the crate graph
+      agree.
+
+## 2. The gate classes (P0, must land red)
+
+- [x] 2.1 `layer-reexport-leak`: enumerate each layer's public items from
+      rustdoc JSON, walk their signatures' type paths, fail on any path rooted
+      below the layer directly beneath. No allowlist for this class; the two
+      types it would have excused are moved in 1.2 and 1.3 instead.
+- [x] 2.2 `formatting-outside-layers`: scan every crate outside `design-system/`
+      for a delimiter around an interpolation, a character the primitive glyph
+      table declares, a raw SGR escape, and a `pub fn` named
+      `render_*`/`show_*`/`fmt_*`/`display_*` returning a `String` built with
+      `write!`.
+- [x] 2.3 Both classes declare their blind spots in the report, as the existing
+      three do, and name the types that cover what they cannot see.
+- [x] 2.4 Record the day-one findings in `crates/xtask/arch-allowlist.json`,
+      each with a bead and a reason. Confirm `--bless` still only removes.
+- [x] 2.5 Add `xi-arch`'s two new classes to `nix/checks.nix` so they run in the
+      same build as the tests.
+
+## 3. The glyph table comes home (P1)
+
+- [ ] 3.1 Move `xi-core/src/glyph.rs`'s character table into `primitive`.
+- [ ] 3.2 Delete `xi-ui/src/glyphs.rs`'s duplicate column and
+      `tests/corpus/xi-core-glyph-table.tsv`. Delete
+      `tests/bdd_glyph_characters.rs`'s snapshot comparison, which has nothing
+      left to compare.
+- [ ] 3.3 Give the five `AWAITING_A_ROW` meanings characters in the one table:
+      `work-waiting`, `delta-faster`, `transfer-pull`, `transfer-push`,
+      `elision-column`. Delete `AWAITING_A_ROW`.
+- [ ] 3.4 Port `xi-core`'s own glyph call sites to view-model fields, so
+      `xi-core` names no presentation crate. This is what makes 3.1 legal rather
+      than an inverted edge.
+- [ ] 3.5 Assert the table is complete in both directions: a character with no
+      role and a role with no character are both errors.
+
+## 4. The hue (P1, blocks section 5's intentions)
+
+- [ ] 4.1 Add the fifth hue as a candidate, magenta first, and compute ΔE2000
+      against each of the other four in both schemes under deuteranopia,
+      protanopia and tritanopia simulation. Twenty-four distances, all at or
+      above 10, or the candidate is rejected.
+- [ ] 4.2 Record the measurement as a file in this change, the way
+      `measurement-10-2.md` and `measurement-dqc4.md` are recorded, so the
+      number is reviewable and not asserted.
+- [ ] 4.3 Repoint `in-flight` at amber and `warning` at the admitted hue. If no
+      candidate was admitted, apply the written fallback: both share amber,
+      separated by glyph and severity word, and `in-flight` does not revert to
+      cyan.
+- [ ] 4.4 Assert Tier 0 bytes are unchanged by either outcome.
+
+## 5. The semantic rows (P1, parallelisable)
+
+- [ ] 5.1 `at-kind`: the closed derivation-kind set, each resolving one constant
+      intention, with the resolution a match with no wildcard arm. The kind
+      arrives as a typed view-model field, never matched from a name.
+- [ ] 5.2 `at-flag-default` and `at-flag-dirty` as separate atoms with separate
+      intentions, informational and warning.
+- [ ] 5.3 `mol-flag-label`: the delimiters, owned as a constant, delimiter ink
+      and content ink distinct.
+- [ ] 5.4 `mol-qualifier`: the rule between a name and its target.
+- [ ] 5.5 `at-transfer-pull`, `at-transfer-push` and `mol-tally-cell`.
+- [ ] 5.6 Move wrapping into `semantic` beside width, port `xi-search`'s call
+      sites, and drop the `textwrap` edge and its allowlist entry.
+- [ ] 5.7 Extend the corpus test that asserts no rendered atom wears an ink
+      chosen at its call site to cover every row added here.
+
+## 6. The component rows (P1, parallelisable after 5)
+
+- [ ] 6.1 `Title`, two levels, owning ink, the colon convention and the vertical
+      space around it. No third level and no caller-chosen level.
+- [ ] 6.2 `ProseBlock`, owning the body ink and the wrap, and `EmptyMarker`,
+      owning the one spelling of nothing-here.
+- [ ] 6.3 `Separator` in its two forms, qualifier and column.
+- [ ] 6.4 `FrameRule`, including corners and the per-line continuation.
+- [ ] 6.5 `TransferPanel`, the icon-and-count pairing and its alignment.
+- [ ] 6.6 `Diff` as one family with a code mode and a data mode, sharing the
+      added, removed and changed glyph roles.
+- [ ] 6.7 Narrow `Pen::plain` to take `Prose`, whose constructor refuses any
+      glyph-table character and any delimiter the gate class lists.
+
+## 7. The closure argument (P2)
+
+- [ ] 7.1 Build the dependency-graph view from rows only: frame rule, h1,
+      `Tree`, revision and duration atoms, flag molecule, glyph role per node,
+      column separator with tally cells, transfer panel, `Summary`.
+- [ ] 7.2 Assert the view's source contains no format string that places a
+      character of its own.
+- [ ] 7.3 Record every row the composition needed and did not have, with its
+      justification, as the sizing evidence for the inventory.
+
+## 8. The call sites the fourth class found (P2)
+
+- [ ] 8.1 Delete `xi_core::nix_value::render_entry`. Port `xi flake show` and
+      `xi search` to fill view models, and replace the byte-pinning test with
+      one over the view model and its rendering that pins the same order and the
+      same cross-view identity.
+- [ ] 8.2 Port `xi-develop/src/diff.rs` and `xi-diff/src/lib.rs` onto the `Diff`
+      family.
+- [ ] 8.3 Port `xi-core/src/cli_help.rs` onto `Title` and `ProseBlock`.
+- [ ] 8.4 Delete `xi-core/src/style.rs`. Its colour constants are already empty
+      strings and its `bold`, `dim` and `colored` are already identity
+      functions; the ten call sites that keep it compiling are what remains.
+- [ ] 8.5 Work the remaining allowlist entries from 2.4 down to zero, or restate
+      any that turn out to be a spec question rather than a port, the way the
+      `inquire` entry already is.
+
+## 9. Reconcile the sibling change (P3)
+
+- [ ] 9.1 `xi-output-design-system`'s `tasks.md` has sections 4 and 5 entirely
+      unchecked while the code implements 4.1 through 4.8 and 5.1 through 5.6.
+      Check them off against the code, or state per task what is genuinely
+      outstanding. Filed here so this change does not inherit the staleness, and
+      scoped out of sections 1 to 8 so it cannot block them.
