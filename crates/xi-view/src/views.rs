@@ -22,7 +22,15 @@ use crate::{
     UsageBlock,
   },
   failure::Failure,
-  primitives::{Bar, Frame, KeyVal, StatusList, Summary, Tree},
+  primitives::{
+    Bar,
+    DependencyGraph,
+    Frame,
+    KeyVal,
+    StatusList,
+    Summary,
+    Tree,
+  },
   semantics::{Note, Outcome, Remedies, Remedy, Subject},
 };
 
@@ -124,9 +132,16 @@ impl core::fmt::Display for ViewName {
 
 /// One drawable part of a view.
 ///
-/// Exactly fourteen variants: the six layout primitives and the eight
-/// components. Both inventories are closed, which is what lets a renderer
-/// be written once and never revisited when a new *view* is assembled.
+/// Sixteen variants: the six layout primitives, the eight components, and
+/// two surfaces that stream. All three inventories are closed, which is
+/// what lets a renderer be written once and never revisited when a new
+/// *view* is assembled.
+///
+/// The streaming two are counted apart on purpose.
+/// `xi-output-components` says the component inventory "grows by exactly
+/// eight for the state and reference surfaces", and `deploy.tty` and a
+/// live build graph are not state surfaces; folding them in would make
+/// that count report ten and quietly redefine what it counts.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Block {
   /// A located diagnostic.
@@ -159,6 +174,8 @@ pub enum Block {
   ReplTurn(ReplTurn),
   /// A machine payload.
   Envelope(Envelope),
+  /// A build's dependency graph, as one frame of it.
+  DependencyGraph(DependencyGraph),
 }
 
 impl Block {
@@ -187,8 +204,10 @@ impl Block {
           .iter()
           .any(|s| s.state.outcome().is_some_and(Outcome::is_failure))
       },
-      // A build tree's failure is normally on a leaf, not on the root.
+      // A build tree's failure is normally on a leaf, not on the root,
+      // and a dependency graph is the same shape for the same reason.
       Self::Tree(tree) => tree.has_failure(),
+      Self::DependencyGraph(graph) => graph.has_failure(),
       // A frame is a located diagnostic: its existence is the failure.
       Self::Frame(_) => true,
       // Neither a measurement nor a record is a verdict: a bar, a
@@ -210,7 +229,7 @@ impl Block {
 /// A record: a subject, blocks about it, notes below them, remedies last.
 ///
 /// Notes are a field rather than a [`Block`] variant on purpose. It keeps
-/// the block inventory closed at fourteen, and it makes "a finding is not
+/// the block inventory closed at sixteen, and it makes "a finding is not
 /// wrapped into a value" structural: prose about the subject cannot be
 /// positioned inside the record, only below it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

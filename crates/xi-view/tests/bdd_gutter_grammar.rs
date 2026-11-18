@@ -561,7 +561,7 @@ const BODIES: [&str; 2] = ["failure", "board"];
 
 /// What kind of block this is.
 ///
-/// Exhaustive and wildcard-free on purpose: a fifteenth variant must be
+/// Exhaustive and wildcard-free on purpose: a seventeenth variant must be
 /// named here to compile, which is what makes the census's completeness
 /// a property of the type rather than of whoever last edited the list.
 const fn kind(block: &Block) -> &'static str {
@@ -581,6 +581,7 @@ const fn kind(block: &Block) -> &'static str {
     Block::ReplTurn(_) => "repl",
     Block::Envelope(_) => "envelope",
     Block::HostBoard(_) => "host-board",
+    Block::DependencyGraph(_) => "graph",
   }
 }
 

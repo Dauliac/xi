@@ -504,8 +504,10 @@ pub use location::{Location, StoreRewrite};
 pub use primitives::{
   Bar,
   Beneath,
+  DependencyGraph,
   DeterminateBar,
   Frame,
+  GraphNode,
   Gutter,
   IndeterminateBar,
   KeyVal,
@@ -516,6 +518,7 @@ pub use primitives::{
   StatusRow,
   Summary,
   Tally,
+  Transfers,
   Tree,
   TreeNode,
 };

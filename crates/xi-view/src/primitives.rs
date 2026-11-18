@@ -7,7 +7,7 @@
 //! one, through [`Listing`]; that is composition, not
 //! peerage.
 
-use core::num::NonZeroU64;
+use core::{num::NonZeroU64, time::Duration};
 
 use crate::{
   location::Location,
@@ -792,5 +792,125 @@ impl Tally {
       n,
       label: label.into(),
     }
+  }
+}
+
+/// One node of a dependency graph: what it is, how it is going, and how
+/// long.
+///
+/// Carries no ink, no glyph and no delimiter. Every field is a fact, which
+/// is the property that makes it safe to hand to a renderer and the same
+/// property every other model here has.
+///
+/// # Why the two durations are `Duration` and not one `Timing`
+///
+/// [`Timing`] says a row has one duration and names which kind it is. That
+/// is right for a [`TreeNode`], where a row either has been measured or has
+/// been predicted. A graph node has *both at once*: a derivation that is
+/// still building shows the time it has spent beside the time its history
+/// says it needs, and the whole point of showing them together is the
+/// comparison. One `Timing` cannot hold two.
+///
+/// So the distinction moves into the field names, where it is just as
+/// total: `elapsed` has exactly one reading and so does `predicted`. The
+/// tier above resolves each to its own atom.
+///
+/// # Why `rev` is a `String`
+///
+/// Because this crate may not name the design system. `xi-design-semantic`
+/// has a validated `Rev` atom and it is the right type one tier up; here it
+/// would be a cycle, since the semantic tier already names this one. The
+/// facade carries the fact and the tier above validates it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GraphNode {
+  /// Its name, as nix spells it.
+  pub name:      String,
+  /// Its revision, when it has one.
+  pub rev:       Option<String>,
+  /// Whether the tree it came from had uncommitted changes.
+  pub dirty:     bool,
+  /// How it is going.
+  pub state:     RowState,
+  /// How long it has taken so far.
+  pub elapsed:   Option<Duration>,
+  /// How long its history says it takes.
+  pub predicted: Option<Duration>,
+  /// How deep in the graph it sits.
+  pub depth:     u16,
+}
+
+/// What is moving, as two counts.
+///
+/// Two fields rather than a direction and a number, because a graph shows
+/// both at once and a single directed count could not say so.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Transfers {
+  /// Arriving from somewhere else.
+  pub pull: u64,
+  /// Leaving for somewhere else.
+  pub push: u64,
+}
+
+/// A dependency graph: its nodes, what is moving, and the tally.
+///
+/// The surface an operator reads while a build runs, and the reason it is
+/// a [`Block`](crate::Block) rather than a function in the renderer: a
+/// consumer assembles one without naming any crate above this, and every
+/// renderer is then forced to answer for it.
+///
+/// # What is unrepresentable
+///
+/// No width, no colour, no box. A graph says which derivations exist, how
+/// they nest, how they are going and what is moving; how any of that is
+/// drawn is settled one tier up, which is why the same model serves the
+/// live redraw and the settled report.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DependencyGraph {
+  /// The rows, in the order nix opened them.
+  ///
+  /// A [`Listing`] and not a `Vec`, because a graph is the one block whose
+  /// length is the *producer's* choice: a thousand-derivation closure would
+  /// otherwise draw a thousand rows into a pinned region and push the whole
+  /// log off the screen. The listing is how a block says what it folded,
+  /// and the truncating constructors compute the omission themselves, so a
+  /// caller cannot shorten a graph without the count becoming part of the
+  /// value.
+  ///
+  /// Stream order rather than sorted, so the depths still nest. Ordering by
+  /// state would read better row by row and would separate every child from
+  /// its parent, which is the one thing an indented graph cannot survive.
+  pub nodes:     Listing<GraphNode>,
+  /// What is moving.
+  pub transfers: Transfers,
+  /// The tally across the bottom.
+  pub summary:   Summary,
+}
+
+impl DependencyGraph {
+  /// Whether any node of it has failed.
+  ///
+  /// A graph's failure is on a node, never on the graph: the same
+  /// reasoning [`Tree::has_failure`] states, for the same reason, which is
+  /// that a root reported as fine while a leaf burned is how a failing
+  /// build exits zero.
+  #[must_use]
+  pub fn has_failure(&self) -> bool {
+    // The summary as well as the rows, and that is not redundancy.
+    // A folded row is gone from `shown`, so asking the rows alone
+    // would let a long graph report itself as fine the moment the
+    // failing derivation was elided - a failing build exiting zero
+    // because the screen was short, which is the worst available
+    // outcome. The tally keeps its count whatever the fold did.
+    let in_a_row = self
+      .nodes
+      .shown()
+      .iter()
+      .any(|node| node.state.outcome().is_some_and(Outcome::is_failure));
+    let in_the_tally = self
+      .summary
+      .tallies()
+      .iter()
+      .any(|tally| tally.outcome.is_failure() && tally.n > 0);
+    in_a_row || in_the_tally
   }
 }

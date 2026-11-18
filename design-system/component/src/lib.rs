@@ -165,7 +165,7 @@ pub use components::{Component, write_envelope};
 // crate name the tier below directly.
 pub use diff::{Change, Diff, Mode, Row, diff};
 pub use elide::{Drawn, write_elision};
-pub use graph::{DependencyGraph, Node, Transfers, dependency_graph};
+pub use graph::dependency_graph;
 pub use line::{Drawable, Line};
 pub use primitives::{BAR_CELLS, Fill, Primitive, Sweep, write_value};
 pub use prose::Fitted;

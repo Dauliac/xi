@@ -1,14 +1,15 @@
 //! `Line`: the renderer an operator actually reads, and the split that
 //! proves the inventories are closed.
 //!
-//! # The fourteen blocks are six plus eight
+//! # The sixteen blocks are six plus eight plus two
 //!
-//! [`Drawable`] is the union of [`Primitive`] and [`Component`], and
+//! [`Drawable`] is the union of [`Primitive`], [`Component`] and the two
+//! surfaces that stream, and
 //! [`Drawable::of`] is a `match` over every [`Block`] variant with no
 //! wildcard arm. So "the layout primitives are six and the components
 //! are eight" is not a sentence in a document; it is a total function
-//! whose two codomains have six and eight inhabitants, and a fifteenth
-//! block would fail to compile here.
+//! whose codomains have six, eight and one-apiece inhabitants, and a
+//! seventeenth block would fail to compile here.
 
 use core::fmt;
 
@@ -19,6 +20,7 @@ use xi_view::{
   Board,
   Body,
   BuildContext,
+  DependencyGraph,
   Failure,
   HostBoard,
   Note,
@@ -36,6 +38,7 @@ use xi_view::{
 use crate::{
   components::{Component, write_host_board},
   elide,
+  graph::dependency_graph,
   primitives::Primitive,
   surface::{Pen, Surface, role_of, show_origin, show_path, show_timing},
 };
@@ -63,14 +66,21 @@ pub enum Drawable<'a> {
   /// test that holds it; filing it as a primitive would claim it is one
   /// of the six, which it is not either.
   HostBoard(&'a HostBoard),
+  /// One frame of a build's dependency graph.
+  ///
+  /// Beside the board and apart from the eight for the same reason: a
+  /// graph is what an operator watches *while* the build runs. The view it
+  /// belongs to redraws, which is the one thing the eight state and
+  /// reference surfaces never do.
+  DependencyGraph(&'a DependencyGraph),
 }
 
 impl<'a> Drawable<'a> {
   /// Classify a block.
   ///
   /// Exhaustive and wildcard-free, which is what makes the arithmetic
-  /// checkable: fifteen variants in, six primitives, eight components
-  /// and one board out.
+  /// checkable: sixteen variants in, six primitives, eight components,
+  /// one board and one graph out.
   #[must_use]
   pub const fn of(block: &'a Block) -> Self {
     match block {
@@ -99,6 +109,7 @@ impl<'a> Drawable<'a> {
         Self::Component(Component::Envelope(envelope))
       },
       Block::HostBoard(board) => Self::HostBoard(board),
+      Block::DependencyGraph(graph) => Self::DependencyGraph(graph),
     }
   }
 
@@ -109,6 +120,7 @@ impl<'a> Drawable<'a> {
       Self::Primitive(primitive) => primitive.name(),
       Self::Component(component) => component.name(),
       Self::HostBoard(_) => "HostBoard",
+      Self::DependencyGraph(_) => "DependencyGraph",
     }
   }
 
@@ -122,6 +134,9 @@ impl<'a> Drawable<'a> {
       Self::Primitive(primitive) => primitive.write(pen, indent),
       Self::Component(component) => component.write(pen, indent),
       Self::HostBoard(board) => write_host_board(pen, board, indent),
+      // The graph owns its own indentation, one step per depth, so it
+      // takes the pen rather than a column to start at.
+      Self::DependencyGraph(graph) => dependency_graph(pen, graph),
     }
   }
 }

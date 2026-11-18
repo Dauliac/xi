@@ -3670,6 +3670,7 @@ dependencies = [
  "xi-flake",
  "xi-home",
  "xi-live",
+ "xi-nixlog",
  "xi-nixos",
  "xi-repl",
  "xi-search",

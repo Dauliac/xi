@@ -290,6 +290,82 @@ Steps 1 and 2 are the whole of the hermeticity the operator asked for.
 Everything after is inventory, and inventory is additive and parallelisable once
 the crates exist.
 
+## Amendment: the composition must be a block, not a function
+
+Section 7 was specified as a *closure argument*: build a surface nobody built
+while the rows were being chosen, from rows alone, and see what is missing. It
+did that, and the row set held. But it put the view model in
+`xi-design-component` beside the drawing code, and that made the surface
+undrivable by anything except its own test, because `xi-design-component` is
+the top of the dependency stack and nothing below it may name the type.
+
+So the demonstration was real and the integration was not. The amendment:
+
+- `GraphNode`, `Transfers` and `DependencyGraph` live in `xi-view`, the facade,
+  with everything else a renderer is handed.
+- `Block` gains a sixteenth variant. The point is the exhaustive matches: `Plain`
+  in the facade, `Line` in the component tier and the block census in the tests
+  all stop compiling until each answers for a graph. A composition that only one
+  renderer can draw is not a composition of the inventory.
+- `Drawable` gains a fourth arm beside `HostBoard`. Both stream, and
+  `xi-output-components` says the component inventory "grows by exactly eight
+  for the state and reference surfaces"; filing either as a component would
+  report ten and redefine the sentence.
+
+### What the facade cannot carry, and what moved instead
+
+`xi-design-semantic` depends on `xi-view`, so the facade may not name a semantic
+atom: `Rev`, `DurationMeasured` and `DurationPredicted` would be a cycle. The
+facade carries the fact and the tier above validates it, which is the division
+`Outcome::word` and `Gutter::mark` already make for the same reason.
+
+Two consequences worth stating, because both are places the obvious shape is
+wrong:
+
+- **The durations are two `Duration` fields, not one `Timing`.** `Timing` says a
+  row has one duration and names which kind. A graph node has both at once - a
+  derivation still building shows time spent beside time predicted, and the
+  comparison is the whole point - so one `Timing` cannot hold it. The distinction
+  moves into the field names, where it is just as total.
+- **The rows are a `Listing`, not a `Vec`.** A graph is the one block whose
+  length the *producer* chooses. A thousand-derivation closure drawn into a
+  pinned region pushes the whole log off the screen, and `Listing` is the
+  facade's existing answer: its truncating constructors compute the omission
+  themselves, so a caller cannot shorten a graph without the count becoming part
+  of the value. `DependencyGraph::has_failure` therefore reads the summary as
+  well as the rows - a folded failing row would otherwise let a long graph report
+  itself as fine, which is a failing build exiting zero because the screen was
+  short.
+
+### The producer the surface was missing
+
+`Session::graph` has held an `ActivityGraph` since the nix log parser was
+written, and nothing read it. `crates/xi-core/src/nixlog.rs` still carried the
+comment: "it is in the session; a surface that draws it is `xi-live`'s and is
+not wired yet." `crates/xi-nixlog/src/graph_view.rs` is that projection, and it
+is in `xi-nixlog` for the reason every other `*_view.rs` sits in the crate that
+owns its facts: translating nix's vocabulary into the view model's is that
+crate's subject, and the composition root decides nothing about what a
+derivation is called.
+
+`Monitor` gains one method, called only when a `start` or `stop` moved the
+graph. A projection walks every activity, and a build writing fifty thousand log
+lines changes its graph a few hundred times; one projection per line would spend
+the budget rebuilding a value nothing asked for.
+
+Three fields come back empty from every real nix stream, and that is a statement
+about the producer rather than a gap: `rev` and `dirty` are facts about the
+flake and nix never attaches them to an activity, and `elapsed`/`predicted` need
+a clock and a history that live above this layer. The model carries all five
+because the *view* must be able to draw them.
+
+### What is still not bounded
+
+A graph with more than twelve derivations unsettled *at once* draws them all.
+`max-jobs` bounds the running ones; the `actBuildWaiting` queue behind it does
+not. Bounding it needs two omissions on one listing, which `Listing` cannot
+hold, so it is a stated limit rather than a silent cap. Bead xi-3dme.
+
 ## Plan drift noted
 
 `openspec/changes/xi-output-design-system/tasks.md` has sections 4 and 5

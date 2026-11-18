@@ -82,7 +82,8 @@ use std::io::{BufRead, BufReader};
 use color_eyre::eyre::{Result, bail};
 use subprocess::{Exec, Redirection};
 use tracing::debug;
-use xi_nixlog::{Event, Line, Message, PREFIX, Session, Verbosity};
+use xi_nixlog::{Event, Line, Message, PREFIX, Session, Verbosity, graph_view};
+use xi_view::DependencyGraph;
 
 use crate::{
   command::ExitError,
@@ -255,9 +256,41 @@ fn drain_into<R: BufRead>(
     // `xi-live`'s "str, not bytes" note. Skipping is deliberate: the
     // alternative is aborting a build over a byte.
     let Ok(line) = read else { continue };
-    show(target, &session.observe_line(&line), &suppress);
+    let classified = session.observe_line(&line);
+    let moved = graph_changed(&classified);
+    show(target, &classified, &suppress);
+    // After `show`, so the line has already scrolled past the region by
+    // the time the region is told what it now contains.
+    if let Target::Live(monitor) = target
+      && moved
+    {
+      monitor.graph(graph_view::of(&session));
+    }
   }
   session
+}
+
+/// Whether this line could have changed the activity graph.
+///
+/// Only `start` and `stop` can: the projection reads a node's kind, its
+/// parent, its typed detail and whether it has stopped, and those are set
+/// by exactly those two actions. A `msg` is a thing nix said and a
+/// `result` is progress or a phase, and neither adds, removes or settles a
+/// node.
+///
+/// Wildcard-free over [`Event`], so an action added to the wire has to be
+/// classified here rather than silently defaulting to "nothing moved" -
+/// which would be the kind of omission that makes a live surface stop
+/// updating for one case and look like a frame-rate problem.
+const fn graph_changed(line: &Line) -> bool {
+  match line {
+    Line::Event(Event::ActivityStarted(_) | Event::ActivityStopped { .. }) => {
+      true
+    },
+    Line::Event(Event::Message(_) | Event::Result { .. })
+    | Line::Foreign(_)
+    | Line::Unreadable { .. } => false,
+  }
 }
 
 /// Where a line goes once this module has decided to show it.
@@ -292,6 +325,19 @@ pub enum Target<'a> {
 pub trait Monitor {
   /// One complete line the producer wrote.
   fn line(&mut self, text: &str);
+
+  /// The build's dependency graph, as it stands.
+  ///
+  /// Offered when the graph has actually changed and not once per line,
+  /// which is [`graph_changed`]'s job. A projection is a walk over every
+  /// activity, and a build writing fifty thousand log lines changes its
+  /// graph a few hundred times; handing one over per line would spend the
+  /// whole budget rebuilding a value nothing had asked for.
+  ///
+  /// Still not a repaint request. This trait's own rule is that "when a
+  /// frame is drawn is not a sentence this trait can say", and this says
+  /// what is true rather than when to show it.
+  fn graph(&mut self, graph: DependencyGraph);
 
   /// The run ended, successfully or not.
   ///

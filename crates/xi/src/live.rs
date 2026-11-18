@@ -47,7 +47,20 @@ use xi_core::{
 use xi_design_component::{Line, Surface};
 use xi_design_semantic::{Capabilities, Environment, Measure};
 use xi_live::{Composer, Pending, Pinned, Region, Stall, Terminal, Unopened};
-use xi_view::{Band, Block, Board, KeyVal, Outcome, Value, View, ViewName};
+use xi_view::{
+  Band,
+  Block,
+  Board,
+  DependencyGraph,
+  KeyVal,
+  Listing,
+  Outcome,
+  Summary,
+  Transfers,
+  Value,
+  View,
+  ViewName,
+};
 
 /// Read this process and answer the five questions the cascade asks.
 ///
@@ -171,6 +184,20 @@ pub struct Host {
   /// How many lines of producer output have gone past, which is the one
   /// number an operator uses to tell a stuck build from a quiet one.
   seen:         u64,
+  /// What is being built, as the facade models it.
+  ///
+  /// The whole point of the block, and absent until this bead.
+  /// `Session::graph` has held an activity graph since the parse was
+  /// written and nothing read it: `xi-core`'s pump still carries the comment
+  /// that says so, "a surface that draws it is `xi-live`'s and is not wired
+  /// yet". `xi_nixlog::graph_view` projects it and
+  /// [`Monitor::graph`](xi_core::nixlog::Monitor::graph) delivers it, so
+  /// this field is the only state the surface needs.
+  ///
+  /// Replaced wholesale rather than merged, for the reason `headline` is:
+  /// the latest projection *is* the answer, and merging would make this type
+  /// own a model the layer below already owns.
+  graph:        DependencyGraph,
 }
 
 impl Host {
@@ -188,6 +215,15 @@ impl Host {
       capabilities,
       headline: "starting".to_owned(),
       seen: 0,
+      // Empty rather than absent. An empty graph is a real answer - a
+      // build that has not opened a derivation yet - and `view` leaves
+      // the block out while it stays empty, so the region opens at the
+      // height of the rows that exist.
+      graph: DependencyGraph {
+        nodes:     Listing::all(Vec::new()),
+        transfers: Transfers::default(),
+        summary:   Summary::new(Vec::new()),
+      },
     }
   }
 
@@ -229,6 +265,16 @@ impl Host {
     }
   }
 
+  /// Replace the graph with the projection just handed over.
+  ///
+  /// Does not count a line and does not touch the headline. A graph arrives
+  /// on the `start` and `stop` events only - see `graph_changed` in
+  /// `xi-core` - so counting here would count activities as lines and make
+  /// `lines seen` disagree with the log above the block.
+  pub fn drew(&mut self, graph: DependencyGraph) {
+    self.graph = graph;
+  }
+
   /// The view the pinned block draws.
   fn view(&self, stall: Option<&Stall>) -> View {
     let mut rows = KeyVal::new()
@@ -249,10 +295,20 @@ impl Host {
       );
     }
 
+    let mut blocks = vec![Block::KeyVal(rows)];
+    // Only once there is something in it. An empty graph still draws a
+    // heading, a seam and a transfer line, which is four rows saying
+    // nothing on the surface where rows are scarcest - and it would set
+    // the region's reserved height to include them, so they would be
+    // held for the whole run.
+    if !self.graph.nodes.shown().is_empty() {
+      blocks.push(Block::DependencyGraph(self.graph.clone()));
+    }
+
     View::board(ViewName::StatusReport, Board {
       bands: vec![Band {
-        label:  "building".to_owned(),
-        blocks: vec![Block::KeyVal(rows)],
+        label: "building".to_owned(),
+        blocks,
       }],
     })
   }
@@ -415,6 +471,14 @@ impl Driver {
 }
 
 impl Monitor for Driver {
+  fn graph(&mut self, graph: DependencyGraph) {
+    // No frame here. `Monitor`'s own rule is that "when a frame is drawn
+    // is not a sentence this trait can say", and a `start` event arrives
+    // without a line of its own: the next `line` commits what this
+    // recorded, under the same interval floor as everything else.
+    self.host.drew(graph);
+  }
+
   fn line(&mut self, text: &str) {
     // Terminated, because `Pending` accepts nothing else and a frame
     // containing half a line corrupts both.
@@ -637,6 +701,10 @@ mod tests {
 
   use super::*;
 
+  /// The store prefix, for the scenario that asserts a row is named
+  /// for its derivation rather than for the path it lives at.
+  const STORE_PREFIX: &str = "/nix/store/";
+
   /// Build an environment from a fixed table, the way `read` would from
   /// the real process.
   fn with(vars: &[(&str, &str)], tty: bool) -> Environment {
@@ -771,6 +839,117 @@ mod tests {
       "the block did not reach the operator through `Line`: {painted:?}"
     );
     assert!(!painted.contains("band:"), "{painted:?}");
+  }
+
+  /// Scenario: a build's graph reaches the operator through the region.
+  ///
+  /// The end of the chain this bead exists to close, asserted in one test
+  /// because every link in it was previously either absent or unread:
+  ///
+  /// 1. `nix` writes `@nix {"action":"start",...,"type":105}`.
+  /// 2. `xi_nixlog::Session` folds it into an `ActivityGraph`. This part worked
+  ///    and had no reader at all.
+  /// 3. `xi_nixlog::graph_view` projects it onto `xi_view::DependencyGraph`.
+  /// 4. `xi-core`'s pump hands it over through `Monitor::graph`.
+  /// 5. `Host::view` puts it in the board as `Block::DependencyGraph`.
+  /// 6. `Line` draws it, and `Region::commit` paints the frame.
+  ///
+  /// The input is nix's real wire format rather than a constructed model,
+  /// because a test that built the view model itself would skip steps 1
+  /// through 4 - which is exactly the shape the first draft of this view
+  /// had, and why it was integrated in name only.
+  #[test]
+  fn a_nix_build_start_reaches_the_region_as_a_graph() {
+    // The line nix writes for one derivation being built. Apostrophes
+    // where nix writes quotes, because rustfmt will wrap a line of
+    // escaped quotes in the middle of one and leave a literal that no
+    // longer parses; an apostrophe means nothing inside a Rust string,
+    // so the bytes the decoder sees are the same either way.
+    let drv =
+      format!("{STORE_PREFIX}7mr4hs0kwfzgrvzha2kl1fnccpfcg20d-hello-1.0.drv");
+    let wire = format!(
+      "{}{{{}}}",
+      xi_nixlog::PREFIX,
+      format!(
+        "'action':'start','id':7,'level':3,'parent':0,'text':'building','type'\
+         :105,'fields':['{drv}','',1,1]"
+      )
+      .replace('\'', "\"")
+    );
+    let sink = Sink::capture();
+    let mut driver = Driver::with(&sink, on_a_terminal())
+      .expect("a tty that can synchronise opens a region");
+
+    // One line of real nix output, offered the way the pump offers it.
+    let mut session = xi_nixlog::Session::new();
+    let classified = session.observe_line(&wire);
+    assert!(
+      matches!(classified, xi_nixlog::Line::Event(_)),
+      "the fixture is not a nix event: {classified:?}"
+    );
+    Monitor::graph(&mut driver, xi_nixlog::graph_view::of(&session));
+    driver.line(&format!("building '{drv}'"));
+
+    let painted = sink.captured(Stream::Err);
+    // Read with the ink taken off for the facts, because the heading and
+    // its colon are separately inked rows: they are two tokens on
+    // purpose, so they are not one substring of the styled bytes.
+    let plain = anstream::adapter::strip_str(&painted).to_string();
+
+    // THEN the graph is on the screen, drawn through the design system
+    assert!(
+      plain.contains("Dependency Graph:"),
+      "the graph never reached the region: {plain}"
+    );
+    // AND the row is named for the derivation, not for its store path
+    let rows = plain
+      .split("Dependency Graph:")
+      .nth(1)
+      .expect("the heading splits the frame");
+    assert!(rows.contains("hello-1.0"), "{rows}");
+    assert!(
+      !rows.contains(STORE_PREFIX),
+      "a row carried a store path: {rows}"
+    );
+    // AND the row is marked as in flight, because it has not stopped
+    assert!(
+      rows.contains(xi_design_semantic::GlyphRole::OutcomeInFlight.text()),
+      "the running row is not marked in flight: {rows}"
+    );
+    // AND the tally under it counts that one running derivation
+    assert!(plain.contains("1 running"), "{plain}");
+    // AND the frame is inked, so the graph went through `Line` and not
+    // through the conformance renderer
+    assert_ne!(painted, plain, "the frame carries no ink at all");
+    // AND the key/value rows are still there, because the graph joined
+    // the band rather than replacing it
+    assert!(painted.contains("1 seen"), "{painted:?}");
+  }
+
+  /// Scenario: and no graph is drawn before there is one.
+  ///
+  /// The region opens at its final height and never lowers it, so four rows
+  /// of empty graph drawn into the opening frame would be four rows held for
+  /// the whole run. The block is left out while the graph is empty, which is
+  /// the one case where "draw nothing" is the right answer rather than a
+  /// missing feature.
+  #[test]
+  fn an_empty_graph_draws_no_block_at_all() {
+    let sink = Sink::capture();
+    let mut driver = Driver::with(&sink, on_a_terminal())
+      .expect("a tty that can synchronise opens a region");
+
+    driver.line("evaluating flake");
+
+    let painted = sink.captured(Stream::Err);
+    let plain = anstream::adapter::strip_str(&painted).to_string();
+    assert!(
+      !plain.contains("Dependency Graph"),
+      "an empty graph drew a heading: {plain}"
+    );
+    // The control: the block that IS there was drawn, so this is not
+    // passing because nothing painted.
+    assert!(painted.contains("1 seen"), "{painted:?}");
   }
 
   #[test]

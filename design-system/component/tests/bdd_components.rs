@@ -64,36 +64,36 @@ fn the_components_are_eight() {
   ]);
 }
 
-/// Scenario: the fourteen blocks are six primitives plus eight
-/// components, with nothing over.
+/// Scenario: the sixteen blocks are six primitives, eight components
+/// and two streaming surfaces, with nothing over.
 ///
 /// `Drawable::of` is a wildcard-free match over every `Block` variant, so
 /// this is checked by the compiler as well as counted here; a
-/// fifteenth block would fail to build before it failed this test.
+/// seventeenth block would fail to build before it failed this test.
+///
+/// The streaming two are counted apart rather than folded in.
+/// `xi-output-components` says the inventory "grows by exactly eight for
+/// the state and reference surfaces"; a deploy board and a build graph
+/// both redraw, so counting them as components would report ten and
+/// quietly redefine what the sentence is about.
 #[test]
 fn every_block_is_a_primitive_or_a_component() {
   let blocks = every_block();
-  assert_eq!(
-    blocks.len(),
-    14,
-    "the block inventory is closed at fourteen"
-  );
+  assert_eq!(blocks.len(), 16, "the block inventory is closed at sixteen");
 
   let mut primitives = Vec::new();
   let mut components = Vec::new();
-  let mut boards: Vec<&str> = Vec::new();
+  let mut streaming: Vec<&str> = Vec::new();
   for block in &blocks {
     match Drawable::of(block) {
       Drawable::Primitive(primitive) => primitives.push(primitive.name()),
       Drawable::Component(component) => components.push(component.name()),
-      // Counted separately on purpose. `xi-output-components` says the
-      // inventory "grows by exactly eight for the state and reference
-      // surfaces"; a deploy board streams, so folding it into
-      // `components` would make this test report nine and quietly
-      // redefine what it is counting.
-      Drawable::HostBoard(_) => boards.push("HostBoard"),
+      Drawable::HostBoard(_) => streaming.push("HostBoard"),
+      Drawable::DependencyGraph(_) => streaming.push("DependencyGraph"),
     }
   }
+  streaming.sort_unstable();
+  assert_eq!(streaming, ["DependencyGraph", "HostBoard"]);
   primitives.sort_unstable();
   components.sort_unstable();
   let mut expected_primitives = Primitive::NAMES;
@@ -320,7 +320,11 @@ fn a_step_board_shows_what_has_not_started() {
 fn every_block() -> Vec<Block> {
   use xi_view::{
     Bar,
+    DependencyGraph,
     Frame,
+    GraphNode,
+    HostBoard,
+    HostRow,
     KeyVal,
     SourceLine,
     StatusList,
@@ -328,6 +332,7 @@ fn every_block() -> Vec<Block> {
     StoreRewrite,
     Summary,
     Tally,
+    Transfers,
     Unit,
     Value,
   };
@@ -402,5 +407,28 @@ fn every_block() -> Vec<Block> {
       12,
       Json::obj([("ok", Json::Bool(true))]),
     )),
+    // The two that stream. Both were absent until the graph arrived,
+    // which made `Drawable::HostBoard` a dead arm here and left
+    // `every_block_draws_at_least_one_line` with nothing to say about
+    // either of them.
+    Block::HostBoard(HostBoard::new("gen-42", vec![HostRow::new(
+      "web1",
+      RowState::Settled(Outcome::Ok),
+      RowState::Settled(Outcome::Ok),
+      "gen-42",
+    )])),
+    Block::DependencyGraph(DependencyGraph {
+      nodes:     Listing::all(vec![GraphNode {
+        name:      "myapp".to_owned(),
+        rev:       Some("7551caf".to_owned()),
+        dirty:     false,
+        state:     RowState::Running,
+        elapsed:   Some(core::time::Duration::from_secs(12)),
+        predicted: None,
+        depth:     0,
+      }]),
+      transfers: Transfers { pull: 3, push: 0 },
+      summary:   Summary::new(vec![Tally::new(Outcome::Ok, 1, "built")]),
+    }),
   ]
 }

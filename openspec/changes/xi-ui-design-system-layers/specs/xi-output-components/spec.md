@@ -125,6 +125,55 @@ glyph roles.
 - **THEN** they compute a diff model and the component draws it
 - **AND** neither crate contains a presentation byte
 
+### Requirement: A composed view is a block its consumers can build
+
+A view assembled from the inventory MUST be a `Block` variant whose model lives
+in the facade. A model that lives beside its drawing code cannot be built by any
+consumer, so the view can only ever be driven by its own test.
+
+#### Scenario: Every renderer answers for a new block
+
+- **GIVEN** a view added to the block inventory
+- **WHEN** the workspace is compiled
+- **THEN** each renderer's exhaustive match over `Block` fails until it handles
+  the new variant
+- **AND** the block census fails until the variant appears in it
+
+#### Scenario: A streaming surface is not counted as a component
+
+- **GIVEN** a block whose view redraws while work is in progress
+- **WHEN** it is classified
+- **THEN** it is counted apart from the eight components, which are the
+  inventory for the surfaces that do not stream
+
+#### Scenario: A consumer builds the view without naming the component tier
+
+- **GIVEN** a crate that may not depend on `xi-design-component`
+- **WHEN** it assembles the view
+- **THEN** every type it needs is reachable from the facade
+- **AND** the facade carries each fact in its own vocabulary, because a semantic
+  atom named here would be a dependency cycle
+
+### Requirement: A block whose length the producer chooses holds a listing
+
+A block whose row count is decided by the process being watched MUST hold its
+rows in a `Listing`, so a long one states what it folded rather than filling the
+screen.
+
+#### Scenario: A folded row is counted, not dropped
+
+- **GIVEN** a block with more rows than its surface can spend
+- **WHEN** it is drawn
+- **THEN** the omission is drawn with its count and its reason
+- **AND** the block's tally still counts every row, including the folded ones
+
+#### Scenario: A folded failure is still a failure
+
+- **GIVEN** a block whose failing row has been folded out of view
+- **WHEN** the block is asked whether it failed
+- **THEN** it answers yes
+- **AND** the answer does not depend on how many rows the surface could show
+
 ### Requirement: The dependency-graph view is assembled only from rows
 
 A dependency-graph view MUST be built, and it MUST be built from existing rows

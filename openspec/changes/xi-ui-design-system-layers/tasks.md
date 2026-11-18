@@ -118,13 +118,34 @@ Cross-links to `xi-output-design-system`, whose beads this change touches:
 
 ## 7. The closure argument (P2)
 
-- [ ] 7.1 Build the dependency-graph view from rows only: frame rule, h1,
+- [x] 7.1 Build the dependency-graph view from rows only: frame rule, h1,
       `Tree`, revision and duration atoms, flag molecule, glyph role per node,
       column separator with tally cells, transfer panel, `Summary`.
-- [ ] 7.2 Assert the view's source contains no format string that places a
+      The frame rule became one `seam`: `xi-output-views` says only the top edge
+      of a redrawn region is real, so no surface may draw a four-sided border,
+      and `no_glyph_role_resolves_to_box_chrome` refused the bracket the
+      reference surface has.
+- [x] 7.2 Assert the view's source contains no format string that places a
       character of its own.
-- [ ] 7.3 Record every row the composition needed and did not have, with its
+      It now places nothing at all: the view's own duration spelling was a
+      second copy of `show_timing`, and deleting it also deleted the exception
+      the assertion had to carry for it.
+- [x] 7.3 Record every row the composition needed and did not have, with its
       justification, as the sizing evidence for the inventory.
+- [x] 7.4 Move the view model into `xi-view` and add `Block::DependencyGraph`,
+      so a consumer that cannot name `xi-design-component` builds one and every
+      renderer is forced by an exhaustive match to answer for it. See the design
+      amendment: the first pass demonstrated the row set and did not integrate
+      it.
+- [x] 7.5 Hold the rows in a `Listing` and read the summary in `has_failure`, so
+      a graph too long for a pinned region states what it folded and a folded
+      failure cannot report itself as fine.
+- [x] 7.6 Project `Session`'s `ActivityGraph` onto the model in
+      `xi-nixlog/src/graph_view.rs`, over the committed nix captures rather than
+      a constructed fixture. This is the reader `Session::graph` never had.
+- [x] 7.7 Deliver it through `Monitor::graph`, on `start` and `stop` only, and
+      draw it from `Host::view` once it is non-empty. Asserted end to end in
+      `live.rs`: a real `@nix` line reaches a painted frame.
 
 ## 8. The call sites the fourth class found (P2)
 

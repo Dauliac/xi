@@ -54,10 +54,16 @@ anstream.workspace = true
 # `filters` redacts the environment-dependent parts of the help baseline
 # (the build's git rev, and the *current* value clap prints for
 # `[env: XI_ELEVATION_STRATEGY=…]`), so the snapshot is about the layout.
-insta                 = { features = [ "filters" ], workspace = true }
+insta = { features = [ "filters" ], workspace = true }
+# The real nix wire format, for the one scenario that takes a build's
+# graph the whole way from `@nix {"action":"start"}` to a painted
+# frame. Not a runtime dependency: in production `xi-core`'s pump owns
+# the parse and hands this crate the projected view model, so the
+# composition root never names the decoder.
 rusqlite.workspace    = true
 serial_test.workspace = true
 tempfile.workspace    = true
+xi-nixlog.workspace   = true
 
 [lints]
 workspace = true

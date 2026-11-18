@@ -65,6 +65,7 @@ mod reference {
     primitives::{
       Bar,
       Beneath,
+      DependencyGraph,
       Frame,
       Gutter,
       KeyVal,
@@ -290,7 +291,54 @@ mod reference {
       Block::Usage(usage) => write_usage(out, usage, indent),
       Block::ReplTurn(turn) => write_repl_turn(out, turn, indent),
       Block::Envelope(envelope) => write_envelope(out, envelope, indent),
+      Block::DependencyGraph(graph) => {
+        write_dependency_graph(out, graph, indent)
+      },
     }
+  }
+
+  /// A dependency graph, as plain text.
+  ///
+  /// No glyph and no seam: `Plain` is the renderer for a reader that is
+  /// not a terminal, so a node's state arrives as the word
+  /// `RowState::word` already spells rather than as the mark
+  /// `xi-design-component` draws. Both renderers read the same model,
+  /// which is the property that makes the two surfaces comparable.
+  fn write_dependency_graph(
+    out: &mut dyn fmt::Write,
+    graph: &DependencyGraph,
+    indent: usize,
+  ) -> fmt::Result {
+    writeln!(out, "{:indent$}graph:", "")?;
+    for node in graph.nodes.shown() {
+      let w = indent + 2 + usize::from(node.depth) * 2;
+      write!(out, "{:w$}{} {}", "", node.state.word(), node.name)?;
+      if let Some(rev) = node.rev.as_ref() {
+        write!(out, " {rev}")?;
+      }
+      if node.dirty {
+        write!(out, " [dirty]")?;
+      }
+      if let Some(elapsed) = node.elapsed {
+        write!(out, " {}", show_duration(Timing::Measured(elapsed)))?;
+      }
+      if let Some(predicted) = node.predicted {
+        write!(out, " {}", show_duration(Timing::Predicted(predicted)))?;
+      }
+      writeln!(out)?;
+    }
+    if let Some(elision) = graph.nodes.elided() {
+      write_elision(out, elision, indent + 2)?;
+    }
+    write_summary(out, &graph.summary, indent + 2)?;
+    writeln!(
+      out,
+      "{:w$}transfers: {} pulled, {} pushed",
+      "",
+      graph.transfers.pull,
+      graph.transfers.push,
+      w = indent + 2
+    )
   }
 
   fn write_elision(

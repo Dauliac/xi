@@ -14,66 +14,57 @@
 
 use std::{fs, path::PathBuf};
 
-use xi_design_component::{
+use xi_design_component::{Line, Pen, Surface, dependency_graph};
+use xi_design_semantic::{Capabilities, Environment};
+use xi_view::{
+  Block,
   DependencyGraph,
-  Node,
-  Pen,
-  Surface,
+  ElisionReason,
+  GraphNode,
+  Listing,
+  Outcome,
+  Renderer,
+  Report,
+  RowState,
+  Summary,
+  Tally,
   Transfers,
-  dependency_graph,
+  View,
+  ViewName,
 };
-use xi_design_semantic::{
-  Capabilities,
-  DurationMeasured,
-  DurationPredicted,
-  Environment,
-  Rev,
-  TransferPull,
-  TransferPush,
-};
-use xi_view::{Outcome, RowState, Summary, Tally};
 
 fn graph() -> DependencyGraph {
   DependencyGraph {
-    nodes:     vec![
-      Node {
+    nodes:     Listing::all(vec![
+      GraphNode {
         name:      "xi-4.5.0".to_owned(),
-        rev:       Rev::new("3754687").ok(),
+        rev:       Some("3754687".to_owned()),
         dirty:     true,
         state:     RowState::Pending,
         elapsed:   None,
         predicted: None,
         depth:     0,
       },
-      Node {
+      GraphNode {
         name:      "xi-deps-4.5.0".to_owned(),
-        rev:       Rev::new("3754687").ok(),
+        rev:       Some("3754687".to_owned()),
         dirty:     true,
         state:     RowState::Running,
-        elapsed:   Some(DurationMeasured::of(core::time::Duration::from_secs(
-          193,
-        ))),
-        predicted: Some(DurationPredicted::of(
-          core::time::Duration::from_secs(483),
-        )),
+        elapsed:   Some(core::time::Duration::from_secs(193)),
+        predicted: Some(core::time::Duration::from_secs(483)),
         depth:     1,
       },
-      Node {
+      GraphNode {
         name:      "vendor-cargo-deps".to_owned(),
         rev:       None,
         dirty:     false,
         state:     RowState::Settled(Outcome::Ok),
-        elapsed:   Some(DurationMeasured::of(core::time::Duration::from_secs(
-          1,
-        ))),
+        elapsed:   Some(core::time::Duration::from_secs(1)),
         predicted: None,
         depth:     2,
       },
-    ],
-    transfers: Transfers {
-      pull: TransferPull::of(369),
-      push: TransferPush::of(0),
-    },
+    ]),
+    transfers: Transfers { pull: 369, push: 0 },
     summary:   Summary::new(vec![
       Tally {
         outcome: Outcome::Ok,
@@ -114,9 +105,15 @@ fn source() -> String {
 /// the whole change would be a rename.
 ///
 /// Read off the source rather than the output, because the output cannot
-/// tell the difference: a frame drawn through [`frame`] and a frame typed
-/// by hand produce identical bytes. What is being checked is *where the
+/// tell the difference: a seam drawn through `seam` and a seam typed by
+/// hand produce identical bytes. What is being checked is *where the
 /// decision was taken*.
+///
+/// The exception this test used to carry is gone. The view had its own
+/// duration spelling, which the test had to excuse as "digits and unit
+/// letters, never punctuation"; it now draws through `show_timing`, the
+/// one spelling this crate already had, so the view formats nothing at
+/// all and the excuse is unnecessary.
 #[test]
 fn the_view_places_no_character_of_its_own() {
   let text = source();
@@ -132,12 +129,6 @@ fn the_view_places_no_character_of_its_own() {
     let literal_is_a_space =
       code.contains("plain(\" \")") && !code.contains("format!");
     if literal_is_a_space {
-      continue;
-    }
-    if code.contains("format!(\"{secs}s\")") || code.contains("m{:02}s") {
-      // The duration spelling, which is this file's one composition and
-      // is deliberate: see `show`'s own documentation. It places digits
-      // and the unit letters, never punctuation.
       continue;
     }
     offenders.push(format!("{}: {}", number + 1, line.trim()));
@@ -164,11 +155,13 @@ fn the_view_is_assembled_from_rows() {
     "ComponentToken::AtRev",
     "ComponentToken::AtDur",
     "ComponentToken::AtDurPred",
+    "show_timing(",
     "flag(pen,",
     "column_rule(pen)",
     "tally(pen,",
     "pulled(pen,",
     "pushed(pen,",
+    "write_elision(pen,",
   ] {
     assert!(
       text.contains(row),
@@ -301,4 +294,161 @@ fn the_surface_is_legible() {
   let bytes = render("dumb");
   println!("\n{bytes}");
   assert!(!bytes.is_empty());
+}
+
+/// Scenario: a consumer that cannot name this crate still builds one.
+///
+/// The point of the whole section, and what the first draft of this view
+/// got wrong. The model lived here, so the only thing that could ever
+/// drive the view was this file; nothing in `crates/` could assemble a
+/// graph, which made "integrated" a claim rather than a fact.
+///
+/// It is an `xi_view::Block` now. So this builds the view out of facade
+/// types only - no `xi_design_component` name anywhere in the value - and
+/// then renders it through a `&dyn Renderer`, which is the surface every
+/// consumer actually holds.
+#[test]
+fn the_graph_reaches_a_renderer_as_a_block() {
+  let view = View::report(
+    ViewName::BuildTty,
+    Report::new().with(Block::DependencyGraph(graph())),
+  );
+
+  let renderer: &dyn Renderer = &Line::on(Surface::plain());
+  let bytes = renderer.render_to_string(&view);
+
+  assert!(
+    bytes.contains("Dependency Graph:"),
+    "the graph did not reach the renderer through the block:\n{bytes}"
+  );
+  assert!(bytes.contains("xi-deps-4.5.0"), "{bytes}");
+}
+
+/// Scenario: and `Plain` answers for it too, in words.
+///
+/// The other half of being a block: an exhaustive match means no renderer
+/// can quietly skip it. `Plain` is read by something that is not a
+/// terminal, so it spells a node's state as a word rather than a glyph -
+/// the same model, two surfaces, which is the property that makes them
+/// comparable at all.
+#[test]
+fn the_plain_renderer_answers_for_the_graph_in_words() {
+  let view = View::report(
+    ViewName::BuildCi,
+    Report::new().with(Block::DependencyGraph(graph())),
+  );
+  let bytes = xi_view::Plain::bare().render_to_string(&view);
+
+  for fact in ["xi-deps-4.5.0", "3754687", "536 built", "369 pulled"] {
+    assert!(bytes.contains(fact), "{fact} is missing:\n{bytes}");
+  }
+  assert!(
+    !bytes.contains('\u{1b}'),
+    "the plain renderer emitted an escape:\n{bytes:?}"
+  );
+}
+
+/// Scenario: a graph's failure is on a node, never on the graph.
+///
+/// The same reasoning `Tree::has_failure` states, for the same reason: a
+/// root reported as fine while a leaf burned is how a failing build comes
+/// to exit zero.
+#[test]
+fn a_failing_node_makes_the_block_a_failure() {
+  let passing = graph();
+  assert!(!Block::DependencyGraph(passing.clone()).is_failure());
+
+  let mut rows: Vec<GraphNode> = passing.nodes.shown().to_vec();
+  rows[2].state = RowState::Settled(Outcome::Fail);
+  let failing = DependencyGraph {
+    nodes: Listing::all(rows),
+    ..passing
+  };
+  assert!(
+    Block::DependencyGraph(failing).is_failure(),
+    "a block must answer for its own failure"
+  );
+}
+
+/// Scenario: a graph that folded rows says how many, and still tallies
+/// them.
+///
+/// The one thing a fold must not do on this surface. A pinned region
+/// cannot draw a thousand rows, so a long graph folds the finished ones -
+/// and a fold that did not state its count would make a graph of twelve
+/// rows and a graph of nine hundred look identical, which is worse than a
+/// block too tall to read.
+///
+/// The tally is asserted alongside, because the fold and the tally are
+/// two statements about the same set: the rows that left the view are the
+/// rows the `built` cell counts.
+#[test]
+fn a_folded_graph_states_what_it_folded() {
+  let shown = graph();
+  let folded = DependencyGraph {
+    nodes: Listing::folding(
+      shown.nodes.shown().to_vec(),
+      ElisionReason::Collapsed {
+        all_in_state: "built".to_owned(),
+      },
+      |node| node.state != RowState::Settled(Outcome::Ok),
+    ),
+    ..shown
+  };
+
+  // One of the three rows is settled ok, so one is folded away
+  assert_eq!(folded.nodes.shown().len(), 2);
+  assert_eq!(
+    folded.nodes.elided().map(xi_view::Elision::omitted),
+    Some(1)
+  );
+
+  let mut text = String::new();
+  {
+    let capabilities = Capabilities::detect(&Environment::tty("dumb"));
+    let mut pen = Pen::new(&mut text, Surface::new(capabilities));
+    dependency_graph(&mut pen, &folded).expect("the graph draws");
+  }
+
+  // THEN the row that left is gone from the view
+  assert!(
+    !text.contains("vendor-cargo-deps"),
+    "the folded row was still drawn:\n{text}"
+  );
+  // AND the omission is stated, with its count and its reason
+  assert!(text.contains('1'), "the count is missing:\n{text}");
+  assert!(text.contains("built"), "the reason is missing:\n{text}");
+  // AND the tally still counts it, which is what makes the fold safe
+  assert!(text.contains("536"), "the tally changed:\n{text}");
+}
+
+/// Scenario: a failure that got folded is still a failure.
+///
+/// The worst outcome available on this surface: a failing build exiting
+/// zero because the screen was short. `has_failure` reads the tally as
+/// well as the rows for exactly this case, so an elided failure cannot
+/// make the block report itself as fine.
+#[test]
+fn a_folded_failure_is_still_a_failure() {
+  let base = graph();
+  let folded = DependencyGraph {
+    // Every row gone, which is the strongest version of the case.
+    nodes: Listing::folding(
+      base.nodes.shown().to_vec(),
+      ElisionReason::Capped { limit: 0 },
+      |_| false,
+    ),
+    summary: Summary::new(vec![Tally {
+      outcome: Outcome::Fail,
+      n:       1,
+      label:   "failed".to_owned(),
+    }]),
+    ..base
+  };
+
+  assert!(folded.nodes.shown().is_empty());
+  assert!(
+    Block::DependencyGraph(folded).is_failure(),
+    "a failure disappeared with the rows it was on"
+  );
 }

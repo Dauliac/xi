@@ -9,10 +9,23 @@
 //! anything is missing.
 //!
 //! This surface needs eight of them at once, which is more than any
-//! surface in `xi-output-design-system` exercises: a frame, an h1
-//! heading, the `Tree` primitive, a revision and two duration atoms, a
-//! flag molecule, a glyph role per node, a column rule with tally cells,
-//! two transfer counts, and the `Summary` primitive.
+//! surface in `xi-output-design-system` exercises: a seam, an h1
+//! heading, a revision and two duration atoms, a flag molecule, a glyph
+//! role per node, a column rule with tally cells, two transfer counts,
+//! and the `Summary` primitive.
+//!
+//! # The model is the facade's, not this crate's
+//!
+//! [`DependencyGraph`] is an `xi-view` type and
+//! [`Block::DependencyGraph`](xi_view::Block::DependencyGraph) is a
+//! variant beside the other fifteen. That is what makes this view
+//! *integrated* rather than merely *written*: a consumer that cannot
+//! name this crate still assembles a graph, and every renderer in the
+//! workspace is forced by an exhaustive match to answer for it.
+//!
+//! The first draft had the model here, which read fine and was useless:
+//! nothing below this crate could build one, so the view could only ever
+//! be driven by its own test.
 //!
 //! # It is new output, not a restyling
 //!
@@ -35,8 +48,6 @@ use core::fmt;
 
 use xi_design_semantic::{
   ComponentToken,
-  DurationMeasured,
-  DurationPredicted,
   FlagLabel,
   Indent,
   Rev,
@@ -44,7 +55,7 @@ use xi_design_semantic::{
   TransferPull,
   TransferPush,
 };
-use xi_view::{RowState, Summary};
+use xi_view::{DependencyGraph, Timing, Unit};
 
 use crate::{
   Pen,
@@ -54,72 +65,32 @@ use crate::{
   pushed,
   role_of_state,
   seam,
+  show_timing,
   tally,
   title,
+  write_elision,
 };
-
-/// One node of the graph: what it is, how it is going, and how long.
-///
-/// Carries no ink, no glyph and no delimiter. Every field is a *fact*,
-/// and what each fact looks like is settled one tier down. That is the
-/// property that makes this struct safe to hand to a renderer, and it is
-/// the same property `xi-view`'s own models have.
-#[derive(Debug, Clone)]
-pub struct Node {
-  /// Its name, as nix spells it.
-  pub name:      String,
-  /// Its revision, when it has one.
-  pub rev:       Option<Rev>,
-  /// Whether the tree it came from had uncommitted changes.
-  pub dirty:     bool,
-  /// How it is going.
-  pub state:     RowState,
-  /// How long it has taken.
-  pub elapsed:   Option<DurationMeasured>,
-  /// How long its history says it takes.
-  pub predicted: Option<DurationPredicted>,
-  /// How deep in the graph it sits.
-  pub depth:     u16,
-}
-
-/// What is moving, as two counts.
-#[derive(Debug, Clone, Copy)]
-pub struct Transfers {
-  /// Arriving.
-  pub pull: TransferPull,
-  /// Leaving.
-  pub push: TransferPush,
-}
-
-/// The whole view.
-#[derive(Debug, Clone)]
-pub struct DependencyGraph {
-  /// The nodes, outermost first.
-  pub nodes:     Vec<Node>,
-  /// What is moving.
-  pub transfers: Transfers,
-  /// The tally across the bottom.
-  pub summary:   Summary,
-}
 
 /// Draw it.
 ///
 /// # What this function contains, and what it must not
 ///
-/// No format string that places a character of its own, which is task
-/// 7.2 and is asserted by `tests/bdd_dependency_graph.rs` reading this
-/// file's source. Everything drawn here is a row:
+/// No format string at all, and no literal but a single space, which is
+/// task 7.2 and is asserted by `tests/bdd_dependency_graph.rs` reading
+/// this file's source. Everything drawn here is a row:
 ///
 /// | shape | row |
 /// | ----- | --- |
 /// | the seam across the top | [`seam`] |
 /// | the view's name | [`title`] |
 /// | each node's state | [`role_of_state`] |
-/// | a revision, a duration, a prediction | [`Pen::inked`] with its token |
+/// | a revision | [`Rev`], under its token |
+/// | a duration, a prediction | [`show_timing`], under its token |
 /// | `dirty` | [`flag`] |
 /// | the rule between tallies | [`column_rule`] |
 /// | each tally cell | [`tally`] |
 /// | what is moving | [`pulled`] and [`pushed`] |
+/// | what was folded away | [`write_elision`] |
 ///
 /// # Errors
 ///
@@ -135,15 +106,22 @@ pub fn dependency_graph(
   pen.newline()?;
   seam(pen, SEAM_WIDTH)?;
 
-  for node in &graph.nodes {
+  for node in graph.nodes.shown() {
     pen.indent(indent_for(node.depth))?;
     pen.glyph(role_of_state(&node.state))?;
     pen.plain(" ")?;
     pen.inked(ComponentToken::AtKind, &node.name)?;
 
-    if let Some(rev) = node.rev.as_ref() {
+    if let Some(text) = node.rev.as_ref() {
       pen.plain(" ")?;
-      pen.inked(ComponentToken::AtRev, rev.as_str())?;
+      match Rev::new(text.clone()) {
+        Ok(rev) => pen.inked(ComponentToken::AtRev, rev.as_str())?,
+        // Not a revision. Still shown, because dropping a fact the
+        // operator can read off their own tree is worse than drawing it
+        // in the wrong ink - but it does not get to wear the revision
+        // token, which is the channel that says "this is a commit".
+        Err(_) => pen.inked(ComponentToken::AtProse, text)?,
+      }
     }
     if node.dirty {
       pen.plain(" ")?;
@@ -151,13 +129,25 @@ pub fn dependency_graph(
     }
     if let Some(elapsed) = node.elapsed {
       pen.plain(" ")?;
-      pen.inked(ComponentToken::AtDur, &show(elapsed.get()))?;
+      pen.inked(
+        ComponentToken::AtDur,
+        &show_timing(Timing::Measured(elapsed)),
+      )?;
     }
     if let Some(predicted) = node.predicted {
       pen.plain(" ")?;
-      pen.inked(ComponentToken::AtDurPred, &show(predicted.get()))?;
+      pen.inked(
+        ComponentToken::AtDurPred,
+        &show_timing(Timing::Predicted(predicted)),
+      )?;
     }
     pen.newline()?;
+  }
+
+  // The omission before the seam, because it is the last of the rows
+  // rather than the first of the tally.
+  if let Some(elision) = graph.nodes.elided() {
+    write_elision(pen, elision, Indent::NONE, Unit::Derivations)?;
   }
 
   seam(pen, SEAM_WIDTH)?;
@@ -169,11 +159,18 @@ pub fn dependency_graph(
   }
   pen.newline()?;
 
-  pulled(pen, graph.transfers.pull)?;
+  pulled(pen, TransferPull::of(graph.transfers.pull))?;
   column_rule(pen)?;
-  pushed(pen, graph.transfers.push)?;
+  pushed(pen, TransferPush::of(graph.transfers.push))?;
   pen.newline()
 }
+
+/// How wide the seam is drawn.
+///
+/// A constant rather than the surface's measure, because a seam that
+/// spanned the terminal would be the loudest thing on a surface whose job
+/// is the rows under it.
+const SEAM_WIDTH: usize = 24;
 
 /// How far in a node at `depth` sits.
 ///
@@ -181,29 +178,10 @@ pub fn dependency_graph(
 /// indent is a semantic type and `nested` is how it deepens, so a graph
 /// twenty levels down still indents in the scale's steps and not in
 /// whatever arithmetic a call site chose.
-/// How wide the seam is drawn.
-///
-/// A constant rather than the surface's measure, because a seam that
-/// spanned the terminal would be the loudest thing on a surface whose
-/// job is the rows under it.
-const SEAM_WIDTH: usize = 24;
-
 fn indent_for(depth: u16) -> Indent {
   let mut indent = Indent::NONE;
   for _ in 0..depth {
     indent = indent.nested();
   }
   indent
-}
-
-/// A duration, as the atom spells it.
-///
-/// One place, so a graph and a status board cannot disagree about
-/// whether ninety seconds is `1m30s` or `90s`.
-fn show(duration: core::time::Duration) -> String {
-  let secs = duration.as_secs();
-  if secs < 60 {
-    return format!("{secs}s");
-  }
-  format!("{}m{:02}s", secs / 60, secs % 60)
 }
