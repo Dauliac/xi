@@ -165,7 +165,18 @@ pub use prose::Fitted;
 // display columns. Not re-exported here: two paths to one wrapper is
 // the smell this change exists to remove, and the callers inside this
 // crate name the tier below directly.
-pub use rows::{empty, flag, kind, prose, pulled, pushed, qualified, title};
+pub use rows::{
+  column_rule,
+  empty,
+  flag,
+  kind,
+  prose,
+  pulled,
+  pushed,
+  qualified,
+  tally,
+  title,
+};
 pub use surface::{
   Pen,
   Surface,

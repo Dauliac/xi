@@ -744,18 +744,11 @@ fn write_summary(
   indent: Indent,
 ) -> fmt::Result {
   pen.indent(indent)?;
-  for (index, tally) in summary.tallies().iter().enumerate() {
+  for (index, cell) in summary.tallies().iter().enumerate() {
     if index > 0 {
-      pen.plain(" ")?;
-      pen.glyph(xi_design_semantic::GlyphRole::FieldSeparator)?;
-      pen.plain(" ")?;
+      crate::column_rule(pen)?;
     }
-    pen.glyph(role_of(tally.outcome))?;
-    pen.plain(" ")?;
-    pen.roled(
-      role_of(tally.outcome),
-      &format!("{} {}", tally.n, tally.label),
-    )?;
+    crate::tally(pen, role_of(cell.outcome), cell.n, &cell.label)?;
   }
   pen.newline()
 }

@@ -453,8 +453,28 @@ fn write_flag_group(
   // Unbracketed, and carrying a colon at Tier 0: the colon is the
   // channel that survives having every style stripped, and a label that
   // relied on weight alone would read as another flag.
+  //
+  // The label now takes the h2 heading ink, where it previously went
+  // through `plain` and therefore had no ink at all. That is the whole
+  // of the port: a group heading in help output is the same KIND of
+  // thing as `packages` in `xi show`, and it reads as one.
+  //
+  // The colon is still written here rather than owned by `Title`, and
+  // that is a FINDING rather than an oversight. `Title` ties the colon
+  // to the level: a view name takes one and a group name does not,
+  // which is what `xi show` prints. This site is a group heading that
+  // needs one, for the reason the comment above gives, so the real rule
+  // is not about level at all - it is whether the heading's POSITION
+  // already separates it from what follows. In `xi show` the
+  // indentation does that; here, at indent zero with flags beneath at
+  // the same visual weight, it does not.
+  //
+  // Encoding that properly means a second group constructor, and one
+  // data point is not enough to name it. Recorded on bd:xi-txm6.6.1
+  // rather than guessed at.
   pen.indent(indent)?;
-  pen.plain(&format!("{}:", group.label))?;
+  pen.inked(xi_design_semantic::ComponentToken::AtTitleH2, &group.label)?;
+  pen.plain(":")?;
   pen.newline()?;
 
   let flags = Drawn::of(&group.flags);

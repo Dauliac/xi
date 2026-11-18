@@ -184,3 +184,64 @@ pub fn prose(pen: &mut Pen<'_>, prose: &Prose) -> fmt::Result {
 pub fn empty(pen: &mut Pen<'_>) -> fmt::Result {
   pen.inked(EmptyMarker::TOKEN, EmptyMarker::MARK)
 }
+
+/// Draw the rule between two tally columns.
+///
+/// Its spacing is the row's, not the caller's. `write_summary` built it
+/// as `plain(" ")`, a glyph, `plain(" ")`, at the one site that needed
+/// it; a second site would have had to reproduce that by hand and a
+/// third would have got it slightly wrong. The nom-style dependency
+/// graph is the second site.
+///
+/// The ink is the glyph role's, which is why this needs no row of its
+/// own: [`GlyphRole::FieldSeparator`] already resolves one intention and
+/// a separator carrying a different ink from its own character would be
+/// the disagreement the glyph table exists to stop.
+///
+/// # Errors
+///
+/// Propagates whatever the pen's writer returns.
+pub fn column_rule(pen: &mut Pen<'_>) -> fmt::Result {
+  pen.plain(" ")?;
+  pen.glyph(GlyphRole::FieldSeparator)?;
+  pen.plain(" ")
+}
+
+/// Draw one cell of a tally: a glyph, a count, and what is counted.
+///
+/// # Why this takes a role and not a component token
+///
+/// Because its ink varies with what it reports, and that is the reason
+/// `mol-tally-cell` was proposed as a row and withdrawn. A row resolves
+/// exactly ONE intention; a tally cell's glyph is ok, failed, in flight
+/// or waiting depending on the tally, so no single intention could agree
+/// with all four, and every other molecule agrees with its own glyph.
+///
+/// The withdrawal was right about the token and wrong to conclude there
+/// was no component. The ink simply comes from the GLYPH ROLE rather
+/// than from a token: one decision, taken once, varying with the outcome
+/// exactly as the glyph does. So the cell is a composition after all,
+/// and this is it.
+///
+/// It replaces a `format!("{} {}", n, label)` inside `write_summary`,
+/// which was the component tier breaking the rule the component tier
+/// enforces.
+///
+/// # Errors
+///
+/// Propagates whatever the pen's writer returns.
+pub fn tally(
+  pen: &mut Pen<'_>,
+  role: GlyphRole,
+  count: u64,
+  label: &str,
+) -> fmt::Result {
+  pen.glyph(role)?;
+  pen.plain(" ")?;
+  pen.roled(role, &count.to_string())?;
+  if label.is_empty() {
+    return Ok(());
+  }
+  pen.plain(" ")?;
+  pen.roled(role, label)
+}
