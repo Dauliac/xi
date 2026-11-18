@@ -37,7 +37,6 @@ use crate::{
   components::{Component, write_host_board},
   elide,
   primitives::Primitive,
-  prose,
   surface::{Pen, Surface, role_of, show_origin, show_path, show_timing},
 };
 
@@ -347,7 +346,7 @@ fn write_notes(
       u16::try_from(pen.surface().columns(note.outcome.word()) + 4)
         .unwrap_or(u16::MAX),
     );
-    let body = prose::wrap(
+    let body = xi_design_semantic::wrap(
       &note.text,
       pen.surface().fitting(Measure::PROSE),
       Indent::cells(indent.get().saturating_add(gutter.get())),

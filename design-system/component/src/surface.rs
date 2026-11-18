@@ -304,10 +304,38 @@ impl<'a> Pen<'a> {
   /// Write text that carries no meaning of its own: a separator, a
   /// label the enclosing component owns, a run of padding.
   ///
+  /// # Crate-private, and that is the everything-is-a-token rule at this
+  /// joint
+  ///
+  /// This crate's own documentation used to record `plain` as the hole in
+  /// its guarantee:
+  ///
+  /// > What it cannot stop is a consumer typing the character itself into
+  /// > `Pen::plain` ... so the claim is "no path through this crate's
+  /// > API", not "no bytes in that shape can ever be emitted".
+  ///
+  /// The plan was to narrow it to a `Prose` newtype whose constructor
+  /// refused glyphs and delimiters. Measured before building that:
+  /// `plain` has **zero** callers outside
+  /// `design-system/component/src/`. All eighty-five call sites are this
+  /// crate's own primitives and components, no test outside reaches it,
+  /// and neither `xi` nor `xi-live` names [`Pen`] at all.
+  ///
+  /// So the newtype was unnecessary, and `pub(crate)` is strictly
+  /// stronger than it would have been: a wrapper still lets a caller
+  /// write arbitrary prose through a constructor, where this lets them
+  /// write nothing. The hole the documentation described had in fact
+  /// been closed by the tier split, which put `Pen` out of every
+  /// consumer's reach; what remained was to stop advertising it.
+  ///
+  /// `Prose` still exists and is still right, as the *atom* that says a
+  /// sentence takes the body ink. Who may write bytes is a different
+  /// question from what a sentence resolves to.
+  ///
   /// # Errors
   ///
   /// Propagates whatever the underlying writer returns.
-  pub fn plain(&mut self, text: &str) -> fmt::Result {
+  pub(crate) fn plain(&mut self, text: &str) -> fmt::Result {
     self.out.write_str(text)
   }
 

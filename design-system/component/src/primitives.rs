@@ -43,7 +43,6 @@ use xi_view::{
 use crate::{
   elide::Drawn,
   glyphs,
-  prose,
   surface::{
     Pen,
     role_of,
@@ -677,7 +676,7 @@ fn write_frame(
     Indent::cells(indent.get().saturating_add(mark).saturating_add(1));
   for note in frame.notes() {
     for (index, line) in
-      prose::wrap(note, limit, gutter, pen.surface().policy())
+      xi_design_semantic::wrap(note, limit, gutter, pen.surface().policy())
         .into_iter()
         .enumerate()
     {

@@ -51,7 +51,6 @@ use xi_view::{
 use crate::{
   elide::{Drawn, write_elision},
   primitives::write_tree_into,
-  prose,
   surface::{Pen, role_of, role_of_state, show_rung},
 };
 
@@ -490,7 +489,7 @@ fn write_usage(
   pen.indent(indent)?;
   pen.plain(&format!("usage: {}", usage.synopsis))?;
   pen.newline()?;
-  for line in prose::wrap(
+  for line in xi_design_semantic::wrap(
     &usage.about,
     pen.surface().fitting(Measure::PROSE),
     indent,

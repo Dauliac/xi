@@ -60,11 +60,16 @@
 //!   [`Sweep`], which has no method that returns a proportion. For that type
 //!   error to be worth anything it has to be on the **only** path, so the two
 //!   bar cells are `pub(crate)`: this crate exports no way to spell one, and
-//!   therefore no way to draw a bar that did not come through `Fill::of`. What
-//!   it cannot stop is a consumer typing the character itself into
-//!   [`Pen::plain`](crate::Pen::plain) - a pen that writes no text at all is
-//!   not a pen - so the claim is "no path through this crate's API", not "no
-//!   bytes in that shape can ever be emitted".
+//!   therefore no way to draw a bar that did not come through `Fill::of`.
+//!
+//!   This used to end "what it cannot stop is a consumer typing the
+//!   character itself into `Pen::plain`", and conclude that the claim was
+//!   "no path through this crate's API" rather than "no bytes in that
+//!   shape can ever be emitted". The stronger claim holds now. `plain` is
+//!   `pub(crate)`, measured against its call sites first: it had none
+//!   outside this crate, because the tier split already put `Pen` beyond
+//!   every consumer's reach. A `Prose` newtype was planned for this and
+//!   turned out to be weaker than simply not exporting the method.
 //! * **A silent cap.** See [`Drawn`] and [`Fitted`] above.
 //! * **A colour chosen at a call site.** [`Pen`] has no method taking a colour,
 //!   because there is no colour to pass: a caller names a
@@ -154,7 +159,12 @@ pub use components::{Component, write_envelope};
 pub use elide::{Drawn, write_elision};
 pub use line::{Drawable, Line};
 pub use primitives::{BAR_CELLS, Fill, Primitive, Sweep, write_value};
-pub use prose::{Fitted, wrap};
+pub use prose::Fitted;
+// `wrap` moved down into the semantic tier in task 5.6, because
+// wrapping is a measure decision and that is the tier that counts
+// display columns. Not re-exported here: two paths to one wrapper is
+// the smell this change exists to remove, and the callers inside this
+// crate name the tier below directly.
 pub use rows::{empty, flag, kind, prose, pulled, pushed, qualified, title};
 pub use surface::{
   Pen,

@@ -188,6 +188,7 @@ pub mod motion;
 pub mod scheme;
 pub mod space;
 pub mod width;
+pub mod wrap;
 
 pub use atoms::{
   Atom,
@@ -258,4 +259,5 @@ pub use width::{
 // widths came from; it must not be able to reach the table they came out
 // of. `UNICODE_VERSION` answers the first and offers no route to the
 // second.
+pub use wrap::wrap;
 pub use xi_design_primitive::UNICODE_VERSION;

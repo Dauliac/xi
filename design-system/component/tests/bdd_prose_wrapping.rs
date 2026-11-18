@@ -15,8 +15,12 @@
   reason = "a test must be allowed to insist on the shape it set up"
 )]
 
-use xi_design_component::{Fitted, Line, wrap};
-use xi_design_semantic::{AmbiguousPolicy, Indent, Measure, columns};
+use xi_design_component::{Fitted, Line};
+// `wrap` is the tier below's: wrapping is a measure decision and that
+// is where the display columns are counted. This file stays here
+// because it also exercises how `Line` DRAWS wrapped prose, which is
+// a component question.
+use xi_design_semantic::{AmbiguousPolicy, Indent, Measure, columns, wrap};
 use xi_view::{Note, Outcome, Renderer, Report, View, ViewName};
 
 /// The real line, from `logs/_cli/home-status.out`.
