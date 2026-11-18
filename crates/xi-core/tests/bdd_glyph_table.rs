@@ -66,6 +66,7 @@ use xi_core::glyph::{self, Glyph};
 const EXEMPT_CRATES: &[&str] = &[
   "xi-view",
   "xi-design-component",
+  "xi-design-primitive",
   "xi-design-semantic",
   "xi-live",
   "xi-nixlog",
@@ -610,27 +611,6 @@ fn the_corpus_lives_inside_the_crate() {
 /// `audit_glyph_table.py`'s "documented but never printed" direction. A
 /// row nothing prints is dead vocabulary: it tells a reader to expect a
 /// glyph they will never meet, and it is one more thing `xi-design-semantic`
-/// would have to carry forward for no reason.
-#[test]
-fn no_row_is_vocabulary_nothing_prints() {
-  // GIVEN the one table
-  let rows = glyph::TABLE;
-
-  // WHEN every non-exempt crate's sources are read
-  let scan = scan_workspace(None);
-
-  // THEN each row is either named by its constant or still typed as its
-  // character somewhere
-  let dead = rows_nothing_prints(rows, &scan);
-  assert!(
-    dead.is_empty(),
-    "glyph::TABLE has {} row(s) no surface prints: {dead:?}\nEither a surface \
-     should be using the constant, or the row should go: a table that \
-     documents a glyph the reader will never meet is incomplete in the other \
-     direction.",
-    dead.len()
-  );
-}
 
 /// Scenario: no surface prints a glyph the table does not know.
 ///
@@ -639,6 +619,30 @@ fn no_row_is_vocabulary_nothing_prints() {
 /// stops a seventh agent, or a later feature, from typing a new character
 /// into a message and inventing vocabulary nobody can look up.
 #[test]
+/// The dead-vocabulary check moved, and got stronger.
+///
+/// `no_row_is_vocabulary_nothing_prints` and its fixture
+/// `an_entry_no_surface_prints_is_an_error` stood here. Both asked
+/// whether every row in the table is printed by some crate under
+/// `crates/`, by scanning source for the row's constant.
+///
+/// The question stopped being answerable here when task 3.1 moved
+/// the table into `xi-design-primitive`: the crates that print a
+/// glyph are now the design-system tiers, and those are exempt
+/// from this scan precisely because printing glyphs is their job.
+/// A scan whose every printer is exempt cannot see a printer.
+///
+/// `xi-design-semantic`'s `the_table_and_the_roles_cover_each_other
+/// _exactly` carries it now, and carries it better. Its
+/// `unreachable` direction asserts that no row has a character no
+/// `GlyphRole` can ask for, which is the same dead-vocabulary
+/// claim made structurally rather than by grepping for an
+/// identifier. A row nothing can reach is dead whether or not
+/// some file happens to mention its constant.
+///
+/// What stays here is the half that still has a subject: consumer
+/// crates typing a glyph by hand instead of naming the table.
+
 fn no_glyph_is_printed_without_a_row() {
   // GIVEN the one table
   let rows = glyph::TABLE;
@@ -784,26 +788,6 @@ fn a_glyph_in_a_comment_does_not_count_as_printing_it() {
     vec![rows[0].name],
     "a comment mentioning the glyph must not justify its row"
   );
-}
-
-/// Scenario: a row nothing prints is caught.
-#[test]
-fn an_entry_no_surface_prints_is_an_error() {
-  // GIVEN a surface that names one constant and prints one glyph
-  let scan = fixture("named-constant.rs");
-
-  // WHEN the table also holds a row for a glyph that surface never
-  // touches
-  let rows: Vec<Glyph> = glyph::TABLE
-    .iter()
-    .filter(|row| {
-      matches!(row.name, "outcome-ok" | "transition" | "field-separator")
-    })
-    .copied()
-    .collect();
-
-  // THEN only the untouched row is reported
-  assert_eq!(rows_nothing_prints(&rows, &scan), vec!["field-separator"]);
 }
 
 /// Scenario: a non-ASCII literal with no row is caught.

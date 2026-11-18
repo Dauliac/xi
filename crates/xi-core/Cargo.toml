@@ -8,29 +8,35 @@ rust-version.workspace = true
 publish                = true
 
 [dependencies]
-chrono                  = { features = [ "serde" ], workspace = true }
-clap.workspace          = true
-clap_complete.workspace = true
-color-eyre.workspace    = true
-humantime.workspace     = true
-inquire.workspace       = true
-nix.workspace           = true
-nix-command.workspace   = true
-regex.workspace         = true
-reqwest.workspace       = true
-rusqlite.workspace      = true
-secrecy.workspace       = true
-semver.workspace        = true
-serde.workspace         = true
-serde_json.workspace    = true
-sha2.workspace          = true
-shlex.workspace         = true
-strsim.workspace        = true
-subprocess.workspace    = true
-thiserror.workspace     = true
-toml_edit.workspace     = true
-tracing.workspace       = true
-which.workspace         = true
+# The glyph vocabulary, which this crate used to DECLARE and now only
+# re-exports. Legal because the value tier has an empty
+# [dependencies] of its own: a crate that names nothing cannot
+# participate in a cycle, so an edge into it never inverts the
+# facade's inversion. The gate models that as Role::ValueTier.
+chrono                        = { features = [ "serde" ], workspace = true }
+clap.workspace                = true
+clap_complete.workspace       = true
+color-eyre.workspace          = true
+humantime.workspace           = true
+inquire.workspace             = true
+nix.workspace                 = true
+nix-command.workspace         = true
+regex.workspace               = true
+reqwest.workspace             = true
+rusqlite.workspace            = true
+secrecy.workspace             = true
+semver.workspace              = true
+serde.workspace               = true
+serde_json.workspace          = true
+sha2.workspace                = true
+shlex.workspace               = true
+strsim.workspace              = true
+subprocess.workspace          = true
+thiserror.workspace           = true
+toml_edit.workspace           = true
+tracing.workspace             = true
+which.workspace               = true
+xi-design-primitive.workspace = true
 # The model of what `nix --log-format internal-json` said. Not a crate where
 # presentation lives: no terminal, no ink, no width, no glyph, and its whole
 # manifest is serde, serde_json and the facade. Bead xi-w0ie moved it off the

@@ -35,191 +35,72 @@
   clippy::missing_panics_doc
 )]
 
-use std::{
-  collections::{BTreeMap, BTreeSet},
-  fs,
-  path::PathBuf,
-};
+use std::collections::{BTreeMap, BTreeSet};
 
-use xi_design_semantic::{
-  AWAITING_A_ROW,
-  GlyphRole,
-  Scheme,
-  WidthClass,
-  classify,
-};
+use xi_design_primitive::glyph;
+use xi_design_semantic::{GlyphRole, Scheme, WidthClass, classify};
 
-/// The two fixtures this file reads, listed so the guard below can
-/// assert both ship with the crate.
-const CAPTURES: &[&str] = &["xi-core-glyph-table.tsv"];
-
-fn corpus_dir() -> PathBuf {
-  PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/corpus")
-}
-
-fn corpus(name: &str) -> String {
-  fs::read_to_string(corpus_dir().join(name))
-    .unwrap_or_else(|e| panic!("corpus capture {name} is readable: {e}"))
-}
-
-/// One snapshot row: a meaning, what it prints, and its recorded width.
-struct Row {
-  name:  String,
-  text:  String,
-  width: String,
-}
-
-fn snapshot() -> Vec<Row> {
-  corpus("xi-core-glyph-table.tsv")
-    .lines()
-    .filter(|line| !line.starts_with('#') && !line.is_empty())
-    .skip(1)
-    .map(|line| {
-      let mut fields = line.split('\t');
-      Row {
-        name:  fields.next().expect("a row has a name").to_owned(),
-        text:  fields.next().expect("a row has text").to_owned(),
-        width: fields.next().expect("a row has a width").to_owned(),
-      }
-    })
-    .collect()
-}
-
-/// Scenario: the corpus lives inside the crate.
+/// Every meaning the one table carries.
 ///
-/// The rule this guard exists for has broken this change twice. `lab/`
-/// is untracked and outside the nix build's source fileset, so a test
-/// reading a fixture from there passes on one laptop and aborts inside
-/// the build meant to run it.
-#[test]
-fn the_corpus_lives_inside_the_crate() {
-  // GIVEN the directory the fixtures read from
-  let dir = corpus_dir();
-
-  // THEN it is under this crate, not under `lab/` or any sibling
-  let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-  assert!(
-    dir.starts_with(&manifest),
-    "the corpus must live inside the crate: {dir:?}"
-  );
-  assert!(
-    !dir.to_string_lossy().contains(".."),
-    "the corpus path must not climb out of the crate: {dir:?}"
-  );
-
-  // AND every capture a fixture names is present and non-empty
-  for name in CAPTURES {
-    assert!(
-      !corpus(name).trim().is_empty(),
-      "corpus capture {name} is empty; an empty capture proves nothing"
-    );
-  }
-
-  // AND no fixture reads a capture that is not in that list
-  let source =
-    fs::read_to_string(manifest.join("tests/bdd_glyph_intentions.rs"))
-      .expect("this test file is readable");
-  for line in source.lines() {
-    if let Some((_, rest)) = line.split_once("corpus(\"") {
-      let name = rest.split('"').next().unwrap_or_default();
-      assert!(
-        CAPTURES.contains(&name),
-        "{name} is read by a fixture but not listed in CAPTURES, so nothing \
-         checks that it ships with the crate"
-      );
-    }
-  }
+/// This used to parse a vendored TSV snapshot of `xi-core`'s table,
+/// because `xi-core` was a consumer and a crate on the renderer side
+/// could not name it. The table now lives in `xi-design-primitive`,
+/// which this crate already depends on, so the test reads the real
+/// thing. A snapshot that can be replaced by the value it snapshots was
+/// only ever a workaround for a layering defect, and the defect is the
+/// one task 3.1 removed.
+fn printed() -> BTreeSet<&'static str> {
+  glyph::TABLE.iter().map(|row| row.name).collect()
 }
 
-/// Scenario: nothing prints undefined.
+/// Scenario: the table is complete in both directions.
 ///
-/// Every row `xi-core` prints has an intention here. This is the
-/// direction that stops a glyph reaching a terminal with nobody having
-/// decided what ink it wears - the state the reference document was in
-/// when 29 glyphs were printed against a table of 13 rows.
+/// Task 3.5. Two assertions that used to be two tests with an exception
+/// list between them.
+///
+/// A role with no row is an intention bound to a glyph nothing prints.
+/// A row with no role is a character no surface can ask for. Before task
+/// 3.1 only the first direction could be checked, and only against an
+/// exception list named `AWAITING_A_ROW`, because the table lived in a
+/// consumer crate that had no reason to grow rows a renderer needed.
+///
+/// The list is gone. Not emptied: deleted, along with the
+/// `is_governed` predicate that read it, because an empty exception
+/// list is an invitation to refill it. Both directions are now total.
 #[test]
-fn every_governed_row_has_an_intention() {
+fn the_table_and_the_roles_cover_each_other_exactly() {
+  let printed = printed();
   let bound: BTreeSet<&str> =
     GlyphRole::ALL.iter().map(|role| role.row()).collect();
-  let mut missing = Vec::new();
-  for row in snapshot() {
-    if !bound.contains(row.name.as_str()) {
-      missing.push(row.name);
-    }
-  }
-  assert!(
-    missing.is_empty(),
-    "these rows print and no intention is bound to them: {missing:?}"
-  );
-}
 
-/// Scenario: nothing is defined that is no longer used.
-///
-/// The other direction, and the one that caught a box-drawing tee left
-/// behind when the span pointer stopped needing one. A `GlyphRole` whose
-/// row key no longer exists in `xi-core`'s table is an intention bound to
-/// a glyph nothing prints.
-///
-/// The exception list is [`AWAITING_A_ROW`], and it is not a loophole:
-/// the next scenario fails if anything in it becomes governed, so adding
-/// the rows upstream *forces* the list to shrink.
-#[test]
-fn every_bound_role_is_a_row_that_prints() {
-  let printed: BTreeSet<String> =
-    snapshot().into_iter().map(|row| row.name).collect();
-  let mut orphaned = Vec::new();
-  for role in GlyphRole::ALL {
-    if role.is_governed() && !printed.contains(role.row()) {
-      orphaned.push(role.row());
-    }
-  }
+  let orphaned: Vec<&str> = bound.difference(&printed).copied().collect();
   assert!(
     orphaned.is_empty(),
-    "these intentions are bound to a glyph no surface prints: {orphaned:?}; \
-     either `xi-core` lost the row or it was never there and the role belongs \
-     in AWAITING_A_ROW"
+    "these intentions are bound to a glyph no surface prints: {orphaned:?}"
+  );
+
+  let unreachable: Vec<&str> = printed.difference(&bound).copied().collect();
+  assert!(
+    unreachable.is_empty(),
+    "these rows carry a character no role can ask for: {unreachable:?}"
   );
 }
 
-/// Scenario: the escape hatch retires itself.
+/// Scenario: the column elision stayed a meaning of its own.
 ///
-/// An entry in [`AWAITING_A_ROW`] is a claim that `xi-core` has no row
-/// for that meaning *yet*. The moment it does, this fails, and the only
-/// way to make it pass is to remove the entry - at which point the
-/// previous scenario starts governing it. An escape hatch that cannot be
-/// left open is a migration note with a deadline attached, which is a
-/// different thing from an exception list.
+/// The one failure the counting above cannot see. `elision` is the
+/// in-LINE truncation; `elision-column` is the dropped-rows note. They
+/// join cleanly in both directions whichever way they are bound, so a
+/// merge would pass every check here and still print an ellipsis where
+/// the design prints a vertical one.
+///
+/// It was the fifth and last entry in `AWAITING_A_ROW`, taken as a
+/// deliberate decision rather than a gap. Asserted here so that merging
+/// them means deciding again rather than tidying up.
 #[test]
-fn nothing_awaits_a_row_that_already_exists() {
-  let printed: BTreeSet<String> =
-    snapshot().into_iter().map(|row| row.name).collect();
-  for role in AWAITING_A_ROW {
-    assert!(
-      !printed.contains(role.row()),
-      "`{}` now has a row in xi-core's table; remove it from AWAITING_A_ROW \
-       so the two-directional check starts governing it",
-      role.row()
-    );
-  }
-  // And the list is a short, named set rather than a growing one.
-  assert_eq!(
-    AWAITING_A_ROW.len(),
-    5,
-    "five meanings the molecule inventory needs and task 14.5's fourteen rows \
-     do not carry; a sixth is a decision, not a drive-by"
-  );
-  // The fifth was that decision, taken deliberately: `elision-column`.
-  // `xi-core`'s `elision` row is the in-LINE truncation, and binding
-  // `mol-elision` to it renders the ellipsis for a dropped-rows note
-  // while joining cleanly in both directions, which is the one failure
-  // this file cannot see by counting. Named here so that removing it
-  // means deciding again rather than tidying up.
-  assert!(
-    AWAITING_A_ROW.contains(&GlyphRole::ColumnElision),
-    "the column elision is a meaning of its own, not a spelling of the \
-     in-line one"
-  );
+fn the_column_elision_is_not_a_spelling_of_the_in_line_one() {
   assert_ne!(GlyphRole::ColumnElision.row(), GlyphRole::Elision.row());
+  assert_ne!(GlyphRole::ColumnElision.text(), GlyphRole::Elision.text());
 }
 
 /// Scenario: a glyph and its ink always agree.
@@ -274,8 +155,8 @@ fn a_structural_glyph_never_takes_a_hue() {
 /// doubling as "then" and "you are here".
 #[test]
 fn no_character_carries_two_meanings() {
-  let mut by_text: BTreeMap<String, Vec<String>> = BTreeMap::new();
-  for row in snapshot() {
+  let mut by_text: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+  for row in glyph::TABLE {
     by_text.entry(row.text).or_default().push(row.name);
   }
   for (text, names) in by_text {
@@ -297,7 +178,7 @@ fn no_character_carries_two_meanings() {
 /// the classifier that will actually be aligning output.
 #[test]
 fn no_governed_glyph_is_two_cells() {
-  for row in snapshot() {
+  for row in glyph::TABLE {
     for ch in row.text.chars() {
       let class = classify(ch);
       assert!(
@@ -331,17 +212,20 @@ fn the_classifier_is_never_more_permissive_than_the_snapshot() {
       WidthClass::Wide | WidthClass::Fullwidth => 3,
     }
   };
-  let recorded = |name: &str| {
-    match name {
-      "Narrow" => WidthClass::Narrow,
-      "Ambiguous" => WidthClass::Ambiguous,
-      "Wide" => WidthClass::Wide,
-      "Fullwidth" => WidthClass::Fullwidth,
-      other => panic!("unknown recorded width class {other}"),
+  // The table's own width class, mapped across rather than parsed out
+  // of a snapshot's text column. Exhaustive, so a new variant in
+  // `xi-design-primitive` stops this compiling instead of reaching the
+  // `other => panic!` arm the string version needed.
+  let recorded = |width: glyph::Width| {
+    match width {
+      glyph::Width::Narrow => WidthClass::Narrow,
+      glyph::Width::Ambiguous => WidthClass::Ambiguous,
+      glyph::Width::Wide => WidthClass::Wide,
+      glyph::Width::Fullwidth => WidthClass::Fullwidth,
     }
   };
-  for row in snapshot() {
-    let expected = recorded(&row.width);
+  for row in glyph::TABLE {
+    let expected = recorded(row.width);
     for ch in row.text.chars() {
       assert!(
         risk(classify(ch)) >= risk(expected),
@@ -354,79 +238,4 @@ fn the_classifier_is_never_more_permissive_than_the_snapshot() {
       );
     }
   }
-}
-
-/// Scenario: the snapshot is still a snapshot *of* something.
-///
-/// The one hole a vendored fixture leaves. Every scenario above joins
-/// `GlyphRole` against `xi-core`'s table *as this file last recorded
-/// it*, so a row added upstream tomorrow is invisible to all of them:
-/// the two-directional check would keep passing while the vocabulary and
-/// the intentions had quietly parted.
-///
-/// This closes it opportunistically rather than structurally, and the
-/// difference matters enough to state. `nix/crane.nix` builds each
-/// member from its own dependency closure and stubs every other crate,
-/// so inside `nix flake check` the path below does not exist and this
-/// scenario *skips*. A skip is not a pass: it is why the snapshot
-/// remains the authority there, and why the structural fix is the
-/// workspace-wide architecture gate of task 15.5, which reads the git
-/// tree and can see both crates at once. What this buys is that the
-/// drift is caught on the first `cargo test` after the upstream edit,
-/// which is the moment it is cheapest to fix.
-#[test]
-fn the_snapshot_still_matches_xi_core_when_its_source_is_visible() {
-  // GIVEN `xi-core`'s glyph table, if this build can see it at all
-  let source =
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../xi-core/src/glyph.rs");
-  let Ok(text) = fs::read_to_string(&source) else {
-    return;
-  };
-  let Some((_, table)) = text.split_once("pub const TABLE") else {
-    return;
-  };
-  let table = table.split("];").next().unwrap_or_default();
-
-  // WHEN its rows are read back out
-  let field = |block: &str, key: &str| -> Option<String> {
-    block
-      .split_once(&format!("{key}:"))
-      .and_then(|(_, rest)| rest.split_once('"'))
-      .and_then(|(_, rest)| rest.split_once('"'))
-      .map(|(value, _)| value.to_owned())
-  };
-  let mut upstream: BTreeMap<String, (String, String)> = BTreeMap::new();
-  for block in table.split("Glyph {").skip(1) {
-    let (Some(name), Some(glyph)) =
-      (field(block, "name"), field(block, "text"))
-    else {
-      continue;
-    };
-    let width = block
-      .split_once("width:")
-      .and_then(|(_, rest)| rest.split_once("Width::"))
-      .and_then(|(_, rest)| rest.split(',').next())
-      .map(str::trim)
-      .unwrap_or_default()
-      .to_owned();
-    upstream.insert(name, (glyph, width));
-  }
-  assert!(
-    !upstream.is_empty(),
-    "{} was readable and no row came out of it, which means this parser \
-     stopped matching the table rather than the table being empty",
-    source.display()
-  );
-
-  // THEN the vendored snapshot says exactly the same thing
-  let vendored: BTreeMap<String, (String, String)> = snapshot()
-    .into_iter()
-    .map(|row| (row.name, (row.text, row.width)))
-    .collect();
-  assert_eq!(
-    vendored, upstream,
-    "tests/corpus/xi-core-glyph-table.tsv has drifted from \
-     xi_core::glyph::TABLE; regenerate it, and decide an intention for any \
-     new row"
-  );
 }

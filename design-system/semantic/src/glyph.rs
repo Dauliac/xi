@@ -3,67 +3,66 @@
 //!
 //! # What this file deliberately does not contain
 //!
-//! A glyph character. Not one.
+//! A glyph character. Not one. That was true when the characters lived in
+//! `xi-core` and it is still true now that they live in
+//! `xi-design-primitive`: this tier owns `meaning -> intention`, keyed by
+//! the same row names, and carries no characters at all. Nothing is
+//! duplicated, so nothing can drift.
 //!
-//! Task 14.5 landed the glyph vocabulary - fourteen rows keyed by what a
-//! glyph *means* rather than by what it looks like - in
-//! `xi_core::glyph`, because `xi-design-semantic` did not exist yet. Task 4.4
-//! asks for "the glyph-to-intention table as data", and the obvious reading of
-//! that is a second table here. The obvious reading is wrong: two tables
-//! of glyph characters is exactly the drift the whole change exists to
-//! end, and it would break `crates/xi-core/tests/bdd_glyph_table.rs`'s
-//! second question the moment the two disagreed.
+//! What changed is that the division is no longer *forced*. It used to be
+//! stated as a workaround:
 //!
-//! So the division is by *column*, not by row. `xi-core` owns
-//! `meaning -> characters, width`. This file owns
-//! `meaning -> intention`, keyed by the same row names, and carries no
-//! characters at all. Nothing is duplicated, so nothing can drift.
+//! > Because `xi-core` depends on `color-eyre` and `inquire`, both of
+//! > which are in this crate's banned set ... An edge from the token
+//! > layer up into a consumer would be the inversion run backwards and
+//! > then a cycle.
 //!
-//! # Why the table is not read from `xi-core` at compile time
+//! So the agreement between the two tables was *checked* rather than
+//! compiled, against a vendored TSV snapshot. That snapshot is gone. The
+//! table is a tier below this one now, named directly, and
+//! `tests/bdd_glyph_intentions.rs` reads the real rows. A snapshot that
+//! can be replaced by the value it snapshots was only ever a workaround
+//! for a layering defect.
 //!
-//! Because `xi-core` depends on `color-eyre` and `inquire`, both of which
-//! are in this crate's banned set, and because `xi-core` will depend on
-//! `xi-design-semantic` as soon as the ports land. An edge from the token layer
-//! up into a consumer would be the inversion run backwards and then a cycle.
+//! # The five meanings that had no row
 //!
-//! The agreement between the two tables is therefore checked rather than
-//! compiled: `tests/corpus/xi-core-glyph-table.tsv` is a vendored
-//! snapshot of `xi_core::glyph::TABLE`'s names and widths, and
-//! `tests/bdd_glyph_intentions.rs` asks both of
-//! `audit_glyph_table.py`'s questions of it.
+//! `AWAITING_A_ROW` stood here, naming a "work not started" glyph, a
+//! "faster than usual" glyph, the two transfer directions and a *column*
+//! elision, each bound to an intention here and carrying no character
+//! anywhere. Its own documentation called it "a migration note with a
+//! deadline attached".
 //!
-//! # The five meanings `xi-core`'s table does not yet carry
+//! The deadline was task 3.3. The list could not shrink on its own terms,
+//! because the table lived in a consumer crate that had no reason to grow
+//! rows a renderer needed; moving the table removed the reason rather
+//! than the symptom, and the five rows landed in the same edit. The
+//! constant is deleted rather than emptied, along with the `is_governed`
+//! predicate that read it, because an empty exception list is an
+//! invitation to refill it.
 //!
-//! The molecule inventory needs a "work not started" glyph, a "faster
-//! than usual" glyph, the two transfer directions and a *column*
-//! elision, and `xi_core::glyph::TABLE` has a row for none of them. Its
-//! fourteen rows were sized by the glyph literals task 14.5 found in
-//! the workspace's *current* sources, which is a different set from the
-//! vocabulary the design calls for - and that difference is the
-//! finding, not a defect in either table. They are declared here in
-//! [`AWAITING_A_ROW`] rather than invented, and the check that keeps
-//! that honest is the one that *fails* when `xi-core` grows a row for
-//! them: an entry may not sit in [`AWAITING_A_ROW`] once it is
-//! governed, so the escape hatch retires itself instead of becoming a
-//! second vocabulary.
+//! # The one that is worth reading twice
 //!
-//! The fifth of them is worth reading twice, because it is the defect
-//! this layer exists to prevent wearing the layer's own clothes. The
-//! reference design has **two** elision glyphs with two documented
-//! meanings: U+2026 is "text was long, so it was truncated *in a line*"
-//! and U+22EE is "rows were dropped *from a column*". `xi-core`'s table
-//! carries one row, named `elision`, and it is the in-line one. Binding
-//! the `mol-elision` molecule to that row joins cleanly in *both*
-//! directions - the name exists, and nothing is orphaned - and still
-//! renders the wrong character, because the join is on a name and that
-//! name carries two meanings. So [`GlyphRole::Elision`] is the in-line
-//! one it has always been, and the column elision the molecule actually
-//! needs is [`GlyphRole::ColumnElision`], declared and not yet
-//! governed.
+//! The fifth of those five is the defect this layer exists to prevent,
+//! wearing the layer's own clothes. The reference design has **two**
+//! elision glyphs with two documented meanings: U+2026 is "text was long,
+//! so it was truncated *in a line*" and U+22EE is "rows were dropped
+//! *from a column*".
+//!
+//! The old table carried one row named `elision`, the in-line one.
+//! Binding the `mol-elision` molecule to it joins cleanly in *both*
+//! directions, the name exists and nothing is orphaned, and still renders
+//! the wrong character, because the join is on a name and that name
+//! carried two meanings. A completeness check cannot see that. So
+//! [`GlyphRole::Elision`] stays the in-line one,
+//! [`GlyphRole::ColumnElision`] is its own meaning with its own row, and
+//! a test asserts the two print different characters so that merging them
+//! means deciding again rather than tidying up.
+
+use xi_design_primitive::glyph;
 
 use crate::intention::Intention;
 
-/// A glyph's meaning, keyed by `xi_core::glyph::TABLE`'s row names.
+/// A glyph's meaning, keyed by the value tier's table row names.
 ///
 /// Named for what the glyph *means*, never for its shape, for the reason
 /// task 14.5 gives: "a name that describes the shape invites a second,
@@ -104,15 +103,15 @@ pub enum GlyphRole {
   DeltaRemoved,
   /// Present on both sides, and different.
   DeltaChanged,
-  /// Declared, not yet governed: work that has not started.
+  /// Work that has not started, and is not blocked.
   WorkWaiting,
-  /// Declared, not yet governed: faster than its usual.
+  /// Faster than its usual, by a measured amount.
   DeltaFaster,
-  /// Declared, not yet governed: content arriving from elsewhere.
+  /// Content arriving from somewhere else.
   TransferPull,
-  /// Declared, not yet governed: content leaving for elsewhere.
+  /// Content leaving for somewhere else.
   TransferPush,
-  /// Declared, not yet governed: rows were dropped from a column.
+  /// Rows were dropped from a column.
   ///
   /// The design prints U+22EE for this and U+2026 for
   /// [`Self::Elision`]. A dropped-rows note wearing the truncation
@@ -144,7 +143,7 @@ impl GlyphRole {
     Self::ColumnElision,
   ];
 
-  /// The row key this role expects to find in `xi_core::glyph::TABLE`.
+  /// The row key this role resolves in the value tier's table.
   ///
   /// Mechanical, and the same kebab-case spelling task 14.5 chose, so
   /// the two tables are joined on a key rather than on a convention.
@@ -215,29 +214,48 @@ impl GlyphRole {
     }
   }
 
-  /// Whether `xi_core::glyph::TABLE` is expected to carry a row for this
-  /// role.
+  /// The character this role prints.
+  ///
+  /// Resolved from `xi-design-primitive`'s table by this role's own
+  /// [`row`](Self::row) key, so the character and the intention are
+  /// answered by the same value and cannot be chosen in two places. That
+  /// is the whole repair: `xi-ui` used to answer the first and this crate
+  /// the second, with a vendored snapshot keeping them in step.
+  ///
+  /// # Why this returns a string and not the table's row type
+  ///
+  /// Because a tier may not hand out the tier below it. A `Glyph` handed
+  /// out here would put an `xi-design-primitive` type in this crate's
+  /// public API, which is the one move a crate graph cannot see and which
+  /// `layer-reexport-leak` exists to catch. A character is an *answer*:
+  /// it offers no route back to the table it came from, exactly as
+  /// `UNICODE_VERSION` does.
+  ///
+  /// # Panics
+  ///
+  /// Never, and structurally rather than hopefully: [`row`](Self::row) is
+  /// exhaustive over `GlyphRole`, the table is keyed by those same row
+  /// names, and `tests/bdd_glyph_intentions.rs` asserts the two sets are
+  /// equal in both directions. A missing row is a failing test rather
+  /// than a runtime panic.
   #[must_use]
-  pub fn is_governed(self) -> bool {
-    !AWAITING_A_ROW.contains(&self)
+  pub const fn text(self) -> &'static str {
+    glyph::text_of(self.row())
   }
 }
 
-/// The roles this crate binds an intention to and `xi-core`'s table does
-/// not yet carry a glyph for.
-///
-/// Not an exception list. The check in
-/// `tests/bdd_glyph_intentions.rs` fails if any of these turns out to be
-/// governed, so adding the rows upstream *forces* this list to shrink
-/// rather than letting it rot. An escape hatch that cannot be left open
-/// is a migration note with a deadline attached.
-pub const AWAITING_A_ROW: &[GlyphRole] = &[
-  GlyphRole::WorkWaiting,
-  GlyphRole::DeltaFaster,
-  GlyphRole::TransferPull,
-  GlyphRole::TransferPush,
-  GlyphRole::ColumnElision,
-];
+// `AWAITING_A_ROW` stood here: the five roles this crate bound an
+// intention to and `xi-core`'s table carried no character for. It is
+// deleted rather than emptied, because an empty exception list is an
+// invitation to refill it.
+//
+// Its own documentation described it as "a migration note with a
+// deadline attached", and the deadline was task 3.3. The list could not
+// shrink on its own terms: it existed because the table lived in a
+// CONSUMER crate, which a renderer may not name and which had no reason
+// to grow rows a renderer needed. Moving the table into the value tier
+// removed the reason rather than the symptom, and the five rows landed
+// in the same edit.
 
 #[cfg(test)]
 mod tests {

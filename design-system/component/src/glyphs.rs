@@ -1,93 +1,81 @@
 //! The renderer's half of the glyph vocabulary: a meaning to the
 //! characters that carry it.
 //!
-//! # Why this table is here and not somewhere better
+//! # What this file used to be, and why it is four lines now
 //!
-//! The vocabulary is split across three crates, and the split is forced
-//! rather than chosen:
+//! A nineteen-arm match declaring every character a second time, under a
+//! heading that read "Why this table is here and not somewhere better".
+//! The answer it gave was honest and is worth keeping, because it is the
+//! defect the three-crate split was built to remove:
 //!
-//! | crate       | column it owns                 |
-//! | ----------- | ------------------------------ |
-//! | `xi-core`   | `meaning -> characters, width` |
-//! | `xi-design-semantic` | `meaning -> intention`         |
-//! | `xi-design-component`     | `meaning -> characters` (here) |
+//! > The vocabulary is split across three crates, and the split is forced
+//! > rather than chosen. `xi-core` owns `meaning -> characters, width`,
+//! > the token layer owns `meaning -> intention`, and this file owns
+//! > `meaning -> characters` again. The first and the third are the same
+//! > column ... It is not reconcilable today: `xi-core` is a **consumer**,
+//! > and the architecture gate's `renderer-names-consumer` class fails the
+//! > build on an edge from here to there.
 //!
-//! The first and the third are the same column, which looks like exactly
-//! the drift this change exists to end. It is not reconcilable today:
-//! `xi-core` is a **consumer**, and the architecture gate's
-//! `renderer-names-consumer` class fails the build on an edge from here
-//! to there. `xi-design-semantic` carries no glyph character at all, on purpose
-//! ("What this file deliberately does not contain: a glyph character.
-//! Not one."), so there is nothing to import. A renderer that cannot
-//! name a character cannot print one.
+//! There was no crate low enough to hold a character, so the duplication
+//! was held by a vendored TSV snapshot and a test rather than by
+//! structure.
 //!
-//! So the drift is **checked** rather than prevented, by the same
-//! mechanism `xi-design-semantic` already uses for the intention column:
-//! `tests/corpus/xi-core-glyph-table.tsv` is a vendored snapshot of
-//! `xi_core::glyph::TABLE`, and `tests/bdd_glyph_characters.rs` asserts
-//! that every role `xi-core` governs prints here exactly what it prints
-//! there. The structural fix is to move the table down into
-//! `xi-design-semantic` once `xi-core`'s call sites are ported (task 15.6), at
-//! which point this file becomes a re-export; that is recorded as an open
-//! question rather than done here, because moving it now would leave `xi-core`
-//! unable to name its own constants.
+//! `xi-design-primitive` is now that crate. It has an empty
+//! `[dependencies]`, so an edge into it can never invert the facade's
+//! inversion, and the architecture gate says so as `Role::ValueTier`. The
+//! table moved there, the five rows this file used to invent characters
+//! for moved with it, and both snapshots and the test that compared them
+//! are deleted.
 //!
-//! # The five rows `xi-core` does not have
+//! # How a character reaches a renderer without a tier being skipped
 //!
-//! [`AWAITING_A_ROW`](xi_design_semantic::AWAITING_A_ROW) names them:
-//! `work-waiting`, `delta-faster`, `transfer-pull`, `transfer-push` and
-//! `elision-column`. `xi-design-semantic` binds each an intention and declares
-//! that `xi-core` has no row for it. A renderer still has to print
-//! something, so the characters are chosen here, from the reference
-//! design's own spellings, and the test that keeps that honest is the
-//! one that **fails** when `xi-core` grows a row carrying a different
-//! character.
+//! Not by naming the table: this crate may name `xi-design-semantic` and
+//! nothing below it, and that rule is held by cargo rather than by
+//! convention. A renderer asks a *role* for its text, and
+//! `GlyphRole::text` resolves it one tier down.
+//!
+//! What crosses the boundary is a `&'static str`, never the table's row
+//! type. A character is an answer: it offers no route back to what
+//! produced it, exactly as `UNICODE_VERSION` does. A `Glyph` handed out
+//! here would be a primitive type in a public API, which is the one move
+//! a crate graph cannot see and which `layer-reexport-leak` exists to
+//! catch.
 //!
 //! # Every character is one cell
 //!
-//! Checked, not assumed: `tests/bdd_glyph_characters.rs` puts every row
-//! through [`AlignedSurface`](xi_design_semantic::AlignedSurface), which
-//! refuses `Wide` and `Fullwidth`. A two-cell glyph in an aligned surface is
-//! wrong by one column per row, and it is wrong invisibly.
+//! Checked, not assumed, and now checked where the table is:
+//! `xi-design-semantic`'s `tests/bdd_glyph_intentions.rs` puts every row
+//! through the width classifier, which refuses `Wide` and `Fullwidth`. A
+//! two-cell glyph in an aligned surface is wrong by one column per row,
+//! and it is wrong invisibly.
 
 use xi_design_semantic::GlyphRole;
 
 /// The characters that carry `role`.
 ///
-/// Exhaustive and wildcard-free: a role added to `xi-design-semantic` cannot
-/// reach a terminal until someone decides what it looks like, in the
-/// same edit that decides what it means.
+/// # What this used to be
+///
+/// A nineteen-arm match declaring every character a second time. The
+/// module documentation above explains why it had to exist: `xi-core`
+/// owned the `meaning -> characters` column, a renderer may not name a
+/// consumer, and `xi-tokens` carried no character on purpose, so there
+/// was nothing to import and the only way to draw was to re-declare.
+/// Fourteen arms duplicated the upstream table and five invented
+/// characters it had no rows for.
+///
+/// Both halves are gone. The table moved down into
+/// `xi-design-primitive`, which names nothing and can therefore be named
+/// by anyone, and the five roles got rows there in the same edit. This
+/// function is now a forwarder, kept because a renderer asking a *role*
+/// for its text reads better at the call sites than reaching through two
+/// crates, and because deleting it would churn every drawing site for no
+/// structural gain.
+///
+/// `tests/corpus/xi-core-glyph-table.tsv` and the test that compared the
+/// two tables are deleted: there is no second table to compare against.
 #[must_use]
 pub const fn text(role: GlyphRole) -> &'static str {
-  match role {
-    // -- governed by `xi_core::glyph::TABLE` --------------------------
-    GlyphRole::OutcomeOk => "\u{2713}",
-    GlyphRole::OutcomeFailed => "\u{2717}",
-    GlyphRole::OutcomeInFlight => "\u{27F3}",
-    GlyphRole::NeedsAttention => "\u{25B2}",
-    GlyphRole::StateStated => "\u{25CF}",
-    GlyphRole::Transition => "\u{2192}",
-    GlyphRole::Elision => "\u{2026}",
-    GlyphRole::Rule => "\u{2500}",
-    GlyphRole::TreeLastChild => "\u{2514}",
-    GlyphRole::Aside => "\u{2014}",
-    GlyphRole::FieldSeparator => "\u{00B7}",
-    GlyphRole::DeltaAdded => "+",
-    GlyphRole::DeltaRemoved => "-",
-    GlyphRole::DeltaChanged => "~",
-    // -- declared here, awaiting a row upstream -----------------------
-    //
-    // Each is the reference design's own spelling, carried over rather
-    // than invented: `xi_design_semantic::ComponentToken::example` prints
-    // `24 deps remain` against the pause glyph and `-18s` against the
-    // down-pointing triangle, and the column elision is the U+22EE the
-    // design uses where U+2026 would claim a line was truncated.
-    GlyphRole::WorkWaiting => "\u{23F8}",
-    GlyphRole::DeltaFaster => "\u{25BC}",
-    GlyphRole::TransferPull => "\u{2193}",
-    GlyphRole::TransferPush => "\u{2191}",
-    GlyphRole::ColumnElision => "\u{22EE}",
-  }
+  role.text()
 }
 
 /// The cell a bar fills.

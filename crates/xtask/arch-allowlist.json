@@ -204,6 +204,13 @@
       "count": 1,
       "bead": "xi-txm6.8.5",
       "why": "FALSE POSITIVE, disclosed rather than silently skipped. The literal is a TOML table header quoted back to the operator, so the brackets belong to TOML's syntax and not to this project's vocabulary. The text scan cannot tell a config section from a label; `formatting.rs`'s blind-spot list says so, and this line is what keeps the limit visible. It goes when the site is reviewed, not when a label is ported."
+    },
+    {
+      "class": "layer-reexport-leak",
+      "key": "crates/xi-core/src/glyph.rs:47",
+      "count": 1,
+      "bead": "xi-txm6.3.4",
+      "why": "The class caught the transitional re-export task 3.1 introduced, which is the class working. `xi-core/src/glyph.rs` is now `pub use xi_design_primitive::glyph::*;` so that 66 call sites across six consumer crates keep compiling while the table has exactly ONE declaration. The duplicate column in the renderer and both vendored TSV snapshots are deleted; what remains is two PATHS to one table, a naming smell rather than a correctness one. Note the class's own wording overstates this case: a consumer re-exporting does not in fact hand a RENDERER a path, because a renderer may not name a consumer at all (renderer-names-consumer). The finding is still worth keeping red, because two paths to one vocabulary is the drift this change exists to end. Task 3.4 ports the call sites onto view-model fields and deletes the file."
     }
   ]
 }

@@ -217,7 +217,7 @@ pub use capability::{
   Tier,
 };
 pub use component::{ComponentToken, Gating, Level};
-pub use glyph::{AWAITING_A_ROW, GlyphRole};
+pub use glyph::GlyphRole;
 pub use ink::{Ink, Rgb};
 pub use intention::{Intention, IntentionRow};
 pub use molecules::{

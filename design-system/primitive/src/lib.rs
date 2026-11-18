@@ -44,6 +44,7 @@
 //!
 //! | module | what it owns |
 //! | ------ | ------------ |
+//! | [`glyph`] | the character for every meaning, and its width class |
 //! | [`palette`] | sixteen colour entries, each a name and three forms |
 //! | [`scale`] | the cell, measure and motion scales, named for magnitude |
 //! | [`width_table`] | the Unicode width data, and `UNICODE_VERSION` |
@@ -78,6 +79,7 @@
 //! stricter rule this crate adds, because the zero-edge property above is
 //! what the glyph table needs.
 
+pub mod glyph;
 pub mod palette;
 pub mod scale;
 pub mod width_table;

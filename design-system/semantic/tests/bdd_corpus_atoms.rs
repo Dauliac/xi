@@ -423,7 +423,11 @@ fn a_molecule_s_parts_are_a_constant_and_not_a_parameter() {
   // to it would join cleanly in both directions and still render the
   // wrong character.
   assert_ne!(GlyphRole::ColumnElision.row(), GlyphRole::Elision.row());
-  assert!(!GlyphRole::ColumnElision.is_governed());
+  // And they print different characters. `is_governed` stood here,
+  // asserting the column elision had no row at all; task 3.3 gave it
+  // one, so the claim worth making is the stronger one the row makes
+  // possible: two meanings, two characters.
+  assert_ne!(GlyphRole::ColumnElision.text(), GlyphRole::Elision.text());
 }
 
 /// Scenario: elision is a molecule, which is why the primitives are six.

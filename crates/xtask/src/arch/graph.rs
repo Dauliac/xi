@@ -71,7 +71,42 @@ pub const FACADE: &str = "xi-view";
 /// about every crate with a `main`.
 pub const ROOT: &str = "xi";
 
-/// The renderer crates: the UI definition minus the facade.
+/// The value tier: raw values with no meaning, and zero dependencies.
+///
+/// # Why this needs its own role
+///
+/// The gate had four roles and the value tier fits none of them. It is not
+/// the facade, not the root, not a consumer, and calling it a renderer is
+/// what broke: it implements no trait, writes no byte, and holds no
+/// opinion about anything.
+///
+/// The practical consequence was that moving the glyph character table
+/// into it - the whole point of the three-crate split - was illegal.
+/// `xi-core` and five other consumers name that table in 66 places, and
+/// every one of those edges would have tripped
+/// [`ConsumerNamesRenderer`](super::edges::Class::ConsumerNamesRenderer).
+/// The design already said this should be legal: the zero-edge property
+/// "is what makes it safe for a consumer's vocabulary to resolve against
+/// the same single table a renderer uses". The gate simply had no way to
+/// say it.
+///
+/// # Why an edge into it is always safe
+///
+/// Because it names nothing. A crate with an empty `[dependencies]`
+/// cannot participate in a cycle, so an edge pointing at it can never
+/// invert the inversion. That is the whole argument, and it is checked
+/// rather than asserted: `design-system/primitive`'s own manifest test
+/// fails the build on any dependency at all, `xi-view` included.
+///
+/// So every role may name it, and it may name no one. It stays in
+/// [`UI_DEFINITION_CRATES`] for the other two gates: it is where the
+/// glyph characters live, so the inventory gate and
+/// `formatting-outside-layers` must both treat it as a place presentation
+/// is allowed to be.
+pub const VALUE_TIER: &str = "xi-design-primitive";
+
+/// The renderer crates: the UI definition minus the facade and the value
+/// tier.
 ///
 /// Derived from [`UI_DEFINITION_CRATES`] rather than written out again, so
 /// the two lists cannot drift. Named rather than detected: a crate in this
@@ -81,7 +116,7 @@ pub fn renderers() -> Vec<&'static str> {
   UI_DEFINITION_CRATES
     .iter()
     .copied()
-    .filter(|name| *name != FACADE)
+    .filter(|name| *name != FACADE && *name != VALUE_TIER)
     .collect()
 }
 
@@ -149,6 +184,13 @@ pub enum Role {
   ///
   /// [`UI_DEFINITION_CRATES`]: crate::inventory::rules::UI_DEFINITION_CRATES
   Renderer,
+  /// [`VALUE_TIER`]: raw values with no meaning, and zero dependencies.
+  ///
+  /// Every other role may name it, and it may name no one, because a
+  /// crate that names nothing cannot participate in a cycle. See
+  /// [`VALUE_TIER`] for why the gate needed a fifth role rather than a
+  /// fifth exemption.
+  ValueTier,
   /// Everything else: code that knows *what happened*.
   ///
   /// `xtask` is a consumer here, unlike in the inventory gate, which exempts
@@ -178,6 +220,11 @@ impl Role {
       Self::Root
     } else if name == FACADE {
       Self::Facade
+    } else if name == VALUE_TIER {
+      // Tested BEFORE the UI-definition list, because the value tier is
+      // on that list and would otherwise classify as a renderer, which
+      // is the misclassification this role exists to end.
+      Self::ValueTier
     } else if UI_DEFINITION_CRATES.contains(&name) {
       Self::Renderer
     } else {
@@ -192,6 +239,7 @@ impl Role {
       Self::Facade => "facade",
       Self::Root => "composition root",
       Self::Renderer => "renderer",
+      Self::ValueTier => "value tier",
       Self::Consumer => "consumer",
     }
   }
