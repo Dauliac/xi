@@ -147,6 +147,33 @@ pub fn pushed(pen: &mut Pen<'_>, count: TransferPush) -> fmt::Result {
 /// Propagates whatever the pen's writer returns.
 pub fn title(pen: &mut Pen<'_>, title: &Title) -> fmt::Result {
   pen.vertical(title.space_before())?;
+  title_span(pen, title)
+}
+
+/// Draw a heading's text and punctuation, without its leading space.
+///
+/// # Why this split exists
+///
+/// Section 7 found it. A framed block owns where every line STARTS, and a
+/// heading owns the blank space BEFORE it; put both in one surface and the
+/// title's newlines land after the frame's opening corner, leaving the
+/// heading on an unbracketed line of its own. The closure argument caught
+/// that on its first run, which is what the closure argument is for.
+///
+/// So the row splits along the line it was always two things: the span is
+/// the heading, and the space is layout. [`title`] draws both, for the
+/// common case where nothing else owns the line. A component that DOES
+/// own its line starts emits the space itself, in the right place, and
+/// calls this.
+///
+/// This is not the colon question returning. The level still decides the
+/// colon and the amount of space; what moved is only WHO PLACES the
+/// space, and only for a component that has a structural reason to.
+///
+/// # Errors
+///
+/// Propagates whatever the pen's writer returns.
+pub fn title_span(pen: &mut Pen<'_>, title: &Title) -> fmt::Result {
   pen.inked(title.token(), title.text())?;
   if title.takes_a_colon() {
     pen.inked(title.token(), ":")?;
@@ -244,4 +271,37 @@ pub fn tally(
   }
   pen.plain(" ")?;
   pen.roled(role, label)
+}
+
+/// Draw the one seam a pinned region is allowed.
+///
+/// # Why a seam and not a frame
+///
+/// This started as a five-character bracket - two corners, a vertical
+/// side, a branch and a span - modelled on the surface an operator
+/// pasted. `xi-output-views` refuses it, and the refusal is reasoned:
+///
+/// > Only the top edge of a redrawn region is real: the sides belong to
+/// > the terminal and the bottom moves every frame. No surface MUST draw
+/// > a four-sided border.
+///
+/// A build graph IS a pinned region, so that requirement lands squarely
+/// on it. The bracket was built, `no_glyph_role_resolves_to_box_chrome`
+/// rejected it, and reading the spec behind that test showed the test
+/// was right: a vertical side is a side, and a side in a region whose
+/// bottom moves every frame is a line that stops being true.
+///
+/// So the region takes a seam across the top and nothing down its left.
+/// The characters that carried the bracket are gone from the value
+/// tier's table, and `GlyphRole::Rule` - which the vocabulary already
+/// governed - carries this.
+///
+/// # Errors
+///
+/// Propagates whatever the pen's writer returns.
+pub fn seam(pen: &mut Pen<'_>, width: usize) -> fmt::Result {
+  for _ in 0..width {
+    pen.glyph(GlyphRole::Rule)?;
+  }
+  pen.newline()
 }

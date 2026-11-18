@@ -147,6 +147,7 @@
 pub mod components;
 pub mod elide;
 pub mod glyphs;
+pub mod graph;
 pub mod json;
 pub mod line;
 pub mod primitives;
@@ -157,14 +158,15 @@ pub mod surface;
 
 pub use components::{Component, write_envelope};
 pub use elide::{Drawn, write_elision};
-pub use line::{Drawable, Line};
-pub use primitives::{BAR_CELLS, Fill, Primitive, Sweep, write_value};
-pub use prose::Fitted;
 // `wrap` moved down into the semantic tier in task 5.6, because
 // wrapping is a measure decision and that is the tier that counts
 // display columns. Not re-exported here: two paths to one wrapper is
 // the smell this change exists to remove, and the callers inside this
 // crate name the tier below directly.
+pub use graph::{DependencyGraph, Node, Transfers, dependency_graph};
+pub use line::{Drawable, Line};
+pub use primitives::{BAR_CELLS, Fill, Primitive, Sweep, write_value};
+pub use prose::Fitted;
 pub use rows::{
   column_rule,
   empty,
@@ -174,8 +176,10 @@ pub use rows::{
   pulled,
   pushed,
   qualified,
+  seam,
   tally,
   title,
+  title_span,
 };
 pub use surface::{
   Pen,
