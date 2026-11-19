@@ -119,6 +119,27 @@ pub const GLYPHS: &[char] = &[
 /// outside the layers is a finding.
 pub const LABEL_DELIMITERS: &[(char, char)] = &[('[', ']'), ('❮', '❯')];
 
+/// Opening delimiters whose grammar belongs to somebody else.
+///
+/// A continuation line inside a multi-line string gets relief from the
+/// label rule for these and for no others, because the question "is
+/// this literal WHOLLY a bracketed token" is only meaningful about a
+/// whole literal, and these brackets are routinely quoted in order to
+/// DOCUMENT a foreign notation: TOML's table header, Nix's
+/// optional-argument form, clap's `[env: ...]` convention.
+///
+/// `❮` is deliberately absent, and the omission is the whole of this
+/// constant's reason for existing. The chevrons are this project's own
+/// vocabulary - nobody else's grammar spells a flag that way - and they
+/// sit in [`LABEL_DELIMITERS`] rather than in [`GLYPHS`] only so that
+/// `❮default❯` counts once instead of three times. A first cut of this
+/// narrowing returned before the whole label loop, which made
+/// `❮default❯` score zero on a continuation line: a real label could
+/// then hide on its own line inside any multi-line string. The test
+/// written for the change is what caught it, which is the argument for
+/// writing one.
+pub const FOREIGN_ON_A_CONTINUATION: &[char] = &['['];
+
 /// "The gate reports what it cannot see."
 pub const BLIND_SPOTS: &[&str] = &[
   "- a delimiter assembled from `char` pushes, or arriving through a",
@@ -186,7 +207,50 @@ impl Found {
 ///
 /// Split out so the decision is testable without a workspace on disk.
 #[must_use]
-pub fn presentation_in(literal: &str) -> usize {
+/// Presentation bytes in one literal, as [`presentation_in`] counts
+/// them, except that the LABEL rule is skipped when the literal text on
+/// this line began on an earlier one.
+///
+/// The split is not a convenience. Two of the three rules here ask
+/// whether a byte IS presentation - a glyph is a glyph and an SGR escape
+/// is an escape wherever either sits - so a multi-line string gets no
+/// relief from them, and must not. The third asks whether a literal is
+/// WHOLLY a bracketed token, and that question is only meaningful about
+/// a whole literal. The lexer hands this class one view per SOURCE LINE,
+/// so without the flag an interior line of a multi-line string is judged
+/// as though it were a literal of its own.
+///
+/// MEASURED, and the measurement is the argument.
+/// `crates/xi-core/src/installable/mod.rs` documents Nix's installable
+/// grammar in one `r"..."` clap long-help string. Trimmed, five of its
+/// lines are exactly `[env: VAR={}]` and two more are `[PATH]` and
+/// `[ATTRPATH]`, so one literal whose subject is a grammar scored EIGHT
+/// label findings. None of them is a delimiter this project chose: the
+/// brackets are Nix's own optional-argument notation and clap's own
+/// `[env: ...]` convention, quoted in order to document them.
+///
+/// That is the same shape the class already refuses to count when a
+/// bracketed token sits inside a sentence, and for the same stated
+/// reason - "naming a config section is not choosing a delimiter". A
+/// page of grammar is a longer sentence.
+///
+/// BLAST RADIUS, measured before the change rather than hoped for: the
+/// other four allowlisted findings of this class are all SINGLE-LINE
+/// literals and are untouched -
+/// `xi-agent/src/validate.rs:103` (`format!("[{section}]")`),
+/// `xi-deploy/src/push/config.rs:154` (`"[push]"`),
+/// `xi-develop/src/daemon/lifecycle.rs:208` (`"[develop]"`) and
+/// `xi-flake/src/test.rs:1012` (`"\x1b[2J\x1b[H"`, which the SGR rule
+/// counts and which this does not reach). So the narrowing removes
+/// exactly the cluster it was aimed at and nothing else.
+///
+/// WHAT IT COSTS, for `BLIND_SPOTS`: a label that genuinely is a
+/// project delimiter, written alone on its own line inside a multi-line
+/// string, is no longer counted. Nothing in the workspace does that
+/// today, and the type is what covers it - a label that can only be
+/// built by the component tier cannot be assembled in a help string
+/// either.
+fn presentation_in_line(literal: &str, continued: bool) -> usize {
   let mut count = 0_usize;
 
   // A raw SGR escape. The stream class names this as one of its own
@@ -228,6 +292,12 @@ pub fn presentation_in(literal: &str) -> usize {
   // is the strict one, and the cost is in BLIND_SPOTS.
   let trimmed = literal.trim();
   for (open, close) in LABEL_DELIMITERS {
+    // Only a literal can be WHOLLY a label, and a line of one cannot, so
+    // a continuation line gets relief here - but only for a pair this
+    // project does not own. See `FOREIGN_ON_A_CONTINUATION`.
+    if continued && FOREIGN_ON_A_CONTINUATION.contains(open) {
+      continue;
+    }
     let Some(body) = trimmed
       .strip_prefix(*open)
       .and_then(|rest| rest.strip_suffix(*close))
@@ -250,6 +320,25 @@ pub fn presentation_in(literal: &str) -> usize {
   }
 
   count
+}
+
+/// Presentation bytes in one whole literal.
+///
+/// The shape a reader reasoning about this rule should hold in mind, and
+/// what every assertion below asks about: a complete literal, with no
+/// question of where a line began.
+///
+/// `#[cfg(test)]` because the scan over real files cannot use it. The
+/// lexer works a line at a time, so the scan goes through
+/// [`presentation_in_line`] and this has no production caller - which
+/// `-D warnings` reports as dead code, correctly. Kept anyway rather
+/// than deleted, because twenty-odd assertions read better asking about
+/// a literal than about a line, and because an entry point that cannot
+/// be reached from the binary is a smaller thing than a test suite that
+/// has to restate `false` at every call.
+#[cfg(test)]
+fn presentation_in(literal: &str) -> usize {
+  presentation_in_line(literal, false)
 }
 
 /// `line 88`, or `lines 12, 40 (2), 55` - the count only where a line
@@ -322,7 +411,12 @@ pub fn check(root: &Path, graph: &Graph) -> Result<Found, String> {
         .iter()
         .zip(&test)
         .filter(|(_, in_test)| !**in_test)
-        .map(|(view, _)| (view.number, presentation_in(&view.literal)))
+        .map(|(view, _)| {
+          (
+            view.number,
+            presentation_in_line(&view.literal, view.continued),
+          )
+        })
         .filter(|&(_, bytes)| bytes > 0)
         .collect();
       if hits.is_empty() {
@@ -465,6 +559,76 @@ mod tests {
     //   swallow along with the pair that is only whitespace.
     assert_eq!(presentation_in("[PATH]"), 1);
     assert_eq!(presentation_in("[ dirty ]"), 1);
+  }
+
+  #[test]
+  fn a_label_rule_asks_about_a_literal_not_about_a_line() {
+    // The eight findings that forced the split, in the shape the lexer
+    // actually hands over: one `r"..."` help string documenting Nix's
+    // installable grammar, whose interior lines each trim to a whole
+    // bracketed token.
+    // The eight that scored, exactly: five `[env: XI_*_FLAKE={}]`, two
+    // more `[env: ...]` under the file form, and `[PATH]`.
+    //
+    // `[FLAKEREF[#ATTRPATH]]` is NOT among them and is a useful
+    // omission: the pre-existing nested-close rule already rejects it,
+    // because its body carries a `]`. Nor is `[ATTRPATH]`, which only
+    // ever appears mid-line beside other text. A fixture listing either
+    // would have been asserting this narrowing does something it does
+    // not, and both were in the first draft of this test.
+    for line in [
+      "    [env: XI_FLAKE={}]",
+      "    [env: XI_OS_FLAKE={}]",
+      "    [env: XI_FILE={}]",
+      "[PATH]",
+    ] {
+      assert_eq!(
+        presentation_in_line(line, true),
+        0,
+        "a line inside a multi-line literal is not a literal: {line}"
+      );
+      assert_eq!(
+        presentation_in_line(line, false),
+        1,
+        "the same text OPENING its own literal is still a label: {line}"
+      );
+    }
+  }
+
+  #[test]
+  fn continuation_buys_no_relief_from_a_glyph_or_an_escape() {
+    // The half of the rule that must not move. A glyph is a glyph and
+    // an SGR escape is an escape wherever either sits, so a multi-line
+    // string is not a place to hide one - which is the whole reason
+    // the flag is consulted by one rule rather than applied to all
+    // three.
+    // `\u{276E}default\u{276F}` is in this list on purpose: it is counted by
+    // the LABEL rule rather than the glyph rule, so it is the case that
+    // proves the relief is scoped to a foreign pair. It failed here
+    // against the first cut of the narrowing.
+    for byte in ["\u{276E}default\u{276F}", "\\x1b[31m", "\u{2714} 536"] {
+      assert_eq!(
+        presentation_in_line(byte, true),
+        presentation_in_line(byte, false),
+        "continuation changed the count for {byte}"
+      );
+      assert!(presentation_in_line(byte, true) > 0);
+    }
+  }
+
+  #[test]
+  fn the_narrowing_is_bounded_to_multi_line_literals() {
+    // Every other allowlisted finding of this class is a SINGLE-LINE
+    // literal, measured at the commit that narrowed it, so each must
+    // still score with the flag in either position. If one of these
+    // ever reads 0 the narrowing has grown past what it was measured
+    // for.
+    for single in ["[{section}]", "[push]", "[develop]"] {
+      assert_eq!(presentation_in_line(single, false), 1, "{single}");
+    }
+    // And the clear-screen escape, which the SGR rule counts and the
+    // label rule never reaches, so continuation is irrelevant to it.
+    assert_eq!(presentation_in_line("\\x1b[2J\\x1b[H", true), 1);
   }
 
   #[test]

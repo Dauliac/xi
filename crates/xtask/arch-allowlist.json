@@ -35,13 +35,6 @@
     },
     {
       "class": "formatting-outside-layers",
-      "key": "crates/xi-core/src/installable/mod.rs",
-      "count": 8,
-      "bead": "xi-txm6.8.5",
-      "why": "Eight bracketed annotations in usage output: \"[env: XI_FLAKE={}]\" and \"[PATH]\". Genuine labels, chosen at a call site, and exactly the shape task 5.3's `mol-flag-label` and task 6.1's `Title` exist to own. The largest single cluster outside the layers."
-    },
-    {
-      "class": "formatting-outside-layers",
       "key": "crates/xi-flake/src/test.rs",
       "count": 1,
       "bead": "xi-txm6.8.5",

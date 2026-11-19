@@ -20,12 +20,32 @@
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LineViews {
   /// 1-indexed line number.
-  pub number:  usize,
+  pub number:    usize,
   /// Code text, with comment and literal bodies removed.
-  pub code:    String,
+  pub code:      String,
   /// Concatenated bodies of every literal that starts, continues or ends on
   /// this line.
-  pub literal: String,
+  pub literal:   String,
+  /// Did this line's literal text begin on an EARLIER line?
+  ///
+  /// True for the interior and closing lines of a multi-line string, and
+  /// false for every line that opens its own literal. The distinction
+  /// exists because a counting rule that asks "is this literal WHOLLY a
+  /// bracketed token" is asking about a LITERAL, and a line inside a
+  /// multi-line string is not one.
+  ///
+  /// Measured on the case that forced it:
+  /// `crates/xi-core/src/installable/mod.rs` documents Nix's installable
+  /// grammar in a single `r"..."` help string. Five `[env: VAR={}]` lines
+  /// plus `[PATH]` and `[ATTRPATH]` each trim to a whole bracketed token
+  /// on their own line, so one literal whose subject is a grammar scored
+  /// eight times - which is the same shape the class already excludes
+  /// when a bracketed token appears inside a sentence.
+  ///
+  /// A rule that counts a GLYPH or an SGR escape is asking a different
+  /// question, because those bytes are presentation wherever they sit. So
+  /// this is offered rather than applied, and each rule decides.
+  pub continued: bool,
 }
 
 /// Where the scanner currently is.
@@ -65,6 +85,10 @@ pub fn split(src: &str) -> Vec<LineViews> {
     if c == '\n' {
       out.push(std::mem::take(&mut line));
       line.number = out.len() + 1;
+      // A string is the only state that survives a newline still
+      // carrying literal text. A line comment ends here, and a block
+      // comment contributes to neither view.
+      line.continued = matches!(state, State::Str | State::RawStr(_));
       if state == State::LineComment {
         state = State::Code;
       }
