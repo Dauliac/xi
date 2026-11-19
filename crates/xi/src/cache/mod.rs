@@ -671,7 +671,26 @@ fn status(sink: &Sink) -> Result<()> {
   }
 
   sink.blank(Stream::Out);
-  sink.line(Stream::Out, "Run xi cache retry to flush the queue");
+  // Composed from `xi_core::cache::RETRY_REMEDY` rather than typed,
+  // which is bead `xi-irwf`: this was the fourth spelling of one piece
+  // of advice, and the only one a `Remedy` could not see. `Remedies`
+  // keys on the command, so a hand-typed sentence here could never be
+  // deduplicated against the two real remedies - it just disagreed with
+  // them in public.
+  //
+  // Still a raw line rather than a `Remedy` rendered through
+  // `live::renderer()`, because the whole of this queue listing is raw
+  // lines and half-porting one sentence would put two layouts on one
+  // page. `crates/xi` is the composition root and may write bytes; what
+  // it may not do is invent the words.
+  sink.line(
+    Stream::Out,
+    format_args!(
+      "Run {} to {}",
+      xi_core::cache::RETRY_REMEDY.0,
+      xi_core::cache::RETRY_REMEDY.1
+    ),
+  );
 
   Ok(())
 }

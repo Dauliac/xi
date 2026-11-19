@@ -253,9 +253,14 @@ fn flake_report(facts: &FlakeFacts) -> Report {
     ));
   }
   if facts.queued_pushes > 0 {
+    // The wording is `xi_core::cache::RETRY_REMEDY` and not a literal,
+    // because `Remedies::push` keys on the command alone: if a report
+    // ever carries this remedy and the one `xi_core::cache` pushes, the
+    // loser's sentence is dropped without a word. Byte-identical by
+    // construction now rather than by review.
     report = report.remedying(Remedy::always(
-      "xi cache retry",
-      "flush the queued cache pushes",
+      xi_core::cache::RETRY_REMEDY.0,
+      xi_core::cache::RETRY_REMEDY.1,
     ));
   }
   report

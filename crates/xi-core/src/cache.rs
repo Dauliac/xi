@@ -32,6 +32,31 @@ use crate::{
   sources::credentials::Secret,
 };
 
+/// The one spelling of the advice for a queued cache push.
+///
+/// A tuple rather than two consts because the two halves are one
+/// decision: `Remedies::push` deduplicates on the COMMAND alone, so a
+/// second `what` for the same command is dropped WITHOUT A WORD. Two
+/// sentences for one command is a silent coin-toss over which advice an
+/// operator reads, decided by push order rather than by anybody.
+///
+/// There were four spellings before bead `xi-irwf`:
+///
+/// * here, and `xi_develop::status`, byte-identical already
+/// * `crates/xi/src/cache/mod.rs`, which wrote `Run xi cache retry to flush the
+///   queue` as a RAW SINK LINE - not a `Remedy` at all, so the deduplication
+///   could not even see it to drop it, and no test could notice it drifting
+///   from the other three
+/// * `crates/xi-view/tests/bdd_corpus_fixtures.rs`, a third wording
+///
+/// The fixture is deliberately NOT brought in line and is not a defect:
+/// `xi-view` is the facade, so it cannot depend on this crate, and a
+/// fixture is an INPUT to a renderer test rather than a surface an
+/// operator reads. What that test asserts is that the remedy renders
+/// once, which is true of any wording.
+pub const RETRY_REMEDY: (&str, &str) =
+  ("xi cache retry", "flush the queued cache pushes");
+
 /// Default bound on concurrent `nix copy` child processes a single push
 /// cycle (current build + queue drain) may run at once.
 ///
@@ -646,10 +671,7 @@ fn drain_view(outcomes: &[DrainOutcome]) -> Option<View> {
     // that one, the first pushed wins and the other sentence is dropped
     // without a word. Two sentences for one command is a silent
     // coin-toss over which advice an operator reads.
-    report = report.remedying(Remedy::always(
-      "xi cache retry",
-      "flush the queued cache pushes",
-    ));
+    report = report.remedying(Remedy::always(RETRY_REMEDY.0, RETRY_REMEDY.1));
   }
 
   // `StatusReport` and not `CachePushTty`: the view name states a
