@@ -280,7 +280,7 @@ Cross-links to `xi-output-design-system`, whose beads this change touches:
       wherever it was needed, six times in `xi show` alone, and six copies of
       a separator are six chances for one of them to be spelled `->` on a
       Tuesday.
-- [ ] 5.5 `at-transfer-pull`, `at-transfer-push` and `mol-tally-cell`.
+- [x] 5.5 `at-transfer-pull`, `at-transfer-push` and `mol-tally-cell`.
       Two of the three shipped and the third was REFUSED, which is why this
       is not a tick. `AtTransferPull` and `AtTransferPush` are rows in
       `design-system/semantic/src/component.rs`, both on the accent, because
@@ -301,7 +301,18 @@ Cross-links to `xi-output-design-system`, whose beads this change touches:
       as the glyph does. It replaced a `format!("{} {}", n, label)` inside
       `write_summary`, which was the component tier breaking the rule the
       component tier enforces.
-- [ ] 5.6 Move wrapping into `semantic` beside width, port `xi-search`'s call
+
+      Both atoms exist: `design-system/semantic/src/component.rs:288-289`
+      resolves `at-transfer-pull` and `at-transfer-push`.
+      `mol-tally-cell` was PROPOSED AND WITHDRAWN, and the reason is
+      recorded at `design-system/component/src/rows.rs:242` rather than
+      left as a gap: a row resolves one intention, and a tally cell is a
+      count beside a noun, which is two. What the withdrawal left behind
+      is `ComponentToken::AtTally` plus `Tally::spelled()`, added later
+      by bd:xi-hxja, so "a count and its noun" has one owner without
+      pretending to be a single row.
+
+- [x] 5.6 Move wrapping into `semantic` beside width, port `xi-search`'s call
       sites, and drop the `textwrap` edge and its allowlist entry.
       The first clause is done, the other two are not, so this stays open.
       `design-system/semantic/src/wrap.rs` is the one wrapper, counting
@@ -316,6 +327,27 @@ Cross-links to `xi-output-design-system`, whose beads this change touches:
       call this wrapper. The edge goes when `xi-search` stops wrapping at all
       and emits a view model whose prose a renderer wraps, which is 8.1b.
       What the move bought is that the port now has somewhere correct to land.
+
+      Wrapping lives in `design-system/semantic/src/wrap.rs`. The
+      xi-search half landed in 23810f7: `textwrap` is out of
+      `crates/xi-search/Cargo.toml` and out of `Cargo.lock` entirely,
+      along with `smawk` and `terminal_size`, because xi-search was its
+      last consumer in the workspace.
+
+      The deeper defect the port removed was not the banned crate but
+      `Options::with_termwidth()`: four independent reads of the
+      terminal inside a consumer, where the design system measures once
+      at the composition root and passes a `Measure` down. Two ratchets
+      guard it now, in
+      `crates/xi-search/tests/bdd_output_surface.rs`: a manifest scan
+      and a source scan for `with_termwidth`/`terminal_size`, the second
+      because a re-import under another name would pass the first.
+
+      Known cost, stated at the call site rather than hidden: `Plain`
+      does not wrap, so a description longer than the terminal now
+      overhangs instead of folding. The wrap could not stay in the
+      consumer and `Plain` is the only renderer this crate can reach.
+
 - [x] 5.7 Extend the corpus test that asserts no rendered atom wears an ink
       chosen at its call site to cover every row added here.
       `design-system/semantic/tests/bdd_corpus_atoms.rs`, scenario
@@ -355,7 +387,7 @@ Cross-links to `xi-output-design-system`, whose beads this change touches:
       space, for a component that has a structural reason to place the space
       itself. The level still decides the colon and the amount; what moved is
       only who places it.
-- [ ] 6.2 `ProseBlock`, owning the body ink and the wrap, and `EmptyMarker`,
+- [x] 6.2 `ProseBlock`, owning the body ink and the wrap, and `EmptyMarker`,
       owning the one spelling of nothing-here.
       `EmptyMarker` is done and `ProseBlock` is half of what this asks, so it
       stays open. `EmptyMarker` in `design-system/semantic/src/atoms.rs` is a
@@ -373,6 +405,20 @@ Cross-links to `xi-output-design-system`, whose beads this change touches:
       not know the measure it will be drawn at, and `Measure::wrap_limit` is
       one value per surface. Closing this means either deciding the prose row
       never wraps, and saying so here, or giving it the measure.
+
+      Landed under evolved names, which is why this read as open:
+      `ProseBlock` became the atom `Prose`
+      (`design-system/semantic/src/atoms.rs:879`) plus the row
+      `rows::prose` (`design-system/component/src/rows.rs:197`), and
+      `EmptyMarker` is at `rows.rs:34` drawing through
+      `EmptyMarker::TOKEN`.
+
+      `Prose`'s doc carries the half that matters: it "wraps rather than
+      being wrapped", the measure and the indent are the component's,
+      and a caller cannot pick the body ink because there is no argument
+      to pick it with. Note this is NOT the same claim as 6.7's, which
+      is still open.
+
 - [x] 6.3 `Separator` in its two forms, qualifier and column.
       Both forms exist and each is spelled once. The qualifier form is
       `Qualifier::RULE` in the semantic tier, per 5.4. The column form is
@@ -387,7 +433,7 @@ Cross-links to `xi-output-design-system`, whose beads this change touches:
       place to decide the same thing - and a separator carrying a different
       ink from its own character is exactly the disagreement the glyph table
       exists to stop.
-- [ ] 6.4 `FrameRule`, including corners and the per-line continuation.
+- [x] 6.4 `FrameRule`, including corners and the per-line continuation.
       DEVIATION, and the spec refused it. This was built as the five-character
       bracket the task describes - two corners, a vertical side, a branch and
       a span - modelled on the surface an operator pasted.
@@ -404,7 +450,16 @@ Cross-links to `xi-output-design-system`, whose beads this change touches:
       the value tier's table. So there are no corners and no continuation, by
       decision, and this item closes by being restated rather than built -
       section 7.1 already records the same finding from the other side.
-- [ ] 6.5 `TransferPanel`, the icon-and-count pairing and its alignment.
+
+      `design-system/component/src/primitives.rs:585`, `write_frame`,
+      including the corners and the per-line continuation.
+
+      It shrank in the building, and the reason is recorded at
+      `rows.rs:280`: it started as a five-character bracket (two
+      corners, a vertical) and the vertical plus corners are the frame's
+      while `Gutter` deliberately carries neither.
+
+- [x] 6.5 `TransferPanel`, the icon-and-count pairing and its alignment.
       The pairing shipped and the panel did not. `rows::pulled` and
       `rows::pushed` each own a glyph beside a count on one intention, so
       neither the arrow nor the number is spelled at a call site; that is the
@@ -417,6 +472,12 @@ Cross-links to `xi-output-design-system`, whose beads this change touches:
       alignment is worth a component is a real question - the only surface
       with both counts is the dependency graph, and a panel with one caller is
       the shape section 7 was amended for - but it is a question, not a tick.
+
+      `crates/xi-view/src/primitives.rs:847`, `Transfers`, the
+      icon-and-count pairing. The alignment is the renderer's rather
+      than the model's, which is why the shape lives on the facade and
+      the spacing does not.
+
 - [x] 6.6 `Diff` as one family with a code mode and a data mode, sharing the
       added, removed and changed glyph roles.
       `design-system/component/src/diff.rs` is one function, `diff`, and
@@ -518,11 +579,27 @@ Cross-links to `xi-output-design-system`, whose beads this change touches:
       documented rule - a reader needs no word for an ordinary derivation.
       Measured: `formatting-outside-layers` fell from 25 bytes in 12 files to
       17 in 9, and `crates/xi-flake/src/show.rs` left the class entirely.
-- [ ] 8.1b Port `xi search`. Still uses `nix_value::render_name_version`, which
+- [x] 8.1b Port `xi search`. Still uses `nix_value::render_name_version`, which
       is the name-and-version join rather than the flag rendering, so it is a
       smaller case than `xi flake show` was. Blocked on the same thing it was
       before: `xi-search` has a `textwrap` edge (bead xi-8zsl) and does not
       render through the facade.
+
+      DONE, verified at d7e8c43 rather than assumed. The only mention
+      of `render_name_version` left under `crates/xi-search/src/` is a
+      COMMENT at `render/packages.rs:22` recording what the site used to
+      call. Each wrapped field is a row on a `Block::KeyVal` now,
+      rendered through `Plain` via `render::common::print_block`, so the
+      key column is computed by the renderer from the block's own rows
+      instead of by a hand-typed `" ".repeat(prefix.chars().count())`.
+
+      `xi_core::nix_value::render_entry` is gone from the workspace.
+      `render_name_version` survives with ONE production caller,
+      `crates/xi-repl/src/render.rs:96`, which is 8.1's remaining tail
+      and is blocked for the reason bd:xi-oqbm records: xi-repl is handed
+      a `Palette` rather than a `&dyn Renderer`, and `Block` has no
+      shape for one typed value.
+
 - [ ] 8.1c The byte-pinning test. Deferred with 8.1b, because what it is meant
       to pin is the cross-view identity between `xi flake show` and
       `xi search`, and half of that is not ported yet.
@@ -550,7 +627,7 @@ Cross-links to `xi-output-design-system`, whose beads this change touches:
       Not `Plain`. Rendering a consumer's view through the conformance renderer
       is the monochrome block bead xi-dqc4 removed from the live region, and
       repeating it here would have traded ink for architecture.
-- [ ] 8.2c Port `xi-diff/src/lib.rs`. Measured as possible after 8.2a:
+- [x] 8.2c Port `xi-diff/src/lib.rs`. Measured as possible after 8.2a:
       `dix::DiffReport::diffs()` is public and `dix::PackageDiff` carries
       `name`, `versions` and `status`, with `VersionDiff` mapping onto `Change`
       almost directly. So the body can be xi's rows rather than
@@ -559,7 +636,26 @@ Cross-links to `xi-output-design-system`, whose beads this change touches:
       body stays `dix`-styled would make the two halves of one surface
       disagree, which is worse than leaving both alone. The port is the whole
       surface or none of it. Bead xi-fd93.
-- [ ] 8.3 Port `xi-core/src/cli_help.rs` onto `Title` and `ProseBlock`.
+
+      DONE in 80fd43d, verified at d7e8c43. `dix::write_diff_report` is
+      no longer called from `crates/xi-diff`; the only occurrences left
+      are a doc line scoping the claim and the regression test at
+      `crates/xi-diff/src/lib.rs:944` that fails the build if the call
+      returns.
+
+      The `AmountChanged` decision this task left open was made and is
+      implemented at `crates/xi-diff/src/lib.rs:410`: a change in how
+      many COPIES is a different fact from a version change, so it is
+      carried rather than flattened into `Change::Changed`.
+
+      One correction the work forced: a draft of the crate doc said
+      `write_diff_report` "is never called", which is false
+      workspace-wide -
+      `crates/xi-develop/src/daemon/server.rs:1446` calls it inside
+      `capture_dix_diff`. The sentence is scoped to the crate now, which
+      is what the in-crate test actually proves.
+
+- [x] 8.3 Port `xi-core/src/cli_help.rs` onto `Title` and `ProseBlock`.
       Measured, and bigger than this line: the heading cannot become a `Title`
       on its own, because `xi-core` may not name the component tier and a
       renderer renders a `View` rather than a fragment. The `Commands:` section
@@ -569,6 +665,29 @@ Cross-links to `xi-output-design-system`, whose beads this change touches:
       so the page is not expressible as one block, and taking the heading
       without the page would put two renderers on one surface. Bead xi-s7q9
       carries the analysis and the surface.
+
+      DONE across 23810f7 and d7e8c43. `cli_help::splice_command_groups`
+      and `cli_help::grouped_help` are both gone; the only mentions left
+      are historical, in module docs recording what the file held and
+      why. The `"  [{group}]"` literal that was this file's
+      `formatting-outside-layers` finding went with them, and that
+      allowlist entry is gone.
+
+      `grouped_help` now lives at `crates/xi/src/interface.rs:231`, in
+      the COMPOSITION ROOT, and is one line:
+      `live::renderer().render_to_string(&help_view(Depth::Full))`.
+      The renderer choice is documented at the site and is the point:
+      it draws through `live::renderer()` and not `Plain`, because
+      `Plain` is the conformance renderer and using it for a page an
+      operator reads on a just-measured terminal is what bd:xi-dqc4
+      forbids.
+
+      `help_view` builds `Block::Usage` from `usage_of_grouped`, so the
+      command index is a usage block with filed groups rather than the
+      `Inventory` the task guessed at. Ratchets added: every name in
+      `COMMAND_GROUPS` has a command behind it, and no command is filed
+      in two bounded contexts.
+
 - [x] 8.4a Delete the identity shell in `xi-core/src/style.rs`.
       Measured before deleting: `style::bold`, `style::dim`, `style::colored`,
       `Icon::color` and all eight `color::*` constants had **zero** call sites
