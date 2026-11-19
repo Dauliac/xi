@@ -5,6 +5,16 @@
 //! under "A host board shows each host exactly once" and "No percentage
 //! is averaged across phases".
 
+#![cfg(feature = "plain")]
+// This file renders through `Plain`, so it only exists when the feature
+// that provides it does. Without the gate, `cargo check -p xi-view
+// --no-default-features --all-targets` failed on an unresolved
+// `xi_view::Plain` - which falsified `bdd_view_models.rs`'s own
+// assertion that "--no-default-features must still produce a crate that
+// builds, tests included, or the seam that lets `Plain` move out of the
+// facade later is a claim rather than a mechanism". Nothing ran that
+// command, which is why the claim went false unnoticed. Bead xi-c1tr.
+
 use xi_view::{
   Band,
   Block,

@@ -10,10 +10,23 @@ use color_eyre::{Result, eyre::Context};
 use nix_command::find_real_nix_binary;
 use serde::{Deserialize, Serialize};
 use tracing::{debug, info, warn};
+use xi_view::{
+  Block,
+  Note,
+  Outcome,
+  Plain,
+  Remedy,
+  Renderer as _,
+  Report,
+  RowState,
+  StatusList,
+  StatusRow,
+  View,
+  ViewName,
+};
 
 use crate::{
   args::{CacheArgs, CacheCredentials, CacheTarget},
-  glyph,
   sources::credentials::Secret,
 };
 
@@ -195,10 +208,12 @@ fn push_to_cache_sync(
         &format!("{e}"),
         &queue_config,
       );
-      warn!(
-        "[cache] queued for retry {} run xi cache retry to flush",
-        glyph::ASIDE
-      );
+      // A `tracing` line, not operator output: it goes wherever the
+      // subscriber sends it, and the `Remedy` on the drain report is what
+      // an operator actually reads. The advice is dropped from here rather
+      // than restated, because a third spelling of one remedy is how the
+      // other two came to disagree. See `drain_notification`.
+      warn!("[cache] queued for retry");
     }
     TargetOutcome {
       name:     target.name.clone(),
@@ -432,11 +447,63 @@ fn notification_dir() -> std::path::PathBuf {
   std::path::PathBuf::from(state_home).join("xi/cache")
 }
 
-/// Read and consume the cache push notification (if any).
+/// Read and consume the cache push notifications an earlier session left
+/// behind (if any).
 ///
 /// Failed async pushes are automatically enqueued for retry.
 ///
-/// Returns a rendered, colored string ready for display on stderr.
+/// # What the notification is, as a view model
+///
+/// One line per target, each saying whether that target's push settled ok
+/// or failed. That is a [`StatusRow`]: a named row of work carrying its
+/// state. The two sites this replaces wrote
+/// `style::labeled_status(Icon::Success|Icon::Error, "cache", msg)`, which
+/// renders `"{glyph} [cache] {msg}"` - a glyph chosen as ink at the call
+/// site, plus the bracketed label section 8.1 removed from `xi show`.
+/// `"cache"` was a constant at both sites, so it was neither a `Subject`
+/// nor arbitrary text: it names the row, and `StatusRow` has a field for
+/// exactly that. Nothing here needed a delimited-label row invented for
+/// it, which is the one shape the facade still has no answer to.
+///
+/// The advice moves out of the sentence and into a [`Remedy`], once for
+/// the whole drain rather than once per failing target. Before this, eight
+/// failing targets printed "run xi cache retry to flush" eight times, each
+/// copy welded to its own finding by a hand-typed `glyph::ASIDE` that no
+/// renderer could tell from the message.
+///
+/// It appears exactly once because it is pushed exactly once, under a
+/// single `any_failed` guard. `Remedies` does also deduplicate by command,
+/// but that path never fires from here, and saying it did would be
+/// claiming a guarantee the construction already provides. Where the
+/// deduplication matters is across report-building sites: it is why this
+/// remedy's sentence must match `xi_develop::status`'s to the byte, since
+/// the first command pushed wins and the loser's wording is dropped.
+///
+/// # What was deleted
+///
+/// A `glyph::RULE.repeat(2)` banner reading `"previous session"`, drawn by
+/// hand around the lines. No gate counts it, and it is the same defect as
+/// the glyphs above: a rule and a heading decided at a call site.
+/// [`Block`] has no heading variant, and a [`Report`] carries one subject
+/// while a drain can hold several targets, so that framing has no slot in
+/// the facade, and inventing one here is what the rule forbids. The
+/// sentence survives as a trailing [`Note`], which is where prose about a
+/// report belongs.
+///
+/// # Why `Plain::bare()`, and why still a `String`
+///
+/// Because no `&dyn Renderer` reaches this function yet. Its one caller,
+/// `crates/xi/src/lib.rs`, writes the returned string with `sink.line`
+/// before a renderer has been chosen for the command, and that file is in
+/// another crate. This is the documented intermediate of bead xi-dqc4,
+/// the same one `xi-flake`'s `locate::say` and `xi-develop`'s
+/// `status::report` stand on, and it costs no ink today: the signature
+/// becomes `-> Option<View>` and the rendering moves to the composition
+/// root the moment that renderer is threaded down.
+///
+/// The old doc promised "a rendered, colored string". That had been false
+/// since task 14.2 turned every styling function into an identity, so it
+/// is gone too.
 #[must_use]
 pub fn drain_notification() -> Option<String> {
   let notif_dir = notification_dir();
@@ -457,7 +524,9 @@ pub fn drain_notification() -> Option<String> {
   }
 
   let queue_config = crate::cache_queue::QueueConfig::default();
-  let mut lines = Vec::new();
+  let mut rows = Vec::new();
+  let mut legacy = Vec::new();
+  let mut any_failed = false;
   for entry in &entries {
     let content = match std::fs::read_to_string(entry.path()) {
       Ok(c) if !c.is_empty() => c,
@@ -465,65 +534,98 @@ pub fn drain_notification() -> Option<String> {
     };
     let _ = std::fs::remove_file(entry.path());
 
-    #[allow(clippy::option_if_let_else)]
-    let rendered = if let Ok(notif) =
-      serde_json::from_str::<CacheNotification>(&content)
-    {
-      if notif.success {
-        crate::style::labeled_status(
-          crate::style::Icon::Success,
-          "cache",
-          &format!("push complete ({})", notif.label),
-        )
-      } else {
-        if !notif.stderr.is_empty() {
-          debug!("[cache] push stderr for {}: {}", notif.label, notif.stderr);
-        }
-
-        // Enqueue for retry so async failures aren't silently lost
-        if !notif.store_path.is_empty() {
-          let target = CacheTarget {
-            name: notif.label.clone(),
-            push_url: notif.push_url.clone(),
-            signing_key: notif.signing_key.clone(),
-            push_command: notif.push_command.clone(),
-            ..Default::default()
-          };
-          crate::cache_queue::enqueue(
-            &notif.store_path,
-            &target,
-            &notif.stderr,
-            &queue_config,
-          );
-        }
-
-        crate::style::labeled_status(
-          crate::style::Icon::Error,
-          "cache",
-          &format!(
-            "push failed ({}), queued for retry {} run xi cache retry to flush",
-            notif.label,
-            glyph::ASIDE
-          ),
-        )
-      }
-    } else {
-      // Legacy: raw text from old background processes
-      content.trim().to_string()
+    let Ok(notif) = serde_json::from_str::<CacheNotification>(&content) else {
+      // Legacy: raw text from a background process old enough to predate
+      // the JSON notification. It carries neither a target nor an
+      // outcome, so it cannot be a row; it is prose about the drain,
+      // which is what a `Note` is. It used to be pushed into the same
+      // line list as the two statuses, which put it in a column that
+      // implied it had a severity nobody had measured.
+      legacy.push(Note::new(Outcome::Info, content.trim()));
+      continue;
     };
 
-    lines.push(rendered);
+    if notif.success {
+      rows.push(
+        StatusRow::new("cache", RowState::Settled(Outcome::Ok))
+          .with_note(format!("push complete ({})", notif.label)),
+      );
+      continue;
+    }
+
+    any_failed = true;
+    if !notif.stderr.is_empty() {
+      debug!("[cache] push stderr for {}: {}", notif.label, notif.stderr);
+    }
+
+    // Enqueue for retry so async failures aren't silently lost
+    if !notif.store_path.is_empty() {
+      let target = CacheTarget {
+        name: notif.label.clone(),
+        push_url: notif.push_url.clone(),
+        signing_key: notif.signing_key.clone(),
+        push_command: notif.push_command.clone(),
+        ..Default::default()
+      };
+      crate::cache_queue::enqueue(
+        &notif.store_path,
+        &target,
+        &notif.stderr,
+        &queue_config,
+      );
+    }
+
+    rows.push(
+      StatusRow::new("cache", RowState::Settled(Outcome::Fail))
+        .with_note(format!("push failed ({})", notif.label)),
+    );
   }
 
-  if lines.is_empty() {
+  if rows.is_empty() && legacy.is_empty() {
     return None;
   }
 
-  let rule = glyph::RULE.repeat(2);
-  Some(format!(
-    "{rule} previous session {rule}\n{}",
-    lines.join("\n")
-  ))
+  // The block is guarded rather than unconditional: an empty
+  // `StatusList` still renders its own header, which reads as "rows were
+  // looked for and none settled". Here it would mean only that every
+  // file on disk was legacy text.
+  let mut report = Report::new();
+  if !rows.is_empty() {
+    report = report.with(Block::StatusList(StatusList::all(rows)));
+  }
+  for note in legacy {
+    report = report.noting(note);
+  }
+  report = report.noting(Note::new(
+    Outcome::Info,
+    "these pushes were started by an earlier session",
+  ));
+  if any_failed {
+    report = report
+      // The wording matches `xi_develop::status`'s to the byte, and that
+      // is load-bearing rather than tidy: `Remedies::push` deduplicates on
+      // the COMMAND alone, so if a report ever carries both this remedy
+      // and that one, the first pushed wins and the other sentence is
+      // dropped without a word. Two sentences for one command is a silent
+      // coin-toss over which advice an operator reads.
+      .remedying(Remedy::always(
+        "xi cache retry",
+        "flush the queued cache pushes",
+      ));
+  }
+
+  // `StatusReport` and not `CachePushTty`: the view name states a
+  // surface, and this function cannot see one. It is reached before the
+  // command has a renderer, which is the same reason `Plain::bare()` is
+  // here, and it is what `sources::status_view` and `xi cache`'s own
+  // `say` already name for a record of state.
+  let view = View::report(ViewName::StatusReport, report);
+
+  // `trim_end` because a renderer writes whole lines while `sink.line`
+  // adds its own terminator, so the caller's single write would
+  // otherwise end in a blank line. It goes away with the `String`: a
+  // `View` return hands the root the model and nobody trims anything.
+  Some(Plain::bare().render_to_string(&view).trim_end().to_owned())
 }
 
 /// Spawn a detached push command that writes a notification on completion.

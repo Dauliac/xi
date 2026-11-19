@@ -36,6 +36,8 @@ use xi_view::{
   Elision,
   ElisionReason,
   Envelope,
+  FlagEntry,
+  FlagGroup,
   HealthCheck,
   Inventory,
   InventoryGroup,
@@ -65,6 +67,7 @@ use xi_view::{
   Tree,
   TreeNode,
   Unit,
+  UsageBlock,
   Value,
   Verdict,
   View,
@@ -1151,6 +1154,96 @@ fn the_set_is_closed_at_seventeen() {
     .filter(|v| v.as_str().ends_with(".ci"))
     .count();
   assert_eq!(ci, 4);
+}
+
+/// Scenario: a flag states its cascade, its fallback and its demand.
+///
+/// The three were facts clap already held and this type had nowhere to
+/// put, so the terminal help page stated none of them while the man page
+/// spelled all three by hand as bracketed roff. The assertion is on the
+/// *presence of each fact*, not on the brackets: the delimiter is the
+/// renderer's, and this renderer's is a parenthesis.
+#[test]
+fn a_flags_env_cascade_default_and_demand_all_reach_a_renderer() {
+  let usage = UsageBlock {
+    synopsis: "xi build [OPTIONS] <INSTALLABLE>".to_owned(),
+    about:    "build an installable".to_owned(),
+    examples: Vec::new(),
+    groups:   vec![FlagGroup {
+      label: "selection".to_owned(),
+      flags: Listing::all(vec![
+        // Five variables, in cascade order, which is the case that made
+        // `env` a `Vec`: `clap::Arg::env` holds one.
+        FlagEntry::new("<INSTALLABLE>", "which installable to use")
+          .reading_env([
+            "XI_FLAKE",
+            "XI_OS_FLAKE",
+            "XI_HOME_FLAKE",
+            "XI_DARWIN_FLAKE",
+            "XI_SYSTEM_FLAKE",
+          ])
+          .demanded(),
+        FlagEntry::new("--scope <SCOPE>", "which scope to build")
+          .defaulting_to("system"),
+      ]),
+    }],
+    hidden:   None,
+  };
+  let bytes =
+    render_report(ViewName::HelpUsage, Report::new().with(Block::Usage(usage)));
+
+  assert!(
+    bytes.contains(
+      "(env: XI_FLAKE, XI_OS_FLAKE, XI_HOME_FLAKE, XI_DARWIN_FLAKE, \
+       XI_SYSTEM_FLAKE)"
+    ),
+    "the whole cascade, in the order it is consulted:\n{bytes}"
+  );
+  assert!(bytes.contains("(required)"), "{bytes}");
+  assert!(bytes.contains("(default: system)"), "{bytes}");
+  // The demanded flag has no default and the defaulted one is not
+  // required: neither annotation leaks onto the other row.
+  let required_line = bytes
+    .lines()
+    .find(|l| l.contains("<INSTALLABLE>"))
+    .expect("the installable row");
+  assert!(!required_line.contains("default:"), "{required_line}");
+  let scope_line = bytes
+    .lines()
+    .find(|l| l.contains("--scope"))
+    .expect("the scope row");
+  assert!(!scope_line.contains("required"), "{scope_line}");
+}
+
+/// Scenario: an unannotated flag draws no empty annotation group.
+///
+/// The `nix-lib-docs - ` defect, pointed at a label instead of at a
+/// description: a call site that opened a delimiter unconditionally left
+/// one on screen with nothing inside it.
+#[test]
+fn a_flag_with_no_annotations_renders_no_delimiter_at_all() {
+  let flag = FlagEntry::new("--quiet", "say less");
+  assert!(!flag.is_annotated());
+
+  let usage = UsageBlock {
+    synopsis: "xi build".to_owned(),
+    about:    "build".to_owned(),
+    examples: Vec::new(),
+    groups:   vec![FlagGroup {
+      label: "output".to_owned(),
+      flags: Listing::all(vec![flag]),
+    }],
+    hidden:   None,
+  };
+  let bytes =
+    render_report(ViewName::HelpUsage, Report::new().with(Block::Usage(usage)));
+
+  let line = bytes
+    .lines()
+    .find(|l| l.contains("--quiet"))
+    .expect("the quiet row");
+  assert!(line.trim_end().ends_with("say less"), "{line}");
+  assert!(!line.contains('('), "{line}");
 }
 
 #[test]

@@ -116,6 +116,16 @@ same pair: the candidate against **cyan**. That is the finding worth carrying
 forward. Violet and cyan are the two occupants of the blue end, so the fifth hue
 was always going to be measured against cyan and nothing else.
 
+## Superseded by bead xi-t1kr
+
+Two numbers below are stale and the reproduce line above has been updated.
+`p-cyan-d` was repainted `#5AD8FF` -> `#00B0B8` because dark `success` and
+`accent` measured 0.7 CIEDE2000 apart under tritanopia - and 0.0 at the tier
+`sgr.rs` emits, meaning the same colour to the operator. The binding pair this
+document identifies **improves**: deuteranopia 11.8 -> 13.2, protanopia
+19.3 -> 20.1. See `measurement-t1kr.md` for the full before/after at all three
+tiers.
+
 ## Admitted
 
 | intention | scheme | entry        | value     |
@@ -134,7 +144,7 @@ Reproduce with:
 
 ```
 python3 ~/.cache/claude/scratch/measure_hue_separation.py --candidate violet \
-  red=FF6B6B amber=FFB340 green=3DDC97 cyan=5AD8FF violet=B388FF
+  red=FF6B6B amber=FFB340 green=3DDC97 cyan=00B0B8 violet=B388FF
 python3 ~/.cache/claude/scratch/measure_hue_separation.py --candidate violet \
   red=C62828 amber=B26A00 green=1F8A56 cyan=0B6EA8 violet=6D28D9
 ```

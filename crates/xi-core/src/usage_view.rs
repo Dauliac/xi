@@ -125,15 +125,17 @@ fn commands(cmd: &clap::Command) -> Option<FlagGroup> {
     .get_subcommands()
     .filter(|sub| !sub.is_hide_set())
     .map(|sub| {
-      FlagEntry {
-        spelling: sub.get_name().to_owned(),
-        what:     sub
+      // `new`, not a literal. A subcommand carries none of the three
+      // annotations an argument can: it reads no environment variable, it
+      // has no default, and "required" is not a thing a verb is.
+      FlagEntry::new(
+        sub.get_name(),
+        sub
           .get_about()
           .map(ToString::to_string)
           .unwrap_or_default()
-          .trim()
-          .to_owned(),
-      }
+          .trim(),
+      )
     })
     .collect();
 
@@ -162,15 +164,38 @@ fn groups(cmd: &clap::Command) -> Vec<FlagGroup> {
       .unwrap_or("Options")
       .trim_end_matches(':')
       .to_owned();
-    let entry = FlagEntry {
-      spelling: spelling(arg),
-      what:     arg
+    // The three annotations, read from the three clap accessors that
+    // `crates/xtask/src/man.rs:335-342` already reads and that this
+    // function used to drop on the floor. `xi --help` stated none of
+    // them while the man page spelled all three by hand as bracketed
+    // roff: one fact, drawn two ways and omitted in a third.
+    //
+    // `reading_env` takes an iterator because an argument can be fed by
+    // several variables in a stated order - `installable` has five,
+    // resolved as a priority cascade - while `clap::Arg::env` holds one.
+    // The cascade is still spelled by hand in
+    // `crates/xi-core/src/installable/mod.rs`; this at least gives the
+    // one clap knows about somewhere structural to live.
+    let mut entry = FlagEntry::new(
+      spelling(arg),
+      arg
         .get_help()
         .map(ToString::to_string)
         .unwrap_or_default()
-        .trim()
-        .to_owned(),
-    };
+        .trim(),
+    )
+    .reading_env(arg.get_env().map(|v| v.to_string_lossy().into_owned()));
+    if arg.is_required_set() {
+      entry = entry.demanded();
+    }
+    let defaults: Vec<String> = arg
+      .get_default_values()
+      .iter()
+      .map(|v| v.to_string_lossy().into_owned())
+      .collect();
+    if let Some(first) = defaults.first() {
+      entry = entry.defaulting_to(first);
+    }
     match entries.iter_mut().find(|(label, _)| *label == heading) {
       Some((_, flags)) => flags.push(entry),
       None => entries.push((heading, vec![entry])),

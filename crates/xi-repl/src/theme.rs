@@ -787,16 +787,33 @@ impl Palette {
 
   const fn inks(self) -> Inks {
     match self.theme {
-      // `xi-design-semantic`' own dark palette, verbatim. The entry names are
-      // that crate's, so `tests/bdd_palette_resolution.rs` can join
+      // `xi-design-semantic`' own dark palette, verbatim. The entry names
+      // are that crate's, so `tests/bdd_palette_resolution.rs` can join
       // this table against the vendored snapshot of it and fail if the
       // two ever disagree about a value.
+      //
+      // "Verbatim" is a claim this comment made and could not keep. Bead
+      // xi-t1kr repainted `p-cyan-d` in `xi-design-primitive` because dark
+      // `success` and `accent` were 0.7 CIEDE2000 apart under tritanopia -
+      // and 0.0 at the tier `sgr.rs` emits, meaning the same colour to the
+      // operator. This table kept the old value, so the collision went on
+      // shipping in the repl's input line, where `Ink::style` writes
+      // `nu_ansi_term::Color::Rgb` straight at a terminal.
+      //
+      // Nothing caught it: the two copies agreed with each other, and the
+      // join test says in its own documentation that "a snapshot cannot
+      // notice the day `xi-design-semantic` changes". Both are repainted
+      // here, and bead xi-1jrz is the drift detection, because a second
+      // copy with no comparison is the defect rather than the stale value.
+      // The copy itself cannot go until reedline stops requiring
+      // `nu_ansi_term::Style` for its `StyledText` buffer (xi-56va,
+      // xi-bi97).
       ThemeName::Default => {
         Inks {
           danger:  Ink::of("p-red-d", 0xFF, 0x6B, 0x6B),
           warning: Ink::of("p-amber-d", 0xFF, 0xB3, 0x40),
           success: Ink::of("p-green-d", 0x3D, 0xDC, 0x97),
-          accent:  Ink::of("p-cyan-d", 0x5A, 0xD8, 0xFF),
+          accent:  Ink::of("p-cyan-d", 0x00, 0xB0, 0xB8),
           ink_2:   Ink::of("p-ash-300", 0xB9, 0xC6, 0xC2),
           ink_3:   Ink::of("p-ash-500", 0x7E, 0x8D, 0x89),
           ink_4:   Ink::of("p-ash-700", 0x55, 0x63, 0x5F),

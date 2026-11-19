@@ -265,10 +265,10 @@ fn a_usage_block_leads_with_examples_and_labels_its_groups() {
     }],
     groups:   vec![FlagGroup {
       label: "selection".to_owned(),
-      flags: Listing::all(vec![FlagEntry {
-        spelling: "--scope <SCOPE>".to_owned(),
-        what:     "which scope to deploy".to_owned(),
-      }]),
+      flags: Listing::all(vec![FlagEntry::new(
+        "--scope <SCOPE>",
+        "which scope to deploy",
+      )]),
     }],
     hidden:   None,
   };

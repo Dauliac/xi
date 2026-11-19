@@ -274,6 +274,41 @@ pub struct InventoryItem {
   /// `None` renders as no separator at all, rather than a dangling one with
   /// nothing after it - which is the `nix-lib-docs - ` defect that reached
   /// the screen when a call site appended the separator unconditionally.
+  ///
+  /// # One string, and the separator it still forces
+  ///
+  /// A MEASURED GAP, recorded here rather than guessed at. `description`
+  /// is one string, so a consumer holding *several* facts about an item
+  /// has to join them before it can get here, and it has to pick the
+  /// character. Two do:
+  ///
+  /// - `xi_nixos::info_view::describe` joins up to six generation cells with
+  ///   `" - "`.
+  /// - `xi_vm::list_view::view` joins a VM's kind and running state with `" -
+  ///   "`.
+  ///
+  /// Both already build `InventoryItem` and already go through
+  /// `Block::Inventory`, so exporting the row did not and could not help
+  /// them.
+  ///
+  /// A draft of this note claimed the consequence was two separators on
+  /// one rendered row. It is not, and the correction is worth keeping
+  /// because the reasoning looks right until you read the renderer:
+  /// `InventoryItem::described` leaves `version`, `kind`, `default` and
+  /// `dirty` unset, so the component tier's `facts_of` returns exactly
+  /// ONE fact and its separator loop - which writes between fact `n-1`
+  /// and fact `n` - never fires. The name column is followed by padding
+  /// and a gap, never by a rule. The row reads
+  /// `20 (current)   25.05 - kernel 6.12`: one hand-typed separator
+  /// inside the prose, which is the defect, and no tier separator at
+  /// all.
+  ///
+  /// Closing it is not a facade-only change. The facts would have to be
+  /// a list here and `facts_of` / `between` in
+  /// `design-system/component/src/components.rs` would have to grow a
+  /// `Fact` variant to draw them, in the same commit. Until that lands,
+  /// a consumer with two facts and no row for them is choosing a
+  /// character, and this field is why.
   pub description: Option<String>,
 }
 
@@ -808,13 +843,112 @@ pub struct Example {
   pub what:    String,
 }
 
-/// One flag and what it is for.
+/// One flag, what it is for, and what else is true of it.
+///
+/// # Why the annotations are fields and not prose
+///
+/// They were neither. `spelling` and `what` were the whole of this type,
+/// so `xi_core::usage_view::usage_of` - the clap bridge - read
+/// `Arg::get_help` and dropped `Arg::get_env`,
+/// `Arg::get_default_values` and `Arg::is_required_set` on the floor:
+/// there was no field to put them in. The terminal help page therefore
+/// stated none of the three, while the generated man page stated all
+/// three, each spelled by hand as a bracketed label in roff, and
+/// `xi_core::installable`'s `long_help` spelled five more as bracketed
+/// text inside a paragraph. One fact about an argument, drawn two ways
+/// and omitted in a third.
+///
+/// Whether an argument reads an environment variable, what it falls back
+/// to, and whether it must be given are facts about the parser, not
+/// decisions about appearance - which is the line this crate draws. The
+/// bracket is the part that was never a fact: a renderer draws a
+/// delimited label from the one character table it owns, and the
+/// terminal's delimiter is not the man page's.
+///
+/// # Why `env` is a list
+///
+/// `clap::Arg::env` holds one variable, and `xi`'s installable argument
+/// resolves five in a documented priority cascade (`XI_FLAKE`,
+/// `XI_OS_FLAKE`, `XI_HOME_FLAKE`, `XI_DARWIN_FLAKE`,
+/// `XI_SYSTEM_FLAKE`). An `Option` here would have made the one argument
+/// that motivated the field the one argument it could not describe, and
+/// the cascade would have stayed in prose. The empty `Vec` is the
+/// ordinary case, and it renders as nothing at all.
+///
+/// # What is unrepresentable
+///
+/// An annotation group with nothing in it. [`FlagEntry::is_annotated`]
+/// is what a renderer asks before it opens a delimiter, so a flag with
+/// no annotations cannot be drawn with an empty pair of them - which is
+/// the `nix-lib-docs - ` defect pointed at a label instead of at a
+/// description.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FlagEntry {
   /// Its spelling, including any value placeholder.
   pub spelling: String,
   /// What it does.
   pub what:     String,
+  /// Every environment variable it reads, in the order they are
+  /// consulted. Empty where it reads none.
+  pub env:      Vec<String>,
+  /// What it falls back to, where it has a fallback.
+  pub default:  Option<String>,
+  /// Whether it must be given.
+  pub required: bool,
+}
+
+impl FlagEntry {
+  /// A flag that is only a spelling and a sentence.
+  ///
+  /// A constructor rather than a struct literal, so the next fact an
+  /// argument turns out to carry is a builder method instead of a
+  /// breaking change at every call site. The three annotations below
+  /// arrived exactly that way, and broke four literals doing it.
+  #[must_use]
+  pub fn new(spelling: impl Into<String>, what: impl Into<String>) -> Self {
+    Self {
+      spelling: spelling.into(),
+      what:     what.into(),
+      env:      Vec::new(),
+      default:  None,
+      required: false,
+    }
+  }
+
+  /// The same flag, reading `vars` in the order they are consulted.
+  ///
+  /// The order is the caller's because it is the cascade's: the first
+  /// variable that is set wins, and a renderer that sorted them would
+  /// state a different rule from the one the parser follows.
+  #[must_use]
+  pub fn reading_env<I, S>(mut self, vars: I) -> Self
+  where
+    I: IntoIterator<Item = S>,
+    S: Into<String>,
+  {
+    self.env = vars.into_iter().map(Into::into).collect();
+    self
+  }
+
+  /// The same flag, falling back to `value`.
+  #[must_use]
+  pub fn defaulting_to(mut self, value: impl Into<String>) -> Self {
+    self.default = Some(value.into());
+    self
+  }
+
+  /// The same flag, which must be given.
+  #[must_use]
+  pub const fn demanded(mut self) -> Self {
+    self.required = true;
+    self
+  }
+
+  /// Whether it carries any annotation beside its sentence.
+  #[must_use]
+  pub const fn is_annotated(&self) -> bool {
+    !self.env.is_empty() || self.default.is_some() || self.required
+  }
 }
 
 /// A labelled group of flags.
@@ -854,6 +988,30 @@ pub enum TurnResult {
     /// colour stripped.
     type_name: String,
     /// The value, rendered by the evaluator.
+    ///
+    /// # The one place a consumer still hands over bytes
+    ///
+    /// A MEASURED GAP. This is a `String`, so a derivation's name, its
+    /// version and its prose have to be joined before they can be put
+    /// in it, and `xi-repl` joins them twice, differently:
+    /// `xi_repl::turn::body_text` spells `hello-2.12 (a friendly
+    /// program)` and `xi_repl::render::render_derivation` spells
+    /// `hello (2.12)  -  a friendly program`. The component tier, over
+    /// the same three facts as an [`InventoryItem`], spells
+    /// `hello (2.12) :: a friendly program`. One value, three spellings,
+    /// in one crate plus the design system.
+    ///
+    /// Exporting a separator constant through this facade would make
+    /// those three agree on a character while leaving all three joins
+    /// in place, which is why that is not what happened: the rule this
+    /// crate states is that a consumer emits a view model and never
+    /// formatted bytes, and a `&'static str` a consumer concatenates is
+    /// the rule inverted, not applied. What this field wants instead is
+    /// the treatment [`InventoryItem`] got - the facts as fields, and
+    /// the tier above choosing what goes between them - and that needs
+    /// `write_repl_turn` in
+    /// `design-system/component/src/components.rs` to move in the same
+    /// commit, because it is what reads this string today.
     rendered:  String,
   },
   /// It failed, at one indent rather than as a full report.

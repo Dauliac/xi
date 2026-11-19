@@ -32,9 +32,21 @@ use color_eyre::Result;
 use xi_core::{
   glyph,
   sink::{Sink, Stream},
-  style::Icon,
 };
-use xi_view::Renderer;
+use xi_view::{
+  Block,
+  Inventory,
+  InventoryGroup,
+  InventoryItem,
+  Note,
+  Outcome,
+  Renderer,
+  Report,
+  Subject,
+  SubjectKind,
+  View,
+  ViewName,
+};
 
 use crate::args::{DaemonAction, DevelopAction, DevelopArgs};
 
@@ -224,20 +236,41 @@ fn clean(
   Ok(())
 }
 
-/// Write the devshell package list to `sink`'s stdout.
+/// Write the devshell package list to `sink`'s stdout, as an
+/// `inventory.list`.
 ///
-/// # Section 14 in this function
+/// # What this function used to draw, and why none of it was its to draw
 ///
-/// This was the crate's densest styling site: a green glyph, a bold name,
-/// a dim version and a dim store path, nine `yansi` and `style` builder
-/// calls in all. Task 14.2 removed every one of them, so the list is
-/// distinguished by column position alone. Two things survived the strip,
-/// because they are vocabulary rather than ink:
+/// This was the crate's densest styling site. Task 14.2 stripped nine
+/// `yansi` and `style` builder calls off it and left the table drawn by
+/// hand, which was the half that still should not have been here: an
+/// `Icon::Info.glyph()` header, a `glyph::STATE_STATED` on every row, a
+/// column width measured from the longest name and capped at thirty, a
+/// `{:<width$}` pad, and `glyph::ELISION` spliced into any name that
+/// overran it. Five layout decisions and two glyph decisions, in a
+/// consumer.
 ///
-/// * the leading glyph, `state-stated` out of [`xi_core::glyph`]: a package is
-///   reported, with no verdict attached to it;
-/// * the marker on an over-long name, `elision` out of the same table rather
-///   than a character typed here.
+/// All seven are properties of an [`Inventory`] of [`InventoryItem`]s, and
+/// the item gained `version` in section 8.1 precisely so a caller could
+/// state the version as a fact instead of joining it into a column. The
+/// name's own elision is the renderer's: it is the only party that knows
+/// how wide the surface is, which is why measuring it here produced a
+/// table that was correct for eighty columns and nothing else.
+///
+/// [`InventoryGroup::capped`], never `new`: the component owns both the
+/// threshold and the elision, and its documentation names `xi develop
+/// list` as one of the surfaces that has to agree with `xi vm list` and
+/// `xi test list`. A long devshell now collapses the way they do, with the
+/// omitted count stated rather than silently dropped.
+///
+/// # Why an empty devshell is an inventory and not a message
+///
+/// It used to be `ui::info` plus an early return, which put the answer on
+/// *stderr* and left stdout empty. `xi-output-state` requires the group to
+/// appear with a count of zero instead, "because a dropped group and an
+/// unsupported group are indistinguishable to a reader who does not
+/// already know the schema" - the rule `xi vm list` is built on. So the
+/// empty case takes the same path as every other and carries a note.
 ///
 /// Stdout, because this is the answer the invocation was asked for and a
 /// pipe downstream reads it. `--json` goes there too, for the same reason.
@@ -257,11 +290,6 @@ fn list(
     )
   })?;
 
-  if m.packages.is_empty() {
-    ui::info(sink, renderer, "devshell has no packages");
-    return Ok(());
-  }
-
   // JSON output
   if args.json {
     let json = serde_json::to_string_pretty(&m.packages)?;
@@ -269,57 +297,50 @@ fn list(
     return Ok(());
   }
 
-  // Sort packages by name
+  // Sorted by name, here rather than in a renderer: reading order is a
+  // property of the answer, and a renderer that re-sorted would be
+  // answering a question nobody asked.
   let mut pkgs = m.packages.clone();
   pkgs.sort_by(|a, b| a.name.cmp(&b.name));
 
-  // Header
-  sink.line(
-    Stream::Out,
-    format_args!(
-      "{} {} packages in devshell (target: {})",
-      Icon::Info.glyph(),
-      pkgs.len(),
-      m.target
-    ),
+  let members: Vec<InventoryItem> = pkgs
+    .iter()
+    .map(|pkg| {
+      let mut item = InventoryItem::bare(pkg.name.clone());
+      if let Some(version) = pkg.version.as_deref() {
+        item = item.at_version(version);
+      }
+      // `--paths` asks for the one fact about a package that
+      // `InventoryItem` has no field of its own for, so it goes in the
+      // item's prose rather than becoming a third column measured here.
+      if args.paths {
+        item.description = Some(pkg.store_path.clone());
+      }
+      item
+    })
+    .collect();
+
+  // `devShells.{target}` is the attribute name as it appears in the flake,
+  // which is what an `InventoryGroup` name is; the header this replaces
+  // said the same thing in prose, as `(target: {})`.
+  let group = InventoryGroup::capped(
+    format!("devShells.{}", m.target),
+    "packages",
+    members,
   );
-  sink.blank(Stream::Out);
+  let mut report = Report::new()
+    .about(Subject::new(SubjectKind::Flake, flake_ref))
+    .with(Block::Inventory(Inventory::new(vec![group])));
+  if pkgs.is_empty() {
+    report = report.noting(Note::new(
+      Outcome::Info,
+      "this devshell declares no packages",
+    ));
+  }
 
-  // Column widths
-  let max_name = pkgs.iter().map(|p| p.name.len()).max().unwrap_or(20);
-  let name_width = max_name.min(30);
-
-  for pkg in &pkgs {
-    let ver = pkg.version.as_deref().unwrap_or("");
-    let name_display = if pkg.name.len() > name_width {
-      format!("{}{}", &pkg.name[..name_width - 1], glyph::ELISION)
-    } else {
-      pkg.name.clone()
-    };
-
-    if args.paths {
-      sink.line(
-        Stream::Out,
-        format_args!(
-          "  {} {:<width$}  {}  {}",
-          glyph::STATE_STATED,
-          name_display,
-          ver,
-          pkg.store_path,
-          width = name_width,
-        ),
-      );
-    } else {
-      sink.line(
-        Stream::Out,
-        format_args!(
-          "  {} {:<width$}  {ver}",
-          glyph::STATE_STATED,
-          name_display,
-          width = name_width,
-        ),
-      );
-    }
+  let view = View::report(ViewName::InventoryList, report);
+  for line in renderer.render_to_string(&view).lines() {
+    sink.line(Stream::Out, line);
   }
 
   Ok(())

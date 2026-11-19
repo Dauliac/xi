@@ -3,6 +3,7 @@
 //! Wire format: 4-byte little-endian length prefix + JSON payload.
 
 use serde::{Deserialize, Serialize};
+use xi_view::{Note, Outcome, Plain, Renderer as _, Report, View, ViewName};
 
 /// Blocking eval request (for `xi develop` sync entry).
 #[derive(Debug, Serialize, Deserialize)]
@@ -48,6 +49,33 @@ pub enum NotifKind {
   Warn,
   /// Eval or hook failure.
   Error,
+}
+
+impl NotifKind {
+  /// The severity this kind carries, in the facade's vocabulary.
+  ///
+  /// The mapping used to be a five-arm match on `xi_core::style::Icon`
+  /// inside [`Notification::render`], which fused a severity together with
+  /// a glyph. Here it is only the severity; the glyph belongs to whatever
+  /// renders the note.
+  ///
+  /// `Loading` folds onto [`Outcome::Info`] rather than onto
+  /// `RowState::Running`, for the reason `crate::ui`'s module
+  /// documentation sets out: these lines go to an append-only stderr that
+  /// scrolls, so a line saying `running` says it forever - nothing can go
+  /// back and revise it when the work finishes. "Work has started" is true
+  /// when it is written and stays true afterwards, and that is what `Info`
+  /// means. In-flight as a *state* belongs to a region a renderer redraws,
+  /// and a shell prompt has no such region.
+  #[must_use]
+  pub const fn outcome(self) -> Outcome {
+    match self {
+      Self::Loading | Self::Info => Outcome::Info,
+      Self::Success => Outcome::Ok,
+      Self::Warn => Outcome::Warn,
+      Self::Error => Outcome::Fail,
+    }
+  }
 }
 
 /// A notification message.
@@ -98,41 +126,90 @@ impl Notification {
     }
   }
 
-  /// Format for terminal display: the glyph, the `[xi]` label, the text.
+  /// This notification as a view model: one note, carrying its severity.
   ///
-  /// # Why this is still here, and what it is waiting on
+  /// The model is what crosses into the UI. Nothing here picks a glyph, an
+  /// ink, a width or a delimiter, so this type has no styling decision
+  /// left on it for a call site to disagree with.
   ///
-  /// It is presentation parked on a protocol type, which reads like the
-  /// defect `PackageDiff::to_notification_raw` was. It is not quite that
-  /// one: **no string crosses the socket**. `PromptResponse.notifications`
+  /// It is safe to build here even though this is a wire type, because
+  /// **no string crosses the socket**: `PromptResponse.notifications`
   /// carries `Notification` *values*, the daemon only ever pushes models
-  /// (`server.rs` never calls this), and every caller is on the client
-  /// side after deserialisation. So the port needs no protocol change,
-  /// which is why `daemon::lifecycle::stop` could simply stop calling it:
-  /// those two lines are a synchronous command's status lines and belong
-  /// to `crate::ui`.
+  /// (`server.rs` renders nothing), and every caller of the rendering half
+  /// is on the client side after deserialisation. Porting the rendering
+  /// therefore needed no protocol change, which is also why
+  /// `daemon::lifecycle::stop` could simply stop calling it.
+  #[must_use]
+  pub fn view(&self) -> View {
+    View::report(
+      ViewName::StatusReport,
+      Report::new()
+        .noting(Note::new(self.kind.outcome(), self.message.clone())),
+    )
+  }
+
+  /// The notification, rendered for a terminal.
   ///
-  /// The remaining callers are all in `prompt.rs`, and they are the hard
-  /// ones. Those notifications arrive *asynchronously* in a shell prompt,
-  /// interleaved with whatever else is writing there, so the `[xi]` label
-  /// is the one thing telling the operator who is speaking - it is load
-  /// bearing in a way it was not for `daemon stop`. `xi-view` has no row
-  /// for a delimited label over arbitrary text yet, which
-  /// `xi_core::style::Icon::render_with_label` already records as the
-  /// blocker in its own words, and inventing one at a call site is what
-  /// the rule forbids. So this method survives until that row exists or
-  /// until dropping the label is decided deliberately.
+  /// # What this was, and what was wrong with it
+  ///
+  /// `format!("{} {}", icon.render_with_label("xi"), self.message)` over a
+  /// five-arm `NotifKind` to `xi_core::style::Icon` match: a glyph and a
+  /// bracketed label chosen inside a `serde` protocol type, which is the
+  /// defect `PackageDiff::to_notification_raw` was deleted for. Both
+  /// decisions now belong to a renderer, reached through [`Self::view`].
+  ///
+  /// # Why the `[xi]` label is gone rather than redrawn
+  ///
+  /// `xi_core::style` argued the opposite, and recorded the argument
+  /// twice: that the label was load bearing, because these notifications
+  /// arrive asynchronously in a shell prompt interleaved with whatever
+  /// else writes there, so `[xi]` was the one thing saying who was
+  /// speaking; and that the facade had no row for a delimited label over
+  /// arbitrary text, so the site had to wait for one. Measured, neither
+  /// half holds:
+  ///
+  /// * The label was the constant `"xi"` at the single call site. It named the
+  ///   program, not the subject - which is exactly why `xi-flake`'s
+  ///   `locate::say` dropped its own constant `"locate"` instead of redrawing
+  ///   it.
+  /// * Every message the daemon actually pushes already opens with the word an
+  ///   operator recognises: `devshell ready`, `devshell updated`, `devshell
+  ///   failed`, `devshell daemon could not start`. The sentence says who is
+  ///   speaking, in better words than `[xi]` did.
+  /// * The two facade rows that could carry a name mean something else.
+  ///   `Report::about` takes a `Subject`, which is a heading over a record:
+  ///   both `Line` and `Plain` draw it on its own line, and `Line` puts a
+  ///   section break under it, so one prompt line would become three.
+  ///   `StatusRow` is a row of *named work* with a state, which a notification
+  ///   is not. Borrowing either to mean "who is speaking" is inventing a row's
+  ///   meaning at a call site, the same rule that stopped the bracket.
+  ///
+  /// So the attribution is dropped, deliberately, which is the second of
+  /// the two outcomes `xi_core::style` said this site was waiting for. If
+  /// it turns out to be wanted, it belongs to a renderer rather than here:
+  /// a renderer knows whether it is writing into an interleaved prompt or
+  /// into a pipe, and a protocol type never can.
+  ///
+  /// # Why a `String` and a `Plain`, still
+  ///
+  /// `DevelopAction::Prompt` is one of the arms `DevelopArgs::run` hands
+  /// no `&dyn Renderer`, because it writes shell source its caller feeds
+  /// to `eval`; so no renderer reaches `prompt::render_notifications`,
+  /// this method's only remaining caller. That is the documented
+  /// intermediate `xi-flake`'s `locate::say` records: this body becomes
+  /// `renderer.render_to_string(&self.view())` at the call site the moment
+  /// one is threaded down, and [`Self::view`] is already the whole of the
+  /// model, so that change touches nothing in this file.
+  ///
+  /// The trailing newline is trimmed because `Sink::line` writes one of
+  /// its own. It is the same adjustment `locate::say` makes by iterating
+  /// `lines()`, and the only byte-level decision left here.
   #[must_use]
   pub fn render(&self) -> String {
-    use xi_core::style::Icon;
-    let icon = match self.kind {
-      NotifKind::Loading => Icon::Loading,
-      NotifKind::Success => Icon::Success,
-      NotifKind::Info => Icon::Info,
-      NotifKind::Warn => Icon::Warn,
-      NotifKind::Error => Icon::Error,
-    };
-    format!("{} {}", icon.render_with_label("xi"), self.message)
+    Plain::bare()
+      .render_to_string(&self.view())
+      .trim_end()
+      .to_owned()
   }
 }
 

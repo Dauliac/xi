@@ -4,7 +4,7 @@
 //!
 //! Section 14 of `openspec/changes/xi-output-design-system/tasks.md`
 //! removes every presentation decision taken outside the UI definition.
-//! Three modules in this crate are what the rest of the workspace ports
+//! Two modules in this crate are what the rest of the workspace ports
 //! onto, and their own documentation is the brief:
 //!
 //! * [`sink`] is the one place a string becomes bytes on a process stream (task
@@ -16,11 +16,25 @@
 //! * [`glyph`] is the one table the glyph vocabulary is resolved from (task
 //!   14.5). Name the constant, never the character. `tests/bdd_glyph_table.rs`
 //!   is the checker that keeps the table complete in both directions.
-//! * [`style`] is what is left of the ink (task 14.2): identity functions and
-//!   empty constants, kept only so the consuming crates compile while their
-//!   owners delete the call sites. Output is deliberately monochrome for the
-//!   duration; `Plain` is the renderer specified first, so this is the baseline
-//!   it gets measured against.
+//!
+//! There were three. The third, `style`, is gone: it was what was left of
+//! the ink after task 14.2 reduced it to identity functions, and it was
+//! kept only so the consuming crates would compile while their owners
+//! deleted the call sites. They finished. Its last two items, `Icon` and
+//! the two free functions that composed it into a line, were deleted once
+//! `Icon`, `style::Icon`, `status_line`, `labeled_status` and
+//! `render_with_label` grepped over `crates/`, `design-system/` and
+//! `xtask/` found **no live call site anywhere** - every remaining hit is
+//! a doc comment recording the port, or a banned-token string inside a
+//! test that fails the build if one of those names reappears. A guard
+//! naming something that no longer exists is the guard working.
+//!
+//! What it used to claim is worth keeping as a warning, because both
+//! halves turned out to be wrong: that output is "deliberately monochrome
+//! for the duration", and that `Plain` is the baseline every surface gets
+//! measured against. Plain output on a terminal already measured as able
+//! to do more is the defect, not the baseline; bead xi-dqc4 is the one
+//! that retracts it.
 //!
 //! Nothing here is the final home of any of it. `xi-view` is the facade,
 //! and `xi-design-semantic` takes the glyph-to-ink pairing; see section 15 for
@@ -50,7 +64,6 @@ pub mod retry;
 pub mod sink;
 pub mod sources;
 pub mod steps;
-pub mod style;
 pub mod suggest;
 pub mod update;
 pub mod usage_view;

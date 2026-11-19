@@ -699,10 +699,22 @@ fn census() -> Vec<(&'static str, bool, String)> {
       }],
       groups:   vec![FlagGroup {
         label: "selection".to_owned(),
-        flags: Listing::all(vec![FlagEntry {
-          spelling: "--system <SYSTEM>".to_owned(),
-          what:     "which system to check".to_owned(),
-        }]),
+        // This file is a `Plain`-only census: it is
+        // `#![cfg(feature = "plain")]` and renders through `fn plain`,
+        // and `xi-view` may never name `xi-design-component`, so it
+        // cannot draw `Line` at all. A draft of this comment said it
+        // "catches `Plain` and `Line` disagreeing about where a fact
+        // goes" and left the new `FlagEntry` fields out of the fixture
+        // on that basis. Both halves were wrong: the census is
+        // single-renderer, so annotating the fixture would have
+        // recorded nothing cross-renderer either way. The real
+        // cross-renderer comparison is
+        // `design-system/component/tests/bdd_corpus_surfaces.rs`, which
+        // vendors this crate's `tests/corpus/*.out`.
+        flags: Listing::all(vec![FlagEntry::new(
+          "--system <SYSTEM>",
+          "which system to check",
+        )]),
       }],
       hidden:   Elision::of(2, ElisionReason::HiddenBehindFlag {
         flag: "--help-all".to_owned(),

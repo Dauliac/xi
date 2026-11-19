@@ -815,7 +815,7 @@ mod reference {
       .unwrap_or(0);
     for flag in group.flags.shown() {
       let pad = width.saturating_sub(flag.spelling.chars().count()) + 2;
-      writeln!(
+      write!(
         out,
         "{:w$}{}{:pad$}{}",
         "",
@@ -824,6 +824,29 @@ mod reference {
         flag.what,
         w = indent + 2
       )?;
+      // One pair of parentheses per *kind* of annotation, not per value.
+      // `env` is a cascade read left to right, so its variables are
+      // comma-joined inside their own group; putting all three kinds in
+      // one group would read `env: A, B, default: C` and leave a reader
+      // guessing which comma separated which fact.
+      //
+      // Parentheses and not brackets, because that is this renderer's
+      // idiom throughout - `(no groups declared)`, `(no checks run)` -
+      // and because the delimiter is the renderer's to choose. `Line`
+      // draws a delimited label from the one character table, which
+      // makes it a chevron, and the man page writes a bracket. Three
+      // spellings of one label is the correct number, as long as no
+      // *consumer* picks any of them.
+      if !flag.env.is_empty() {
+        write!(out, " (env: {})", flag.env.join(", "))?;
+      }
+      if let Some(default) = &flag.default {
+        write!(out, " (default: {default})")?;
+      }
+      if flag.required {
+        write!(out, " (required)")?;
+      }
+      writeln!(out)?;
     }
     if let Some(elision) = group.flags.elided() {
       write_elision(out, elision, indent + 2)?;

@@ -85,6 +85,46 @@ Cross-links to `xi-output-design-system`, whose beads this change touches:
       separated by glyph and severity word, and `in-flight` does not revert to
       cyan.
 - [ ] 4.4 Assert Tier 0 bytes are unchanged by either outcome.
+- [x] 4.5 Repaint `p-cyan-d`, which closes the collision 4.1's measurement
+      found and filed as bead `xi-t1kr`. One value, one line, no intention
+      remapped: `#5AD8FF` / 81 / 14 becomes `#00B0B8` / 37 / 6. `accent` is
+      "which thing" and `success` is "it went well", and an operator needs both
+      in one frame, so the meaning was never wrong. The value was.
+      The bead understated the defect and the correction is the finding.
+      `design-system/component/src/sgr.rs:58` is the only site that writes a
+      design-system `Ink` to a stream, and it writes `ESC[38;5;{ansi_256}m`,
+      never `rgb()` and never `ansi_16()`. It is NOT the only site that emits
+      a colour, which a draft of this entry claimed: `xi-repl` keeps a second
+      copy of the palette and emits through `nu-ansi-term`, so the repaint
+      initially missed it and the collision went on shipping in the repl's
+      input line on the 24-bit tier. Both copies are repainted; bead xi-1jrz
+      is the drift detection, because a second copy with nothing comparing
+      them is the defect and the stale value was its symptom. So 0.7 was the 24-bit figure, the best of the
+      three tiers, and what shipped was xterm 81 against xterm 79, which
+      measure 0.0 apart: the same colour. Measuring one tier is how a total
+      collision read as a near-miss.
+      The criterion had to be restated before the fix could be judged. ">= 10
+      everywhere" is unsatisfiable, confirmed rather than assumed: three of the
+      eight scheme-by-simulation cells already failed. So the bar applied is
+      floor-preserving, a pair that cleared 10 still clears it and a pair
+      already under does not worsen.
+      Measured: 0.7 -> 11.2 at 24-bit, 0.0 -> 12.3 at `ansi_256`, 0.0 -> 28.8
+      at `ansi_16`. Dark sub-10 cells fall from two to one, and the fifth hue's
+      binding pair improves rather than erodes, violet against cyan 11.8 ->
+      13.2 under deuteranopia. The price is stated and not hidden: contrast on
+      black 12.70:1 -> 7.90:1, still above `p-red-d`'s 7.57:1.
+      Not fixed, and said plainly so this cannot be read as "the dark palette
+      clears 10": dark tritanopia `danger` against `in-flight` stays at 5.5,
+      a severity pair, and the light scheme is worse at three pairs. Beads
+      `xi-8k6m` and `xi-4xit`. Pinned as a named scenario in
+      `design-system/semantic/tests/bdd_hue_separation.rs` rather than left in
+      prose.
+      The measurement tool is outside the repository, so no clean clone can
+      check any figure here or in `measurement-fifth-hue.md`. Bead `xi-thzx`.
+      The regression test works around it by pinning measurement inputs, every
+      channel at every tier for both entries, which cannot catch a third colour
+      moving into the gap.
+      Recorded in `measurement-t1kr.md`, the way 4.2 records the fifth hue.
 
 ## 5. The semantic rows (P1, parallelisable)
 
