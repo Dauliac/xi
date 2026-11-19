@@ -644,6 +644,11 @@ impl XiCommand {
   /// resolved public key into every embedded build-passthrough struct
   /// as additive `extra-substituters`/`extra-trusted-public-keys`
   /// (`xi-binary-cache-targets`' pull-as-flags requirement).
+  ///
+  /// It also *reports* what it resolved when it resolved nothing, which
+  /// it did not do before: see [`PullConfigReport`] for the three
+  /// different causes of an empty list and why they do not share one
+  /// sentence.
   pub fn apply_cache_pull_config(&mut self, cache_config: &CacheConfig) {
     let explicit_flake_ref = self.explicit_flake_ref();
     let git_remote = std::env::current_dir().ok().and_then(|cwd| {
@@ -661,14 +666,35 @@ impl XiCommand {
     );
     let mut substituters = Vec::new();
     let mut trusted_public_keys = Vec::new();
+    let mut unmet = Vec::new();
     for target in selected {
       if let Some(url) = &target.pull_url {
         substituters.push(url.clone());
+      } else {
+        // Named rather than dropped. This `else` is the whole of the
+        // proposal's first silence: a matched target with no `pull_url`
+        // left the list one element shorter and said nothing, so the
+        // operator inferred the omission from a tree that rebuilt from
+        // source.
+        unmet.push(xi_core::sources::cache_prestage::pull_not_configured_note(
+          &target.name,
+          target.is_configured(),
+        ));
       }
       if let Some(key) = xi_core::cache::resolve_pull_public_key(target) {
         trusted_public_keys.push(key);
       }
     }
+
+    // Decided before `candidate` is moved into the push-side args below,
+    // and emitted after the flags are applied, so nothing is said about a
+    // list this invocation never consults.
+    let report = PullConfigReport::resolve(
+      candidate.as_deref(),
+      cache_config.targets.len(),
+      &substituters,
+      unmet,
+    );
 
     if let Some(cache) = match self {
       Self::Os(args) => args.cache_args_mut(),
@@ -681,6 +707,35 @@ impl XiCommand {
       cache.set_match_candidate(candidate);
     }
 
+    // Reported only where the list would have been used. This function
+    // runs for every invocation, `xi cache status` and `xi vm list`
+    // included, and a cache warning on a verb that spawns no build would
+    // be noise about a list nothing read - the spec's own scenario is
+    // "xi resolves pull config *for a build*".
+    if self.apply_cache_pull_flags(substituters, trusted_public_keys) {
+      report.emit();
+    }
+  }
+
+  /// Hand the resolved pull flags to whichever embedded
+  /// build-passthrough struct this invocation has, and answer whether it
+  /// had one.
+  ///
+  /// The answer is what decides whether an empty resolution is worth
+  /// saying out loud, and it is returned from the one place that knows
+  /// rather than re-derived from the variant: `xi os info` is an `Os`
+  /// invocation with no passthrough at all, so a `matches!` over the
+  /// variants would warn about a list that verb never consults.
+  ///
+  /// The two arms are mutually exclusive - `Build` is the `_ => None` of
+  /// the first match - which is what lets each take the vectors by value.
+  /// They were cloned for both arms before, so that one of two arms could
+  /// have them.
+  fn apply_cache_pull_flags(
+    &mut self,
+    substituters: Vec<String>,
+    trusted_public_keys: Vec<String>,
+  ) -> bool {
     if let Some(passthrough) = match self {
       Self::Os(args) => args.build_passthrough_mut(),
       Self::Home(args) => args.build_passthrough_mut(),
@@ -688,17 +743,18 @@ impl XiCommand {
       Self::System(args) => args.build_passthrough_mut(),
       _ => None,
     } {
-      passthrough.apply_cache_pull_flags(
-        substituters.clone(),
-        trusted_public_keys.clone(),
-      );
+      passthrough.apply_cache_pull_flags(substituters, trusted_public_keys);
+      return true;
     }
 
     if let Self::Build(args) = self {
       args
         .passthrough
         .apply_cache_pull_flags(substituters, trusted_public_keys);
+      return true;
     }
+
+    false
   }
 
   /// Apply locate defaults from config.toml to the run command.
@@ -833,6 +889,144 @@ impl XiCommand {
   }
 }
 
+/// What [`XiCommand::apply_cache_pull_config`] resolved, when what it
+/// resolved was nothing.
+///
+/// # Why this exists at all
+///
+/// `cache_match`'s own module header ends "nothing is selected and the
+/// caller is expected to warn". This is that caller, and it never did:
+/// the reproduction in
+/// `openspec/changes/xi-binary-cache-pull/proposal.md` had one
+/// `[cache.*]` target, no `pull_url` on it, an empty substituter list
+/// out of this function, no `--option extra-substituters` on the
+/// subprocess, and not one word anywhere. The whole
+/// `cargo-package-*` tree then rebuilt from source while the live view
+/// listed `localhost` and `cache.nixos.org` as the only hosts it had.
+///
+/// # Why four variants and not a boolean
+///
+/// "No substituter resolved" has three different causes and they need
+/// three different sentences. Nothing configured is not a problem and
+/// must not shout (it is the state of every machine that has never heard
+/// of `[cache.*]`). A configured target that matched nothing is the
+/// `cache_match` header's own case, and the remedy is a `match` pattern
+/// or `default = true`. A target that matched and named no `pull_url` is
+/// the proposal's case, and the remedy is a `pull_url`. Collapsing them
+/// would print the wrong remedy two times out of three.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum PullConfigReport {
+  /// At least one substituter resolved, so there is nothing to report.
+  Resolved,
+  /// No `[cache.*]` target is configured. An empty list is the correct
+  /// answer to a question nobody asked.
+  NotConfigured(String),
+  /// Targets are configured and none of them matched this invocation's
+  /// candidate.
+  Unmatched(String),
+  /// Targets matched and none of them names a `pull_url`.
+  Unmet {
+    /// The headline: the candidate, and the empty result.
+    summary: String,
+    /// One line per matched target that contributed nothing.
+    targets: Vec<String>,
+  },
+}
+
+impl PullConfigReport {
+  /// Which of the four this invocation is.
+  fn resolve(
+    candidate: Option<&str>,
+    configured: usize,
+    substituters: &[String],
+    unmet: Vec<String>,
+  ) -> Self {
+    if !substituters.is_empty() {
+      return Self::Resolved;
+    }
+    let candidate = Self::describe(candidate);
+    if configured == 0 {
+      return Self::NotConfigured(format!(
+        "[cache] no pull substituter for {candidate}: no [cache.*] target is \
+         configured, so there is nothing to add"
+      ));
+    }
+    if unmet.is_empty() {
+      return Self::Unmatched(format!(
+        "[cache] no pull substituter for {candidate}: {configured} [cache.*] \
+         target(s) are configured and none of them matches it; add a `match` \
+         pattern or `default = true` to the one that should"
+      ));
+    }
+    Self::Unmet {
+      summary: format!(
+        "[cache] no pull substituter for {candidate}: every matching \
+         [cache.*] target is configured for push only, so this build reads \
+         only the substituters nix.conf and the flake already declare; run \
+         `xi cache doctor`"
+      ),
+      targets: unmet
+        .into_iter()
+        .map(|note| format!("[cache] {note}"))
+        .collect(),
+    }
+  }
+
+  /// The resolved match candidate, named - which is the half of the
+  /// report that makes it actionable.
+  ///
+  /// A missing candidate is spelled out rather than left as an absence,
+  /// because "xi matched nothing" and "xi had nothing to match against"
+  /// send the operator to different files: the first to `config.toml`'s
+  /// `match` patterns, the second to `git remote -v`.
+  fn describe(candidate: Option<&str>) -> String {
+    candidate.map_or_else(
+      || {
+        "no match candidate (no flake-ref on the command line and no git \
+         remote for this checkout)"
+          .to_owned()
+      },
+      |candidate| format!("'{candidate}'"),
+    )
+  }
+
+  /// What to say, in order. Empty when there is nothing to say.
+  fn lines(&self) -> Vec<String> {
+    match self {
+      Self::Resolved => Vec::new(),
+      Self::NotConfigured(line) | Self::Unmatched(line) => {
+        vec![line.clone()]
+      },
+      Self::Unmet { summary, targets } => {
+        let mut lines = vec![summary.clone()];
+        lines.extend(targets.iter().cloned());
+        lines
+      },
+    }
+  }
+
+  /// Whether this is the operator's problem or merely a fact.
+  ///
+  /// The task's own rule - warn when at least one `[cache.*]` target is
+  /// configured, debug when none is - as a property of the value rather
+  /// than a choice made at the macro call, so it can be asserted without
+  /// capturing a log.
+  const fn is_warning(&self) -> bool {
+    matches!(self, Self::Unmatched(_) | Self::Unmet { .. })
+  }
+
+  /// Say it.
+  fn emit(&self) {
+    for line in self.lines() {
+      if self.is_warning() {
+        tracing::warn!("{line}");
+      } else {
+        tracing::debug!("{line}");
+      }
+    }
+  }
+}
+
 impl CompletionsArgs {
   /// Emit shell completions for the selected shell.
   ///
@@ -877,6 +1071,114 @@ impl CompletionsArgs {
       "xi",
       "xi",
       &mut io::stdout(),
+    );
+  }
+}
+
+/// The reporting half of [`XiCommand::apply_cache_pull_config`], which
+/// is the half that can be asserted without a git checkout, a flake or
+/// a `nix`.
+///
+/// Every case here resolves to an *empty* substituter list, because an
+/// empty list is the only thing this type has an opinion about - and
+/// because the empty list reaching a build in silence is the defect the
+/// whole change was reported for.
+#[cfg(test)]
+mod pull_config_report_tests {
+  use super::PullConfigReport;
+
+  /// The proposal's own target: `provider`, `bucket`, `credentials`,
+  /// and no `pull_url`.
+  fn push_only() -> Vec<String> {
+    vec![xi_core::sources::cache_prestage::pull_not_configured_note(
+      "dauliac-r2",
+      true,
+    )]
+  }
+
+  // 9.4, the reproduction: the candidate and the target are both named.
+  #[test]
+  fn a_push_only_target_is_warned_about_by_name_with_its_candidate() {
+    let report = PullConfigReport::resolve(
+      Some("github.com/dauliac/xi"),
+      1,
+      &[],
+      push_only(),
+    );
+
+    assert!(
+      report.is_warning(),
+      "a target was configured, so the empty list is the operator's problem"
+    );
+    let lines = report.lines();
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert!(lines[0].contains("github.com/dauliac/xi"), "{:?}", lines[0]);
+    assert!(lines[1].contains("dauliac-r2"), "{:?}", lines[1]);
+    assert!(
+      lines[1].contains("pull not configured"),
+      "the sentence is `pull_not_configured_note`'s, not a second        \
+       spelling: {:?}",
+      lines[1]
+    );
+  }
+
+  // 9.4: debug when none is configured.
+  #[test]
+  fn nothing_configured_is_a_fact_rather_than_a_warning() {
+    let report =
+      PullConfigReport::resolve(Some("github.com/dauliac/xi"), 0, &[], vec![]);
+
+    assert!(
+      !report.is_warning(),
+      "a machine that never heard of [cache.*] is not misconfigured"
+    );
+    let lines = report.lines();
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].contains("github.com/dauliac/xi"), "{:?}", lines[0]);
+  }
+
+  #[test]
+  fn a_resolved_substituter_says_nothing_at_all() {
+    let report = PullConfigReport::resolve(
+      None,
+      1,
+      &["https://cache.example.com".to_owned()],
+      vec![],
+    );
+
+    assert_eq!(report, PullConfigReport::Resolved);
+    assert!(report.lines().is_empty(), "nothing went wrong");
+  }
+
+  // `cache_match`'s header names this case specifically: nothing
+  // matched, and the caller is expected to warn.
+  #[test]
+  fn a_configured_target_that_matched_nothing_is_warned_about_differently() {
+    let report =
+      PullConfigReport::resolve(Some("github.com/other/repo"), 2, &[], vec![]);
+
+    assert!(report.is_warning());
+    let first = report.lines().first().cloned().unwrap_or_default();
+    assert!(first.contains("none of them matches"), "{first}");
+    assert!(
+      first.contains("default = true"),
+      "the remedy for an unmatched target is a pattern, not a pull_url:        {first}"
+    );
+    assert!(
+      !first.contains("pull_url"),
+      "that is the other case's remedy: {first}"
+    );
+  }
+
+  #[test]
+  fn an_unresolved_candidate_is_spelled_out_rather_than_left_absent() {
+    let report = PullConfigReport::resolve(None, 1, &[], push_only());
+
+    let first = report.lines().first().cloned().unwrap_or_default();
+    assert!(first.contains("no match candidate"), "{first}");
+    assert!(
+      first.contains("git remote"),
+      "`git remote -v` is the file to look at, and the message has to say        so: {first}"
     );
   }
 }

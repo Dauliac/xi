@@ -34,6 +34,29 @@ let
     default = [ ];
   };
 
+  # Copied from nixpkgs' `nixos/modules/config/nix.nix`, the file
+  # system-manager imports to get `nix.settings`. Copied rather than
+  # referenced because a stub that reached into the real module would
+  # drag the whole NixOS option tree in, and the only property under
+  # test is the merge: `either atom (listOf atom)` delegates to
+  # `listOf`'s merge when the first definition is a list, which is what
+  # makes two modules both contributing to `extra-substituters`
+  # concatenate instead of clash.
+  semanticConfType =
+    let
+      confAtom = lib.types.nullOr (
+        lib.types.oneOf [
+          lib.types.bool
+          lib.types.int
+          lib.types.float
+          lib.types.str
+          lib.types.path
+          lib.types.package
+        ]
+      );
+    in
+    lib.types.attrsOf (lib.types.either confAtom (lib.types.listOf confAtom));
+
   # Minimal stand-ins for the host options each head writes into. A head
   # is a unit under test here: the real NixOS module system is exercised
   # by the VM test below, and stubbing lets the assertion fixtures read
@@ -839,6 +862,25 @@ in
                 nix.package = lib.mkOption {
                   type = lib.types.unspecified;
                   default = null;
+                };
+                # `modules/nixos/cache.nix` assigns into both of these.
+                # Stubbed for the same reason every other path here is:
+                # a real system-manager evaluation declares them (it
+                # imports nixpkgs' `config/nix.nix` for `nix.settings`,
+                # and declares `warnings` itself alongside
+                # `assertions`), while
+                # `inputs.nix-lib.systemManagerModules.default` alone
+                # declares neither. `nix.settings`'s type is nixpkgs'
+                # own `semanticConfType`, copied rather than referenced
+                # so the additive list merge under test is the real one
+                # (`nix/cache-checks.nix` is what exercises it).
+                nix.settings = lib.mkOption {
+                  type = semanticConfType;
+                  default = { };
+                };
+                warnings = lib.mkOption {
+                  type = lib.types.listOf lib.types.str;
+                  default = [ ];
                 };
                 systemd.tmpfiles.rules = lib.mkOption {
                   type = lib.types.listOf lib.types.str;

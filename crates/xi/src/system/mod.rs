@@ -39,7 +39,15 @@ impl SystemArgs {
         }
         args.rebuild(&Build, elevation, sink)
       },
-      SystemSubcommand::Sources(proxy) => proxy.run(Self::scope(), sink),
+      // Same drop as `crates/xi-nixos/src/nixos.rs` had, same fix:
+      // `Self::scope()` is `System` on the system-manager head too, so
+      // this head reaches a `/etc/nix` write and must pass the strategy
+      // its siblings get. See `openspec/changes/xi-binary-cache-pull`.
+      SystemSubcommand::Sources(proxy) => {
+        proxy.run(Self::scope(), Some(&elevation), sink)
+      },
+      // `Status` stays without a strategy on purpose: it is a read path,
+      // and no read path in this change may elevate.
       SystemSubcommand::Status(args) => args.run(Self::scope(), sink),
       SystemSubcommand::Uninstall => crate::bootstrap::run(Self::scope(), sink),
     }
