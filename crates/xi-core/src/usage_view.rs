@@ -102,15 +102,34 @@ fn about(cmd: &clap::Command) -> String {
     .to_owned()
 }
 
-/// The label the subcommand list carries.
+/// The label a subcommand list carries when nothing has grouped it.
 ///
 /// `Commands`, matching what clap called it, because that is the word
 /// operators have been reading. The group leads the block: for the
 /// twenty-six paths that do nothing but dispatch, the subcommand list
 /// *is* the help, and the flags are a footnote.
+///
+/// It is also where an UNFILED command lands on a page that does group
+/// its commands - see [`commands`].
 pub const COMMANDS_LABEL: &str = "Commands";
 
-/// `cmd`'s subcommands, as a group.
+/// One subcommand, as an entry.
+///
+/// `new`, not a literal. A subcommand carries none of the three
+/// annotations an argument can: it reads no environment variable, it
+/// has no default, and "required" is not a thing a verb is.
+fn entry_of(sub: &clap::Command) -> FlagEntry {
+  FlagEntry::new(
+    sub.get_name(),
+    sub
+      .get_about()
+      .map(ToString::to_string)
+      .unwrap_or_default()
+      .trim(),
+  )
+}
+
+/// `cmd`'s subcommands, as one group per bounded context.
 ///
 /// Empty for a leaf command, which then simply has no such group.
 ///
@@ -120,31 +139,68 @@ pub const COMMANDS_LABEL: &str = "Commands";
 /// as though it had nothing to dispatch to. `UsageBlock`'s stated
 /// earning property is that "it groups commands and flags"; half of
 /// that is not the component.
-fn commands(cmd: &clap::Command) -> Option<FlagGroup> {
-  let entries: Vec<FlagEntry> = cmd
+///
+/// # Why one function and not two
+///
+/// `grouping` is an ordered list of `(label, command names)`. Empty -
+/// which is every subcommand page - yields one group under
+/// [`COMMANDS_LABEL`] holding everything, which is exactly what this
+/// did before the top-level page arrived. A non-empty table yields one
+/// group per entry, in the table's order, with each group's members in
+/// the table's order. The top-level page is therefore the same code
+/// path as every other help page rather than a second one, which is the
+/// whole point of taking it off `cli_help::splice_command_groups`.
+///
+/// # Nothing is dropped
+///
+/// A visible subcommand that no entry claims lands in a trailing
+/// [`COMMANDS_LABEL`] group, so a command added to the enum and
+/// forgotten in the table is VISIBLY unfiled rather than silently
+/// absent. The spliced-text renderer this replaces had the worse
+/// behaviour of the two: an unlisted command kept whatever heading
+/// happened to precede it, so it was misfiled and looked filed.
+fn commands(
+  cmd: &clap::Command,
+  grouping: &[(&str, &[&str])],
+) -> Vec<FlagGroup> {
+  let visible: Vec<&clap::Command> = cmd
     .get_subcommands()
     .filter(|sub| !sub.is_hide_set())
-    .map(|sub| {
-      // `new`, not a literal. A subcommand carries none of the three
-      // annotations an argument can: it reads no environment variable, it
-      // has no default, and "required" is not a thing a verb is.
-      FlagEntry::new(
-        sub.get_name(),
-        sub
-          .get_about()
-          .map(ToString::to_string)
-          .unwrap_or_default()
-          .trim(),
-      )
-    })
     .collect();
 
-  (!entries.is_empty()).then(|| {
-    FlagGroup {
-      label: COMMANDS_LABEL.to_owned(),
-      flags: xi_view::Listing::all(entries),
+  let mut out: Vec<FlagGroup> = Vec::new();
+  let mut filed: Vec<&str> = Vec::new();
+  for (label, names) in grouping {
+    let mut members: Vec<FlagEntry> = Vec::new();
+    for name in *names {
+      // A name in the table with no command behind it is table drift,
+      // not an empty row: skipped here and failed by the xi-side test
+      // that holds the table and the enum to each other.
+      if let Some(sub) = visible.iter().find(|sub| sub.get_name() == *name) {
+        filed.push(*name);
+        members.push(entry_of(sub));
+      }
     }
-  })
+    if !members.is_empty() {
+      out.push(FlagGroup {
+        label: (*label).to_owned(),
+        flags: xi_view::Listing::all(members),
+      });
+    }
+  }
+
+  let rest: Vec<FlagEntry> = visible
+    .iter()
+    .filter(|sub| !filed.contains(&sub.get_name()))
+    .map(|sub| entry_of(sub))
+    .collect();
+  if !rest.is_empty() {
+    out.push(FlagGroup {
+      label: COMMANDS_LABEL.to_owned(),
+      flags: xi_view::Listing::all(rest),
+    });
+  }
+  out
 }
 
 /// Every flag of `cmd`, grouped by its clap `help_heading`.
@@ -237,7 +293,8 @@ fn spelling(arg: &clap::Arg) -> String {
   spelling
 }
 
-/// Build the `help.usage` block for `cmd`.
+/// Build the `help.usage` block for `cmd`, with its subcommands in one
+/// ungrouped list.
 ///
 /// `examples` are the caller's, because clap has nowhere to put a worked
 /// example and inventing one from the flag list would be fabrication.
@@ -249,13 +306,39 @@ pub fn usage_of(
   examples: Vec<Example>,
   depth: Depth,
 ) -> UsageBlock {
+  usage_of_grouped(cmd, examples, depth, &[])
+}
+
+/// Build the `help.usage` block for `cmd`, with its subcommands filed
+/// into the bounded contexts `grouping` names.
+///
+/// See [`commands`] for what `grouping` is and what happens to a command
+/// it does not name. [`usage_of`] is this with an empty table.
+///
+/// This is what took the top-level page off
+/// `cli_help::splice_command_groups`, which rendered clap's own help and
+/// spliced `"  [{group}]"` lines into the `Commands:` block by matching
+/// each line's leading token. Two things were wrong with that beyond the
+/// bracketed literal: the heading was a hand-drawn h2 at a call site,
+/// and the page was clap's bytes with xi's bytes cut into them - two
+/// renderers on one page, which is the objection that deferred the diff
+/// view.
+#[must_use]
+pub fn usage_of_grouped(
+  cmd: &mut clap::Command,
+  examples: Vec<Example>,
+  depth: Depth,
+  grouping: &[(&str, &[&str])],
+) -> UsageBlock {
   let synopsis = synopsis(cmd);
   let about = about(cmd);
   // Commands first: a dispatching command's subcommand list is the
   // answer, and being first also keeps it out of the short help's
   // elision.
-  let mut groups: Vec<FlagGroup> =
-    commands(cmd).into_iter().chain(groups(cmd)).collect();
+  let mut groups: Vec<FlagGroup> = commands(cmd, grouping)
+    .into_iter()
+    .chain(groups(cmd))
+    .collect();
 
   let hidden = match depth {
     Depth::Full => None,

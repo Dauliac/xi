@@ -661,36 +661,42 @@ fn a_near_miss_suggestion_is_plausible() {
   );
 }
 
-// -- Baseline for task 2.5 (`help.usage`) -------------------------------
+// -- The top-level `help.usage` page (tasks 2.5 and 8.3) ----------------
 
-/// The page `xi help` actually prints, captured *before* the
-/// `help.usage` redesign so task 2.5 has a before-picture to diff
-/// against. This snapshot is expected to change when 2.5 lands; it is a
-/// baseline, not a prohibition.
+/// The page `xi help` and `xi --help` print.
 ///
 /// `main` intercepts a top-level `DisplayHelp` and prints
-/// `interface::grouped_help()` rather than clap's flat list, so that -
-/// not `err.render()` - is what an operator sees. The version line is
-/// filtered because it carries the build's git rev.
+/// `interface::grouped_help()` rather than `err.render()`, so this - not
+/// clap's flat list - is what an operator sees.
+///
+/// Task 8.3 turned that page from clap's own rendering with
+/// `"  [{group}]"` lines spliced into its `Commands:` block into the
+/// same `help.usage` view a subcommand's `--help` is, with the six
+/// bounded contexts as the flag groups of one `UsageBlock`. The snapshot
+/// below is that page and no longer a pre-redesign baseline.
+///
+/// Rendered through `Line::plain` rather than through
+/// `interface::grouped_help`, which is the production path. The two draw
+/// the same view; the difference is that `grouped_help` draws it on the
+/// surface this PROCESS has, and that is two environment reads a golden
+/// file must not depend on - `Capabilities::detect` allows colour
+/// whenever `TERM` is not dumb (piped or not), and the width comes from
+/// `winsize(stderr)`, which is the 80-column fallback under a test
+/// runner and the real terminal under `cargo test --nocapture`. Tier 0
+/// at the fallback width is what the page looks like with nothing to
+/// vary.
 #[test]
-fn baseline_before_help_usage_redesign() {
-  let page = strip_ansi(&xi::interface::grouped_help());
+fn the_top_level_help_usage_page() {
+  use xi_view::Renderer as _;
+
+  let page = xi_design_component::Line::plain().render_to_string(
+    &xi::interface::help_view(xi_core::usage_view::Depth::Full),
+  );
 
   insta::with_settings!({
-    // Two environment-dependent spans, neither of which is the layout
-    // under test: the `{name} {version}` line carries the build's git
-    // rev, and clap renders `[env: …]` with the variable's *current*
-    // value in this process.
-    filters => vec![
-      (r"(?m)\A^xi [^\n]*$", "xi [VERSION]"),
-      (
-        r"\[env: XI_ELEVATION_STRATEGY=[^\]]*\]",
-        "[env: XI_ELEVATION_STRATEGY=<redacted>]",
-      ),
-    ],
-    description => "Pre-redesign baseline of the page `xi help` and \
-                    `xi --help` print. Task 2.5 (help.usage) diffs \
-                    against this; it is expected to change when 2.5 lands.",
+    description => "The page `xi help` and `xi --help` print: the \
+                    `help.usage` view, with the six bounded contexts as \
+                    the flag groups of one `UsageBlock` (task 8.3).",
   }, {
     insta::assert_snapshot!("baseline_help_usage_top_level", page);
   });

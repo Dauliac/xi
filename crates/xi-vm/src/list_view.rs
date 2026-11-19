@@ -90,6 +90,21 @@ pub fn view(flakeref: &str, declared: &Declared) -> View {
     Declared::None => &[],
   };
 
+  // A kind and a running state are two facts, and this joins them with a
+  // character typed here - bead xi-0jfi, and `InventoryItem::facts` is
+  // the field that ends it: `.stating(&vm.kind).stating(running.word())`
+  // says both and says nothing about what goes between them, which is
+  // the component tier's qualifier rule.
+  //
+  // Not applied yet, for one measured reason. `vm::write` renders this
+  // view through `Plain::bare()`, and `Plain`'s inventory row is
+  // `- {name} -- {description}` - it reads `description` and nothing
+  // else beside the name, so moving these two facts out of it turns
+  // `- web -- nixos - running` into `- web`. The kind and the state
+  // would vanish from the only rendering `xi vm list` produces. The
+  // unblock is `Plain::write_inventory` drawing the fact list
+  // (`crates/xi-view/src/renderers.rs`, bead xi-xoz7); this call site
+  // moves after it, not before.
   let members: Vec<InventoryItem> = vms
     .iter()
     .map(|vm| {

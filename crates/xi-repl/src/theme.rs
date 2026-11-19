@@ -808,10 +808,22 @@ impl Palette {
       // The copy itself cannot go until reedline stops requiring
       // `nu_ansi_term::Style` for its `StyledText` buffer (xi-56va,
       // xi-bi97).
+      //
+      // xi-1jrz built that detection, and the first thing it found was
+      // bigger than the value it was built for. `warning` here had been
+      // `p-amber-d` since before task 4.3 moved that meaning onto the
+      // measured violet and gave amber to `in-flight`. The repl had
+      // therefore been painting one meaning two colours across the two
+      // surfaces for as long as the fifth hue has existed, which is the
+      // single defect the whole token layer is built to prevent, and the
+      // snapshot was stale in exactly the same place so the join stayed
+      // green. The detector now lives at
+      // `design-system/semantic/tests/bdd_published_snapshot.rs` and runs
+      // in the authority, which is the only crate that can see both sides.
       ThemeName::Default => {
         Inks {
           danger:  Ink::of("p-red-d", 0xFF, 0x6B, 0x6B),
-          warning: Ink::of("p-amber-d", 0xFF, 0xB3, 0x40),
+          warning: Ink::of("p-violet-d", 0xB3, 0x88, 0xFF),
           success: Ink::of("p-green-d", 0x3D, 0xDC, 0x97),
           accent:  Ink::of("p-cyan-d", 0x00, 0xB0, 0xB8),
           ink_2:   Ink::of("p-ash-300", 0xB9, 0xC6, 0xC2),
@@ -823,12 +835,22 @@ impl Palette {
       // repl still has something to offer a terminal with a light
       // background. The entry names are that crate's, so the same join
       // that checks the dark column checks this one.
+      //
+      // Three of these moved under bead xi-4xit, which measured the light
+      // scheme for the first time: `p-red-l` because `danger` and
+      // `in-flight` were 0.3 CIEDE2000 apart under tritanopia, `p-cyan-l`
+      // because `success` and `accent` were 7.1, and `p-violet-l` because
+      // `warning` is violet now. The two repaints also bought luminance
+      // contrast on white rather than spending it, 5.62:1 -> 11.63:1 and
+      // 5.51:1 -> 6.61:1, which is the opposite of the trade the dark
+      // scheme faced. The numbers are at the entries themselves in
+      // `design-system/primitive/src/palette.rs`.
       ThemeName::DefaultLight => {
         Inks {
-          danger:  Ink::of("p-red-l", 0xC6, 0x28, 0x28),
-          warning: Ink::of("p-amber-l", 0xB2, 0x6A, 0x00),
+          danger:  Ink::of("p-red-l", 0x78, 0x00, 0x10),
+          warning: Ink::of("p-violet-l", 0x6D, 0x28, 0xD9),
           success: Ink::of("p-green-l", 0x1F, 0x8A, 0x56),
-          accent:  Ink::of("p-cyan-l", 0x0B, 0x6E, 0xA8),
+          accent:  Ink::of("p-cyan-l", 0x00, 0x62, 0x94),
           ink_2:   Ink::of("p-grey-700", 0x2C, 0x3A, 0x36),
           ink_3:   Ink::of("p-grey-500", 0x5F, 0x6D, 0x6A),
           ink_4:   Ink::of("p-grey-400", 0x8A, 0x9A, 0x96),
@@ -961,7 +983,10 @@ mod tests {
     // is what makes a failure there readable.
     let palette = Palette::of(ThemeName::Default);
     assert_eq!(palette.ink(Role::Error).palette_name(), "p-red-d");
-    assert_eq!(palette.ink(Role::Warning).palette_name(), "p-amber-d");
+    // Violet since task 4.3 moved `warning` off amber and gave amber to
+    // `in-flight`, which the repl had not noticed for the life of the
+    // fifth hue. See the note on `ThemeName::Default` above.
+    assert_eq!(palette.ink(Role::Warning).palette_name(), "p-violet-d");
     assert_eq!(palette.ink(Role::BoolTrue).palette_name(), "p-green-d");
     assert_eq!(palette.ink(Role::Text).palette_name(), "p-cyan-d");
     assert_eq!(palette.ink(Role::Identifier).palette_name(), "p-ash-300");
@@ -1133,7 +1158,7 @@ mod tests {
     // vendored snapshot's `light` column; this pins the names.
     let palette = Palette::of(ThemeName::DefaultLight);
     assert_eq!(palette.ink(Role::Error).palette_name(), "p-red-l");
-    assert_eq!(palette.ink(Role::Warning).palette_name(), "p-amber-l");
+    assert_eq!(palette.ink(Role::Warning).palette_name(), "p-violet-l");
     assert_eq!(palette.ink(Role::BoolTrue).palette_name(), "p-green-l");
     assert_eq!(palette.ink(Role::Text).palette_name(), "p-cyan-l");
     assert_eq!(palette.ink(Role::Identifier).palette_name(), "p-grey-700");

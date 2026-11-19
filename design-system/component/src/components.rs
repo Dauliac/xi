@@ -440,7 +440,12 @@ enum Fact<'a> {
   Dirty,
   /// What kind of output it is.
   Kind(OutputKind),
-  /// Prose about it.
+  /// One statement about it, in words: a stated fact out of
+  /// [`InventoryItem::facts`], or the free prose of
+  /// `InventoryItem::description`. The two are one variant because what
+  /// separates either from its neighbour is the same rule - the
+  /// difference between them is a budget, not a kind, and that belongs
+  /// to [`write_facts`] rather than here.
   Prose(&'a str),
 }
 
@@ -448,9 +453,24 @@ enum Fact<'a> {
 ///
 /// Flags first, because they are about *this* item and a reader scanning
 /// for the default one is scanning that column. Then the kind, then the
-/// prose, which is the only one of the four that can be any length.
+/// stated facts, then the prose - which is the only one of them that can
+/// be any length, and therefore the only one it is safe to fit to what
+/// the line has left.
+///
+/// Bead xi-0jfi is the `InventoryItem::facts` arm. Until it existed, a
+/// consumer holding two facts had exactly one field to put them in, so it
+/// joined them and picked the character: `" - "` in `xi os info` and
+/// again in `xi vm list`. The joining is not what this function fixes -
+/// it is what this function makes unnecessary, because once two facts are
+/// two values, [`between`] is a statement about a *pair* and the
+/// separator is the tier's to choose.
+///
+/// Order within the stated facts is the caller's, because it is the only
+/// ordering this tier cannot know: `--fields` on `xi os info` means
+/// "which cells, in which order", and a renderer that re-sorted them
+/// would be answering a question the operator already answered.
 fn facts_of(item: &InventoryItem) -> Vec<Fact<'_>> {
-  let mut facts = Vec::with_capacity(4);
+  let mut facts = Vec::with_capacity(item.facts.len() + 4);
   if item.default {
     facts.push(Fact::Default);
   }
@@ -460,6 +480,7 @@ fn facts_of(item: &InventoryItem) -> Vec<Fact<'_>> {
   if let Some(of) = item.kind {
     facts.push(Fact::Kind(of));
   }
+  facts.extend(item.facts.iter().map(|stated| Fact::Prose(stated)));
   if let Some(prose) = item.description.as_deref() {
     facts.push(Fact::Prose(prose));
   }
@@ -546,9 +567,19 @@ fn write_facts(
         kind(pen, Kind::of(of))?;
         used += pen.surface().columns(Kind::of(of).word());
       },
-      // Last by construction, so nothing is measured after it.
+      // Only the LAST fact may be fitted, because fitting is what
+      // spends whatever the line has left and `Pen::fitted` does not
+      // report how much it spent. A stated fact is bounded by what it
+      // states - a version, a kernel, a VM's state - so it is written
+      // whole and measured exactly; the free prose is unbounded, is last
+      // by construction, and is the one that truncates.
       Fact::Prose(prose) => {
-        pen.fitted(ComponentToken::AtProse, prose, used)?;
+        if index + 1 == facts.len() {
+          pen.fitted(ComponentToken::AtProse, prose, used)?;
+        } else {
+          pen.inked(ComponentToken::AtProse, prose)?;
+          used += pen.surface().columns(prose);
+        }
       },
     }
   }

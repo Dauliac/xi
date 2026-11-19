@@ -3,6 +3,7 @@ use xi_core::{
   nix_value,
   sink::{Sink, Stream},
 };
+use xi_view::{Block, KeyVal, Value};
 
 use super::common;
 use crate::types::PackageSearchResult;
@@ -31,8 +32,17 @@ pub fn print(
       nix_value::render_name_version(&elem.package_attr_name, version),
     );
 
+    // The prose used to be an unlabelled paragraph the consumer wrapped
+    // against a width it read itself; it is a labelled fact about the
+    // package now, and the renderer decides how wide it may be.
     if let Some(description) = &elem.package_description {
-      common::print_wrapped(&description.replace('\n', " "), sink);
+      common::print_block(
+        Block::KeyVal(
+          KeyVal::new()
+            .with("Description", Value::text(description.replace('\n', " "))),
+        ),
+        sink,
+      );
     }
 
     for url in &elem.package_homepage {

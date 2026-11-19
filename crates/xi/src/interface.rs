@@ -7,8 +7,18 @@ use xi_core::{
   checks::{FeatureRequirements, NoFeatures},
   command::ElevationStrategy,
   sink::Sink,
+  usage_view::Depth,
 };
 use xi_nixos;
+use xi_view::{
+  Block,
+  Renderer as _,
+  Report,
+  Subject,
+  SubjectKind,
+  View,
+  ViewName,
+};
 
 use crate::{
   Result,
@@ -121,13 +131,22 @@ pub enum XiCommand {
 /// Bounded-context groups for the top-level command list, in display order.
 ///
 /// clap has no native concept of subcommand groups (only a single
-/// app-wide `subcommand_help_heading`), so [`grouped_help`] delegates to
-/// [`xi_core::cli_help::grouped_help`], which renders clap's own help
-/// text and splices these headings into the `Commands:` section by
-/// matching each line's command name against this table. Keep it in
-/// sync with the `// -- Group --` comments on [`XiCommand`] above  - those
-/// comments are what a human reads when adding a command; this table is
-/// what the renderer reads.
+/// app-wide `subcommand_help_heading`), so [`help_view`] hands this table
+/// to [`xi_core::usage_view::usage_of_grouped`], which files each
+/// subcommand into the group that names it and turns each group into a
+/// `FlagGroup` of the one `UsageBlock`. Keep it in sync with the
+/// `// -- Group --` comments on [`XiCommand`] above - those comments are
+/// what a human reads when adding a command; this table is what the view
+/// reads, and `bdd_help_usage` fails the build when the two disagree.
+///
+/// A command this table does not name is not lost: it lands in a
+/// trailing `Commands` group of its own, visibly unfiled. The textual
+/// splicer this replaced gave it whatever heading happened to precede
+/// it, which misfiled it and looked deliberate.
+///
+/// `help` is clap's own synthetic subcommand rather than an arm of
+/// [`XiCommand`], and it is named here anyway: it is a command an
+/// operator can type, and "Other" is where it belongs.
 const COMMAND_GROUPS: &[(&str, &[&str])] = &[
   ("Config mgmt", &["os", "home", "darwin", "system"]),
   ("Flake ops", &[
@@ -137,23 +156,72 @@ const COMMAND_GROUPS: &[(&str, &[&str])] = &[
   ("Deployment", &["deploy"]),
   ("Development", &["develop", "search", "repl", "vm"]),
   ("Agentic", &["agent", "auth"]),
-  ("Other", &["cache", "clean", "nix", "completions"]),
+  ("Other", &["cache", "clean", "nix", "completions", "help"]),
 ];
 
-/// Render the top-level `xi` help with its `Commands:` section grouped by
-/// bounded context, instead of the flat alphabetical-by-declaration list
-/// clap renders by default.
+/// The top-level `xi` help page, as a `help.usage` view.
 ///
-/// Delegates all formatting (column alignment, wrapping, color styling)
-/// to [`xi_core::cli_help::grouped_help`], which renders clap's own long
-/// help and only splices group headings into the `Commands:` block, so
-/// this stays correct as commands are added, renamed, or re-described
-/// without any hand-maintained duplicate text, and stays in sync with
-/// clap's own `--help` styling.
+/// Task 8.3. The page used to be clap's own long help with
+/// `"  [{group}]"` lines spliced into its `Commands:` block; it is now
+/// the same view a subcommand's `--help` is, differing only in that its
+/// command list is filed into [`COMMAND_GROUPS`] instead of arriving as
+/// one list. One vocabulary for one surface, which is what the root page
+/// was the last holdout against.
+///
+/// # What this page no longer carries
+///
+/// clap's `help_template` opened with `{name} {version}`, so the root
+/// page - and only the root page, since `propagate_version` is off -
+/// printed the build's version. `UsageBlock` does not model a version
+/// and `Subject` carries only a kind and a name, so the line is gone
+/// rather than hand-joined into the subject's name. `xi --version` is
+/// unaffected. Recorded rather than quietly dropped; closing it is an
+/// additive `Subject` field in the facade, which this change does not
+/// own.
+///
+/// No worked examples: [`crate::help::examples_for`] has none filed
+/// under `xi`, and a root-page example assembled from the command list
+/// would be a guess presented as documentation.
+#[must_use]
+pub fn help_view(depth: xi_core::usage_view::Depth) -> View {
+  let mut cmd = <Main as CommandFactory>::command();
+  // `Command::command()` augments args and subcommands but never runs
+  // clap's build pass, so without this the synthetic `help` subcommand
+  // is not there to be filed and `COMMAND_GROUPS` would list a name
+  // nothing matches. Same reason `help::target` forces it.
+  cmd.build();
+  let usage = xi_core::usage_view::usage_of_grouped(
+    &mut cmd,
+    Vec::new(),
+    depth,
+    COMMAND_GROUPS,
+  );
+  View::report(
+    ViewName::HelpUsage,
+    Report::new()
+      .about(Subject::new(SubjectKind::Command, cmd.get_name()))
+      .with(Block::Usage(usage)),
+  )
+}
+
+/// The top-level `xi` help, drawn.
+///
+/// `Depth::Full` unconditionally, which keeps today's behaviour: `xi -h`
+/// and `xi --help` are both intercepted at the same site in
+/// [`crate::main`] and that site cannot tell them apart without being
+/// handed argv. `-h` therefore does not yet collapse the root page the
+/// way it collapses a subcommand's; [`help_view`] takes the depth so
+/// that stays a one-line change at the call site rather than a reshape
+/// here.
+///
+/// Through [`crate::live::renderer`], which is the composition root's
+/// one answer to "how should output look". The alternative - `Plain` -
+/// is the conformance renderer, and using it for a page an operator
+/// reads on a terminal that has just been measured is exactly what bead
+/// `xi-dqc4` forbids.
 #[must_use]
 pub fn grouped_help() -> String {
-  let mut cmd = <Main as CommandFactory>::command();
-  xi_core::cli_help::grouped_help(&mut cmd, COMMAND_GROUPS)
+  crate::live::renderer().render_to_string(&help_view(Depth::Full))
 }
 
 #[derive(Parser, Debug)]

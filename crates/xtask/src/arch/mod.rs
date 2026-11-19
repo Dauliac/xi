@@ -478,6 +478,13 @@ fn print_report(
     layers::VALUE_TIER_PACKAGE,
     layers.scanned.len()
   );
+  // Both numbers, because a finding here is a FILE and its count is how
+  // many lines of that file leak. See `layers::Found::leaks`.
+  println!(
+    "  public paths into it: {} line(s) in {} file(s)",
+    layers.leaks(),
+    layers.findings.len()
+  );
   // Which of that class's two methods actually answered. A rustdoc pass
   // that quietly degraded to the text scan is a weaker gate printing the
   // same PASS, so the method is stated rather than left to be inferred.

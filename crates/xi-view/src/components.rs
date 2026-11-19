@@ -269,46 +269,78 @@ pub struct InventoryItem {
   pub default:     bool,
   /// Whether the tree it was built from had uncommitted changes.
   pub dirty:       bool,
+  /// Statements about it that have no field of their own, each one its
+  /// own fact.
+  ///
+  /// Bead xi-0jfi, and the field that closes it. [`description`] is ONE
+  /// string, so a consumer holding *several* facts had to join them
+  /// before it could get here, and had to pick the character. Two did:
+  /// `xi_nixos::info_view::describe` joined up to six generation cells
+  /// with `" - "`, and `xi_vm::list_view::view` joined a VM's kind and
+  /// its running state the same way. Both already built an
+  /// `InventoryItem` and already went through [`Block::Inventory`]; what
+  /// neither had was a field that could hold more than one thing.
+  ///
+  /// This is that field. Each entry becomes its own `Fact` in
+  /// `design-system/component/src/components.rs`, so what goes between
+  /// two of them is the qualifier rule - the one separator in this
+  /// workspace - chosen by the tier that draws rather than by the caller
+  /// that knows. A caller cannot express a separator here at all: it
+  /// states facts and the list is what carries "and".
+  ///
+  /// Additive, beside [`description`] rather than replacing it, and that
+  /// is deliberate twice over. `description` is still the right field
+  /// for the ONE unbounded run of prose a thing has - `xi flake show`
+  /// reads it straight out of a derivation's `meta` - and it is the only
+  /// field `Plain` prints beside the name, which is the measured reason
+  /// the two consumers above are NOT ported in the same commit that adds
+  /// this. See [`description`]'s own note.
+  ///
+  /// [`description`]: InventoryItem::description
+  /// [`Block::Inventory`]: crate::Block::Inventory
+  pub facts:       Vec<String>,
   /// Prose about it, where there is any.
   ///
   /// `None` renders as no separator at all, rather than a dangling one with
   /// nothing after it - which is the `nix-lib-docs - ` defect that reached
   /// the screen when a call site appended the separator unconditionally.
   ///
-  /// # One string, and the separator it still forces
+  /// # One string, what it forced, and what is left
   ///
-  /// A MEASURED GAP, recorded here rather than guessed at. `description`
-  /// is one string, so a consumer holding *several* facts about an item
-  /// has to join them before it can get here, and it has to pick the
-  /// character. Two do:
-  ///
-  /// - `xi_nixos::info_view::describe` joins up to six generation cells with
-  ///   `" - "`.
-  /// - `xi_vm::list_view::view` joins a VM's kind and running state with `" -
-  ///   "`.
-  ///
-  /// Both already build `InventoryItem` and already go through
-  /// `Block::Inventory`, so exporting the row did not and could not help
-  /// them.
+  /// A MEASURED GAP, recorded here rather than guessed at, and now half
+  /// closed. `description` is one string, so a consumer holding several
+  /// facts had to join them and pick the character; [`facts`] is where
+  /// those go now.
   ///
   /// A draft of this note claimed the consequence was two separators on
   /// one rendered row. It is not, and the correction is worth keeping
   /// because the reasoning looks right until you read the renderer:
   /// `InventoryItem::described` leaves `version`, `kind`, `default` and
-  /// `dirty` unset, so the component tier's `facts_of` returns exactly
+  /// `dirty` unset, so the component tier's `facts_of` returned exactly
   /// ONE fact and its separator loop - which writes between fact `n-1`
-  /// and fact `n` - never fires. The name column is followed by padding
-  /// and a gap, never by a rule. The row reads
+  /// and fact `n` - never fired. The row read
   /// `20 (current)   25.05 - kernel 6.12`: one hand-typed separator
   /// inside the prose, which is the defect, and no tier separator at
   /// all.
   ///
-  /// Closing it is not a facade-only change. The facts would have to be
-  /// a list here and `facts_of` / `between` in
-  /// `design-system/component/src/components.rs` would have to grow a
-  /// `Fact` variant to draw them, in the same commit. Until that lands,
-  /// a consumer with two facts and no row for them is choosing a
-  /// character, and this field is why.
+  /// # Why the two consumers are not ported yet
+  ///
+  /// MEASURED, and the measurement is the whole reason this field
+  /// survives. `xi os info` and `xi vm list` both render through
+  /// `Plain::bare()` in production - `xi_nixos::nixos::render` and
+  /// `xi_vm::vm::write` - and `Plain`'s inventory row is
+  /// `- {name} -- {description}`. It reads THIS field and nothing else
+  /// beside the name: not `version`, not `kind`, not `default`, not
+  /// `dirty`, and not [`facts`]. So moving a generation's kernel or a
+  /// VM's state out of here and into [`facts`] today would delete it
+  /// from the only rendering an operator actually gets, which is a
+  /// regression wearing a cleanup's clothes.
+  ///
+  /// The unblock is four lines in `Plain::write_inventory`
+  /// (`crates/xi-view/src/renderers.rs`), which is one file and not this
+  /// one. Bead xi-xoz7 owns it.
+  ///
+  /// [`facts`]: InventoryItem::facts
   pub description: Option<String>,
 }
 
@@ -325,6 +357,7 @@ impl InventoryItem {
       kind:        None,
       default:     false,
       dirty:       false,
+      facts:       Vec::new(),
       description: None,
     }
   }
@@ -369,6 +402,18 @@ impl InventoryItem {
     self
   }
 
+  /// The same item, also stating `fact`.
+  ///
+  /// Chainable, and that is the point: a caller with three things to say
+  /// says them three times and never says what goes between any two of
+  /// them. The alternative shape - one method taking a joined string -
+  /// is the field this one exists to replace.
+  #[must_use]
+  pub fn stating(mut self, fact: impl Into<String>) -> Self {
+    self.facts.push(fact.into());
+    self
+  }
+
   /// Whether it carries anything beside its name.
   ///
   /// What the renderer asks before it pads a column: an item that is only a
@@ -380,6 +425,7 @@ impl InventoryItem {
       || self.kind.is_some()
       || self.default
       || self.dirty
+      || !self.facts.is_empty()
       || self.description.is_some()
   }
 }

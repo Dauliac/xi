@@ -267,13 +267,33 @@ const NOTE: &[&str] = &[
   "What each class checks, by what method, and what it cannot see: \
    crates/xtask/src/arch/{edges,presentation,streams}.rs.",
   "Two classes landed in task 2.1 and 2.2. `layer-reexport-leak` found \
-   NOTHING, which is a real result and not a broken scan: section 1 built the \
-   tier boundary correctly, so the class is unproven against a live violation \
-   here and its unit tests in `arch/layers.rs` carry the proof instead. \
-   `formatting-outside-layers` found 25 bytes in 12 files, narrowed from 382 \
-   in 54 by two measured refinements - only a literal that IS a bracketed \
-   token counts, and `#[cfg(test)]` fixtures are skipped - because a gate \
+   NOTHING at first, which was a real result and not a broken scan: section 1 \
+   built the tier boundary correctly. It has one live finding now, the \
+   transitional re-export in crates/xi-core/src/glyph.rs, and the unit tests \
+   in `arch/layers.rs` still carry the proof for the shapes this tree does \
+   not contain. `formatting-outside-layers` found 382 bytes in 54 files and \
+   now finds 12 in 5, narrowed by FOUR measured refinements: only a literal \
+   that IS a bracketed token counts; `#[cfg(test)]` fixtures are skipped; an \
+   ESC counts only before the CSI introducer, in either of its two spellings; \
+   and a bracket pair that is empty after trimming is not a label. A gate \
    that lands red with mostly false positives is the gate that gets ignored.",
+  "A KEY IS NEVER A LINE NUMBER. `layer-reexport-leak` keyed by `path:line` \
+   until an entry had to be re-pinned by hand for a violation that had not \
+   moved - a module doc grew and pushed the unchanged `pub use` thirty-three \
+   lines down the file. It keys by path now and carries the lines in its \
+   detail, like the other two source-scan classes. The cost is that two leaks \
+   in one file are one entry with a count of two, so an entry can no longer \
+   allow one line and refuse its neighbour; the ratchet on the count is what \
+   still catches the third. An entry that needs re-pinning whenever the prose \
+   above it is edited trains a reader to edit this file without re-reading \
+   the violation, which is the one habit a ratchet cannot survive.",
+  "Every class now reports the LINE it counted, in the finding's detail. It \
+   did not, and the cost was measured: a brief handing \
+   crates/xi-nixlog/src/ansi.rs to somebody quoted line 12, a doc comment, \
+   while the byte the gate counted was the `const ESC` at line 88. A grep \
+   reads raw bytes and these classes read the lexer's code and literal views, \
+   so the two can disagree about which lines they are discussing and neither \
+   can tell.",
   "This array is REGENERATED on every `--bless`, so it is the one part of \
    this file a hand edit does not survive. It was one: the sentence above \
    lived only in the JSON for a while, and the first bless after that \

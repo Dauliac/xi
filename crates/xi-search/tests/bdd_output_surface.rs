@@ -1,11 +1,12 @@
-//! Tasks 14.2, 14.4 and 14.5 for `xi-search`, as regressions rather than
-//! notes in a changelog.
+//! Tasks 14.2, 14.4 and 14.5 for `xi-search`, plus bead xi-8zsl, as
+//! regressions rather than notes in a changelog.
 //!
-//! Three claims, one per task, and each one is asserted twice: once as a
-//! property of the bytes a real surface writes, and once as a property of
-//! this crate's own sources. The pair is deliberate. The behavioural half
-//! says the output is right *today*; the source half says it cannot drift
-//! back tomorrow, including down a code path no test happens to reach.
+//! Four claims, and each one is asserted twice: once as a property of the
+//! bytes a real surface writes or of the manifest, and once as a property
+//! of this crate's own sources. The pair is deliberate. The behavioural
+//! half says the output is right *today*; the source half says it cannot
+//! drift back tomorrow, including down a code path no test happens to
+//! reach.
 //!
 //! * **14.2 - nothing here styles.** `yansi` is gone from the manifest and from
 //!   every call site, and so is the raw-SGR vocabulary this crate used to reach
@@ -20,6 +21,11 @@
 //!   it prints are named constants resolved from [`xi_core::glyph`], so the
 //!   vocabulary is governed by the table rather than by whoever typed the
 //!   character.
+//! * **xi-8zsl - nothing here lays text out.** `textwrap` is gone from the
+//!   manifest and with it the four `Options::with_termwidth()` calls, which
+//!   were four independent reads of the terminal from inside a consumer. Width
+//!   is measured once at the composition root; wrapping is a renderer's job,
+//!   which the facade says itself on `Note::text`.
 //!
 //! The counting rules the source scans below reproduce are the ones in
 //! `crates/xtask/src/inventory/rules.rs`. The gate there ratchets a number
@@ -111,6 +117,20 @@ const STYLING_METHODS: &[&str] = &[
 /// taken here again.
 const STYLING_IMPORTS: &[&str] =
   &["yansi", "anstyle", "anstream", "Paint", "style::color"];
+
+/// Crates that lay text out, which is a renderer's job and not a
+/// consumer's.
+///
+/// The same set the architecture gate calls presentation, minus the
+/// colour crates the scans above already cover.
+const LAYOUT_CRATES: &[&str] = &["textwrap", "unicode-width", "terminal_size"];
+
+/// Spellings that mean the terminal is being measured in this crate.
+///
+/// `with_termwidth` is `textwrap`'s; the other two are how the same
+/// question gets asked without it.
+const WIDTH_READERS: &[&str] =
+  &["with_termwidth", "termwidth", "terminal_size", "term_size"];
 
 // ---------------------------------------------------------------------------
 // Requirement: this crate's output is capturable without a terminal (14.4)
@@ -341,6 +361,68 @@ fn the_manifest_names_no_styling_dependency() {
        manifest still names it"
     );
   }
+}
+
+// ---------------------------------------------------------------------------
+// Requirement: this crate measures no terminal and lays out no text
+// ---------------------------------------------------------------------------
+
+/// Scenario: the manifest no longer claims this crate lays out text.
+///
+/// `textwrap` sat in `[dependencies]` for four call sites, and the
+/// architecture gate permits it only to `xi-design-primitive`,
+/// `xi-design-semantic`, `xi-design-component` and `xi-live`. Asserted on
+/// the manifest rather than only on the call sites for the reason the
+/// styling scenario above gives: a crate that still names a presentation
+/// dependency still claims to take presentation decisions, even with
+/// every use gone. `[dev-dependencies]` is deliberately not read, for the
+/// same reason the gate does not read it.
+#[test]
+fn the_manifest_names_no_layout_dependency() {
+  let manifest = read(&crate_root().join("Cargo.toml"));
+  let dependencies = manifest
+    .split("[dev-dependencies]")
+    .next()
+    .expect("a manifest has a first section");
+
+  for crate_name in LAYOUT_CRATES {
+    assert!(
+      !dependencies.contains(crate_name),
+      "wrapping belongs to a renderer; the manifest still names {crate_name}"
+    );
+  }
+}
+
+/// Scenario: no source file here measures the terminal.
+///
+/// The half that matters more than the manifest. Every removed call was
+/// `textwrap::wrap(text, Options::with_termwidth())`, and
+/// `with_termwidth` is the defect: it reads the terminal *here*, so the
+/// crate held four independent answers to a question the composition
+/// root is supposed to answer once and pass down. A re-import under
+/// another name would pass the manifest scan and fail this one.
+#[test]
+fn this_crate_measures_no_terminal() {
+  let mut offenders = Vec::new();
+
+  for path in rust_sources(&src_root()) {
+    for (number, line) in read(&path).lines().enumerate() {
+      let code = code_of(line);
+      for name in WIDTH_READERS {
+        if code.contains(name) {
+          offenders.push(format!("{}:{} {name}", path.display(), number + 1));
+        }
+      }
+    }
+  }
+
+  assert!(
+    offenders.is_empty(),
+    "the width is measured once at the composition root and passed down; {} \
+     site(s) measure it here:\n  {}",
+    offenders.len(),
+    offenders.join("\n  ")
+  );
 }
 
 /// Scenario: this crate types no glyph of its own.

@@ -103,13 +103,18 @@ fn a_consumer_writes_into_a_sink_a_test_owns() {
 /// 14.2's half of the same diff. The sink cannot add an escape because it
 /// holds no style, and the surface cannot either because its styling
 /// definition is now [`cli_help::styles`], which is plain.
+///
+/// The fixture used to be `cli_help::grouped_help`, which task 8.3
+/// deleted along with the rest of the splice-headings-into-clap's-bytes
+/// renderer. clap's own long help is what that function wrapped, so it
+/// is the fixture now: the claim under test is about the sink and the
+/// styling definition, and neither moved.
 #[test]
 fn nothing_the_sink_writes_carries_an_escape() {
   // GIVEN a help surface rendered through the sink
   let sink = Sink::capture();
   let mut cmd = clap_command();
-  let grouped = cli_help::grouped_help(&mut cmd, &[("Group", &["alpha"])]);
-  cli_help::print_styled(&grouped, &sink);
+  cli_help::print_styled(&cmd.render_long_help().to_string(), &sink);
 
   // THEN the captured bytes are monochrome
   let out = sink.captured(Stream::Out);
@@ -118,8 +123,8 @@ fn nothing_the_sink_writes_carries_an_escape() {
     "output went monochrome in 14.2, but an escape survived: {out:?}"
   );
   assert!(
-    out.contains("[Group]"),
-    "the grouped heading is still spliced"
+    out.contains("alpha"),
+    "the help text reached the sink: {out:?}"
   );
 }
 

@@ -7,11 +7,11 @@ use color_eyre::{
 use spam_db::{FileRecord, OptionRecord, SpamDb};
 use tracing::debug;
 use xi_core::sink::{Sink, Stream};
+use xi_view::{Block, KeyVal, Value};
 
-use crate::types::{
-  OfflineJsonOutput,
-  OfflineOptionResult,
-  OfflinePackageResult,
+use crate::{
+  render::common::print_block,
+  types::{OfflineJsonOutput, OfflineOptionResult, OfflinePackageResult},
 };
 
 #[allow(clippy::cast_possible_truncation)]
@@ -122,37 +122,45 @@ pub fn run(
     return Ok(());
   }
 
+  // A hit is a record about one thing: where it was found, and what is
+  // known about it. It used to be a hand-formatted `  Source: ` line
+  // followed by prose the consumer wrapped against a width it read
+  // itself through `textwrap::Options::with_termwidth` - two of this
+  // crate's four reads of the terminal from inside a consumer, which is
+  // the defect the design system exists to make unrepresentable. See
+  // `render::common::print_block` for the other two. The facts are rows
+  // now and
+  // the key column is computed by the renderer from the rows it was
+  // given, so the 12-space continuation indent that used to be typed
+  // under `  Packages: ` went with the wrap.
   for (db_path, rec) in &option_results {
     sink.blank(Stream::Out);
     // Monochrome since task 14.2: the name used to be blue.
     sink.line(Stream::Out, &rec.name);
-    sink.line(Stream::Out, format_args!("  Source: {db_path}"));
 
+    let mut fields = KeyVal::new().with("Source", Value::text(&**db_path));
     if let Some(ref summary) = rec.summary {
-      let summary = summary.replace('\n', " ");
-      for line in textwrap::wrap(&summary, textwrap::Options::with_termwidth())
-      {
-        sink.line(Stream::Out, format_args!("  {line}"));
-      }
+      fields = fields.with("Summary", Value::text(summary.replace('\n', " ")));
     }
+    print_block(Block::KeyVal(fields), sink);
   }
 
   for (db_path, rec) in &package_results {
     sink.blank(Stream::Out);
     // Monochrome since task 14.2: the path used to be blue.
     sink.line(Stream::Out, &rec.path);
-    sink.line(Stream::Out, format_args!("  Source: {db_path}"));
 
+    let mut fields = KeyVal::new().with("Source", Value::text(&**db_path));
     if !rec.packages.is_empty() {
-      let pkgs = rec.packages.join(", ");
-      let lines = textwrap::wrap(&pkgs, textwrap::Options::with_termwidth());
-      if let Some((first, rest)) = lines.split_first() {
-        sink.line(Stream::Out, format_args!("  Packages: {first}"));
-        for line in rest {
-          sink.line(Stream::Out, format_args!("            {line}"));
-        }
-      }
+      // The `", "` is still chosen here, and it is the one formatting
+      // decision this port could not hand over: `Value` has `Text`,
+      // `Count`, `Absent`, `State`, `Path` and `Origin`, and no variant
+      // that carries a list of names for a renderer to join. Recorded
+      // rather than hidden - a `Value::List` on the facade would close
+      // it, and nothing short of that does.
+      fields = fields.with("Packages", Value::text(rec.packages.join(", ")));
     }
+    print_block(Block::KeyVal(fields), sink);
   }
 
   Ok(())

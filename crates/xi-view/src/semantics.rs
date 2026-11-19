@@ -245,6 +245,23 @@ pub enum ElisionReason {
   /// "capped" and not "collapsed": they simply did not match, and the
   /// count of them is what tells a reader the window is a window.
   Unmatched,
+  /// Two omissions on one listing, each with its own count and reason.
+  ///
+  /// An [`Elision`] carries one count and a [`Listing`] carries one
+  /// `Elision`, so a listing that dropped content twice for two
+  /// different reasons - folded the settled rows away, then capped what
+  /// was left - had no way to state both, and one of the two omissions
+  /// went unsaid. Built only by [`Elision::then`], which computes the
+  /// outer count as the sum of these two, so they always add up to the
+  /// omission they sit inside.
+  ///
+  /// Boxed because this is the one reason that names its own type.
+  Twice {
+    /// What the first pass dropped.
+    first:  Box<Elision>,
+    /// What the second pass dropped, out of what the first left.
+    second: Box<Elision>,
+  },
 }
 
 impl ElisionReason {
@@ -257,6 +274,19 @@ impl ElisionReason {
       Self::HiddenBehindFlag { flag } => format!("`{flag}` shows them"),
       Self::FoldedUnderFinding => "folded under this finding".to_owned(),
       Self::Unmatched => "did not match".to_owned(),
+      // Both counts, because the reader is owed the split: "all built"
+      // tells them nothing was lost and "capped" tells them something
+      // was, and a composed elision that printed only the first would
+      // be the second lying by omission.
+      Self::Twice { first, second } => {
+        format!(
+          "{} {}, then {} more {}",
+          first.omitted(),
+          first.reason().describe(),
+          second.omitted(),
+          second.reason().describe()
+        )
+      },
     }
   }
 }
@@ -283,6 +313,28 @@ impl Elision {
   #[must_use]
   pub fn of(omitted: usize, reason: ElisionReason) -> Option<Self> {
     NonZeroUsize::new(omitted).map(|n| Self::new(n, reason))
+  }
+
+  /// Two omissions on one listing, as the single elision it may hold.
+  ///
+  /// The total is the sum, computed here rather than passed in, for the
+  /// same reason every truncating constructor of [`Listing`] computes
+  /// its own: a caller cannot state a total that disagrees with the two
+  /// omissions it is made of, so [`Listing::total`] is still the number
+  /// of items the caller handed in.
+  ///
+  /// `first` is the pass that ran first, and the order is not cosmetic:
+  /// `second` dropped items out of what `first` left, not out of the
+  /// original, so swapping them would misstate what each pass saw.
+  #[must_use]
+  pub fn then(first: Self, second: Self) -> Self {
+    Self {
+      omitted: first.omitted.saturating_add(second.omitted.get()),
+      reason:  ElisionReason::Twice {
+        first:  Box::new(first),
+        second: Box::new(second),
+      },
+    }
   }
 
   /// How many items were dropped.
@@ -327,9 +379,12 @@ impl<T> Listing<T> {
 
   /// Show at most `limit` items, recording the rest with a stated reason.
   ///
-  /// This is the only truncating constructor, and it computes the
-  /// [`Elision`] itself. A caller cannot drop content without the
-  /// omission becoming part of the value.
+  /// The first of three truncating constructors - the others are
+  /// [`Self::folding`] and [`Self::folding_then_capped`] - and like both
+  /// of them it computes the [`Elision`] itself. A caller cannot drop
+  /// content without the omission becoming part of the value. (This
+  /// paragraph read "the only truncating constructor" for as long as it
+  /// was true, which was until the first fold needed one.)
   #[must_use]
   pub fn capped_with(
     mut items: Vec<T>,
@@ -348,9 +403,9 @@ impl<T> Listing<T> {
   /// stated reason.
   ///
   /// The partitioning sibling of [`Self::capped_with`], and the second
-  /// truncating constructor. A fold is not a prefix: a trace's own
-  /// frames are interleaved with the foreign ones rather than sitting
-  /// in front of them, so a cap cannot express one. Like every
+  /// of the three truncating constructors. A fold is not a prefix: a
+  /// trace's own frames are interleaved with the foreign ones rather
+  /// than sitting in front of them, so a cap cannot express one. Like every
   /// truncating constructor here it computes the [`Elision`] itself, so
   /// a caller cannot drop content without the count and the reason
   /// becoming part of the value.
@@ -365,6 +420,47 @@ impl<T> Listing<T> {
     Self {
       elided: Elision::of(total - shown.len(), reason),
       shown,
+    }
+  }
+
+  /// Fold, then cap whatever the fold left.
+  ///
+  /// The two truncating constructors above bound two different things
+  /// and neither bounds the other. A fold bounds the items in the state
+  /// it folds and says nothing about the rest; a cap bounds the whole
+  /// and so cannot prefer the items carrying news. A dependency graph
+  /// needs both - fold the finished rows, which are the long part of a
+  /// settled build, then cap what is left, which is the long part of a
+  /// wide one - and a `Listing` holds one [`Elision`], so the two
+  /// omissions are composed into it by [`Elision::then`] rather than
+  /// one of them being silently dropped.
+  ///
+  /// The fold runs first, and that order is the point: a cap applied
+  /// first would spend its whole budget on the very items the fold was
+  /// about to remove.
+  ///
+  /// Like both of its halves it computes the omission itself, and since
+  /// the composed count is their sum, [`Self::total`] is still the
+  /// length of `items`. Either pass dropping nothing leaves the other's
+  /// reason standing alone, because an elision of nothing is not
+  /// representable and a composed one with an empty half would be a
+  /// count with no meaning.
+  #[must_use]
+  pub fn folding_then_capped(
+    items: Vec<T>,
+    reason: ElisionReason,
+    keep: impl FnMut(&T) -> bool,
+    limit: usize,
+  ) -> Self {
+    let folded = Self::folding(items, reason, keep);
+    let capped = Self::capped(folded.shown, limit);
+    let elided = match (folded.elided, capped.elided) {
+      (Some(fold), Some(cap)) => Some(Elision::then(fold, cap)),
+      (fold, cap) => fold.or(cap),
+    };
+    Self {
+      shown: capped.shown,
+      elided,
     }
   }
 

@@ -12,7 +12,7 @@
 #[path = "support/mod.rs"] mod support;
 
 use xi_nixlog::{PREFIX, Session, graph_view};
-use xi_view::{Outcome, RowState};
+use xi_view::{ElisionReason, Outcome, RowState};
 
 /// One `@nix` line, written with apostrophes where nix writes quotes.
 ///
@@ -47,6 +47,68 @@ fn build_start(drv: &str) -> String {
 /// why the projection reads the diagnostics to find out which it was.
 fn build_stop() -> String {
   event("'action':'stop','id':7")
+}
+
+/// The `start` for one derivation being built, under a chosen id.
+///
+/// [`build_start`] pins id 7 because one row needs no id of its own. A
+/// graph long enough to be folded needs every row distinct, and the id
+/// is what the activity graph keys on: two starts sharing one id are one
+/// activity, which would make a twenty-row fixture silently draw one
+/// row.
+fn build_start_id(id: u64, drv: &str) -> String {
+  event(&format!(
+    "'action':'start','id':{id},'level':3,'parent':0,'text':'building','type':\
+     105,'fields':['{drv}','',1,1]"
+  ))
+}
+
+/// The `stop` for a chosen id.
+fn stop_id(id: u64) -> String {
+  event(&format!("'action':'stop','id':{id}"))
+}
+
+/// The `start` nix writes for a derivation queued behind the slot limit.
+///
+/// `type` 111 is `actBuildWaiting`, and nix attaches no typed detail to
+/// it, so the row is named for the `text` nix sends. These are the rows
+/// nothing bounds: `max-jobs` bounds the builds, and the queue behind
+/// them is as wide as the closure.
+fn waiting_start(id: u64, what: &str) -> String {
+  event(&format!(
+    "'action':'start','id':{id},'level':3,'parent':0,'text':'waiting \
+     {what}','type':111,'fields':[]"
+  ))
+}
+
+/// The diagnostic that blames one derivation, in nix's own wording.
+///
+/// `level` 0 is `lvlError`, which is the level the projection filters
+/// on, and the store path appears in full because the path *is* the
+/// link: nix's `stop` carries no status, so the error text is the only
+/// thing that says which build failed.
+///
+/// `raw_msg` as well as `msg`, and not for symmetry with the captures:
+/// `Message::is_diagnostic` is `raw.is_some()`, because the wire marks a
+/// diagnostic by carrying the unrendered form rather than by its level.
+/// The first version of this helper sent `msg` alone, and the session
+/// filed it as an ordinary message - so the build read as settled-ok,
+/// and the scenario below passed its cap assertion while testing nothing
+/// about a failure.
+fn blames(drv: &str) -> String {
+  let text = format!("error: builder for {drv} failed with exit code 1");
+  event(&format!(
+    "'action':'msg','level':0,'msg':'{text}','raw_msg':'{text}'"
+  ))
+}
+
+/// A derivation path for row `n`, with a hash-shaped prefix.
+///
+/// Thirty-two characters before the dash, because that is what
+/// `name_of` uses to decide a prefix is a hash rather than part of the
+/// name. A fixture with a short prefix would be testing the fallback.
+fn drv(n: u64) -> String {
+  format!("/nix/store/{n:0>32}-row-{n:02}.drv")
 }
 
 /// Scenario: a realisation with nothing to build draws no rows.
@@ -293,10 +355,177 @@ fn the_summary_counts_the_rows_it_sits_under() {
   for case in support::CAPTURES {
     let graph = graph_view::of(&support::session(case));
     let counted: u64 = graph.summary.tallies().iter().map(|t| t.n).sum();
-    let rows = u64::try_from(graph.nodes.shown().len()).expect("a small graph");
+    // `total`, not `shown`. The tally is computed off every row before
+    // the fold and the cap run, which is the whole reason a folded
+    // failure cannot make a long graph report itself as fine; comparing
+    // it to `shown` would assert the opposite - that the tally shrinks
+    // with the screen - and would start failing the day a capture got
+    // long rather than the day the projection got wrong.
+    let rows = u64::try_from(graph.nodes.total()).expect("a small graph");
     assert_eq!(
       counted, rows,
       "{case}: the summary says {counted} and there are {rows} rows"
     );
+    // AND no capture in the corpus is long enough to exercise either
+    // omission, which is why the scenarios below are built from wire
+    // fixtures: the longest capture opens a single row.
+    assert_eq!(
+      graph.nodes.shown().len(),
+      graph.nodes.total(),
+      "{case}: a corpus capture started folding - the omission scenarios \
+       below are no longer the only coverage of it"
+    );
   }
+}
+
+/// Scenario: a graph wider than the cap is bounded by it.
+///
+/// The bug bead xi-3dme names. The fold takes the settled-ok rows and
+/// nothing else, so a build whose rows are all *unsettled* used to walk
+/// straight past it and draw every one of them. `max-jobs` bounds what is
+/// running; nothing bounds the `actBuildWaiting` queue behind it, so a
+/// wide closure opens as many as it likes - and a pinned region that grew
+/// with the closure would push the whole log off the screen, which is the
+/// thing the fold exists to prevent.
+#[test]
+fn a_graph_wider_than_the_cap_is_bounded_by_it() {
+  // GIVEN forty derivations queued at once and none of them finished
+  let wire: String = (0..40)
+    .map(|n| waiting_start(100 + n, &format!("for slot {n}")))
+    .collect();
+
+  // WHEN the session is projected
+  let graph = graph_view::of(&Session::read(&wire));
+
+  // THEN the block is bounded, which it was not before
+  assert_eq!(
+    graph.nodes.shown().len(),
+    graph_view::SHOWN,
+    "a wide graph drew {} rows",
+    graph.nodes.shown().len()
+  );
+
+  // AND the rows it did not draw are counted rather than gone
+  let elision = graph.nodes.elided().expect("twenty-eight rows were capped");
+  assert_eq!(elision.omitted(), 40 - graph_view::SHOWN);
+  assert_eq!(graph.nodes.total(), 40);
+
+  // AND the cap names itself, because nothing was folded here: every row
+  // is waiting, so the fold had nothing to take and a composed reason
+  // with an empty half would be a count with no meaning
+  assert_eq!(elision.reason(), &ElisionReason::Capped {
+    limit: graph_view::SHOWN,
+  });
+
+  // AND the tally still counts every one of them
+  let waiting = graph
+    .summary
+    .tallies()
+    .iter()
+    .find(|tally| tally.label == "waiting")
+    .expect("a waiting cell");
+  assert_eq!(waiting.n, 40);
+}
+
+/// Scenario: a graph long in both ways states both omissions.
+///
+/// A settled build is long in its finished rows and a wide one is long in
+/// its queue, and a real build is both at once: twenty derivations built
+/// while twenty more wait. One fold cannot bound that and one cap cannot
+/// either - a cap alone would spend its whole budget on finished rows -
+/// so the listing does both and says both counts, which is the shape
+/// `Listing::folding_then_capped` exists for.
+#[test]
+fn a_graph_long_in_both_ways_states_both_omissions() {
+  // GIVEN twenty derivations built and twenty more still queued
+  let built: String = (0..20)
+    .flat_map(|n| [build_start_id(200 + n, &drv(n)), stop_id(200 + n)])
+    .collect();
+  let waiting: String = (0..20)
+    .map(|n| waiting_start(300 + n, &format!("for slot {n}")))
+    .collect();
+
+  // WHEN the session is projected
+  let graph = graph_view::of(&Session::read(&(built + &waiting)));
+
+  // THEN twelve rows are drawn and the other twenty-eight are accounted
+  assert_eq!(graph.nodes.shown().len(), graph_view::SHOWN);
+  assert_eq!(graph.nodes.total(), 40);
+
+  // AND the rows that survived are the queued ones, because the fold ran
+  // before the cap: the finished rows carry no news and spending the cap
+  // on them is exactly the mistake
+  assert!(
+    graph
+      .nodes
+      .shown()
+      .iter()
+      .all(|node| node.state == RowState::Pending),
+    "the cap was spent on finished rows: {:#?}",
+    graph.nodes.shown()
+  );
+
+  // AND both omissions reach the reader, with their own counts
+  let described = graph
+    .nodes
+    .elided()
+    .expect("twenty-eight rows were dropped")
+    .reason()
+    .describe();
+  assert!(
+    described.contains("20") && described.contains("all built"),
+    "the fold went unsaid: {described}"
+  );
+  assert!(
+    described.contains('8') && described.contains("capped at 12"),
+    "the cap went unsaid: {described}"
+  );
+}
+
+/// Scenario: a failing row the cap hides still fails the block.
+///
+/// The one thing the new cap could have broken. `has_failure` reads the
+/// summary as well as the shown rows precisely so that an elided failure
+/// cannot make a long graph report itself as fine, and the cap is a
+/// second way for a failing row to leave `shown`. A prefix is not chosen
+/// for interest, so a failure nix opened late falls outside it - and a
+/// failing build exiting zero because the screen was short is the worst
+/// outcome this surface has.
+#[test]
+fn a_failing_row_the_cap_hides_still_fails_the_block() {
+  // GIVEN twenty queued derivations, and then one that builds and fails
+  let failing = drv(99);
+  let queued: String = (0..20)
+    .map(|n| waiting_start(400 + n, &format!("for slot {n}")))
+    .collect();
+  let wire =
+    queued + &build_start_id(500, &failing) + &stop_id(500) + &blames(&failing);
+
+  // WHEN the session is projected
+  let graph = graph_view::of(&Session::read(&wire));
+
+  // THEN the failing row is genuinely not on the screen
+  assert_eq!(graph.nodes.shown().len(), graph_view::SHOWN);
+  assert!(
+    !graph
+      .nodes
+      .shown()
+      .iter()
+      .any(|node| node.state == RowState::Settled(Outcome::Fail)),
+    "the fixture does not hide the failure, so it tests nothing: {:#?}",
+    graph.nodes.shown()
+  );
+
+  // AND the block reports the failure anyway, off the tally
+  assert!(
+    graph.has_failure(),
+    "a capped failure made the graph report itself as fine"
+  );
+  let failed = graph
+    .summary
+    .tallies()
+    .iter()
+    .find(|tally| tally.label == "failed")
+    .expect("a failed cell");
+  assert_eq!(failed.n, 1);
 }

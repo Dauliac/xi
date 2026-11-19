@@ -1,5 +1,6 @@
 use tracing::{debug, trace};
 use xi_core::sink::{Sink, Stream};
+use xi_view::{Block, KeyVal, Value};
 
 use super::common;
 use crate::types::OptionSearchResult;
@@ -26,16 +27,27 @@ pub fn print(channel: &str, documents: &[OptionSearchResult], sink: &Sink) {
     }
 
     sink.blank(Stream::Out);
-    sink.line(Stream::Out, format_args!("  Scope: {}", elem.r#type));
+
+    // Scope, prose and default were three writes with three different
+    // shapes: a hand-formatted line, an unlabelled wrapped paragraph and
+    // a wrapped field that re-indented its own continuations. They are
+    // one record about one option, so they are one block, and the key
+    // column is the renderer's to compute from the rows it was given.
+    // The prose gained the `Description` label it always deserved: it
+    // used to float unlabelled between two labelled fields.
+    let mut fields = KeyVal::new().with("Scope", Value::text(&*elem.r#type));
 
     if let Some(description) = &elem.option_description {
       let description = common::strip_html(description);
-      common::print_wrapped(&description.replace('\n', " "), sink);
+      fields =
+        fields.with("Description", Value::text(description.replace('\n', " ")));
     }
 
     if let Some(default) = &elem.option_default {
-      common::print_wrapped_field("Default", default, sink);
+      fields = fields.with("Default", Value::text(&**default));
     }
+
+    common::print_block(Block::KeyVal(fields), sink);
 
     if let Some(source) = &elem.option_source {
       let is_home_manager = elem.r#type == "home-manager-option";

@@ -49,6 +49,26 @@
 //! produces a Headline is what section 8 owes and has not delivered on
 //! any branch (bead `xi-27kt`). Building a second one beside it would be
 //! two failure renderers, which is worse than none.
+//!
+//! # And where it stops in production, which is sooner than it reads
+//!
+//! MEASURED while sizing bead xi-oqbm, and recorded because the module
+//! doc above reads as though this is what `xi repl` prints. It is not.
+//! Nothing in `crates/` calls [`turn`] or [`classify`]: `lib.rs`'s
+//! `pub mod turn;` is the only reference to the module, and
+//! `session::evaluate` still writes `render::render(palette, &result)`.
+//! So the Tier-0 classification this file exists to deliver reaches no
+//! operator, and the defect it "removes" is still the one shipping.
+//!
+//! That bounds xi-oqbm, which wants `TurnResult::Value::rendered` to
+//! stop being a pre-formatted `String`. Changing it would fix a spelling
+//! nobody reads, and the two spellings the bead compares are not
+//! symmetric: `body_text` below is dead and `render::render_derivation`
+//! is live, and the live one never builds a `ReplTurn` at all - it
+//! composes bytes from a `Palette` and hands them to the sink. The
+//! facade is not between `xi repl` and the screen yet, so re-typing a
+//! facade field cannot be the fix. Closing the loop is `session` going
+//! through a renderer; see `render.rs` for what is missing on that side.
 
 use xi_develop::daemon::protocol_v3::ExprEvalResult;
 use xi_view::{ReplTurn, TurnResult};

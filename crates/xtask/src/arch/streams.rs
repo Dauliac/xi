@@ -44,6 +44,45 @@
 //! | [`COMPOSITION_ROOT`] | the scenario's own GIVEN excludes it |
 //! | the UI definition | a renderer writing bytes is a renderer doing its job |
 //! | `xtask` | build tooling; nothing it prints reaches a user of `xi` |
+//! | a binary's own entry point | see [`is_entry_point`] |
+//!
+//! # Why a binary's own entry point is exempt
+//!
+//! The scenario's GIVEN excludes "the composition root", and
+//! [`COMPOSITION_ROOT`] spells that as two paths inside **one** crate.
+//! That is correct for the `xi` binary and wrong as a general rule: a
+//! second binary is a second process, and a process is assembled in its
+//! `main`. There is no caller there to return a view model to, which is
+//! the alternative the scenario's THEN offers.
+//!
+//! The two live sites that forced the question, both in
+//! `crates/xi-sources-daemon/src/main.rs` and both read before this
+//! landed:
+//!
+//! * `control::relay_stdio(&socket_path, &mut io::stdin(), &mut io::stdout())`
+//!   moves raw length-prefixed frames byte for byte, and its own doc says it
+//!   "has no opinion on whether the frame it relays is a `PauseRequest` or an
+//!   `AdvanceNow`". A `Sink` has nothing to carry here: these are not
+//!   operator-facing bytes, and threading one through would put a renderer
+//!   between two halves of a wire format.
+//! * `fmt::layer().with_writer(std::io::stderr)` configures the tracing
+//!   subscriber. [`BLIND_SPOTS`] already declines to count `tracing::info!`
+//!   "because the decision is the subscriber's and is configured once" - so
+//!   counting the one place that decision is made while ignoring its every use
+//!   was the class disagreeing with itself.
+//!
+//! What it costs: a consumer that acquires a `main.rs` can print from it
+//! unexamined. The bound is that a consumer is a library and has no
+//! `main.rs` to hide in, and that the exemption is **sized** in the
+//! report like every other - three entry points in this workspace today,
+//! two writes behind them.
+//!
+//! What it does **not** answer: `crates/xi-core/src/failure.rs`, which
+//! the allowlist pairs with this question. That file is a library
+//! module, not an entry point, so no reading of "entry point" reaches
+//! it. Its blocker is that `install()` would have to take a `Sink` and
+//! one of its two callers is this daemon, which holds none. That is a
+//! composition decision and stays with its bead.
 //!
 //! The `xtask` exemption is the one worth arguing, because
 //! [`super::graph::Role`] refuses the same crate the same exemption four
@@ -125,6 +164,23 @@ pub const HANDLES: &[&str] = &[
   "stderr_locked",
 ];
 
+/// Is this workspace-relative path a binary crate's own entry point?
+///
+/// `src/main.rs` and `src/bin/*.rs` are the two spellings cargo gives a
+/// binary target. Matched on the path rather than read out of the
+/// manifest because a `[[bin]]` stanza can name any path it likes, and a
+/// gate that trusted the manifest would hand every crate a one-line way
+/// to declare its library an entry point.
+///
+/// The leading `/` on `/src/` is load-bearing in the same way the
+/// trailing one in [`COMPOSITION_ROOT`] is: a crate literally named
+/// `src` is not what this means.
+#[must_use]
+pub fn is_entry_point(rel: &str) -> bool {
+  rel.ends_with("/src/main.rs")
+    || (rel.contains("/src/bin/") && rel.ends_with(".rs"))
+}
+
 /// What a source scan for writers cannot see.
 pub const BLIND_SPOTS: &[&str] = &[
   "- a write reached through a re-export or an alias. `use std::io::",
@@ -191,6 +247,7 @@ pub fn check(root: &Path, graph: &Graph) -> Result<Found, String> {
   let mut findings = Vec::new();
   let mut exempt: Vec<Exempt> = Vec::new();
   let mut root_writes = 0_usize;
+  let mut entry_writes = 0_usize;
 
   for node in &graph.crates {
     let tooling = rules::TOOLING_CRATES.contains(&node.name.as_str());
@@ -212,10 +269,11 @@ pub fn check(root: &Path, graph: &Graph) -> Result<Found, String> {
         .replace('\\', "/");
       let text = fs::read_to_string(&path)
         .map_err(|e| format!("read {}: {e}", path.display()))?;
-      let count = writes_in(&text);
-      if count == 0 {
+      let hits = writes_in(&text);
+      if hits.is_empty() {
         continue;
       }
+      let count: usize = hits.iter().map(|&(_, writes)| writes).sum();
       if in_composition_root(&rel) {
         root_writes += count;
         continue;
@@ -224,13 +282,21 @@ pub fn check(root: &Path, graph: &Graph) -> Result<Found, String> {
         mine += count;
         continue;
       }
+      // After the two above on purpose: a tooling crate's `main.rs` is
+      // still reported under the tooling exemption, which is the
+      // stronger statement of the two and the one a reader wants.
+      if is_entry_point(&rel) {
+        entry_writes += count;
+        continue;
+      }
       findings.push(Finding {
         class: CLASS,
         key: rel.clone(),
         origin: rel,
         detail: format!(
-          "{count} direct stream write(s); a consumer returns a view model to \
-           its caller, or receives a `Sink`"
+          "{count} direct stream write(s), at {}; a consumer returns a view \
+           model to its caller, or receives a `Sink`",
+          at_lines(&hits)
         ),
         count,
         bead: None,
@@ -255,12 +321,23 @@ pub fn check(root: &Path, graph: &Graph) -> Result<Found, String> {
     reason: "the composition root, and the sink it constructs",
     writes: root_writes,
   });
+  exempt.push(Exempt {
+    what:   "*/src/main.rs, */src/bin/*.rs".to_owned(),
+    reason: "a binary's own entry point; a process is assembled in main",
+    writes: entry_writes,
+  });
 
   Ok(Found { findings, exempt })
 }
 
-/// Writes in one file's code view, outside `#[cfg(test)]`.
-fn writes_in(text: &str) -> usize {
+/// Writes in one file's code view, outside `#[cfg(test)]`, as
+/// `(line number, writes on it)` for each line that holds at least one.
+///
+/// The line numbers are the point. A finding keyed by file alone leaves
+/// whoever has to act on it re-deriving the scan with a grep, and a grep
+/// reads the raw bytes where this reads the code view - so the two can
+/// disagree about which lines they are even discussing, silently.
+fn writes_in(text: &str) -> Vec<(usize, usize)> {
   let lines = lex::split(text);
   let test = test_lines(&lines);
   lines
@@ -268,13 +345,32 @@ fn writes_in(text: &str) -> usize {
     .enumerate()
     .filter(|(idx, _)| !test[*idx])
     .map(|(_, line)| {
-      stream_writes(&line.code)
+      let writes = stream_writes(&line.code)
         + HANDLES
           .iter()
           .map(|needle| count_token(&line.code, needle))
-          .sum::<usize>()
+          .sum::<usize>();
+      (line.number, writes)
     })
-    .sum()
+    .filter(|&(_, writes)| writes > 0)
+    .collect()
+}
+
+/// `line 415`, or `lines 415, 468 (2)` - the count only where a line
+/// carries more than one write.
+fn at_lines(hits: &[(usize, usize)]) -> String {
+  let label = if hits.len() == 1 { "line" } else { "lines" };
+  let listed: Vec<String> = hits
+    .iter()
+    .map(|&(number, writes)| {
+      if writes > 1 {
+        format!("{number} ({writes})")
+      } else {
+        number.to_string()
+      }
+    })
+    .collect();
+  format!("{label} {}", listed.join(", "))
 }
 
 /// Is this workspace-relative path inside the composition root?

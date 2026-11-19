@@ -116,8 +116,22 @@ fn render_derivation(
     // those glyphs sit in `xtask`'s glyph list, so it would trade a byte
     // the gate cannot see for one it fails on. The port is for this
     // crate to hand an inventory-shaped view model up and let a renderer
-    // the composition root owns draw it, which needs the facade to carry
-    // the rule and `ReplArgs::run` to be handed a renderer.
+    // the composition root owns draw it.
+    //
+    // Half of what that needed now exists and half still does not, so
+    // the remainder is stated rather than left as "the facade should
+    // carry the rule". `InventoryItem` carries a `facts` list as of bead
+    // xi-0jfi, so the three facts this line joins - a name, a version,
+    // a description - have homes and the separator between them is the
+    // component tier's. What is still missing is a way to GET there:
+    // `ReplArgs::run` is handed a `Palette` and not a `&dyn Renderer`,
+    // and `Block::Inventory` is the wrong shape for one value anyway -
+    // `Plain::write_inventory` emits an `inventory:` heading and a group
+    // header above the row, which a one-value-per-line repl has nowhere
+    // to put. A `Block` variant for a single typed value is the missing
+    // piece, and it is a design decision with a stated cost: `Block` is
+    // matched wildcard-free in three places, which is the property those
+    // matches exist to have.
     let _ = write!(line, "  -  {}", palette.inked(Role::Dim, desc));
   }
   line

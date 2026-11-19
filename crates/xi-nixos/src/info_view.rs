@@ -109,6 +109,29 @@ fn readable_date(raw: &str) -> String {
 /// is a name and a description, so the id becomes the name and the rest
 /// become the description, which keeps `--fields` meaning what it meant:
 /// it selects what is said about each generation.
+///
+/// # The join is still here, and this is the measurement that kept it
+///
+/// Bead xi-0jfi: a cell is a fact, so up to six of them joined with a
+/// character this function typed is the call site choosing a separator.
+/// `InventoryItem` now carries a `facts` list for exactly this, and the
+/// port reads `fields.iter().fold(item, |item, f| item.stating(cell))`
+/// with no `join` anywhere - the component tier puts its qualifier rule
+/// between each pair, and `xi os info` renders `25.05 :: kernel 6.12`.
+///
+/// It is not applied YET because the port was measured against the
+/// renderer this command actually reaches, and that renderer is not the
+/// component tier. `render` below calls `Plain::bare()`, and `Plain`'s
+/// inventory row is `- {name} -- {description}`: it reads `description`
+/// and nothing else beside the name. Moving these cells into `facts`
+/// turns `- 20 (current) -- 25.05 - kernel 6.12` into `- 20 (current)`,
+/// deleting every selected field from the only output an operator gets.
+/// That was rendered through both renderers before it was believed.
+///
+/// So the order is fixed: `Plain::write_inventory` in
+/// `crates/xi-view/src/renderers.rs` has to draw the fact list (bead
+/// xi-xoz7), and this function moves in the commit after. Porting first
+/// would be a regression wearing a cleanup's clothes.
 #[must_use]
 fn describe(generation: &GenerationInfo, fields: &[Field]) -> String {
   let mut parts: Vec<String> = Vec::new();

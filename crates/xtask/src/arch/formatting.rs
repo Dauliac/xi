@@ -38,6 +38,41 @@
 //! | a box-drawing or status glyph | a glyph is vocabulary |
 //! | a raw SGR escape | ink, typed by hand |
 //!
+//! # The third and fourth narrowings
+//!
+//! Two shapes were removed after each was read against a real site and
+//! judged not a violation. Both are *symmetry* repairs rather than
+//! exceptions: in each case the class already scored the identical shape
+//! as zero one line away, so what landed was one rule where there had
+//! been two.
+//!
+//! * **an ESC with no introducer.** `\x1b` needed the `[` and `\u{1b}` did not,
+//!   so which of two equivalent escapes an author typed decided whether the
+//!   byte counted. Both now need it. A bare ESC is what a parser compares its
+//!   input against - `xi-nixlog/src/ansi.rs` and `xi-repl`'s `strip_ansi` are
+//!   the two live cases - and ink is the introducer and the parameters, not the
+//!   byte that precedes them. Cost: an OSC escape now scores zero on both
+//!   spellings. Named in [`BLIND_SPOTS`] with the one live site.
+//! * **a bracket pair that is empty after trimming.** `[]` already scored zero;
+//!   `[ ]` did not, and `{ }` four lines from it in the same `xi-repl` function
+//!   never could, because braces are not in [`LABEL_DELIMITERS`] and cannot be
+//!   while `{name}` is a format placeholder. Blast radius measured before
+//!   landing: exactly one production literal in the whole workspace.
+//!
+//! What was *declined* is a module-level opt-out for a declared parser
+//! or interpreter. It would have cleared three more findings - the TOML
+//! table headers in `xi-agent/src/validate.rs`,
+//! `xi-deploy/src/push/config.rs` and
+//! `xi-develop/src/daemon/lifecycle.rs`, each a section name compared
+//! against config bytes rather than drawn. The `#[cfg(test)]` skip works
+//! because `cfg(test)` is a real attribute with a meaning the compiler
+//! enforces; a marker this gate invented would make the cheapest way to
+//! clear any finding "type the marker". This class has already been
+//! narrowed four times on the argument that a gate red with false
+//! positives gets ignored; a gate anybody can silence goes green
+//! instead, which is the same failure arriving quietly. Those three stay
+//! allowlisted, disclosed as false positives in the entry's own reason.
+//!
 //! # Why the glyph list is short and named
 //!
 //! The characters below are the ones the surfaces actually print. The list
@@ -119,6 +154,14 @@ pub const BLIND_SPOTS: &[&str] = &[
   "- crates/*/tests/, benches/, examples/ and build.rs. Only",
   "  src/**/*.rs is scanned, the same root the other source-scan class",
   "  uses.",
+  "- an OSC escape. Both spellings of ESC are counted only before the",
+  "  CSI introducer `[`, so the hyperlink form `\\x1b]8;;` scores zero.",
+  "  There is one live site, crates/xi-search/src/render/common.rs:27,",
+  "  which is a genuine hand-typed escape in a consumer crate and is",
+  "  therefore a FALSE NEGATIVE, not a judgement. Widening the needle",
+  "  to `]` would surface it, which is a new finding and so a new",
+  "  allowlist entry: a hand edit with a bead, deliberately not made",
+  "  here. Recorded so it is a known gap and not a forgotten one.",
 ];
 
 /// Everything the formatting class found.
@@ -148,7 +191,17 @@ pub fn presentation_in(literal: &str) -> usize {
 
   // A raw SGR escape. The stream class names this as one of its own
   // blind spots: it counts the write, never what the write carries.
-  if literal.contains("\\x1b[") || literal.contains("\\u{1b}") {
+  //
+  // BOTH spellings require the CSI introducer. They did not: `\x1b`
+  // needed the `[` and `\u{1b}` did not, so the same byte scored
+  // differently depending on which of two equivalent escapes an author
+  // typed. That asymmetry was the whole of two findings - a bare
+  // `const ESC: char = '\u{1b}';` in `xi-nixlog/src/ansi.rs` and the
+  // same constant inline in `xi-repl`'s `strip_ansi` - and in both the
+  // char is COMPARED against somebody else's stream, never emitted. A
+  // lone ESC with no introducer is a parser's input token; ink is the
+  // introducer and the parameters after it.
+  if literal.contains("\\x1b[") || literal.contains("\\u{1b}[") {
     count += 1;
   }
 
@@ -181,15 +234,49 @@ pub fn presentation_in(literal: &str) -> usize {
     else {
       continue;
     };
-    // Not an empty pair: `[]` carries nothing. A placeholder still
-    // counts, because `[{section}]` is a decision about brackets and
-    // position even when the word is interpolated.
-    if !body.is_empty() && !body.contains(*close) {
+    // Not an empty pair: `[]` carries nothing, and neither does `[ ]`.
+    // The trim is the fix for an asymmetry the class could not defend:
+    // `[ ]` is how `xi-repl` prints an empty Nix list, it is the value's
+    // own syntax rather than a label, and the `{ }` beside it in the
+    // same function has the identical shape and never counted - because
+    // braces are not in `LABEL_DELIMITERS` and must not be, a format
+    // placeholder being `{name}`. One shape, one rule.
+    //
+    // A placeholder still counts, because `[{section}]` is a decision
+    // about brackets and position even when the word is interpolated.
+    if !body.trim().is_empty() && !body.contains(*close) {
       count += 1;
     }
   }
 
   count
+}
+
+/// `line 88`, or `lines 12, 40 (2), 55` - the count only where a line
+/// carries more than one byte.
+///
+/// A finding keyed by FILE alone cannot be acted on without re-deriving
+/// the scan by hand, and a hand re-derivation is a grep. That is not a
+/// hypothetical cost: a brief handing `xi-nixlog/src/ansi.rs` to an agent
+/// quoted line 12, a doc comment, while the byte this class counted was
+/// the `const ESC` thirty-odd lines further down. The two overlap by zero
+/// lines, because a comment never enters the lexer's literal view - so
+/// the grep and the gate were looking at different files' worth of text
+/// and neither could tell. The class reports the line it actually
+/// counted, which is the only number that settles the argument.
+fn at_lines(hits: &[(usize, usize)]) -> String {
+  let label = if hits.len() == 1 { "line" } else { "lines" };
+  let listed: Vec<String> = hits
+    .iter()
+    .map(|&(number, bytes)| {
+      if bytes > 1 {
+        format!("{number} ({bytes})")
+      } else {
+        number.to_string()
+      }
+    })
+    .collect();
+  format!("{label} {}", listed.join(", "))
 }
 
 /// Scan every crate outside the design system for presentation bytes.
@@ -231,23 +318,27 @@ pub fn check(root: &Path, graph: &Graph) -> Result<Found, String> {
       // the input being parsed, not a label this project chose to draw.
       let lines = lex::split(&text);
       let test = test_lines(&lines);
-      let count: usize = lines
+      let hits: Vec<(usize, usize)> = lines
         .iter()
         .zip(&test)
         .filter(|(_, in_test)| !**in_test)
-        .map(|(view, _)| presentation_in(&view.literal))
-        .sum();
-      if count == 0 {
+        .map(|(view, _)| (view.number, presentation_in(&view.literal)))
+        .filter(|&(_, bytes)| bytes > 0)
+        .collect();
+      if hits.is_empty() {
         continue;
       }
+      let count: usize = hits.iter().map(|&(_, bytes)| bytes).sum();
 
       findings.push(Finding {
         class: CLASS,
         key: rel.clone(),
         origin: rel,
         detail: format!(
-          "{count} presentation byte(s) in string literals; a delimiter, a \
-           glyph or an ink is a component's decision, not a call site's"
+          "{count} presentation byte(s) in string literals, at {}; a \
+           delimiter, a glyph or an ink is a component's decision, not a call \
+           site's",
+          at_lines(&hits)
         ),
         count,
         bead: None,
@@ -287,6 +378,19 @@ mod tests {
   #[test]
   fn a_raw_escape_is_ink() {
     assert_eq!(presentation_in("\\x1b[31m"), 1);
+    // The other spelling of the same escape scores the same, which it
+    // did not before: `\u{1b}` counted with no introducer at all.
+    assert_eq!(presentation_in("\\u{1b}[31m"), 1);
+  }
+
+  #[test]
+  fn a_lone_esc_with_no_introducer_is_a_parsers_input_token() {
+    // `const ESC: char = '\u{1b}';` - what `xi-nixlog/src/ansi.rs` and
+    // `xi-repl`'s `strip_ansi` compare a stream somebody else wrote
+    // against. Nothing here is emitted, and the byte before an
+    // introducer is not yet a decision about ink.
+    assert_eq!(presentation_in("\\u{1b}"), 0);
+    assert_eq!(presentation_in("\\x1b"), 0);
   }
 
   #[test]
@@ -298,6 +402,12 @@ mod tests {
   #[test]
   fn an_empty_bracket_pair_carries_no_label() {
     assert_eq!(presentation_in("[]"), 0);
+    // And stays empty when it is spaced, which is how `xi-repl` prints
+    // an empty Nix list. The `{ }` beside it in that same function has
+    // never counted, so this is the two spellings agreeing rather than
+    // a new exception.
+    assert_eq!(presentation_in("[ ]"), 0);
+    assert_eq!(presentation_in("[   ]"), 0);
   }
 
   #[test]
@@ -319,6 +429,18 @@ mod tests {
     // ` [default]` is how the site actually spells it: the leading space
     // is part of the composition, so trimming is what finds it.
     assert_eq!(presentation_in("  [dirty]  "), 1);
+  }
+
+  #[test]
+  fn the_report_names_the_line_it_counted() {
+    // The number a reader needs and the class used to withhold. One hit
+    // reads singular; a line carrying two says so, because the file
+    // count alone cannot be checked against the source by eye.
+    assert_eq!(at_lines(&[(88, 1)]), "line 88");
+    assert_eq!(
+      at_lines(&[(12, 1), (40, 2), (55, 1)]),
+      "lines 12, 40 (2), 55"
+    );
   }
 
   #[test]

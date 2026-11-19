@@ -84,46 +84,71 @@ pub fn of(session: &Session) -> DependencyGraph {
   }
 }
 
-/// The rows, with the finished ones folded away once there are many.
+/// The rows: the finished ones folded away, then a cap on what is left.
 ///
 /// A graph is the one block whose length the producer chooses, and a
 /// pinned region that grew to a thousand rows would push the entire log
-/// off the screen. So past [`SHOWN`] rows the settled-ok ones go: they are
-/// the rows carrying no news, they are already counted in the `built`
-/// tally, and `Collapsed { all_in_state: "built" }` is exactly true of the
-/// set that was removed because the predicate removes nothing else.
+/// off the screen. Two unrelated things make one long, and neither bound
+/// is the other's.
 ///
-/// Stream order is preserved, because the depths nest and sorting by state
-/// would separate every child from its parent.
+/// A *settled* build is long in its finished rows, so past [`SHOWN`] rows
+/// the settled-ok ones go: they are the rows carrying no news, they are
+/// already counted in the `built` tally, and `Collapsed { all_in_state:
+/// "built" }` is exactly true of the set that was removed because the
+/// predicate removes nothing else.
 ///
-/// # What this does not bound
+/// A *wide* build is long in its unsettled rows, which the fold keeps by
+/// construction. `max-jobs` bounds the running ones; nothing bounds the
+/// `actBuildWaiting` queue behind them, so a wide closure can open
+/// hundreds at once and the fold leaves every one of them standing. The
+/// cap after the fold is what makes the block bounded at all: `shown` is
+/// never longer than [`SHOWN`], whatever nix opens. Bead xi-3dme, which
+/// this closes; before it the limit was stated in these docs instead.
 ///
-/// A graph with more than [`SHOWN`] derivations *unsettled at once* still
-/// draws them all. In practice `max-jobs` bounds the running ones, and the
-/// queue behind it does not: a wide closure can open many
-/// `actBuildWaiting` at once. Bounding that needs a second elision on one
-/// listing, which `Listing` cannot hold, so it is a stated limit rather
-/// than a silent cap. Bead xi-3dme.
+/// Both omissions reach the reader, because
+/// [`Listing::folding_then_capped`] composes them into the one
+/// [`Elision`](xi_view::Elision) a listing holds rather than keeping the
+/// first and dropping the second. A graph that folded nineteen and then
+/// capped twelve says both numbers.
+///
+/// Stream order is preserved through both passes, because the depths nest
+/// and sorting by state would separate every child from its parent. So
+/// the cap keeps a prefix, which is the work nix opened earliest.
+///
+/// # What the cap may hide, and what catches it
+///
+/// A failing row. A prefix is not chosen for interest, so a failure
+/// opened late enough falls outside it. That is survivable for one
+/// reason: [`summary`] is computed off *every* row before this runs, and
+/// `DependencyGraph::has_failure` reads the tally as well as the rows for
+/// exactly this case. A failing build must not exit zero because the
+/// screen was short. `a_failing_row_the_cap_hides_still_fails_the_block`
+/// in `bdd_graph_view.rs` is the scenario that holds it.
 fn listing(nodes: Vec<GraphNode>) -> Listing<GraphNode> {
   if nodes.len() <= SHOWN {
     return Listing::all(nodes);
   }
-  Listing::folding(
+  Listing::folding_then_capped(
     nodes,
     ElisionReason::Collapsed {
       all_in_state: "built".to_owned(),
     },
     |node| node.state != RowState::Settled(Outcome::Ok),
+    SHOWN,
   )
 }
 
-/// How many rows a graph draws before it starts folding.
+/// How many rows a graph draws, after folding and after capping.
 ///
 /// Twelve, which is half of the twenty-four-row fallback terminal
 /// `Terminal::of(Measure::FALLBACK, 24)` assumes. A pinned region that
 /// took more than half the screen would be the log's problem rather than
 /// the build's.
-const SHOWN: usize = 12;
+///
+/// Public so that the fixtures asserting the bound read the bound rather
+/// than a copy of it: a constant a test restates is a constant the test
+/// stops checking the moment somebody changes one of the two.
+pub const SHOWN: usize = 12;
 
 /// Whether this kind of activity is a row an operator reads.
 ///

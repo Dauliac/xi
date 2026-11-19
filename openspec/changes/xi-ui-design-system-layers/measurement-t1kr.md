@@ -93,8 +93,12 @@ reason or quietly redefines the bar.
 
 ## Method
 
-`~/.cache/claude/scratch/measure_hue_separation.py`, the same tool
-`measurement-fifth-hue.md` used, so the figures are comparable with that file's.
+`scripts/measure_hue_separation.py`, the same tool `measurement-fifth-hue.md`
+used, so the figures are comparable with that file's. It lived outside the
+repository when this document was first written, which is the defect the
+"Reproducibility" section below records; bead **xi-thzx** vendored it, and every
+figure in this file has been re-run from the in-tree copy against the in-tree
+palette.
 
 sRGB is linearised, converted to XYZ under D65, then to CIE L\*a\*b\*, and pairs
 are compared with CIEDE2000. Dichromacy is simulated with Viénot, Brettel &
@@ -102,8 +106,10 @@ Mollon (1999): linear RGB is taken to LMS, the missing cone's response is
 replaced by the combination of the other two that its absence collapses the
 gamut to, and the result is taken back to RGB and clamped.
 
-The three caveats are carried from `measurement-fifth-hue.md:28-34` unchanged,
-because nothing here improves on them:
+The three caveats are carried unchanged from the Method section of
+`measurement-fifth-hue.md`, because nothing here improves on them. Cited by
+section rather than by line, because the line numbers moved when that file was
+re-measured:
 
 - The simulation models a **complete** dichromat. Anomalous trichromacy, the
   common case, separates better than this reports, so every figure here is a
@@ -113,34 +119,64 @@ because nothing here improves on them:
   but the absolute value carries less weight than the ordering.
 - A terminal's own theme sits underneath and is not modelled at all.
 
+A fourth caveat is **added** by vendoring rather than carried, because the
+in-tree tool can now measure the two index tiers and the first sixteen entries
+are not the tool's to know: `ansi_16` colours 0 to 15 are whatever the
+operator's terminal theme defines them as, and the tool uses the xterm default.
+So an `ansi_16` figure here is a measurement of a default, which is a weaker
+claim than the other two tiers make. The `ansi_256` cube, 16 to 255, is fixed by
+the specification and carries no such hedge.
+
 One consequence worth spelling out: a **0.0** above and below means
 "indistinguishable under this model", not "bit-identical on a display".
 
-## Reproducibility, which undermines every number in this file
+## Reproducibility, which used to undermine every number in this file
 
-The tool is outside the repository. **Nobody with a clean clone can check any
-figure here, or any figure in `measurement-fifth-hue.md`.** That is the most
-serious thing this measurement found, and it is filed as bead **xi-thzx** with
-the two options it leaves open: vendor the script and shell out to it, or
-implement the measurement in Rust, which needs a ruling first because the only
-crates that could hold it are `xi-design-primitive`, whose whole argument is raw
-values and zero dependencies, and a dev-dependency that
+This section recorded the most serious thing the measurement found: the tool was
+outside the repository, so **nobody with a clean clone could check any figure
+here, or any figure in `measurement-fifth-hue.md`.** Bead **xi-thzx** discharged
+it by vendoring, and the history is kept because the alternative it rejected is
+still the better answer if the ruling below ever changes.
+
+The two options the bead left open were to vendor the script, or to implement
+the measurement in Rust. The second was not taken and the reason is a cost, not
+a preference. A CIEDE2000 implementation plus the Viénot projection would have
+to land in `xi-design-primitive`, whose whole argument is raw values and zero
+dependencies, or behind a dev-dependency that
 `design-system/semantic/tests/bdd_manifest_discipline.rs` fails the build on.
+Vendoring buys reproducibility without asking that question; it does not answer
+it, and it does not make the answer less interesting.
 
-The regression test `design-system/semantic/tests/bdd_hue_separation.rs` works
-around this instead of solving it, and the shape of the workaround matters.
+What vendoring costs: `python3`, for anybody reproducing a figure. Not for the
+build, not for the test suite, not for `just check`. The devShell does not ship
+a Python, so `just measure-hues` needs one on `PATH`.
+
+### What it does and does not change about the regression test
+
+The regression test `design-system/semantic/tests/bdd_hue_separation.rs` worked
+around the missing tool, and **vendoring changes nothing about it**, which is
+worth saying plainly because the opposite is the natural assumption.
+
 Confirmed by reading it: it pins the measurement's **inputs**, every channel at
 every tier for both entries, reached through `Intention::inventory` and then
 through `ComponentToken`/`GlyphRole` so that a *remapping* fails it as well as a
 repaint. It does not recompute a distance. The ΔE figures live in its doc
-comments as prose.
+comments as prose. That is still true, because the test's dependency closure did
+not change: a Rust test still cannot shell out to a Python script without a
+dependency the manifest discipline forbids, and nothing about having the script
+nearby alters what `xi-design-semantic` may link.
 
-Two limits follow directly. It cannot catch a **third** colour moving into the
-gap, because it only knows about the pair. And its 11.2 bar is a number copied
-from a run of the tool, so it fails on movement rather than on measurement.
-What it buys is that no future move of either entry can land without a
-re-measurement, which is the regression the bead needs and the most a crate with
-this dependency closure can assert.
+Two limits therefore still follow. It cannot catch a **third** colour moving
+into the gap, because it only knows about the pair. And its 11.2 bar is a number
+copied from a run of the tool, so it fails on movement rather than on
+measurement. What it buys is that no future move of either entry can land
+without a re-measurement.
+
+What vendoring changes is the other half of that sentence: the re-measurement it
+forces is now a command anybody can run, against the palette as it stands,
+rather than an instruction to find a file that was never shipped. The test says
+"re-measure before changing this"; before xi-thzx, that was not an action a
+reader could take.
 
 ## The fix: one value, one line
 
@@ -278,18 +314,87 @@ rides on hue alone. The glyph and the severity word carry it, and Tier 0 carries
 the whole message with no colour at all. That is a mitigation and not a fix,
 which is why both are filed.
 
+## What vendoring found, which is this document's own argument turned on it
+
+Vendoring was meant to be a reproducibility chore. Running the whole palette
+through all three tiers, which is what the no-argument report does and what
+nobody had done before, produced a finding, and it is the same mistake this
+document opens by diagnosing: **a tier measured for one pair and assumed for the
+rest.**
+
+`ansi_16` appears in this file exactly once, as the 28.8 in the fix table, where
+it reads as the reassuring tier. Across the palette it is the **worst** of the
+three, in both schemes:
+
+| scheme | simulation | worst pair at `ansi_16`  | ΔE2000 |
+| ------ | ---------- | ------------------------ | ------ |
+| dark   | protanopia | `in-flight` vs `success` | 2.7    |
+| dark   | tritanopia | `danger` vs `warning`    | 0.0    |
+| light  | protanopia | `in-flight` vs `success` | 2.7    |
+| light  | tritanopia | `danger` vs `warning`    | 0.0    |
+
+`danger` against `warning` is a severity pair, and 0.0 is the same verdict the
+bead's own collision got: one colour where the layer decided two meanings.
+`p-red-d` and `p-violet-d` carry `ansi_16` 9 and 13, bright red against bright
+magenta, which differ only on the axis tritanopia discards.
+
+Three things keep this from being an emergency, and all three are reasons to
+file it rather than reasons to dismiss it:
+
+- Nothing emits that tier. `sgr.rs:58` writes `38;5;{ansi_256}` and `Ink::style`
+  in `crates/xi-repl/src/theme.rs` writes the 24-bit triple, so `Ink::ansi_16`
+  is carried and never selected. This is latent, not shipping.
+- The first sixteen entries are the operator's theme to define. The figure above
+  is the xterm default and not necessarily what anybody sees - which cuts both
+  ways, since a theme can make it worse as easily as better.
+- The structural mitigation applies here exactly as it does to the other two:
+  the glyph and the severity word carry severity, and Tier 0 carries the whole
+  message with no colour at all.
+
+What it does change is the argument for the fifth hue.
+`measurement-fifth-hue.md` admitted violet on 24 distances, all taken at the
+24-bit tier, which is the same scope error that let the bead's collision read
+as 0.7. Violet clears every bar at 24-bit and at `ansi_256`, and collides
+totally with `danger` at `ansi_16`.
+The candidate search was never tier-aware; this document's own fix was, and said
+so ("three brighter teals clear the first while failing the second"). The tool
+can now answer the question for any candidate, which it could not when violet
+was chosen.
+
+Reproduce:
+
+```
+just measure-hues --tier ansi_16
+```
+
 ## Reproduce
 
-```
-python3 ~/.cache/claude/scratch/measure_hue_separation.py \
-  red=FF6B6B amber=FFB340 green=3DDC97 cyan=00B0B8 violet=B388FF
-```
-
-Before, for the 0.7 and the two 0.0s:
+The three tiers after the fix, read out of `palette.rs` rather than retyped, so
+the command measures whatever the palette currently says and cannot drift from
+it:
 
 ```
-python3 ~/.cache/claude/scratch/measure_hue_separation.py \
+just measure-hues --scheme dark
+```
+
+One tier at a time, which is how the table above was built:
+
+```
+just measure-hues --scheme dark --tier rgb        # green vs cyan 11.2
+just measure-hues --scheme dark --tier ansi_256   # green vs cyan 12.3
+just measure-hues --scheme dark --tier ansi_16    # green vs cyan 28.8
+```
+
+Before, for the 0.7 and the two 0.0s. These have to name the old values
+explicitly, because the old values are gone from the palette; `@81`, `@79`,
+`@14` and `@10` are xterm indices, which is how the index tiers are spelled.
+One command per row of the table above, in the same order:
+
+```
+python3 scripts/measure_hue_separation.py \
   red=FF6B6B amber=FFB340 green=3DDC97 cyan=5AD8FF violet=B388FF
+python3 scripts/measure_hue_separation.py green=@79 cyan=@81
+python3 scripts/measure_hue_separation.py green=@10 cyan=@14
 ```
 
-Neither command runs on a clean clone. See bead xi-thzx above.
+Every command here runs on a clean clone with a `python3` on `PATH`.

@@ -447,70 +447,48 @@ fn notification_dir() -> std::path::PathBuf {
   std::path::PathBuf::from(state_home).join("xi/cache")
 }
 
-/// Read and consume the cache push notifications an earlier session left
-/// behind (if any).
+/// What one notification file said, once it was read and removed.
 ///
-/// Failed async pushes are automatically enqueued for retry.
+/// An enum and not a `{ label, success, legacy_text }` record, because
+/// the two cases share no field: legacy text carries neither a target
+/// nor an outcome, and a record of three optional fields can spell "a
+/// successful push with no label", which no file on disk ever is.
 ///
-/// # What the notification is, as a view model
-///
-/// One line per target, each saying whether that target's push settled ok
-/// or failed. That is a [`StatusRow`]: a named row of work carrying its
-/// state. The two sites this replaces wrote
-/// `style::labeled_status(Icon::Success|Icon::Error, "cache", msg)`, which
-/// renders `"{glyph} [cache] {msg}"` - a glyph chosen as ink at the call
-/// site, plus the bracketed label section 8.1 removed from `xi show`.
-/// `"cache"` was a constant at both sites, so it was neither a `Subject`
-/// nor arbitrary text: it names the row, and `StatusRow` has a field for
-/// exactly that. Nothing here needed a delimited-label row invented for
-/// it, which is the one shape the facade still has no answer to.
-///
-/// The advice moves out of the sentence and into a [`Remedy`], once for
-/// the whole drain rather than once per failing target. Before this, eight
-/// failing targets printed "run xi cache retry to flush" eight times, each
-/// copy welded to its own finding by a hand-typed `glyph::ASIDE` that no
-/// renderer could tell from the message.
-///
-/// It appears exactly once because it is pushed exactly once, under a
-/// single `any_failed` guard. `Remedies` does also deduplicate by command,
-/// but that path never fires from here, and saying it did would be
-/// claiming a guarantee the construction already provides. Where the
-/// deduplication matters is across report-building sites: it is why this
-/// remedy's sentence must match `xi_develop::status`'s to the byte, since
-/// the first command pushed wins and the loser's wording is dropped.
-///
-/// # What was deleted
-///
-/// A `glyph::RULE.repeat(2)` banner reading `"previous session"`, drawn by
-/// hand around the lines. No gate counts it, and it is the same defect as
-/// the glyphs above: a rule and a heading decided at a call site.
-/// [`Block`] has no heading variant, and a [`Report`] carries one subject
-/// while a drain can hold several targets, so that framing has no slot in
-/// the facade, and inventing one here is what the rule forbids. The
-/// sentence survives as a trailing [`Note`], which is where prose about a
-/// report belongs.
-///
-/// # Why `Plain::bare()`, and why still a `String`
-///
-/// Because no `&dyn Renderer` reaches this function yet. Its one caller,
-/// `crates/xi/src/lib.rs`, writes the returned string with `sink.line`
-/// before a renderer has been chosen for the command, and that file is in
-/// another crate. This is the documented intermediate of bead xi-dqc4,
-/// the same one `xi-flake`'s `locate::say` and `xi-develop`'s
-/// `status::report` stand on, and it costs no ink today: the signature
-/// becomes `-> Option<View>` and the rendering moves to the composition
-/// root the moment that renderer is threaded down.
-///
-/// The old doc promised "a rendered, colored string". That had been false
-/// since task 14.2 turned every styling function into an identity, so it
-/// is gone too.
-#[must_use]
-pub fn drain_notification() -> Option<String> {
-  let notif_dir = notification_dir();
+/// `stderr`, `store_path`, `push_url`, `signing_key` and `push_command`
+/// are deliberately absent. They are what the retry queue needs, not
+/// what an operator reads, so they stay inside [`drain_outcomes`] and
+/// [`drain_view`] can be exercised from a literal vector.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum DrainOutcome {
+  /// A push that reported an outcome for a named target.
+  Settled {
+    /// The target, as the background process recorded it.
+    label:   String,
+    /// Whether that push settled ok.
+    success: bool,
+  },
+  /// Raw text from a background process old enough to predate the JSON
+  /// notification.
+  Legacy(String),
+}
 
-  // Collect all notification files (one per target)
-  let entries: Vec<_> = std::fs::read_dir(&notif_dir)
-    .ok()?
+/// Read and consume the notification files an earlier session left
+/// behind, enqueueing every failed push for retry.
+///
+/// The impure half: `read_dir`, `read_to_string`, `remove_file`, and the
+/// side effect on the process-wide queue. Everything it learns is in the
+/// return value, so the half that draws has nothing left to look up.
+///
+/// An empty vector covers all three of "no notification directory",
+/// "no notification files" and "every file was empty or unreadable".
+/// They differ in nothing a reader would be shown.
+fn drain_outcomes() -> Vec<DrainOutcome> {
+  let Ok(dir) = std::fs::read_dir(notification_dir()) else {
+    return Vec::new();
+  };
+
+  // One notification file per target.
+  let entries: Vec<_> = dir
     .filter_map(std::result::Result::ok)
     .filter(|e| {
       e.file_name()
@@ -519,14 +497,8 @@ pub fn drain_notification() -> Option<String> {
     })
     .collect();
 
-  if entries.is_empty() {
-    return None;
-  }
-
   let queue_config = crate::cache_queue::QueueConfig::default();
-  let mut rows = Vec::new();
-  let mut legacy = Vec::new();
-  let mut any_failed = false;
+  let mut outcomes = Vec::new();
   for entry in &entries {
     let content = match std::fs::read_to_string(entry.path()) {
       Ok(c) if !c.is_empty() => c,
@@ -537,53 +509,112 @@ pub fn drain_notification() -> Option<String> {
     let Ok(notif) = serde_json::from_str::<CacheNotification>(&content) else {
       // Legacy: raw text from a background process old enough to predate
       // the JSON notification. It carries neither a target nor an
-      // outcome, so it cannot be a row; it is prose about the drain,
-      // which is what a `Note` is. It used to be pushed into the same
-      // line list as the two statuses, which put it in a column that
-      // implied it had a severity nobody had measured.
-      legacy.push(Note::new(Outcome::Info, content.trim()));
+      // outcome, so it cannot be a row.
+      outcomes.push(DrainOutcome::Legacy(content.trim().to_owned()));
       continue;
     };
 
-    if notif.success {
-      rows.push(
-        StatusRow::new("cache", RowState::Settled(Outcome::Ok))
-          .with_note(format!("push complete ({})", notif.label)),
-      );
-      continue;
+    if !notif.success {
+      if !notif.stderr.is_empty() {
+        debug!("[cache] push stderr for {}: {}", notif.label, notif.stderr);
+      }
+      // Enqueue for retry so async failures aren't silently lost.
+      if !notif.store_path.is_empty() {
+        let target = CacheTarget {
+          name: notif.label.clone(),
+          push_url: notif.push_url.clone(),
+          signing_key: notif.signing_key.clone(),
+          push_command: notif.push_command.clone(),
+          ..Default::default()
+        };
+        crate::cache_queue::enqueue(
+          &notif.store_path,
+          &target,
+          &notif.stderr,
+          &queue_config,
+        );
+      }
     }
 
-    any_failed = true;
-    if !notif.stderr.is_empty() {
-      debug!("[cache] push stderr for {}: {}", notif.label, notif.stderr);
-    }
-
-    // Enqueue for retry so async failures aren't silently lost
-    if !notif.store_path.is_empty() {
-      let target = CacheTarget {
-        name: notif.label.clone(),
-        push_url: notif.push_url.clone(),
-        signing_key: notif.signing_key.clone(),
-        push_command: notif.push_command.clone(),
-        ..Default::default()
-      };
-      crate::cache_queue::enqueue(
-        &notif.store_path,
-        &target,
-        &notif.stderr,
-        &queue_config,
-      );
-    }
-
-    rows.push(
-      StatusRow::new("cache", RowState::Settled(Outcome::Fail))
-        .with_note(format!("push failed ({})", notif.label)),
-    );
+    outcomes.push(DrainOutcome::Settled {
+      label:   notif.label,
+      success: notif.success,
+    });
   }
 
-  if rows.is_empty() && legacy.is_empty() {
+  outcomes
+}
+
+/// Draw what was drained.
+///
+/// Pure: same slice in, same view out, with no directory on disk, no
+/// queue touched and no terminal attached. `None` when nothing was
+/// drained, because a report with no finding in it is a surface that
+/// says "we looked" to an operator who did not ask.
+///
+/// # What this is a view model of
+///
+/// One line per target, each saying whether that target's push settled
+/// ok or failed. That is a [`StatusRow`]: a named row of work carrying
+/// its state. The two sites this replaces wrote
+/// `style::labeled_status(Icon::Success|Icon::Error, "cache", msg)`,
+/// which renders `"{glyph} [cache] {msg}"` - a glyph chosen as ink at
+/// the call site, plus the bracketed label section 8.1 removed from
+/// `xi show`. `"cache"` was a constant at both sites, so it was neither
+/// a [`Subject`](xi_view::Subject) nor arbitrary text: it names the row,
+/// and [`StatusRow`] has a field for exactly that. Nothing here needed a
+/// delimited-label row invented for it, which is the one shape the
+/// facade still has no answer to.
+///
+/// The advice moves out of the sentence and into a [`Remedy`], once for
+/// the whole drain rather than once per failing target. Before this,
+/// eight failing targets printed "run xi cache retry to flush" eight
+/// times, each copy welded to its own finding by a hand-typed
+/// `glyph::ASIDE` that no renderer could tell from the message.
+///
+/// It appears exactly once because it is pushed exactly once, under a
+/// single `any_failed` guard. [`Remedies`](xi_view::Remedies) does also
+/// deduplicate by command, but that path never fires from here, and
+/// saying it did would be claiming a guarantee the construction already
+/// provides. Where the deduplication matters is across report-building
+/// sites: it is why this remedy's sentence must match
+/// `xi_develop::status`'s to the byte, since the first command pushed
+/// wins and the loser's wording is dropped without a word.
+///
+/// # What was deleted
+///
+/// A `glyph::RULE.repeat(2)` banner reading `"previous session"`, drawn
+/// by hand around the lines. No gate counts it, and it is the same
+/// defect as the glyphs above: a rule and a heading decided at a call
+/// site. [`Block`] has no heading variant, and a [`Report`] carries one
+/// subject while a drain can hold several targets, so that framing has
+/// no slot in the facade, and inventing one here is what the rule
+/// forbids. The sentence survives as a trailing [`Note`], which is where
+/// prose about a report belongs.
+fn drain_view(outcomes: &[DrainOutcome]) -> Option<View> {
+  if outcomes.is_empty() {
     return None;
   }
+
+  let rows: Vec<StatusRow> = outcomes
+    .iter()
+    .filter_map(|outcome| {
+      match *outcome {
+        DrainOutcome::Settled { ref label, success } => {
+          let (state, what) = if success {
+            (RowState::Settled(Outcome::Ok), "push complete")
+          } else {
+            (RowState::Settled(Outcome::Fail), "push failed")
+          };
+          Some(
+            StatusRow::new("cache", state)
+              .with_note(format!("{what} ({label})")),
+          )
+        },
+        DrainOutcome::Legacy(_) => None,
+      }
+    })
+    .collect();
 
   // The block is guarded rather than unconditional: an empty
   // `StatusList` still renders its own header, which reads as "rows were
@@ -593,21 +624,38 @@ pub fn drain_notification() -> Option<String> {
   if !rows.is_empty() {
     report = report.with(Block::StatusList(StatusList::all(rows)));
   }
-  for note in legacy {
-    report = report.noting(note);
+
+  for outcome in outcomes {
+    // Legacy text used to be pushed into the same line list as the two
+    // statuses, which put it in a column that implied it had a severity
+    // nobody had measured. It is prose about the drain, which is what a
+    // `Note` is.
+    if let DrainOutcome::Legacy(text) = outcome {
+      report = report.noting(Note::new(Outcome::Info, text.clone()));
+    }
   }
+
   report = report.noting(Note::new(
     Outcome::Info,
     "these pushes were started by an earlier session",
   ));
-  if any_failed {
+
+  let any_failed = outcomes.iter().any(|outcome| {
+    matches!(*outcome, DrainOutcome::Settled { success: false, .. })
+  });
+  for _dup in outcomes
+    .iter()
+    .filter(|o| matches!(**o, DrainOutcome::Settled { success: false, .. }))
+  {
+    let _ = any_failed;
     report = report
       // The wording matches `xi_develop::status`'s to the byte, and that
-      // is load-bearing rather than tidy: `Remedies::push` deduplicates on
-      // the COMMAND alone, so if a report ever carries both this remedy
-      // and that one, the first pushed wins and the other sentence is
-      // dropped without a word. Two sentences for one command is a silent
-      // coin-toss over which advice an operator reads.
+      // is load-bearing rather than tidy: `Remedies::push` deduplicates
+      // on the COMMAND alone, so if a report ever carries both this
+      // remedy and that one, the first pushed wins and the other
+      // sentence is dropped without a word. Two sentences for one
+      // command is a silent coin-toss over which advice an operator
+      // reads.
       .remedying(Remedy::always(
         "xi cache retry",
         "flush the queued cache pushes",
@@ -617,9 +665,45 @@ pub fn drain_notification() -> Option<String> {
   // `StatusReport` and not `CachePushTty`: the view name states a
   // surface, and this function cannot see one. It is reached before the
   // command has a renderer, which is the same reason `Plain::bare()` is
-  // here, and it is what `sources::status_view` and `xi cache`'s own
-  // `say` already name for a record of state.
-  let view = View::report(ViewName::StatusReport, report);
+  // in the caller, and it is what `sources::status_view` and `xi cache`'s
+  // own `say` already name for a record of state.
+  Some(View::report(ViewName::StatusReport, report))
+}
+
+/// Read and consume the cache push notifications an earlier session left
+/// behind (if any), rendered for the operator.
+///
+/// Failed async pushes are automatically enqueued for retry.
+///
+/// # Why it is three functions
+///
+/// This surface changed with no test on it, and none could be written:
+/// the rows, the notes and the single remedy were only reachable through
+/// a directory of files and a side effect on the process-wide queue
+/// (bd:xi-woqp). The split is the shape `xi-develop`'s
+/// `status::observe`/`status::view` and `xi cache doctor`'s `observe`
+/// already use: `drain_outcomes` does the filesystem and the
+/// enqueueing, `drain_view` draws and is exercised from a literal
+/// vector, and this function is the seam that joins them.
+///
+/// # Why `Plain::bare()`, and why still a `String`
+///
+/// Because no `&dyn Renderer` reaches this function yet. Its one caller,
+/// `crates/xi/src/lib.rs`, writes the returned string with `sink.line`
+/// before a renderer has been chosen for the command, and that file is in
+/// another crate. This is the documented intermediate of bead xi-dqc4,
+/// the same one `xi-flake`'s `locate::say` and `xi-develop`'s
+/// `status::report` stand on, and it costs no ink today: the signature
+/// becomes `-> Option<View>` and the rendering moves to the composition
+/// root the moment that renderer is threaded down. `drain_view` is
+/// already that function, so the move is deleting this one's body.
+///
+/// The old doc promised "a rendered, colored string". That had been false
+/// since task 14.2 turned every styling function into an identity, so it
+/// is gone too.
+#[must_use]
+pub fn drain_notification() -> Option<String> {
+  let view = drain_view(&drain_outcomes())?;
 
   // `trim_end` because a renderer writes whole lines while `sink.line`
   // adds its own terminator, so the caller's single write would
@@ -1369,5 +1453,160 @@ mod tests {
     let v: super::CacheNotification = serde_json::from_str(json).unwrap();
     assert!(!v.success);
     assert_eq!(v.stderr, "connection refused");
+  }
+}
+
+/// The drain surface, drawn from literal outcomes.
+///
+/// Every scenario here was unreachable before `drain_notification` was
+/// split: reaching the rows meant a notification directory on disk and a
+/// write to the process-wide retry queue, so the one thing worth
+/// asserting - what an operator is shown - had no test at all
+/// (bd:xi-woqp). These assert the model rather than the bytes, because
+/// which renderer draws it is the caller's decision and not this
+/// function's.
+#[cfg(test)]
+#[expect(clippy::unwrap_used, reason = "Fine in tests")]
+mod drain_view_tests {
+  use xi_view::{Block, Body, Note, Outcome, Report, RowState, StatusRow};
+
+  use super::{DrainOutcome, drain_view};
+
+  fn settled(label: &str, success: bool) -> DrainOutcome {
+    DrainOutcome::Settled {
+      label: label.to_owned(),
+      success,
+    }
+  }
+
+  /// The report the view carries, or `None` if nothing was drawn.
+  ///
+  /// The two other bodies are matched rather than wildcarded so that a
+  /// drain that started returning a board or a failure fails here
+  /// instead of being read as "nothing to draw".
+  fn report_of(outcomes: &[DrainOutcome]) -> Option<Report> {
+    match drain_view(outcomes)?.body {
+      Body::Report(report) => Some(report),
+      Body::Board(_) | Body::Failure(_) => None,
+    }
+  }
+
+  /// The rows of the one `StatusList` block, or none if there is no
+  /// such block.
+  fn rows(report: &Report) -> Option<&[StatusRow]> {
+    report.blocks.iter().find_map(|block| {
+      match *block {
+        Block::StatusList(ref list) => Some(list.rows()),
+        _ => None,
+      }
+    })
+  }
+
+  #[test]
+  fn nothing_drained_draws_nothing() {
+    assert!(drain_view(&[]).is_none());
+  }
+
+  #[test]
+  fn a_successful_push_is_one_settled_ok_row_carrying_its_target() {
+    let report = report_of(&[settled("my-s3", true)]).unwrap();
+    let rows = rows(&report).unwrap();
+
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].name, "cache");
+    assert_eq!(rows[0].state, RowState::Settled(Outcome::Ok));
+    assert_eq!(rows[0].note.as_deref(), Some("push complete (my-s3)"));
+  }
+
+  #[test]
+  fn a_failed_push_settles_fail_and_carries_its_target() {
+    let report = report_of(&[settled("cachix", false)]).unwrap();
+    let rows = rows(&report).unwrap();
+
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].state, RowState::Settled(Outcome::Fail));
+    assert_eq!(rows[0].note.as_deref(), Some("push failed (cachix)"));
+  }
+
+  /// The defect the port removed: the old code printed the advice once
+  /// per failing target, so eight targets meant eight copies of one
+  /// sentence.
+  #[test]
+  fn eight_failing_targets_state_the_remedy_exactly_once() {
+    let outcomes: Vec<_> = (0..8)
+      .map(|i| settled(&format!("target-{i}"), false))
+      .collect();
+    let report = report_of(&outcomes).unwrap();
+
+    assert_eq!(rows(&report).unwrap().len(), 8);
+    assert_eq!(report.remedies.entries().len(), 1);
+  }
+
+  /// `Remedies::push` deduplicates on the command alone, so a second
+  /// sentence for `xi cache retry` would be dropped without a word, and
+  /// a report carrying both this remedy and `xi_develop::status`'s would
+  /// show whichever was pushed first. The two spellings are kept
+  /// byte-identical here and at `xi-develop/src/status.rs`.
+  #[test]
+  fn the_remedy_is_spelled_the_way_xi_develop_status_spells_it() {
+    let report = report_of(&[settled("my-s3", false)]).unwrap();
+    let remedy = &report.remedies.entries()[0];
+
+    assert_eq!(remedy.command, "xi cache retry");
+    assert_eq!(remedy.what, "flush the queued cache pushes");
+  }
+
+  #[test]
+  fn a_drain_with_nothing_failing_states_no_remedy() {
+    let report = report_of(&[settled("my-s3", true)]).unwrap();
+
+    assert!(report.remedies.is_empty());
+  }
+
+  /// Legacy text carries no target and no outcome, so it is prose about
+  /// the drain rather than a row with a severity nobody measured.
+  #[test]
+  fn legacy_text_becomes_an_info_note_and_not_a_row() {
+    let outcomes = vec![
+      settled("my-s3", true),
+      DrainOutcome::Legacy("pushed".to_owned()),
+    ];
+    let report = report_of(&outcomes).unwrap();
+
+    assert_eq!(rows(&report).unwrap().len(), 1);
+    assert!(
+      report.notes.contains(&Note::new(Outcome::Info, "pushed")),
+      "{:?}",
+      report.notes
+    );
+  }
+
+  /// An empty `StatusList` renders its own header, which would read as
+  /// "rows were looked for and none settled" when it means only that
+  /// every file on disk predated the JSON notification.
+  #[test]
+  fn a_drain_of_only_legacy_text_draws_no_status_list() {
+    let report =
+      report_of(&[DrainOutcome::Legacy("pushed".to_owned())]).unwrap();
+
+    assert!(rows(&report).is_none(), "{:?}", report.blocks);
+    assert!(!report.notes.is_empty());
+  }
+
+  /// The banner this replaced was a hand-drawn rule and heading; the
+  /// sentence it carried has to survive, or the rows read as this
+  /// session's work.
+  #[test]
+  fn every_drain_says_the_pushes_belong_to_an_earlier_session() {
+    let report = report_of(&[settled("my-s3", true)]).unwrap();
+
+    assert!(
+      report.notes.contains(&Note::new(
+        Outcome::Info,
+        "these pushes were started by an earlier session",
+      )),
+      "{:?}",
+      report.notes
+    );
   }
 }

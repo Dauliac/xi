@@ -380,3 +380,116 @@ fn the_group_header_is_a_heading_and_a_tally() {
     "the count is at least as loud as the group it counts"
   );
 }
+
+///  Scenario: two facts a consumer used to join are two facts, and the
+///  tier picks what goes between them.
+///
+///  Bead xi-0jfi. `InventoryItem` had exactly one field that could hold
+///  more than a `bool` or a closed enum, and it held one string, so a
+///  consumer with two things to say joined them and chose the character:
+///  `xi os info` spelled `25.05 - kernel 6.12` and `xi vm list` spelled
+///  `nixos - running`, with the ` - ` typed at the call site in both.
+///
+///  The claim here is not that the rule is prettier than a hyphen. It is
+///  that the call site can no longer express a separator at all: it
+///  states facts, and "and" is the list.
+#[test]
+fn two_stated_facts_are_separated_by_the_rule_and_not_by_a_caller() {
+  let bytes = render(
+    vec![
+      InventoryItem::bare("20 (current)")
+        .stating("25.05")
+        .stating("kernel 6.12"),
+    ],
+    "dumb",
+  );
+
+  assert_eq!(
+    bytes.matches(Qualifier::RULE).count(),
+    1,
+    "two facts are not separated by the one rule:\n{bytes}"
+  );
+  assert!(
+    bytes.contains("25.05") && bytes.contains("kernel 6.12"),
+    "a stated fact was dropped rather than drawn:\n{bytes}"
+  );
+  // AND the spelling the two consumers used to type is gone from the
+  // row. Asserted on ` - ` rather than on `-`, because `kernel 6.12`
+  // and a version like `1.2-rc1` both legitimately carry a hyphen.
+  assert!(
+    !bytes.contains(" - "),
+    "the hand-typed separator survived the port, so a call site is still \
+     choosing a character:\n{bytes}"
+  );
+}
+
+///  Scenario: the stated facts come before the free prose, and only the
+///  prose is allowed to truncate.
+///
+///  `Pen::fitted` spends whatever the line has left and does not report
+///  how much it spent, so a fitted fact followed by another fact would
+///  make every measurement after it a guess. The ordering is what makes
+///  that safe: a stated fact is bounded by what it states - a version, a
+///  kernel, a VM's state - and the prose is the one unbounded run, so the
+///  prose is last and the prose is what elides.
+#[test]
+fn the_prose_comes_last_so_it_is_the_only_fact_that_truncates() {
+  let bytes = render(
+    vec![
+      InventoryItem::described("pkg", "a long piece of prose about it")
+        .stating("25.05"),
+    ],
+    "dumb",
+  );
+
+  let row = bytes
+    .lines()
+    .find(|line| line.contains("pkg"))
+    .unwrap_or_else(|| panic!("the row is not drawn:\n{bytes}"));
+  let stated = row
+    .find("25.05")
+    .unwrap_or_else(|| panic!("the stated fact is not drawn:\n{bytes}"));
+  let prose = row
+    .find("a long piece")
+    .unwrap_or_else(|| panic!("the prose is not drawn:\n{bytes}"));
+  assert!(
+    stated < prose,
+    "the free prose was drawn before a stated fact, so a fitted run is \
+     followed by something this tier still has to measure:\n{bytes}"
+  );
+}
+
+///  Scenario: an item that states a fact and nothing else still gets its
+///  column.
+///
+///  The sibling of `a_name_with_only_a_version_is_not_padded`, and the
+///  half that would have been missed: `draws_facts` asks `facts_of`, so a
+///  new source of facts is in the predicate the moment it is in the list.
+///  Had `facts_of` been left alone, a fact-only item would have been
+///  drawn as a bare name with its facts silently discarded, which is
+///  precisely the failure mode `Plain` still has.
+#[test]
+fn an_item_whose_only_fact_is_stated_is_still_given_its_column() {
+  let bytes = render(
+    vec![
+      InventoryItem::bare("web").stating("running"),
+      InventoryItem::bare("a-much-longer-name"),
+    ],
+    "dumb",
+  );
+
+  assert!(
+    bytes.contains("running"),
+    "a stated fact did not reach the row, so the layout predicate and the \
+     fact list disagree:\n{bytes}"
+  );
+  let bare = bytes
+    .lines()
+    .find(|line| line.contains("a-much-longer-name"))
+    .unwrap_or_else(|| panic!("the bare row is not drawn:\n{bytes}"));
+  assert_eq!(
+    bare.trim_end(),
+    bare,
+    "a row with nothing to the right of its name was padded: {bare:?}"
+  );
+}

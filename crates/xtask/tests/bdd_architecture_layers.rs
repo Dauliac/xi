@@ -245,21 +245,35 @@ fn a_bare_name_leak_fires_where_the_text_scan_is_blind() {
     payload["layer_scan"]["why"]
   );
 
-  // THEN both leaks are found, keyed by the source line, and both fail the
-  // build because nothing in this tree is allowlisted.
-  assert_eq!(class["findings"], 2, "{payload:#}");
-  assert_eq!(class["violations"], 2, "{payload:#}");
+  // THEN both leaks are found - as ONE finding keyed by the file, whose
+  // count is two and whose detail names both lines. The key stopped
+  // carrying a line number because an entry keyed that way had to be
+  // re-pinned by hand every time the prose above the violation grew; the
+  // cost is exactly this, that two leaks in one file can no longer be
+  // allowed and refused separately. The ratchet on the count is what
+  // still catches a third, and this fails the build either way because
+  // nothing in this tree is allowlisted.
+  assert_eq!(class["findings"], 1, "{payload:#}");
+  assert_eq!(class["violations"], 1, "{payload:#}");
+  let leak = payload["findings"]
+    .as_array()
+    .expect("findings array")
+    .iter()
+    .find(|found| found["class"] == LAYERS)
+    .expect("the one layer finding");
+  assert_eq!(
+    leak["key"], "design-system/semantic/src/lib.rs",
+    "{payload:#}"
+  );
+  assert_eq!(leak["count"], 2, "{payload:#}");
+  let detail = leak["detail"].as_str().unwrap_or_default();
   assert!(
-    findings
-      .iter()
-      .any(|found| found.starts_with("design-system/semantic/src/lib.rs:6")),
-    "the returned type is a finding: {findings:?}"
+    detail.contains("line 6:"),
+    "the returned type is named with its line: {detail}"
   );
   assert!(
-    findings
-      .iter()
-      .any(|found| found.starts_with("design-system/semantic/src/lib.rs:12")),
-    "the public field is a finding: {findings:?}"
+    detail.contains("line 12:"),
+    "the public field is named with its line: {detail}"
   );
 
   // AND each one names the item and the tier path it resolved to, which is

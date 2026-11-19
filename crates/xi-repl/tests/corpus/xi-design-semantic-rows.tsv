@@ -1,9 +1,11 @@
-# A vendored snapshot of the two tables a crate outside `xi-design-semantic` can
-# reach an intention through: `ComponentToken::class() -> intention()`
-# and `GlyphRole::row() -> intention()`.
+# A vendored snapshot of the two tables a crate outside
+# `xi-design-semantic` can reach an intention through:
+# `ComponentToken::class() -> intention()` and `GlyphRole::row() ->
+# intention()`.
 # Columns: kind (component|glyph), row key, intention name.
-# Regenerate at the source (design-system/semantic/src/{component,glyph}.rs);
-# do not edit here.
+# GENERATED. Regenerate at the source with
+# `XI_REWRITE_PUBLISHED_SNAPSHOTS=1 cargo nextest run -p xi-design-semantic`;
+# editing here is caught by design-system/semantic/tests/bdd_published_snapshot.rs.
 kind	row	intention
 component	at-dur	ink-3
 component	at-dur-pred	ink-3
@@ -21,9 +23,23 @@ component	mol-remain	ink-4
 component	mol-inflight	accent
 component	mol-delta-over	warning
 component	mol-delta-under	success
+component	at-name	ink-2
+component	at-version	ink-3
+component	at-tally	ink-3
+component	at-kind	ink-2
+component	at-flag-default	ink-2
+component	at-flag-dirty	warning
+component	at-transfer-pull	accent
+component	at-transfer-push	accent
+component	mol-flag-label	ink-3
+component	mol-qualifier	ink-3
+component	at-title-h1	ink-1
+component	at-title-h2	ink-2
+component	at-prose	ink-3
+component	at-empty	ink-4
 glyph	outcome-ok	success
 glyph	outcome-failed	danger
-glyph	outcome-in-flight	accent
+glyph	outcome-in-flight	in-flight
 glyph	needs-attention	warning
 glyph	state-stated	ink-2
 glyph	transition	ink-3
@@ -40,3 +56,5 @@ glyph	delta-faster	success
 glyph	transfer-pull	accent
 glyph	transfer-push	accent
 glyph	elision-column	ink-4
+glyph	label-open	ink-3
+glyph	label-close	ink-3

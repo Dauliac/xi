@@ -5,15 +5,39 @@
 //! elided behind a flag with the count stated. Group labels
 //! unbracketed, and carrying a colon at Tier 0."
 
-use xi::help::{examples_for, render, target};
+use xi::help::{examples_for, target, view};
 use xi_core::usage_view::Depth;
+use xi_design_component::Line;
+use xi_view::Renderer as _;
 
 fn argv(args: &[&str]) -> Vec<String> {
   args.iter().map(|s| (*s).to_owned()).collect()
 }
 
+/// A help page, drawn on a surface this test chose.
+///
+/// `xi::help::render` and `xi::interface::grouped_help` draw on the
+/// surface the *process* has, which is right in production and is not
+/// something an assertion may depend on: `Capabilities::detect` allows
+/// colour whenever `TERM` is not dumb, piped or not, so under a test
+/// runner that inherits a developer's `TERM` every group label would
+/// arrive wrapped in SGR and `contains("Where:")` would be false on a
+/// page that drew it perfectly.
+///
+/// `Line::plain`, not `Plain`: the claims below are about what the
+/// DESIGN SYSTEM draws, so the renderer has to be the design system's,
+/// at the one tier that has no ink to vary.
+fn drawn(view: &xi_view::View) -> String {
+  Line::plain().render_to_string(view)
+}
+
 fn help_for(args: &[&str]) -> String {
-  render(&argv(args)).expect("a help rendering")
+  drawn(&view(&argv(args)).expect("a help rendering"))
+}
+
+/// The top-level page, which has its own owner and its own test below.
+fn root_page() -> String {
+  drawn(&xi::interface::help_view(Depth::Full))
 }
 
 // ---------------------------------------------------------------------
@@ -74,11 +98,11 @@ fn the_remainder_is_elided_behind_a_flag_with_the_count_stated() {
   let full = help_for(&["deploy", "--help"]);
 
   assert!(
-    short.contains("more (`--help` shows them)"),
+    short.contains("elided (`--help` shows them)"),
     "the short help names the flag that reveals the rest:\n{short}"
   );
   assert!(
-    !full.contains("more (`--help`"),
+    !full.contains("elided (`--help`"),
     "the full help withholds nothing:\n{full}"
   );
 
@@ -187,14 +211,115 @@ fn the_help_verb_resolves_to_the_command_it_names() {
   assert_eq!(depth, Depth::Short);
 }
 
-/// The top-level help is not this module's: `interface::grouped_help`
-/// groups subcommands into bounded contexts, which a `UsageBlock` does
-/// not model. Claiming it here would silently drop that grouping.
+/// The top-level help is not this module's: it is
+/// `interface::grouped_help`, which files the subcommands into bounded
+/// contexts and which this does not know the table for.
+///
+/// The reason recorded here used to be "a `UsageBlock` does not model
+/// that grouping". That was measured and it is wrong. `FlagGroup` is a
+/// label and a `Listing` of named things with a description each, which
+/// is exactly a bounded context of commands, and
+/// `usage_view::usage_of_grouped` now builds the root page out of six of
+/// them. What is still true is narrower and is the whole of the split:
+/// the TABLE lives beside the command enum it has to stay in sync with,
+/// so the view that reads it lives there too.
 #[test]
 fn the_top_level_help_is_left_to_its_owner() {
   assert!(target(&argv(&["--help"])).is_none());
   assert!(target(&argv(&["-h"])).is_none());
   assert!(target(&argv(&["help"])).is_none());
+}
+
+// ---------------------------------------------------------------------
+// The root page
+// ---------------------------------------------------------------------
+
+/// Task 8.3: the bounded-context headings are group labels of the one
+/// `UsageBlock`, not `"  [{group}]"` spliced into clap's rendered bytes.
+///
+/// The bracket is the assertion that matters. It was the single finding
+/// the formatting-outside-layers gate had in
+/// `xi_core::cli_help`: a hand-drawn h2 - bracket, indent and all -
+/// chosen inside a consumer. A label drawn by the component tier reads
+/// as an h2 because of its ink and its colon, and carries no delimiter a
+/// call site picked.
+#[test]
+fn the_root_page_heads_its_groups_without_drawing_a_bracket() {
+  let page = root_page();
+
+  for group in [
+    "Config mgmt",
+    "Flake ops",
+    "Deployment",
+    "Development",
+    "Agentic",
+    "Other",
+  ] {
+    assert!(
+      page.contains(&format!("{group}:")),
+      "`{group}` is a group label with a colon:\n{page}"
+    );
+    assert!(
+      !page.contains(&format!("[{group}]")),
+      "no bracketed heading survives the port:\n{page}"
+    );
+  }
+}
+
+/// Every command an operator can type is filed, and filed once.
+///
+/// The spliced renderer matched each rendered line's leading token
+/// against the table and left an unmatched command under whatever
+/// heading happened to precede it - misfiled, and indistinguishable from
+/// filed. `usage_of_grouped` puts an unclaimed command in a trailing
+/// `Commands` group instead, so this one assertion catches a command
+/// added to the enum and forgotten in the table.
+#[test]
+fn every_top_level_command_is_filed_in_a_bounded_context() {
+  use clap::CommandFactory;
+
+  let page = root_page();
+  let mut cmd = xi::interface::Main::command();
+  cmd.build();
+
+  for sub in cmd.get_subcommands().filter(|s| !s.is_hide_set()) {
+    let name = sub.get_name();
+    assert!(
+      page.lines().any(|l| l.trim_start().starts_with(name)),
+      "`xi {name}` is on the root page:\n{page}"
+    );
+  }
+
+  assert!(
+    !page.contains("Commands:"),
+    "`Commands` is where an UNFILED command lands, so its presence means a \
+     command is missing from `interface::COMMAND_GROUPS`:\n{page}"
+  );
+}
+
+/// The root page and a subcommand page are one surface, so they open the
+/// same way.
+///
+/// Before this task the root page was clap's own rendering with headings
+/// cut into it and a subcommand's was the `help.usage` view: the
+/// proposal's complaint about the parse error - that clap's default
+/// rendering "shares no vocabulary with any other xi surface" - was
+/// still true of the page every new user reads first.
+#[test]
+fn the_root_page_and_a_subcommand_page_share_a_vocabulary() {
+  let root = root_page();
+  let subcommand = help_for(&["deploy", "--help"]);
+
+  for page in [&root, &subcommand] {
+    assert!(
+      page.lines().any(|l| l.starts_with("usage: xi")),
+      "every help page opens with the one synopsis label:\n{page}"
+    );
+    assert!(
+      !page.contains("Usage:"),
+      "clap's own label is drawn by nobody now:\n{page}"
+    );
+  }
 }
 
 /// Argv that asks for no help at all resolves to nothing, so the branch

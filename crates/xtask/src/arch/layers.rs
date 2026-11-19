@@ -70,10 +70,29 @@
 //! allowlisted finding in `crates/xi-core/src/glyph.rs` reporting under the
 //! `path:line` key its allowlist entry already uses.
 //!
-//! Both methods key a finding by `path:line`, because rustdoc gives every
-//! item a span. That is deliberate: it means the two can be de-duplicated,
-//! and it means moving a check from one to the other does not re-key an
-//! allowlist entry.
+//! # How a finding is keyed, and why that changed
+//!
+//! Both methods *match* by `path:line`, because rustdoc gives every item
+//! a span: that is what lets the two be de-duplicated, and it is why
+//! moving a check from one to the other does not change what is found.
+//!
+//! What a finding is **keyed** by is the path alone, with the lines in
+//! its detail and the count carrying how many there are. The key used to
+//! be `path:line` too, and that made an allowlist entry brittle against
+//! an edit that changed nothing about the violation: the one live
+//! finding in `crates/xi-core/src/glyph.rs` was re-keyed from `:47` to
+//! `:80` by hand after its module doc grew and pushed the unchanged
+//! `pub use` thirty-three lines down the file. An entry that has to be
+//! re-pinned whenever the prose above it is edited trains a reader to
+//! edit the allowlist without re-reading the violation, which is the one
+//! habit a ratchet cannot survive.
+//!
+//! The cost, stated: two leaks in one file are now one entry with a
+//! count of two, so the allowlist can no longer say "this line is known
+//! and that one is not". The ratchet still holds - a third leak raises
+//! the count over the entry and fails the build - and the lines are in
+//! the report either way. A per-line veto is worth less than an entry
+//! that survives a reformat.
 //!
 //! The text scan's third check, the aliased import, has no legitimate use
 //! in this workspace, which is what makes forbidding it cheap. An alias is
@@ -242,13 +261,27 @@ impl Scan {
 /// Everything the layer class found.
 #[derive(Debug, Clone, Serialize)]
 pub struct Found {
-  /// One per offending line.
+  /// One per offending FILE, counting the lines it leaks on. See the
+  /// module doc for why this is not one per line.
   pub findings: Vec<Finding>,
   /// Crates whose sources were read, so a reader can tell a clean scan
   /// from one that looked at nothing.
   pub scanned:  Vec<String>,
   /// Which method established the class. See [`Scan`].
   pub method:   Scan,
+}
+
+impl Found {
+  /// Total leaking lines, across every file.
+  ///
+  /// A finding is a FILE now, so `findings.len()` answers "how many files
+  /// leak" and no longer "how many leaks are there". The report prints
+  /// both, because a class whose only visible number silently changed
+  /// meaning is a class a reader will keep mis-reading.
+  #[must_use]
+  pub fn leaks(&self) -> usize {
+    self.findings.iter().map(|found| found.count).sum()
+  }
 }
 
 /// Does this line publicly expose the value tier?
@@ -638,6 +671,59 @@ fn text_pass(
   Ok((findings, scanned))
 }
 
+/// Fold per-line findings into one per file.
+///
+/// The input is keyed `path:line` so the two methods can agree about
+/// what they both found; the output is keyed by path, which is what an
+/// allowlist entry is written against. See the module doc for the edit
+/// that forced the move.
+///
+/// A rustdoc finding whose item carried no span is keyed
+/// `<crate>:<item::path>` instead, which has no line to split off. Those
+/// are passed through whole: a key that is not a location cannot be
+/// folded into one, and guessing would silently merge unrelated items.
+fn by_file(findings: Vec<Finding>) -> Vec<Finding> {
+  let mut folded: BTreeMap<String, Vec<(u32, String)>> = BTreeMap::new();
+  let mut passed: Vec<Finding> = Vec::new();
+
+  for found in findings {
+    let Some((path, number)) = found
+      .key
+      .rsplit_once(':')
+      .and_then(|(path, tail)| tail.parse::<u32>().ok().map(|n| (path, n)))
+    else {
+      passed.push(found);
+      continue;
+    };
+    folded
+      .entry(path.to_owned())
+      .or_default()
+      .push((number, found.detail));
+  }
+
+  let mut out: Vec<Finding> = folded
+    .into_iter()
+    .map(|(path, mut lines)| {
+      lines.sort_unstable();
+      let detail = lines
+        .iter()
+        .map(|(number, why)| format!("line {number}: {why}"))
+        .collect::<Vec<_>>()
+        .join("; ");
+      Finding {
+        class: CLASS,
+        key: path.clone(),
+        origin: path,
+        detail,
+        count: lines.len(),
+        bead: None,
+      }
+    })
+    .collect();
+  out.append(&mut passed);
+  out
+}
+
 /// Both methods, text scan first.
 ///
 /// The order is load-bearing. Both key by `path:line`, so a leak the two
@@ -673,7 +759,7 @@ pub fn check(root: &Path, graph: &Graph) -> Result<Found, String> {
   };
 
   Ok(Found {
-    findings,
+    findings: by_file(findings),
     scanned,
     method,
   })
@@ -682,6 +768,63 @@ pub fn check(root: &Path, graph: &Graph) -> Result<Found, String> {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  fn at(key: &str, detail: &str) -> Finding {
+    Finding {
+      class:  CLASS,
+      key:    key.to_owned(),
+      origin: key.to_owned(),
+      detail: detail.to_owned(),
+      count:  1,
+      bead:   None,
+    }
+  }
+
+  #[test]
+  fn a_key_survives_the_line_moving_under_it() {
+    // The edit this change exists for: a module doc grew and pushed an
+    // unchanged `pub use` down the file, so the allowlist entry had to
+    // be re-pinned by hand for a violation that had not moved.
+    let before = by_file(vec![at("crates/xi-core/src/glyph.rs:47", "a")]);
+    let after = by_file(vec![at("crates/xi-core/src/glyph.rs:80", "a")]);
+    assert_eq!(before[0].key, "crates/xi-core/src/glyph.rs");
+    assert_eq!(before[0].key, after[0].key);
+    // And the line is not lost, it moves into the detail where a reader
+    // can act on it without re-deriving the scan.
+    assert!(after[0].detail.contains("line 80"), "{}", after[0].detail);
+  }
+
+  #[test]
+  fn two_leaks_in_one_file_become_one_entry_with_a_count_of_two() {
+    // The cost of the move, asserted rather than left in prose: the
+    // allowlist can no longer allow one line and refuse its neighbour.
+    // The ratchet is what still holds - a third raises this over its
+    // entry and fails the build.
+    let folded = by_file(vec![
+      at("crates/xi-core/src/glyph.rs:80", "re-exports"),
+      at("crates/xi-core/src/glyph.rs:12", "names it publicly"),
+    ]);
+    assert_eq!(folded.len(), 1);
+    assert_eq!(folded[0].count, 2);
+    // Sorted by line, so the detail reads in source order whichever
+    // method reported first.
+    assert!(
+      folded[0].detail.starts_with("line 12:"),
+      "{}",
+      folded[0].detail
+    );
+  }
+
+  #[test]
+  fn a_rustdoc_item_with_no_span_is_passed_through_whole() {
+    // Its key is `<crate>:<item::path>`, which has no line to split off.
+    // Folding it on the last colon would merge unrelated items under a
+    // key that is not a location at all.
+    let key = "xi-design-semantic:xi_design_primitive::palette::Rgb";
+    let folded = by_file(vec![at(key, "names the value tier")]);
+    assert_eq!(folded.len(), 1);
+    assert_eq!(folded[0].key, key);
+  }
 
   #[test]
   fn a_plain_re_export_of_the_value_tier_leaks() {

@@ -26,7 +26,6 @@ use xi_core::usage_view::{Depth, usage_of};
 use xi_view::{
   Block,
   Example,
-  Plain,
   Renderer as _,
   Report,
   Subject,
@@ -136,17 +135,38 @@ pub fn target(argv: &[String]) -> Option<(clap::Command, String, Depth)> {
   Some((current, path, depth))
 }
 
-/// Render the `help.usage` view for `argv`, or `None` if it asks for
-/// something this does not own.
+/// The `help.usage` view for `argv`, or `None` if it asks for something
+/// this does not own.
+///
+/// Separate from [`render`] so a test can draw it on a surface it chose
+/// rather than on whichever one this process happens to have: `render`
+/// measures the real terminal, which is right in production and is not
+/// something an assertion should depend on.
 #[must_use]
-pub fn render(argv: &[String]) -> Option<String> {
+pub fn view(argv: &[String]) -> Option<View> {
   let (mut cmd, path, depth) = target(argv)?;
   let usage = usage_of(&mut cmd, examples_for(&path), depth);
-  let view = View::report(
+  Some(View::report(
     ViewName::HelpUsage,
     Report::new()
       .about(Subject::new(SubjectKind::Command, path))
       .with(Block::Usage(usage)),
-  );
-  Some(Plain::bare().render_to_string(&view))
+  ))
+}
+
+/// Render the `help.usage` view for `argv`, or `None` if it asks for
+/// something this does not own.
+///
+/// Through [`crate::live::renderer`] and not `Plain`. The page this used
+/// to print opened `subject: command xi deploy` and ran every
+/// description off the right edge, because `Plain` is the conformance
+/// renderer - zero dependencies, byte-identical for fixed input, which
+/// is what the golden tests and `Envelope` want - and this is an
+/// operator's terminal, which the composition root has already measured.
+/// Bead `xi-dqc4` names that exact case. The root page
+/// ([`crate::interface::grouped_help`]) draws through the same renderer,
+/// so the two help pages cannot drift into two looks again.
+#[must_use]
+pub fn render(argv: &[String]) -> Option<String> {
+  Some(crate::live::renderer().render_to_string(&view(argv)?))
 }

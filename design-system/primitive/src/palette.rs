@@ -96,20 +96,126 @@ impl Primitive {
 
 // -- the four hues -----------------------------------------------------
 
+// Bead xi-4xit, and the light half of the pair bead xi-8k6m could not fix
+// in the dark scheme. This was `#C62828` / 124, and against `AMBER_L` it
+// measured **0.3** CIEDE2000 under tritanopia and **6.3** under
+// deuteranopia: on a light terminal a reader without S cones saw one
+// colour where the layer had decided "this failed" and "this is running".
+// That is a *severity* pair, which is worse than the identity pair
+// xi-t1kr fixed.
+//
+// Why the light scheme could be fixed where the dark one cannot: the
+// trade runs the other way round. Separating this pair costs lightness,
+// and on a white ground a darker ink has MORE luminance contrast, not
+// less. So the move that is unaffordable at `RED_D` (every candidate
+// there falls under 4.7:1, see the note at `AMBER_D`) is free here:
+// 5.62:1 on white becomes **11.63:1**, which makes `danger` the loudest
+// hue in the light scheme rather than the third quietest. It had been
+// quieter than `warning`.
+//
+// Measured, floor-preserving (a pair that cleared 10 still clears it, a
+// pair already under did not get worse), at every tier:
+//
+//   tier       | danger/in-flight trit | deut  | contrast on white
+//   24-bit     | 0.3  -> 24.1          | 6.3  -> 24.7 | 5.62 -> 11.63
+//   `ansi_256` | 10.5 -> 34.4          | 19.4 -> 36.1 |
+//   `ansi_16`  | unchanged: 1 is 1     |              |
+//
+// The `ansi_16` entry does not move, and that is the tier coherence
+// argument rather than an omission: xterm's colour 1 *is* `#800000`, so
+// the 24-bit value was the outlier and this one agrees with the
+// approximation it has always carried.
 pub const RED_L: Primitive =
-  Primitive::new("p-red-l", Rgb::new(0xC6, 0x28, 0x28), 124, 1);
+  Primitive::new("p-red-l", Rgb::new(0x78, 0x00, 0x10), 52, 1);
 pub const RED_D: Primitive =
   Primitive::new("p-red-d", Rgb::new(0xFF, 0x6B, 0x6B), 203, 9);
 pub const AMBER_L: Primitive =
   Primitive::new("p-amber-l", Rgb::new(0xB2, 0x6A, 0x00), 136, 3);
+// Bead xi-8k6m, measured and deliberately NOT repainted. `AMBER_D`
+// against `RED_D` is 5.5 CIEDE2000 under tritanopia at 24-bit and 5.8 at
+// `ansi_256`: an operator without S cones cannot tell a failing build
+// from a running one by hue. It is the worst pair in the dark scheme and
+// it is a severity pair.
+//
+// It stays because every way out costs more than it buys, and the search
+// was exhaustive rather than impressionistic. Tritanopia discards the
+// blue-yellow axis, which is the only axis red and amber differ on, so
+// the separation has to be bought with lightness, as it was for
+// `CYAN_D`. Here there is nowhere to spend it:
+//
+// * **Darken `RED_D`.** Over the whole red sector, ZERO candidates clear 10
+//   against this entry at both wire tiers while keeping 7:1 on black. The best
+//   that clears 10 at all sits at 4.65:1, down from 7.57:1, and `danger` is the
+//   last ink in the palette that should get quieter.
+// * **Lighten `AMBER_D`.** This works, and the frontier is the finding: every
+//   candidate that clears 10 has a hue angle of 97.5 or more, which is a yellow
+//   and not an amber, at a normal-vision distance of at least 18.7 from this
+//   entry. The cheapest of them puts `in-flight` at 16.85:1 on black against
+//   this entry's 11.77:1, which would make the running build the second-loudest
+//   thing on the screen, louder than the error beside it. It also spends the
+//   one decision an operator actually asked for: amber is what is live.
+// * **Remap.** `warning` already moved off amber for the fifth hue; moving
+//   `in-flight` too would leave the palette with no amber at all.
+//
+// What makes it survivable, and this is a mitigation rather than a fix:
+// the glyph channel DOES carry the distinction. `outcome-failed` and
+// `outcome-in-flight` are different characters, the tier floor puts the
+// outcome's word beside the mark, and `ansi_16` separates them at 16.1
+// because xterm 9 and 11 are a red and a yellow. The pair is
+// indistinguishable in the colour channel of the two richest tiers, and
+// in no other channel.
+//
+// Pinned by `bdd_hue_separation.rs` so that a later repaint of either
+// entry has to retake the measurement.
 pub const AMBER_D: Primitive =
   Primitive::new("p-amber-d", Rgb::new(0xFF, 0xB3, 0x40), 215, 11);
 pub const GREEN_L: Primitive =
   Primitive::new("p-green-l", Rgb::new(0x1F, 0x8A, 0x56), 29, 2);
 pub const GREEN_D: Primitive =
   Primitive::new("p-green-d", Rgb::new(0x3D, 0xDC, 0x97), 79, 10);
+// Bead xi-4xit. The same defect xi-t1kr fixed in the dark scheme, on the
+// scheme nobody measured when the fifth hue was admitted. This was
+// `#0B6EA8` / 25, and `success` against `accent` measured **7.1** under
+// tritanopia at 24-bit and **9.3** at `ansi_256`.
+//
+// It also carried a second collision that the dark scheme does not have
+// and that no bead had named, because it only exists at the tier
+// `sgr.rs` emits: xterm 25 against `VIOLET_L`'s xterm 92 measured **5.7**
+// under *deuteranopia*. `accent` and `warning` were one colour for the
+// commonest form of colour blindness on every non-repl surface. Finding
+// it is the whole argument for measuring both tiers rather than the
+// 24-bit one.
+//
+// Chosen the way `CYAN_D` was. Of every value that clears 10 against
+// every other entry at BOTH wire tiers under all four vision models and
+// preserves the floors, this is the one that stays in the blue family it
+// already was (hue 262 against the incumbent's 264), keeps `accent`
+// inside the hue band's own contrast range on white rather than becoming
+// as loud as an ink level, and leaves `ansi_16` on 6 so that tier is
+// byte-identical to what shipped.
+//
+// The search is narrow and worth recording as such: over the whole
+// 256-colour cube, restricted to a blue with at least 4.5:1 on white and
+// no floor regression, **exactly one** entry clears 10 against
+// `GREEN_L` under tritanopia, and it is 24. The incumbent 25 sits at
+// 9.3. Deeper navies (17, 18) score far better, 19.5 and 14.2, and were
+// rejected because at 18.0:1 and 15.6:1 on white `accent` would be
+// louder than `ink-1`; a muted slate (60) scores 15.8 and was rejected
+// because its `ansi_16` approximation is 5, which is `VIOLET_L`'s, so a
+// 16-colour terminal would paint `accent` and `warning` the same byte.
+//
+//   tier       | success/accent trit | accent/warning deut
+//   24-bit     | 7.1 -> 10.9         | 10.6 -> 11.3
+//   `ansi_256` | 9.3 -> 10.9         | 5.7  -> 12.7
+//   `ansi_16`  | unchanged           | unchanged
+//
+// 10.9 and not more: that is what the cube affords, and it is recorded
+// as the achieved number rather than rounded up, so a later drop to 10.4
+// fails `bdd_hue_separation.rs` instead of eroding quietly.
+//
+// Reproduce with `just measure-hues`, which reads this file.
 pub const CYAN_L: Primitive =
-  Primitive::new("p-cyan-l", Rgb::new(0x0B, 0x6E, 0xA8), 25, 6);
+  Primitive::new("p-cyan-l", Rgb::new(0x00, 0x62, 0x94), 24, 6);
 
 // Bead xi-t1kr, and a repaint rather than a nudge. This was `#5AD8FF`, a
 // pale sky blue, and under a tritanopia simulation it sat 0.7 CIEDE2000

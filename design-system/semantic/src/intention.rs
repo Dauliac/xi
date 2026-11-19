@@ -210,6 +210,16 @@ impl Intention {
   /// The palette entry, which no caller outside this crate can hold.
   const fn primitive(self, scheme: Scheme) -> Primitive {
     match (self.0, scheme) {
+      // `danger` against `in-flight` is the severity pair, and the two
+      // schemes reached opposite answers for the same reason. On white a
+      // darker ink has more contrast, so bead xi-4xit could buy the
+      // separation `p-red-l` needed and improve contrast while doing it:
+      // 0.3 -> 24.1 under tritanopia, 5.62:1 -> 11.63:1 on white. On
+      // black the same move spends contrast, and bead xi-8k6m found no
+      // candidate that clears 10 while keeping `p-red-d` above 7:1. The
+      // dark pair therefore stays at 5.5 and is carried by the glyph and
+      // the severity word. The frontier and the rejected options are at
+      // `AMBER_D`.
       (Semantic::Danger, Scheme::Dark) => RED_D,
       (Semantic::Danger, Scheme::Light) => RED_L,
       // Violet, not amber. Amber belongs to `in-flight` below, and this
@@ -227,9 +237,13 @@ impl Intention {
       // the value that was wrong. `p-cyan-d` now measures 11.2 against
       // `p-green-d` under the same simulation.
       //
-      // The light pair was not repainted and still measures 7.1. It is
-      // the same defect on the other scheme and wants its own
-      // measurement rather than a value copied across from the dark one.
+      // Bead xi-4xit took its own measurement of the light pair rather
+      // than copying the dark value across, and repainted `p-cyan-l` too:
+      // 7.1 -> 10.9 at 24-bit and 9.3 -> 10.9 at `ansi_256`. That
+      // measurement also turned up a collision no bead had named, because
+      // it exists only at the tier `sgr.rs` emits: `accent` against
+      // `warning` was 5.7 under deuteranopia, and is now 12.7. Both
+      // numbers are at `CYAN_L`, with the candidates that were rejected.
       (Semantic::Accent, Scheme::Dark) => CYAN_D,
       (Semantic::Accent, Scheme::Light) => CYAN_L,
       // The hue an operator reads as "this is the thing working right

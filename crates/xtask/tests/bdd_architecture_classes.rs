@@ -497,6 +497,99 @@ fn every_exemption_is_printed_with_the_count_behind_it() {
   );
 }
 
+#[test]
+fn a_second_binarys_own_main_may_write_and_its_library_may_not() {
+  // GIVEN a consumer crate that is a binary: one write in its entry
+  // point, one in the library beside it.
+  //
+  // The entry point is exempt because a second binary is a second
+  // process, and a process is assembled in its `main` - there is no
+  // caller there to return a view model to, which is the only
+  // alternative the scenario's THEN offers. The library half has one,
+  // which is why the exemption has to stop at the file and not spread
+  // to the crate.
+  let fixture = Fixture::new("entry-point");
+  fixture.krate("xi-sources-daemon", "");
+  fixture.source(
+    "xi-sources-daemon",
+    "main.rs",
+    "fn main() {\n  println!(\"up\");\n}\n",
+  );
+  fixture.source(
+    "xi-sources-daemon",
+    "lib.rs",
+    "pub fn go() {\n  println!(\"a view model's job\");\n}\n",
+  );
+
+  // WHEN the gate runs
+  let (code, payload) = run_json(&fixture.root);
+
+  // THEN only the library half is a finding, and it fails the build
+  // because nothing here is allowlisted.
+  assert_eq!(found(&payload, STREAMS), 1, "{payload:#}");
+  assert_eq!(broken(&payload, STREAMS), 1, "{payload:#}");
+  assert_eq!(code, 1, "{payload:#}");
+  let origins: Vec<String> = payload["findings"]
+    .as_array()
+    .expect("findings array")
+    .iter()
+    .filter(|found| found["class"] == STREAMS)
+    .map(|found| found["origin"].as_str().unwrap_or_default().to_owned())
+    .collect();
+  assert_eq!(
+    origins,
+    vec!["crates/xi-sources-daemon/src/lib.rs".to_owned()],
+    "the main is exempt and the library is not: {payload:#}"
+  );
+
+  // AND the exemption is SIZED, like every other one. An exemption
+  // nobody can measure is indistinguishable from a hole.
+  let entry_point = payload["reported_not_gated"]["stream_exemptions"]
+    .as_array()
+    .expect("stream_exemptions")
+    .iter()
+    .find(|entry| {
+      entry["what"]
+        .as_str()
+        .is_some_and(|what| what.contains("main.rs"))
+    })
+    .expect("the entry-point exemption is disclosed")
+    .clone();
+  assert_eq!(entry_point["writes"], 1, "{entry_point}");
+}
+
+#[test]
+fn a_finding_names_the_line_it_counted() {
+  // GIVEN a file writing on two lines, one of them twice
+  let fixture = Fixture::new("lines");
+  fixture.krate("xi-core", "");
+  fixture.source(
+    "xi-core",
+    "lib.rs",
+    "pub fn go() {\n  println!(\"a\");\n  let _ = 1;\n  print!(\"b\"); \
+     print!(\"c\");\n}\n",
+  );
+
+  // WHEN the gate runs
+  let (_, payload) = run_json(&fixture.root);
+
+  // THEN the detail carries the line numbers, not just the file. A
+  // finding keyed by file alone leaves whoever acts on it re-deriving
+  // the scan with a grep, and a grep reads raw bytes where this class
+  // reads the lexer's code view - so the two can disagree about which
+  // lines they are discussing without either one noticing.
+  let detail = payload["findings"]
+    .as_array()
+    .expect("findings array")
+    .iter()
+    .find(|found| found["class"] == STREAMS)
+    .expect("the one finding")["detail"]
+    .as_str()
+    .unwrap_or_default()
+    .to_owned();
+  assert!(detail.contains("lines 2, 4 (2)"), "{detail}");
+}
+
 // ---------------------------------------------------------------------------
 // The allowlist, and the ratchet over it
 // ---------------------------------------------------------------------------

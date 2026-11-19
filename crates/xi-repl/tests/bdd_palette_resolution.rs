@@ -258,34 +258,60 @@ fn the_default_theme_resolves_xi_design_semantic_dark_palette_exactly() {
   }
 }
 
-/// Scenario: the repl reaches seven of the eight intentions, and the
-/// eighth is unreachable rather than unused.
+/// Scenario: the repl borrows seven of the nine intentions, and leaves
+/// the other two because no repl role means what they mean.
 ///
-/// GIVEN `xi-design-semantic`' eight intentions
+/// GIVEN `xi-design-semantic`' nine intentions
 /// WHEN the two tables a crate outside `xi-design-semantic` can reach one
 /// through are searched
-/// THEN `ink-1` appears in neither
+/// THEN the seven `theme.rs` names are there, and so are the two it does
+/// not name
 ///
-/// This is a finding about `xi-design-semantic`, pinned so it is noticed the
-/// day it is fixed rather than rediscovered. No public `ComponentToken` and
-/// no public `GlyphRole` resolves `ink-1`, so the loudest ink level
-/// cannot be named from outside that crate at all - which is why
-/// `theme.rs` has seven meanings and not eight, and why an identifier
-/// takes `ink-2` rather than the level above it.
+/// This replaces a guard that asserted the opposite and had gone stale
+/// without anybody noticing, which is bead `xi-1jrz` in one test. It read
+/// "`ink-1` is unreachable from outside `xi-design-semantic`" and left an
+/// instruction to delete itself the day that changed. It changed:
+/// `at-title-h1` resolves `ink-1` and `outcome-in-flight` resolves
+/// `in-flight`, so both of the intentions this crate does not borrow are
+/// reachable now. It stayed green anyway, because the snapshot it reads
+/// was stale in the same place - the same mechanism that let `warning`
+/// stay amber here for the whole life of the fifth hue.
+///
+/// The instruction it left is *not* followed, and that is the correction
+/// rather than a shortcut. A role takes the intention of the row it
+/// borrows; it does not pick an ink level it fancies. `Role::Identifier`
+/// borrows `at-remote`, which means "the machine this ran on", and that
+/// row resolves `ink-2`. Pointing it at `at-title-h1` to collect the
+/// loudest rung would be exactly the "it was already brighter" move the
+/// rationale guard below exists to catch. The repl has no heading and
+/// nothing in flight, so it borrows neither row.
 #[test]
-fn ink_1_is_unreachable_from_outside_xi_design_semantic() {
+fn the_repl_borrows_seven_of_the_nine_intentions() {
   let reachable: Vec<String> = rows_table().into_values().collect();
-  assert!(
-    !reachable.iter().any(|intention| intention == "ink-1"),
-    "ink-1 became reachable: theme.rs should take the loudest ink level for \
-     its identifier role and this guard should be deleted"
-  );
   for expected in [
     "danger", "warning", "success", "accent", "ink-2", "ink-3", "ink-4",
   ] {
     assert!(
       reachable.iter().any(|intention| intention == expected),
       "{expected} must stay reachable through a row"
+    );
+  }
+
+  // AND the two this crate does not borrow are reachable rather than
+  // missing, so the day a repl surface wants a heading or a running
+  // thing, the row is already there to borrow.
+  for unborrowed in ["ink-1", "in-flight"] {
+    assert!(
+      reachable.iter().any(|intention| intention == unborrowed),
+      "{unborrowed} stopped being reachable through any row, so the reason \
+       theme.rs leaves it alone has changed"
+    );
+    assert!(
+      !ROLES
+        .iter()
+        .any(|role| role.intention().name() == unborrowed),
+      "a role now borrows a row that resolves {unborrowed}; theme.rs has \
+       eight meanings and this scenario says seven"
     );
   }
 }
