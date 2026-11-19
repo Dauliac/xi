@@ -64,7 +64,18 @@ impl args::HomeArgs {
         args.rebuild(&Build, sink)
       },
       HomeSubcommand::Repl(args) => args.run(),
-      HomeSubcommand::Sources(proxy) => proxy.run(Self::scope(), sink),
+      // `None`, and that asymmetry with the nixos / darwin / system
+      // heads is deliberate rather than an oversight to be fixed later.
+      // `Self::scope()` is `User`, so every file the `sources` group can
+      // write for this head resolves under the caller's own
+      // `$XDG_CONFIG_HOME` / `$XDG_STATE_HOME`. There is no `/etc/nix`
+      // write reachable from here to elevate for, which is also why
+      // `HomeArgs::run` takes no `ElevationStrategy` in the first place:
+      // this whole head is unprivileged by construction, not by
+      // convention. See `openspec/changes/xi-binary-cache-pull`'s
+      // privilege table - the user-scope row writes
+      // `~/.config/nix/` and never elevates.
+      HomeSubcommand::Sources(proxy) => proxy.run(Self::scope(), None, sink),
       HomeSubcommand::Status(args) => args.run(Self::scope(), sink),
     }
   }

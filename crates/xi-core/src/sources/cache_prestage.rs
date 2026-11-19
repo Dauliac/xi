@@ -50,7 +50,7 @@ use super::{
   config::ScopePaths,
   lock::{ActorName, LockOptions, SourcesLock},
 };
-use crate::sink::Sink;
+use crate::{args::CacheTarget, sink::Sink};
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -165,6 +165,166 @@ impl ConfPaths {
       xi_conf:  nix_dir.join(XI_CONF_NAME),
       receipt:  state_dir.join(RECEIPT_NAME),
     }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Who owns a path
+// ---------------------------------------------------------------------------
+
+/// Where the Nix store lives, for the ownership test below.
+///
+/// Derived from [`SYSROOT_ENV`] rather than hardcoded to `/nix/store`,
+/// for the same reason [`ConfPaths::resolve_with`] re-roots `/etc/nix`:
+/// a test or an offline image has to be able to present a *declarative*
+/// `nix.conf` as well as an imperative one, and it cannot plant a file
+/// in the real store to do it. Hardcoding the store would leave the
+/// declarative half of this capability shipping unverified.
+#[must_use]
+pub fn store_dir() -> PathBuf {
+  store_dir_with(&|key| std::env::var(key).ok())
+}
+
+/// [`store_dir`] against an arbitrary environment.
+///
+/// Spells the same [`SYSROOT_ENV`] rule as [`ConfPaths::resolve_with`]
+/// does, honouring the variable only when it is non-empty and absolute,
+/// because an empty or relative sysroot would quietly turn every store
+/// path into a non-store path and report a NixOS host as imperative,
+/// which is the single wrong answer that ends in a clobbered symlink.
+#[must_use]
+pub fn store_dir_with(lookup: &dyn Fn(&str) -> Option<String>) -> PathBuf {
+  lookup(SYSROOT_ENV)
+    .filter(|r| !r.is_empty())
+    .map(PathBuf::from)
+    .filter(|r| r.is_absolute())
+    .unwrap_or_else(|| PathBuf::from("/"))
+    .join("nix/store")
+}
+
+/// Whether xi may write a given path, or whether a Nix module owns it.
+///
+/// The second axis of this capability, and the one nothing modelled
+/// before: [`ConfPaths`] answers *where* to write, this answers
+/// *whether*. [`write_atomic`] ends in a `rename`, so writing a
+/// store-symlinked `nix.conf` replaces the symlink with a regular file,
+/// takes the file out of declarative management, and gets reverted by
+/// the next activation - after which [`Prestage::unstage`] refuses,
+/// because the hash it recorded no longer matches what is on disk.
+///
+/// Ownership is a property of a **path**, not of a [`Scope`]. Both
+/// scopes can be either flavour: home-manager's own `nix.settings`
+/// installs `~/.config/nix/nix.conf` through `xdg.configFile`, which is
+/// a store symlink exactly like a NixOS `environment.etc` entry, so
+/// "user scope" does not imply "xi may write". And it is not specific to
+/// `nix.conf`: xi's own home-manager module store-symlinks
+/// `xi/config.toml` and `xi/sources.toml` too, and `write_private` opens
+/// `config.toml` with `truncate(true)`, which follows the symlink into
+/// the read-only store and fails `EROFS`. That is why
+/// [`Ownership::detect`] takes the path to test rather than a scope.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Ownership {
+  /// Nothing declares this path, so xi may write it.
+  Imperative,
+  /// A Nix module declares this path. xi must not write it, and must
+  /// name the module option carrying the same settings instead.
+  Declarative,
+}
+
+impl Ownership {
+  /// The wire spelling, matching the serde representation.
+  #[must_use]
+  pub const fn as_str(self) -> &'static str {
+    match self {
+      Self::Imperative => "imperative",
+      Self::Declarative => "declarative",
+    }
+  }
+
+  /// True when a write must be refused and a module option named
+  /// instead.
+  #[must_use]
+  pub const fn is_declarative(self) -> bool {
+    matches!(self, Self::Declarative)
+  }
+
+  /// Detect ownership of `path` against the process environment.
+  ///
+  /// Read-only - one `lstat`, then a `readlink` chain - so it is safe to
+  /// call from a read path. No write, no privilege, no subprocess, which
+  /// is what lets `xi build`, `xi cache doctor` and
+  /// `xi ... sources cache status` report the flavour without elevating.
+  #[must_use]
+  pub fn detect(path: &Path) -> Self {
+    Self::detect_with(path, &|key| std::env::var(key).ok())
+  }
+
+  /// [`Ownership::detect`] against an arbitrary environment.
+  ///
+  /// Takes the lookup as a closure for the reason
+  /// [`ConfPaths::resolve_with`] does: no parallel test can safely
+  /// mutate the process environment.
+  #[must_use]
+  pub fn detect_with(
+    path: &Path,
+    lookup: &dyn Fn(&str) -> Option<String>,
+  ) -> Self {
+    Self::detect_under(path, &store_dir_with(lookup))
+  }
+
+  /// The injection point every test uses, as [`ConfPaths::under`] is for
+  /// paths: `path` is [`Ownership::Declarative`] iff it is a symlink
+  /// whose *fully resolved* target lies under `store_dir`.
+  ///
+  /// Deliberately tool-agnostic. It does not look for `/etc/NIXOS`, a
+  /// system-manager profile or a nix-darwin marker, because the honest
+  /// question is not "which tool is in charge" but "would a write here
+  /// be reverted", and this one predicate answers that for NixOS,
+  /// nix-darwin, system-manager, home-manager and the operator who
+  /// symlinked the file by hand. A config key would have been a third
+  /// place to get it wrong, and wrong exactly when a machine moved
+  /// between NixOS and Debian.
+  #[must_use]
+  pub fn detect_under(path: &Path, store_dir: &Path) -> Self {
+    // `symlink_metadata` is the non-following `stat`, which is the whole
+    // point: a followed `stat` cannot tell a store symlink from the
+    // regular file a module's bytes happen to look like. The explicit
+    // `Err` arm records that a missing file is an *answer* - there is
+    // nothing to take out of management, and creating it is prestage's
+    // ordinary case.
+    let Ok(meta) = fs::symlink_metadata(path) else {
+      return Self::Imperative;
+    };
+    if !meta.file_type().is_symlink() {
+      return Self::Imperative;
+    }
+    // NixOS hops twice - `/etc/nix/nix.conf` ->
+    // `/etc/static/nix/nix.conf` -> the store - so only the fully
+    // resolved target answers; reading one link would say `/etc`. A
+    // dangling link resolves to nothing and is therefore nobody's.
+    let Ok(target) = fs::canonicalize(path) else {
+      return Self::Imperative;
+    };
+    // Canonicalise the store side too, or a sysroot reached through a
+    // symlink (`/tmp` on some systems, and every `TempDir` under it)
+    // would never match a target `canonicalize` has already resolved.
+    let store =
+      fs::canonicalize(store_dir).unwrap_or_else(|_| store_dir.to_path_buf());
+    // `starts_with` compares components, so `/nix/store-backup/...` does
+    // not read as a store path the way a string prefix test would make
+    // it.
+    if target.starts_with(&store) {
+      Self::Declarative
+    } else {
+      Self::Imperative
+    }
+  }
+}
+
+impl fmt::Display for Ownership {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.write_str(self.as_str())
   }
 }
 
@@ -329,6 +489,269 @@ pub fn discover(
     }));
   }
   Ok(None)
+}
+
+// ---------------------------------------------------------------------------
+// The second input source: `[cache.*]` targets
+// ---------------------------------------------------------------------------
+
+/// Provenance recorded for settings that came from `[cache.*]` rather
+/// than from a flake attribute.
+///
+/// Spelled into the same [`DiscoveredSettings::attr_path`] slot the
+/// flake source fills - and from there into the receipt and the status
+/// envelope - rather than beside it: that field is this capability's
+/// one answer to "where did these substituters come from", and a second
+/// field would let a reader believe the receipt named the whole
+/// provenance when it named half of it. Nothing collides with it,
+/// because it is not an attribute path.
+pub const CONFIG_PULL_SOURCE: &str = "config.toml [cache.*]";
+
+/// Resolves one `[cache.<name>]` target's trusted public key for pull.
+///
+/// The fifth outside effect behind a trait, for the reason this
+/// module's header gives for the other four:
+/// [`crate::cache::resolve_pull_public_key`] shells out to `nix key
+/// convert-secret-to-public` whenever the key has to be derived from a
+/// `signing_key`, and a test for "a config-declared target yields its
+/// URL and key" must not need a `nix` on `PATH` and a secret key on
+/// disk in order to assert it.
+pub trait PullKeyResolver {
+  /// The key `target` offers for pull, or `None` when it declares none
+  /// that can be resolved.
+  fn pull_public_key(&self, target: &CacheTarget) -> Option<String>;
+}
+
+/// The real resolver: the precedence the per-invocation pull flags
+/// already use.
+///
+/// Explicit `pull_public_key` first, else derived from `signing_key`.
+/// Deliberately the *same* function `Interface::apply_cache_pull_config`
+/// calls, so one target cannot be trusted by a build flag and
+/// distrusted by a prestage of the same config.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ConfiguredPullKeys;
+
+impl PullKeyResolver for ConfiguredPullKeys {
+  fn pull_public_key(&self, target: &CacheTarget) -> Option<String> {
+    crate::cache::resolve_pull_public_key(target)
+  }
+}
+
+/// The one sentence said about a target that cannot serve a pull.
+///
+/// One function rather than a literal per surface, the same reason
+/// [`crate::cache::unsigned_push_warning`] is one function: the
+/// prestage report, the warning emitted on the way past it and the
+/// doctor's own finding all say this about the same target, and three
+/// spellings of it would read as three separate problems.
+#[must_use]
+pub fn pull_not_configured_note(name: &str, push_configured: bool) -> String {
+  if push_configured {
+    format!("{name}: push configured, pull not configured (no pull_url)")
+  } else {
+    format!("{name}: neither push nor pull configured (no pull_url)")
+  }
+}
+
+/// What one matched `[cache.<name>]` target contributed to the pull
+/// config - including nothing.
+///
+/// Carried by name even when it contributed nothing, because "`r2` is
+/// configured for push and not for pull" is the answer the proposal's
+/// own reproduction needed and did not get: the target was dropped from
+/// an empty substituter list without a word, leaving the operator to
+/// infer the omission from a tree that rebuilt from source.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TargetPull {
+  /// The name the operator spelled in `[cache.<name>]`.
+  pub name:               String,
+  /// The substituter it contributed, absent without a `pull_url`.
+  ///
+  /// Never derived from the push side: for `s3://bucket?endpoint=...`
+  /// the pull URL is a different scheme on a different host, so a
+  /// derived value would be wrong for exactly the R2 and S3 setups this
+  /// change came from. See the design's rejected alternatives.
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub substituter:        Option<String>,
+  /// The key it offers, by the existing precedence: explicit
+  /// `pull_public_key`, else derived from `signing_key`.
+  ///
+  /// Resolved even for a target with no `pull_url`, because "has a key
+  /// but nowhere to fetch from" and "has neither" are different gaps
+  /// and the doctor has to be able to tell them apart.
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub trusted_public_key: Option<String>,
+  /// Whether the target has any push method at all
+  /// ([`CacheTarget::is_configured`]), which is what tells a push-only
+  /// target from one configured for nothing.
+  pub push_configured:    bool,
+}
+
+impl TargetPull {
+  /// Resolve what `target` contributes.
+  #[must_use]
+  pub fn resolve(target: &CacheTarget, keys: &dyn PullKeyResolver) -> Self {
+    Self {
+      name:               target.name.clone(),
+      substituter:        target.pull_url.clone(),
+      trusted_public_key: keys.pull_public_key(target),
+      push_configured:    target.is_configured(),
+    }
+  }
+
+  /// Whether this target put a substituter into the written settings.
+  #[must_use]
+  pub const fn contributes(&self) -> bool {
+    self.substituter.is_some()
+  }
+
+  /// The sentence to report about this target, `None` when it
+  /// contributed what it was configured to contribute.
+  #[must_use]
+  pub fn note(&self) -> Option<String> {
+    (!self.contributes())
+      .then(|| pull_not_configured_note(&self.name, self.push_configured))
+  }
+}
+
+/// The `[cache.*]` half of a prestage's input.
+///
+/// The second source [`CacheSettings`] can come from, feeding the same
+/// struct the flake-attribute [`AttrReader`] feeds so that one writer
+/// serves both. Before this, a config-declared cache got pull as
+/// per-invocation CLI flags that reached only the subprocesses xi
+/// spawns, while a flake-declared one got real machine config: a plain
+/// `nix build`, another user on the host, and the daemon's own
+/// substitution during a switch all saw neither.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConfigPullSource {
+  /// What the matched targets put in effect.
+  pub settings: CacheSettings,
+  /// Every matched target, contributing or not, in config order.
+  pub targets:  Vec<TargetPull>,
+}
+
+impl ConfigPullSource {
+  /// Select the targets that apply to `candidate` and resolve what they
+  /// contribute.
+  ///
+  /// Scoping is [`crate::cache_match::select_targets`]'s, not a second
+  /// opinion on it: the targets a prestage writes have to be the
+  /// targets a push and a build-time flag pick for the same remote, or
+  /// the machine's config and its flags would disagree about which
+  /// cache this checkout belongs to.
+  #[must_use]
+  pub fn select(
+    targets: &[CacheTarget],
+    candidate: Option<&str>,
+    keys: &dyn PullKeyResolver,
+  ) -> Self {
+    let selected = crate::cache_match::select_targets(targets, candidate);
+    let mut settings = CacheSettings::default();
+    let mut considered = Vec::with_capacity(selected.len());
+    for target in selected {
+      let pull = TargetPull::resolve(target, keys);
+      if let Some(url) = pull.substituter.clone() {
+        push_unique(&mut settings.substituters, url);
+        // Only a contributing target's key is written. A
+        // trusted-public-key for a cache this machine cannot fetch from
+        // vouches for nothing and still makes its holder a code-signing
+        // authority for everything built afterwards, which is the trade
+        // [`verify_keys`] exists to refuse.
+        if let Some(key) = pull.trusted_public_key.clone() {
+          push_unique(&mut settings.trusted_public_keys, key);
+        }
+      } else if let Some(note) = pull.note() {
+        // Said on the way past as well as carried in the report: the
+        // operator watching a from-source rebuild is reading the log,
+        // not a JSON envelope.
+        warn!("[cache] {note}");
+      }
+      considered.push(pull);
+    }
+    Self {
+      settings,
+      targets: considered,
+    }
+  }
+
+  /// [`ConfigPullSource::select`] with the real key resolver.
+  #[must_use]
+  pub fn live(targets: &[CacheTarget], candidate: Option<&str>) -> Self {
+    Self::select(targets, candidate, &ConfiguredPullKeys)
+  }
+
+  /// True when no matched target contributed anything to write.
+  ///
+  /// Not the same question as "no target matched": a push-only target
+  /// matched and contributed nothing, and [`ConfigPullSource::targets`]
+  /// is where that difference is kept.
+  #[must_use]
+  pub const fn is_empty(&self) -> bool {
+    self.settings.is_empty()
+  }
+
+  /// One sentence per target that contributed nothing.
+  #[must_use]
+  pub fn notes(&self) -> Vec<String> {
+    self.targets.iter().filter_map(TargetPull::note).collect()
+  }
+}
+
+/// Append `value` unless the list already carries it, keeping
+/// first-seen order.
+///
+/// Order is not cosmetic: Nix asks substituters in the order they are
+/// listed, so the flake's own cache stays ahead of the operator's and a
+/// duplicate does not push either of them down the list.
+fn push_unique(list: &mut Vec<String>, value: String) {
+  if !list.contains(&value) {
+    list.push(value);
+  }
+}
+
+/// Fold the flake source and the config source into the one pair of
+/// lists that gets written.
+///
+/// The flake's answer leads and the config's follows, deduplicated.
+/// Both are rendered as `extra-` settings (see [`render_xi_conf`]), so
+/// neither replaces the other and the only thing the order decides is
+/// which substituter Nix asks first.
+///
+/// `None` means neither source declared anything, which stays
+/// [`PrestageStatus::Missing`]: a config declaring nothing but
+/// push-only targets has nothing to write, and saying so is not the
+/// same as writing an empty fragment.
+#[must_use]
+pub fn merge_sources(
+  flake: Option<DiscoveredSettings>,
+  config: &ConfigPullSource,
+) -> Option<DiscoveredSettings> {
+  if config.is_empty() {
+    return flake;
+  }
+  let mut merged = flake.map_or_else(
+    || {
+      DiscoveredSettings {
+        attr_path: CONFIG_PULL_SOURCE.to_owned(),
+        settings:  CacheSettings::default(),
+      }
+    },
+    |found| {
+      DiscoveredSettings {
+        attr_path: format!("{} and {CONFIG_PULL_SOURCE}", found.attr_path),
+        settings:  found.settings,
+      }
+    },
+  );
+  for url in &config.settings.substituters {
+    push_unique(&mut merged.settings.substituters, url.clone());
+  }
+  for key in &config.settings.trusted_public_keys {
+    push_unique(&mut merged.settings.trusted_public_keys, key.clone());
+  }
+  Some(merged)
 }
 
 // ---------------------------------------------------------------------------
@@ -758,6 +1181,464 @@ fn sha256_of_file(path: &Path) -> io::Result<String> {
 }
 
 // ---------------------------------------------------------------------------
+// Declared twice
+// ---------------------------------------------------------------------------
+
+/// Which of the two places a substituter can be declared for one scope
+/// declares it.
+///
+/// Modelled on [`super::deployment::HomeActivationMode`], which already
+/// solved this exact shape for home-manager: a four-way resolution over
+/// two *independent* signals, with the overlap case carrying the
+/// warning text and that text living in one function so `status` and
+/// the site that decides cannot drift apart. The reason it is four
+/// values and not a `bool` is the same there and here - "declared by
+/// nobody" and "declared by both" are different answers, and a single
+/// flag can only carry one of them.
+///
+/// Why the overlap matters at all: a duplicated substituter is not
+/// peaceful coexistence the way a duplicated `!include` line would be.
+/// The second copy carries its own `trusted-public-keys` entry, and the
+/// moment either side's signing key rotates the machine is left
+/// trusting a cache under a key it no longer signs with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SubstituterDeclaration {
+  /// `nix.conf` declares it itself, i.e. not through xi's `!include`.
+  ///
+  /// On a store-managed `nix.conf` that is a Nix module's rendering,
+  /// which is the case this models. On a regular file it is whoever
+  /// edited it; xi cannot tell those two apart from the text, and
+  /// refuses in both cases, because a second copy of the same cache is
+  /// a second copy either way.
+  Module,
+  /// xi's own `xi.conf` declares it.
+  Prestage,
+  /// Both do.
+  Both,
+  /// Neither does.
+  None,
+}
+
+impl SubstituterDeclaration {
+  /// Resolve from the two independent signals.
+  #[must_use]
+  pub const fn resolve(module: bool, prestaged: bool) -> Self {
+    match (module, prestaged) {
+      (true, true) => Self::Both,
+      (true, false) => Self::Module,
+      (false, true) => Self::Prestage,
+      (false, false) => Self::None,
+    }
+  }
+
+  /// The overlap warning, `Some` exactly for [`Self::Both`].
+  ///
+  /// Shares [`substituter_overlap_warning_text`] with every surface
+  /// that reports it rather than keeping a second copy of the wording,
+  /// for the reason [`super::deployment::HomeActivationMode::overlap_warning`]
+  /// does: `status` surfaces it *before* a prestage decision is made,
+  /// and the refusal names the same conflict afterwards.
+  #[must_use]
+  pub fn overlap_warning(
+    self,
+    substituter: &str,
+    scope: Scope,
+  ) -> Option<String> {
+    (self == Self::Both)
+      .then(|| substituter_overlap_warning_text(substituter, scope))
+  }
+}
+
+/// The text shown when one substituter is declared by both `nix.conf`
+/// and xi's fragment for the same scope.
+///
+/// Names the substituter and both sources, because "something is
+/// declared twice" is not actionable and "`https://cache.example` is in
+/// `nix.conf` and in `xi.conf`" is. The verb is spelled with
+/// [`Scope::sources_verb`] rather than [`Scope::as_str`]: `xi user ...`
+/// is not a command anyone can run.
+fn substituter_overlap_warning_text(substituter: &str, scope: Scope) -> String {
+  format!(
+    "{substituter} is declared twice for the {scope} scope: by nix.conf \
+     itself (a Nix module, or an edit to that file) and by xi's own xi.conf; \
+     `xi {} sources cache unstage` drops xi's copy",
+    scope.sources_verb()
+  )
+}
+
+/// Every `(extra-)substituters` entry `nix.conf` declares on its own.
+///
+/// Distinct from [`parse_xi_conf`], which reads the fragment xi itself
+/// renders and so can take the last assignment of each key: a
+/// hand-written or module-rendered `nix.conf` can carry several
+/// `extra-substituters` lines, and for "is this cache already declared
+/// here" the union is the only safe answer. xi's own entries are never
+/// among them - they live in `xi.conf`, and the only thing that reaches
+/// `nix.conf` is the [`INCLUDE_LINE`], which names no substituter.
+#[must_use]
+pub fn declared_substituters(nix_conf_body: &str) -> Vec<String> {
+  let mut found = Vec::new();
+  for line in nix_conf_body.lines() {
+    let line = line.trim();
+    if line.starts_with('#') {
+      continue;
+    }
+    let Some((key, value)) = line.split_once('=') else {
+      continue;
+    };
+    if matches!(key.trim(), "substituters" | "extra-substituters") {
+      for url in split_words(value) {
+        push_unique(&mut found, url);
+      }
+    }
+  }
+  found
+}
+
+/// One substituter two sources declare for the same scope.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SubstituterOverlap {
+  /// The URL declared twice.
+  pub substituter: String,
+  /// Which sources declare it - [`SubstituterDeclaration::Both`] by
+  /// construction, carried anyway so a reader of the envelope sees the
+  /// four-way resolution rather than inferring it from a bare pair of
+  /// strings.
+  pub declaration: SubstituterDeclaration,
+  /// The shared wording, so the JSON envelope and the human line say
+  /// the same sentence.
+  pub warning:     String,
+}
+
+/// Every substituter both `nix.conf` and `prestaged` declare.
+///
+/// Read-only and needs no privilege, like [`Ownership::detect`], so
+/// `status` may call it.
+#[must_use]
+pub fn detect_overlaps(
+  nix_conf_body: &str,
+  prestaged: &CacheSettings,
+  scope: Scope,
+) -> Vec<SubstituterOverlap> {
+  let declared = declared_substituters(nix_conf_body);
+  prestaged
+    .substituters
+    .iter()
+    .filter_map(|url| {
+      let declaration =
+        SubstituterDeclaration::resolve(declared.contains(url), true);
+      declaration.overlap_warning(url, scope).map(|warning| {
+        SubstituterOverlap {
+          substituter: url.clone(),
+          declaration,
+          warning,
+        }
+      })
+    })
+    .collect()
+}
+
+/// Which of `settings`' substituters `nix.conf` already declares
+/// itself.
+///
+/// The pre-write half of the same question [`detect_overlaps`] answers
+/// after the fact: this one is asked about the settings a prestage is
+/// *about to* write, so the conflict is refused instead of created.
+#[must_use]
+pub fn already_declared(
+  nix_conf_body: &str,
+  settings: &CacheSettings,
+) -> Vec<String> {
+  let declared = declared_substituters(nix_conf_body);
+  settings
+    .substituters
+    .iter()
+    .filter(|url| declared.contains(url))
+    .cloned()
+    .collect()
+}
+
+// ---------------------------------------------------------------------------
+// Who performs the write
+// ---------------------------------------------------------------------------
+
+/// The option path both module heads declare, with the placeholder the
+/// operator puts a target name in.
+///
+/// One constant rather than a literal per arm, because
+/// `modules/nixos/cache.nix` and `modules/home-manager/cache.nix`
+/// declare the *same* option path on two different heads: what the
+/// scope changes is which configuration the operator adds it to, never
+/// what the option is called.
+pub const CACHE_MODULE_OPTION: &str = "programs.xi.cache.targets.<name>";
+
+/// Which configuration carries the system scope's settings.
+const SYSTEM_MODULE_HEAD: &str = "this host's NixOS, nix-darwin or \
+                                  system-manager configuration (xi's \
+                                  nixosModules.sources head)";
+
+/// Which configuration carries the user scope's settings.
+///
+/// home-manager, not NixOS, and that is the whole reason the remedy is
+/// scope-aware rather than one fixed sentence. A standalone-home-manager
+/// user on a non-NixOS host has an `/etc/nix` that is imperative but
+/// root-owned, and a `~/.config/nix/nix.conf` that home-manager's own
+/// `nix.settings` store-symlinks through `xdg.configFile`, so both
+/// writes are closed to them and this option is their only route. A
+/// remedy naming an `/etc/nix` edit would be wrong for exactly the
+/// operator with the fewest options left.
+const HOME_MODULE_HEAD: &str = "this user's home-manager configuration (xi's \
+                                homeManagerModules.default head)";
+
+/// The declarative route to the same settings, spelled the way the
+/// operator has to type it.
+///
+/// Carried rather than formatted at the point of refusal, for the
+/// reason [`UnverifiedKey`] carries its own reason: the site that
+/// decides and the surface that prints are different places, and a
+/// sentence assembled in the first cannot be asserted on from the
+/// second.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModuleRemedy {
+  /// The option to set, [`CACHE_MODULE_OPTION`].
+  pub option: String,
+  /// Which configuration declares it - the only thing the scope axis
+  /// decides once ownership has answered.
+  pub head:   String,
+}
+
+impl ModuleRemedy {
+  /// The remedy for `scope`.
+  ///
+  /// The one place this capability consults the scope at all.
+  /// Ownership is a property of the path (see [`Ownership`]), so the
+  /// scope decides nothing except *which* module carries the settings
+  /// when the answer is declarative.
+  #[must_use]
+  pub fn for_scope(scope: Scope) -> Self {
+    Self {
+      option: CACHE_MODULE_OPTION.to_owned(),
+      head:   match scope {
+        Scope::System => SYSTEM_MODULE_HEAD,
+        Scope::User => HOME_MODULE_HEAD,
+      }
+      .to_owned(),
+    }
+  }
+}
+
+impl fmt::Display for ModuleRemedy {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    write!(f, "declare {} in {}", self.option, self.head)
+  }
+}
+
+/// What a [`ConfOwner`] did with one scope's files.
+///
+/// Two variants rather than a `bool` beside optional fields, so the
+/// declarative case cannot be read as a write that happened to change
+/// nothing: there is no amend outcome and no appended suffix to
+/// mis-record, because no file was opened.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ConfWrite {
+  /// xi owned the files and wrote them.
+  Applied {
+    /// Whether `xi.conf` was rewritten - false when it already held
+    /// exactly these bytes.
+    fragment_written: bool,
+    /// What the `nix.conf` amend did.
+    amend:            AmendOutcome,
+    /// The exact bytes appended to `nix.conf`, for the receipt.
+    appended:         Option<String>,
+  },
+  /// A Nix module owns `nix.conf`, so nothing was written and there is
+  /// nothing to reverse.
+  ///
+  /// Carries the settings that were *not* written, because the caller
+  /// still has to report them: the operator needs to see what to
+  /// declare, and an empty pair would read as "this flake declares no
+  /// caches", which is a different answer entirely.
+  Superseded {
+    /// The option that puts the same settings in effect.
+    remedy:   ModuleRemedy,
+    /// What would have been written.
+    settings: CacheSettings,
+  },
+}
+
+impl ConfWrite {
+  /// Whether anything on disk differs from before the call.
+  ///
+  /// Drives both the receipt and the daemon reload, which is why it is
+  /// one predicate here rather than the same two comparisons at each
+  /// of those two sites.
+  #[must_use]
+  pub const fn changed(&self) -> bool {
+    match *self {
+      Self::Applied {
+        fragment_written,
+        amend,
+        ..
+      } => fragment_written || matches!(amend, AmendOutcome::Added),
+      // Nothing was opened, so nothing changed. Not the same statement
+      // as [`PrestageStatus::Unchanged`]'s "already matches": see
+      // [`ConfWrite::Superseded`].
+      Self::Superseded { .. } => false,
+    }
+  }
+}
+
+/// Whether xi may write a scope's `nix.conf`, and the write itself.
+///
+/// The fourth outside effect behind a trait, for the reason this
+/// module's header gives for the other three: a test for "refuses to
+/// write a store-managed `nix.conf`" must not need a store-managed
+/// `nix.conf`, any more than the key guard's tests needed a cache on
+/// the internet. [`Ownership`] answers whether a write is xi's to make;
+/// this performs it, or declines and says what to declare instead.
+///
+/// The seam sits one tier above [`write_atomic`] deliberately. Pushing
+/// the branch down into that helper would put a policy decision inside
+/// a byte-level function `cache_posthook` also calls, which would
+/// inherit it without having asked.
+pub trait ConfOwner {
+  /// Which flavour this owner implements.
+  ///
+  /// The *selected* answer, not a second guess at it:
+  /// [`Prestage::conf_owner`] has already asked the detector, and this
+  /// reports what it chose so a report can name it.
+  fn ownership(&self) -> Ownership;
+
+  /// Put `settings` in effect for `paths`, or decline and name the
+  /// module option that carries them.
+  ///
+  /// # Errors
+  ///
+  /// [`PrestageError::Io`] for a write that was xi's to make and
+  /// failed. Declining is **not** an error: see [`DeclarativeOwner`].
+  fn apply(
+    &self,
+    paths: &ConfPaths,
+    settings: &CacheSettings,
+  ) -> Result<ConfWrite, PrestageError>;
+}
+
+/// The owner of a `nix.conf` nothing declares: xi writes it.
+///
+/// Today's write path with no behaviour change - render the fragment,
+/// write it only when its bytes differ, then add the one `!include`
+/// line - moved behind the trait so the declarative half has something
+/// to be the other arm of.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ImperativeOwner;
+
+impl ConfOwner for ImperativeOwner {
+  fn ownership(&self) -> Ownership {
+    Ownership::Imperative
+  }
+
+  fn apply(
+    &self,
+    paths: &ConfPaths,
+    settings: &CacheSettings,
+  ) -> Result<ConfWrite, PrestageError> {
+    let rendered = render_xi_conf(settings);
+    // Compared rather than written unconditionally: the comparison is
+    // what makes a second prestage report `Unchanged` and skip the
+    // daemon reload.
+    let fragment_current = fs::read_to_string(&paths.xi_conf)
+      .is_ok_and(|on_disk| on_disk == rendered);
+    if !fragment_current {
+      write_atomic(&paths.xi_conf, &rendered).map_err(|source| {
+        PrestageError::Io {
+          path: paths.xi_conf.clone(),
+          source,
+        }
+      })?;
+      info!("wrote {}", paths.xi_conf.display());
+    }
+
+    let (amend, appended) =
+      amend_nix_conf(&paths.nix_conf).map_err(|source| {
+        PrestageError::Io {
+          path: paths.nix_conf.clone(),
+          source,
+        }
+      })?;
+
+    Ok(ConfWrite::Applied {
+      fragment_written: !fragment_current,
+      amend,
+      appended,
+    })
+  }
+}
+
+/// The owner of a `nix.conf` a Nix module renders: xi writes nothing.
+///
+/// Refusal is the successful outcome here, following the precedent
+/// [`CacheReceipt::load`] already sets for a missing receipt: "never
+/// prestaged" is an answer, not a malfunction, and so is "this host
+/// manages `nix.conf` declaratively". An error instead would make
+/// every declarative host's prestage exit non-zero for doing exactly
+/// the right thing, and would bury the one sentence the operator needs
+/// behind a failure they have to read past.
+///
+/// Holds the remedy rather than the [`Scope`] it came from, so the
+/// scope-to-head mapping is made in one place ([`ModuleRemedy`]) and
+/// gets no second opinion here.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeclarativeOwner {
+  remedy: ModuleRemedy,
+}
+
+impl DeclarativeOwner {
+  /// The declarative owner for `scope`, carrying that scope's module
+  /// head.
+  #[must_use]
+  pub fn for_scope(scope: Scope) -> Self {
+    Self {
+      remedy: ModuleRemedy::for_scope(scope),
+    }
+  }
+
+  /// What to declare instead of what xi did not write.
+  #[must_use]
+  pub const fn remedy(&self) -> &ModuleRemedy {
+    &self.remedy
+  }
+}
+
+impl ConfOwner for DeclarativeOwner {
+  fn ownership(&self) -> Ownership {
+    Ownership::Declarative
+  }
+
+  fn apply(
+    &self,
+    paths: &ConfPaths,
+    settings: &CacheSettings,
+  ) -> Result<ConfWrite, PrestageError> {
+    // `warn!` rather than `info!`, and emitted here rather than left to
+    // the caller: the settings are not in effect and the operator has
+    // to act, so the sentence saying what to do has to reach them even
+    // from a surface that prints nothing but a report's status. Nothing
+    // in this function touches the filesystem; that is its entire
+    // contract.
+    warn!(
+      "a Nix module manages {}, so xi wrote nothing: {}",
+      paths.nix_conf.display(),
+      self.remedy
+    );
+    Ok(ConfWrite::Superseded {
+      remedy:   self.remedy.clone(),
+      settings: settings.clone(),
+    })
+  }
+}
+
+// ---------------------------------------------------------------------------
 // The daemon reload
 // ---------------------------------------------------------------------------
 
@@ -917,6 +1798,40 @@ pub enum PrestageError {
     keys: Vec<UnverifiedKey>,
   },
 
+  /// A substituter this scope's `nix.conf` already declares itself,
+  /// which an imperative `xi.conf` would declare a second time.
+  ///
+  /// A refusal rather than a write, following
+  /// `cache_posthook::AmendError::ExistingHook`: that one refuses when
+  /// a *different* program holds `post-build-hook` rather than
+  /// overwriting it, and this is the same judgement about the same
+  /// file. The one `!include` line could coexist with anything, which
+  /// is why prestage never needed the guard before; a duplicated
+  /// substituter cannot, because each copy carries its own key.
+  #[error(
+    "refusing to prestage {} substituter(s) that {} already declares \
+     itself:\n  {}\n\nA second copy in {} drifts from the first the moment \
+     either side's key rotates, which is how a machine ends up trusting a \
+     cache under a key it no longer signs with. Run `xi {} sources cache \
+     unstage` to drop xi's fragment, or remove the declaration from {}.",
+    substituters.len(),
+    nix_conf.display(),
+    substituters.join("\n  "),
+    xi_conf.display(),
+    scope.sources_verb(),
+    nix_conf.display(),
+  )]
+  DoubleDeclaration {
+    /// Every substituter declared on both sides.
+    substituters: Vec<String>,
+    /// The file that already declares them.
+    nix_conf:     PathBuf,
+    /// The fragment that was not written.
+    xi_conf:      PathBuf,
+    /// Which scope, for the verb the remedy names.
+    scope:        Scope,
+  },
+
   /// `xi sources cache unstage` with nothing to reverse.
   #[error(
     "no cache prestage to reverse: {} does not exist",
@@ -983,8 +1898,16 @@ pub enum PrestageError {
 pub enum PrestageStatus {
   /// Settings were found and written.
   Applied,
-  /// Settings were found and already on disk; nothing was written and
-  /// no daemon was reloaded.
+  /// Settings were found, nothing was written and no daemon was
+  /// reloaded.
+  ///
+  /// Two ways to arrive here, told apart by
+  /// [`PrestageReport::ownership`] rather than by this value: the
+  /// fragment on disk already held exactly these bytes, or a Nix module
+  /// owns `nix.conf` and the write was refused in favour of
+  /// [`PrestageReport::module_remedy`]. The second is the spec's
+  /// `Superseded`; see [`PrestageReport::module_remedy`] for why it is
+  /// not yet a variant of its own.
   Unchanged,
   /// No attribute path declared any substituter. No file was written.
   Missing,
@@ -1033,6 +1956,36 @@ pub struct PrestageReport {
   /// `--trust-declared-keys`. Empty when the guard ran normally.
   #[serde(skip_serializing_if = "Vec::is_empty")]
   pub trusted_as_declared: Vec<String>,
+  /// Whether this scope's `nix.conf` was xi's to write, per
+  /// [`Ownership::detect`].
+  ///
+  /// Reported on every run, not only on a refusal, because a reader
+  /// that has to ask "would a prestage even write here" should not have
+  /// to infer it from the absence of a remedy.
+  pub ownership:           Ownership,
+  /// What to declare instead, set only when `ownership` is
+  /// [`Ownership::Declarative`].
+  ///
+  /// This pair of fields is how the spec's `Superseded` status is
+  /// carried today. The status itself is still
+  /// [`PrestageStatus::Unchanged`]: adding a fourth variant forces an
+  /// arm into `sources::args`'s exhaustive printer, which this change
+  /// splits across concurrent lanes, and the repo's convention is that
+  /// such a match is spelled out so a new variant forces a decision
+  /// there rather than inheriting a catch-all's answer. Both halves
+  /// land together or the printer would silently say "already matches"
+  /// about a file xi never wrote.
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub module_remedy:       Option<ModuleRemedy>,
+  /// Every `[cache.*]` target the config source considered, whether or
+  /// not it contributed a substituter.
+  ///
+  /// By name, not by count: a target with no `pull_url` contributes
+  /// nothing, and the proposal's whole reproduction is that it was
+  /// dropped from the list in silence. `#[serde(default)]` so a report
+  /// written before this field existed still deserializes.
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub config_targets:      Vec<TargetPull>,
 }
 
 /// The `xi <scope> sources cache unstage` envelope.
@@ -1081,6 +2034,17 @@ pub struct CacheStatusReport {
   /// When the prestage ran, per the receipt.
   #[serde(skip_serializing_if = "Option::is_none")]
   pub prestaged_at:    Option<String>,
+  /// Substituters this scope declares twice, once in `nix.conf` itself
+  /// and once in xi's fragment.
+  ///
+  /// Surfaced here rather than only at the moment a prestage refuses,
+  /// which is [`SubstituterDeclaration`]'s whole point: an operator
+  /// asking "what is in effect" has to be able to see the duplicate
+  /// before they next run a switch, not after a refusal tells them.
+  /// `#[serde(default)]` so an envelope written before this field
+  /// existed still deserializes.
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub overlaps:        Vec<SubstituterOverlap>,
 }
 
 // ---------------------------------------------------------------------------
@@ -1156,12 +2120,19 @@ impl Prestage<'_> {
   /// recorded before the reload so a reload failure still leaves a
   /// reversible machine.
   ///
+  /// Whether the write happens at all is [`Prestage::conf_owner`]'s
+  /// answer, detected from the path rather than configured. On a host
+  /// whose `nix.conf` a Nix module renders, this writes nothing,
+  /// records no receipt, reloads nothing, and still returns `Ok`: see
+  /// [`DeclarativeOwner`].
+  ///
   /// Takes the sources lock (`ActorName::CachePrestage`) for the whole
   /// call, including the read-only discovery: a build triggered the
   /// moment the write lands would otherwise be able to race it. Released
-  /// by `Drop` once this returns. (`BootstrapPlan`'s own `CachePrestage`
-  /// phase does not call this yet - see its `apply` arm - so there is no
-  /// double-acquisition to worry about from that direction today.)
+  /// by `Drop` once this returns. `BootstrapPlan`'s own `CachePrestage`
+  /// phase runs inside the lock it already holds and therefore calls
+  /// [`Prestage::run_under_held_lock`] instead of this: see that
+  /// method for why a second acquisition would not recognise itself.
   ///
   /// # Errors
   ///
@@ -1176,14 +2147,168 @@ impl Prestage<'_> {
     opts: &PrestageOptions,
     sink: &Sink,
   ) -> Result<PrestageReport, PrestageError> {
+    self.run_with_owner(flake_ref, candidates, opts, sink, &*self.conf_owner())
+  }
+
+  /// [`Prestage::run`] with the `[cache.*]` targets as a second input
+  /// source.
+  ///
+  /// The flake attribute and the config targets feed the same
+  /// [`CacheSettings`] (see [`merge_sources`]), so one writer serves
+  /// both and a config-declared cache gets real machine config rather
+  /// than per-invocation flags that reach only the subprocesses xi
+  /// spawns. A separate entry point rather than a sixth parameter on
+  /// [`Prestage::run`]: the config is not available to every caller -
+  /// `bootstrap` has one, a bare `prestage` verb reading only a flake
+  /// does not - and an `Option` parameter on the common path would read
+  /// as "sometimes this writes the operator's caches and sometimes it
+  /// does not".
+  ///
+  /// # Errors
+  ///
+  /// See [`Prestage::run`], plus [`PrestageError::DoubleDeclaration`].
+  pub fn run_with_config(
+    &self,
+    flake_ref: &str,
+    candidates: &[String],
+    config: &ConfigPullSource,
+    opts: &PrestageOptions,
+    sink: &Sink,
+  ) -> Result<PrestageReport, PrestageError> {
+    self.run_with_owner_and_config(
+      flake_ref,
+      candidates,
+      config,
+      opts,
+      sink,
+      &*self.conf_owner(),
+    )
+  }
+
+  /// Which owner this scope's `nix.conf` selects, against the process
+  /// environment.
+  ///
+  /// Unlike the other three edges this one is **detected rather than
+  /// injected**, so there is nothing for a caller to hold and
+  /// [`Prestage`] carries no field for it: the honest answer changes
+  /// when the machine moves between NixOS and Debian, and a field
+  /// would be a second place to get it wrong. Boxed because the two
+  /// implementations are different types and the allocation is once per
+  /// prestage; [`Prestage::run_with_owner`] is the seam a test uses to
+  /// avoid even that.
+  #[must_use]
+  pub fn conf_owner(&self) -> Box<dyn ConfOwner> {
+    self.conf_owner_with(&|key| std::env::var(key).ok())
+  }
+
+  /// [`Prestage::conf_owner`] against an arbitrary environment.
+  ///
+  /// Takes the lookup as a closure for the reason
+  /// [`ConfPaths::resolve_with`] does, and it must be *the same* lookup
+  /// this scope's [`ConfPaths`] were resolved with: a fixture whose
+  /// paths come from a temp sysroot and whose store comes from the real
+  /// environment would report every planted symlink as imperative.
+  #[must_use]
+  pub fn conf_owner_with(
+    &self,
+    lookup: &dyn Fn(&str) -> Option<String>,
+  ) -> Box<dyn ConfOwner> {
+    // Keyed on the path, never on `self.scope`. Both scopes can be
+    // either flavour - home-manager store-symlinks the user's
+    // `nix.conf` through `xdg.configFile` exactly as NixOS does the
+    // system's - so selecting on the scope would write over the one
+    // file a no-root user cannot afford to lose.
+    match Ownership::detect_with(&self.paths.nix_conf, lookup) {
+      Ownership::Imperative => Box::new(ImperativeOwner),
+      Ownership::Declarative => {
+        Box::new(DeclarativeOwner::for_scope(self.scope))
+      },
+    }
+  }
+
+  /// [`Prestage::run`] with the owner supplied rather than detected.
+  ///
+  /// The seam the declarative half is tested through: a test for
+  /// "refuses to write a store-managed `nix.conf`" gets to state the
+  /// ownership rather than plant a store symlink and re-root the
+  /// process environment to make it believable.
+  ///
+  /// # Errors
+  ///
+  /// See [`Prestage::run`].
+  pub fn run_with_owner(
+    &self,
+    flake_ref: &str,
+    candidates: &[String],
+    opts: &PrestageOptions,
+    sink: &Sink,
+    owner: &dyn ConfOwner,
+  ) -> Result<PrestageReport, PrestageError> {
+    self.run_with_owner_and_config(
+      flake_ref,
+      candidates,
+      &ConfigPullSource::default(),
+      opts,
+      sink,
+      owner,
+    )
+  }
+
+  /// Both input sources and an injected owner: the widest form, and
+  /// the one the other three delegate to.
+  ///
+  /// # Errors
+  ///
+  /// See [`Prestage::run`], plus [`PrestageError::DoubleDeclaration`].
+  pub fn run_with_owner_and_config(
+    &self,
+    flake_ref: &str,
+    candidates: &[String],
+    config: &ConfigPullSource,
+    opts: &PrestageOptions,
+    sink: &Sink,
+    owner: &dyn ConfOwner,
+  ) -> Result<PrestageReport, PrestageError> {
     let lock_opts =
       LockOptions::from_env(ActorName::CachePrestage, "cache prestage")
         .map_err(PrestageError::Lock)?;
     let _lock = SourcesLock::acquire(&self.lock_state_dir, &lock_opts, sink)
       .map_err(|err| PrestageError::Lock(err.to_string()))?;
 
+    self.run_under_held_lock(flake_ref, candidates, config, opts, owner)
+  }
+
+  /// The whole prestage *without* taking the sources lock, for a caller
+  /// that is already holding it.
+  ///
+  /// `BootstrapPlan::execute` is that caller: it takes
+  /// `ActorName::Bootstrap` before its first phase and holds it for
+  /// every phase, so the `CachePrestage` phase cannot take
+  /// `ActorName::CachePrestage` as well. There is one lock file per
+  /// state dir and the holder's own pid reads as alive, so the second
+  /// acquisition would not detect itself - it would wait out
+  /// `XI_SOURCES_LOCK_WAIT` and then fail naming xi as the holder it
+  /// was blocked by. Taking no sink for the same reason: the sink
+  /// existed only to report waiting on the lock.
+  ///
+  /// # Errors
+  ///
+  /// See [`Prestage::run`]. [`PrestageError::Lock`] cannot come from
+  /// here, because this is the form that takes no lock.
+  pub fn run_under_held_lock(
+    &self,
+    flake_ref: &str,
+    candidates: &[String],
+    config: &ConfigPullSource,
+    opts: &PrestageOptions,
+    owner: &dyn ConfOwner,
+  ) -> Result<PrestageReport, PrestageError> {
     let found = discover(self.reader, flake_ref, candidates)
       .map_err(PrestageError::Reader)?;
+
+    // One pair of lists from two sources, which is what lets the
+    // writer below stay the single writer it was.
+    let found = merge_sources(found, config);
 
     let Some(found) = found else {
       info!(
@@ -1201,8 +2326,28 @@ impl Prestage<'_> {
         amend:               None,
         reloaded:            false,
         trusted_as_declared: Vec::new(),
+        ownership:           owner.ownership(),
+        // No remedy: there is nothing to declare. A declarative host
+        // whose flake names no cache needs no module option either, and
+        // naming one here would read as advice to go and invent a
+        // substituter.
+        module_remedy:       None,
+        // Named even here, and especially here: "nothing to prestage"
+        // with a `[cache.r2]` in the config is exactly the silence the
+        // proposal reproduced, and the targets are what say why.
+        config_targets:      config.targets.clone(),
       });
     };
+
+    // Before the key guard, because this refusal needs no network: the
+    // same cheapest-consequence-first order `check_preflight` runs its
+    // checks in. Imperative only - on a declarative host the module
+    // *is* the writer, the owner below declines in any case, and
+    // turning that into an error would fail every correctly configured
+    // NixOS host for being correctly configured.
+    if owner.ownership() == Ownership::Imperative {
+      self.refuse_double_declaration(&found.settings)?;
+    }
 
     let waved_through = self.guard_keys(&found.settings, *opts)?;
 
@@ -1210,7 +2355,10 @@ impl Prestage<'_> {
     // pre-amend hash is the only record of what `nix.conf` looked like
     // before xi ever touched it. Re-deriving it now  -  after a
     // previous run already appended the include line  -  would record
-    // the amended file as the original and make unstage a no-op.
+    // the amended file as the original and make unstage a no-op. Which
+    // is also why these two reads sit *above* the ownership branch
+    // below and not inside its imperative arm: moving them down would
+    // hash a `nix.conf` the owner had already amended.
     let prior = CacheReceipt::load(&self.paths.receipt)?;
     let before = match prior.as_ref() {
       Some(receipt) => receipt.nix_conf_sha256_before.clone(),
@@ -1224,28 +2372,40 @@ impl Prestage<'_> {
       },
     };
 
-    let rendered = render_xi_conf(&found.settings);
-    let fragment_current = fs::read_to_string(&self.paths.xi_conf)
-      .is_ok_and(|on_disk| on_disk == rendered);
-    if !fragment_current {
-      write_atomic(&self.paths.xi_conf, &rendered).map_err(|source| {
-        PrestageError::Io {
-          path: self.paths.xi_conf.clone(),
-          source,
-        }
-      })?;
-      info!("wrote {}", self.paths.xi_conf.display());
-    }
+    let write = owner.apply(&self.paths, &found.settings)?;
+    let changed = write.changed();
 
-    let (amend, appended) =
-      amend_nix_conf(&self.paths.nix_conf).map_err(|source| {
-        PrestageError::Io {
-          path: self.paths.nix_conf.clone(),
-          source,
-        }
-      })?;
-
-    let changed = !fragment_current || amend == AmendOutcome::Added;
+    let (amend, appended) = match write {
+      ConfWrite::Applied {
+        amend, appended, ..
+      } => (amend, appended),
+      // Declarative: nothing was written, so there is nothing to
+      // record and nothing for a daemon to re-read. The early return
+      // is what guarantees that - no receipt, no transaction and no
+      // reload exist below this line - and `Ok` is what makes the
+      // refusal a result rather than a failure.
+      ConfWrite::Superseded { remedy, settings } => {
+        return Ok(PrestageReport {
+          schema_version: CACHE_SCHEMA_VERSION,
+          status: PrestageStatus::Unchanged,
+          scope: self.scope,
+          attr_path: Some(found.attr_path),
+          // The settings that were *not* written, straight from the
+          // owner that declined to write them: the operator has to see
+          // them in order to declare them.
+          settings,
+          paths: self.paths.clone(),
+          // No amend was attempted at all, which is a different
+          // statement from one that found the line already there.
+          amend: None,
+          reloaded: false,
+          trusted_as_declared: waved_through,
+          ownership: owner.ownership(),
+          module_remedy: Some(remedy),
+          config_targets: config.targets.clone(),
+        });
+      },
+    };
 
     // Preserve the suffix the *first* run appended. A later run finds
     // the line already present and has nothing of its own to record.
@@ -1333,6 +2493,47 @@ impl Prestage<'_> {
       amend: Some(amend),
       reloaded,
       trusted_as_declared: waved_through,
+      ownership: owner.ownership(),
+      // Nothing to declare: the settings are in effect through the
+      // file xi just wrote.
+      module_remedy: None,
+      config_targets: config.targets.clone(),
+    })
+  }
+
+  /// Refuse a prestage that would declare a substituter `nix.conf`
+  /// already declares itself.
+  ///
+  /// Reads `nix.conf` rather than trusting the last receipt, because
+  /// the declaration this is looking for arrives from outside xi: a
+  /// module rendering the same cache, or an operator who added it by
+  /// hand between two prestages. A missing `nix.conf` declares nothing,
+  /// which is the right answer for the fresh machine this capability
+  /// exists for.
+  fn refuse_double_declaration(
+    &self,
+    settings: &CacheSettings,
+  ) -> Result<(), PrestageError> {
+    let body = match fs::read_to_string(&self.paths.nix_conf) {
+      Ok(raw) => raw,
+      Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
+      Err(source) => {
+        return Err(PrestageError::Io {
+          path: self.paths.nix_conf.clone(),
+          source,
+        });
+      },
+    };
+
+    let doubled = already_declared(&body, settings);
+    if doubled.is_empty() {
+      return Ok(());
+    }
+    Err(PrestageError::DoubleDeclaration {
+      substituters: doubled,
+      nix_conf:     self.paths.nix_conf.clone(),
+      xi_conf:      self.paths.xi_conf.clone(),
+      scope:        self.scope,
     })
   }
 
@@ -1462,9 +2663,13 @@ impl Prestage<'_> {
       },
     };
 
-    let include_present = match fs::read_to_string(&self.paths.nix_conf) {
-      Ok(raw) => raw.lines().any(|line| line.trim() == INCLUDE_LINE),
-      Err(e) if e.kind() == io::ErrorKind::NotFound => false,
+    // The whole body, not just the answer to "is the include line
+    // there": the overlap check below asks what `nix.conf` declares on
+    // its own, and reading the file twice would let the two answers
+    // come from two different versions of it.
+    let nix_conf_body = match fs::read_to_string(&self.paths.nix_conf) {
+      Ok(raw) => raw,
+      Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
       Err(source) => {
         return Err(PrestageError::Io {
           path: self.paths.nix_conf.clone(),
@@ -1472,6 +2677,9 @@ impl Prestage<'_> {
         });
       },
     };
+    let include_present = nix_conf_body
+      .lines()
+      .any(|line| line.trim() == INCLUDE_LINE);
 
     let settings = fragment.as_deref().map_or_else(
       || {
@@ -1482,6 +2690,15 @@ impl Prestage<'_> {
       },
       parse_xi_conf,
     );
+
+    // Surfaced here, before any decision, which is the whole reason
+    // this is modelled on `HomeActivationMode`: an operator asking
+    // what is in effect has to see the duplicate now, not learn about
+    // it from a refusal the next time they prestage.
+    let overlaps = detect_overlaps(&nix_conf_body, &settings, self.scope);
+    for overlap in &overlaps {
+      warn!("{}", overlap.warning);
+    }
 
     Ok(CacheStatusReport {
       schema_version: CACHE_SCHEMA_VERSION,
@@ -1495,6 +2712,7 @@ impl Prestage<'_> {
       settings,
       attr_path: receipt.as_ref().map(|r| r.attr_path.clone()),
       prestaged_at: receipt.map(|r| r.timestamp),
+      overlaps,
     })
   }
 }
@@ -1602,4 +2820,1446 @@ pub fn candidates_for(
   let host = crate::util::get_hostname(hostname)?;
   let user = std::env::var("USER").unwrap_or_default();
   Ok(candidate_attr_paths(&host, &user))
+}
+
+#[cfg(test)]
+#[expect(clippy::unwrap_used, reason = "Fine in tests")]
+mod ownership_tests {
+  //! The ownership table of `xi-binary-cache-conf-owner`.
+  //!
+  //! Every case is planted under a temp sysroot rather than against the
+  //! real store, which is the whole reason [`store_dir_with`] takes its
+  //! root from [`SYSROOT_ENV`]: no test may write `/nix/store`, so
+  //! without that indirection the declarative half of the table would
+  //! be unreachable and would ship unverified.
+  //!
+  //! These tests live at the bottom of the file rather than beside
+  //! [`Ownership`] because `sources::conflict::lint` stops scanning a
+  //! source file at its first `#[cfg(test)]`, so a test module in the
+  //! middle would silently exempt everything below it.
+
+  use std::{
+    fs,
+    os::unix::fs::{self as unix_fs, PermissionsExt as _},
+    path::{Path, PathBuf},
+    time::UNIX_EPOCH,
+  };
+
+  use tempfile::TempDir;
+
+  use super::{Ownership, SYSROOT_ENV, store_dir_with};
+
+  /// The four shapes a `nix.conf` is actually found in on a host.
+  #[derive(Debug, Clone, Copy)]
+  enum Flavour {
+    /// What NixOS, nix-darwin, system-manager and home-manager all
+    /// install: a symlink hopping through a static indirection into the
+    /// store.
+    StoreSymlink,
+    /// What a Debian or Arch host has: a file somebody wrote.
+    RegularFile,
+    /// A host that never configured nix at all.
+    Missing,
+    /// The operator's own symlink, aimed at their dotfiles rather than
+    /// at the store. The case nobody plans for, and the one a
+    /// "is it a symlink" test alone would get wrong.
+    SymlinkOutsideStore,
+  }
+
+  /// A temp sysroot holding one planted `nix.conf`.
+  struct Fixture {
+    root:     TempDir,
+    nix_dir:  PathBuf,
+    nix_conf: PathBuf,
+  }
+
+  impl Fixture {
+    fn plant(flavour: Flavour) -> Self {
+      let root = tempfile::tempdir().unwrap();
+      let base = root.path().to_path_buf();
+      let nix_dir = base.join("etc/nix");
+      fs::create_dir_all(&nix_dir).unwrap();
+      fs::create_dir_all(base.join("nix/store")).unwrap();
+      let nix_conf = nix_dir.join("nix.conf");
+
+      match flavour {
+        Flavour::StoreSymlink => {
+          let store_file = base.join("nix/store/aaaa-nix.conf");
+          fs::write(&store_file, "substituters = https://cache.nixos.org\n")
+            .unwrap();
+          let static_dir = base.join("etc/static/nix");
+          fs::create_dir_all(&static_dir).unwrap();
+          unix_fs::symlink(&store_file, static_dir.join("nix.conf")).unwrap();
+          // Relative, exactly as `environment.etc` writes it, so the
+          // case exercises resolution and not a string compare.
+          unix_fs::symlink("../static/nix/nix.conf", &nix_conf).unwrap();
+        },
+        Flavour::RegularFile => {
+          fs::write(&nix_conf, "experimental-features = nix-command\n")
+            .unwrap();
+        },
+        Flavour::Missing => {},
+        Flavour::SymlinkOutsideStore => {
+          let elsewhere = base.join("etc/nix.conf.dotfiles");
+          fs::write(&elsewhere, "max-jobs = 4\n").unwrap();
+          unix_fs::symlink(&elsewhere, &nix_conf).unwrap();
+        },
+      }
+
+      Self {
+        root,
+        nix_dir,
+        nix_conf,
+      }
+    }
+
+    /// An environment that re-roots the store at this fixture.
+    fn lookup(&self) -> impl Fn(&str) -> Option<String> {
+      let root = self.root.path().display().to_string();
+      move |key: &str| (key == SYSROOT_ENV).then(|| root.clone())
+    }
+  }
+
+  /// Every path under `dir` with what `lstat` says about it, so a test
+  /// can assert the detector left the tree alone. Link targets, lengths
+  /// and mtimes are all in, because a write that reproduced the same
+  /// bytes would still prove the detector wrote.
+  fn tree(dir: &Path) -> Vec<String> {
+    let mut found = Vec::new();
+    collect(dir, &mut found);
+    found.sort();
+    found
+  }
+
+  fn collect(dir: &Path, found: &mut Vec<String>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+      return;
+    };
+    for entry in entries {
+      let path = entry.unwrap().path();
+      let meta = fs::symlink_metadata(&path).unwrap();
+      let stamp = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_nanos());
+      let kind = if meta.file_type().is_symlink() {
+        format!("link->{}", fs::read_link(&path).unwrap().display())
+      } else if meta.is_dir() {
+        "dir".to_owned()
+      } else {
+        format!("file:{}", meta.len())
+      };
+      found.push(format!("{} {kind} @{stamp}", path.display()));
+      if meta.is_dir() {
+        collect(&path, found);
+      }
+    }
+  }
+
+  /// Task 2.3: the four cases, in one table so a fifth shape has an
+  /// obvious place to land.
+  #[test]
+  fn ownership_table_covers_the_four_shapes() {
+    let table = [
+      (Flavour::StoreSymlink, Ownership::Declarative),
+      (Flavour::RegularFile, Ownership::Imperative),
+      (Flavour::Missing, Ownership::Imperative),
+      (Flavour::SymlinkOutsideStore, Ownership::Imperative),
+    ];
+
+    for (flavour, expected) in table {
+      let fixture = Fixture::plant(flavour);
+      let answer = Ownership::detect_with(&fixture.nix_conf, &fixture.lookup());
+      assert_eq!(answer, expected, "{flavour:?} should be {expected}");
+    }
+  }
+
+  /// Task 2.2: the store comes from the sysroot, so the same host can
+  /// present both flavours to a test. An empty or relative override is
+  /// ignored exactly as `ConfPaths::resolve_with` ignores it, because
+  /// honouring one would report every NixOS host as imperative.
+  #[test]
+  fn store_dir_follows_the_sysroot_and_nothing_else() {
+    let rooted = store_dir_with(&|key| {
+      (key == SYSROOT_ENV).then(|| "/mnt/image".to_owned())
+    });
+    assert_eq!(rooted, PathBuf::from("/mnt/image/nix/store"));
+
+    for bogus in ["", "relative/root"] {
+      let fallback =
+        store_dir_with(&|key| (key == SYSROOT_ENV).then(|| bogus.to_owned()));
+      assert_eq!(
+        fallback,
+        PathBuf::from("/nix/store"),
+        "{bogus:?} must not re-root the store"
+      );
+    }
+
+    assert_eq!(store_dir_with(&|_| None), PathBuf::from("/nix/store"));
+  }
+
+  /// A store symlink under the fixture reads as declarative while the
+  /// real `/nix/store` is untouched, which is what makes the detector
+  /// testable at all.
+  #[test]
+  fn the_same_path_is_imperative_without_the_sysroot() {
+    let fixture = Fixture::plant(Flavour::StoreSymlink);
+
+    assert_eq!(
+      Ownership::detect_with(&fixture.nix_conf, &fixture.lookup()),
+      Ownership::Declarative
+    );
+    // No sysroot: the target resolves under the fixture, not under the
+    // real store, so the honest answer is imperative.
+    assert_eq!(
+      Ownership::detect_with(&fixture.nix_conf, &|_| None),
+      Ownership::Imperative
+    );
+  }
+
+  /// Task 2.1's "ownership is a property of a path, not of a scope":
+  /// the same detector answers for the two files xi's own home-manager
+  /// module store-symlinks, with no scope anywhere in the call.
+  #[test]
+  fn detection_serves_config_toml_and_sources_toml_too() {
+    let fixture = Fixture::plant(Flavour::Missing);
+    let base = fixture.root.path();
+    let xi_dir = base.join("home/.config/xi");
+    fs::create_dir_all(&xi_dir).unwrap();
+
+    let managed = base.join("nix/store/bbbb-xi-config");
+    fs::write(&managed, "[cache.r2]\n").unwrap();
+    unix_fs::symlink(&managed, xi_dir.join("config.toml")).unwrap();
+    unix_fs::symlink(&managed, xi_dir.join("sources.toml")).unwrap();
+    fs::write(xi_dir.join("credentials.toml"), "# mine\n").unwrap();
+
+    let lookup = fixture.lookup();
+    for managed_name in ["config.toml", "sources.toml"] {
+      assert_eq!(
+        Ownership::detect_with(&xi_dir.join(managed_name), &lookup),
+        Ownership::Declarative,
+        "{managed_name} is module-owned here"
+      );
+    }
+    assert_eq!(
+      Ownership::detect_with(&xi_dir.join("credentials.toml"), &lookup),
+      Ownership::Imperative
+    );
+  }
+
+  /// Task 2.4: the detector is a read, so a read path may call it.
+  ///
+  /// Two halves. The tree is byte-, length- and mtime-identical
+  /// afterwards, and the answer is still correct with the containing
+  /// directory stripped of write permission - which is the closest a
+  /// unit test can get to "needs no privilege" without being root.
+  #[test]
+  fn detection_writes_nothing_and_needs_no_privilege() {
+    for flavour in [
+      Flavour::StoreSymlink,
+      Flavour::RegularFile,
+      Flavour::Missing,
+      Flavour::SymlinkOutsideStore,
+    ] {
+      let fixture = Fixture::plant(flavour);
+      let lookup = fixture.lookup();
+      let before = tree(fixture.root.path());
+
+      // Read-only directory: a detector that tried to write a temp
+      // file or touch the path would fail here rather than answer.
+      let restore = fs::metadata(&fixture.nix_dir).unwrap().permissions();
+      fs::set_permissions(&fixture.nix_dir, fs::Permissions::from_mode(0o555))
+        .unwrap();
+
+      let first = Ownership::detect_with(&fixture.nix_conf, &lookup);
+      let second = Ownership::detect_with(&fixture.nix_conf, &lookup);
+
+      fs::set_permissions(&fixture.nix_dir, restore).unwrap();
+
+      assert_eq!(first, second, "{flavour:?} detection is not stable");
+      assert_eq!(
+        tree(fixture.root.path()),
+        before,
+        "{flavour:?} detection touched the tree"
+      );
+      if matches!(flavour, Flavour::Missing) {
+        assert!(
+          !fixture.nix_conf.exists(),
+          "detection must not create the file it was asked about"
+        );
+      }
+    }
+  }
+
+  /// A dangling symlink has no resolved target to judge, so it is
+  /// nobody's: imperative, and not a panic or an error, because
+  /// `detect` is called from read paths that must keep working.
+  #[test]
+  fn dangling_symlink_is_imperative() {
+    let fixture = Fixture::plant(Flavour::Missing);
+    unix_fs::symlink(
+      fixture.root.path().join("nix/store/cccc-gone"),
+      &fixture.nix_conf,
+    )
+    .unwrap();
+
+    assert_eq!(
+      Ownership::detect_with(&fixture.nix_conf, &fixture.lookup()),
+      Ownership::Imperative
+    );
+  }
+
+  /// `starts_with` is component-wise, so a neighbour of the store whose
+  /// name merely begins with it is not the store. A string prefix test
+  /// would have got this wrong.
+  #[test]
+  fn store_lookalike_directory_is_imperative() {
+    let fixture = Fixture::plant(Flavour::Missing);
+    let lookalike = fixture.root.path().join("nix/store-backup");
+    fs::create_dir_all(&lookalike).unwrap();
+    let target = lookalike.join("dddd-nix.conf");
+    fs::write(&target, "substituters =\n").unwrap();
+    unix_fs::symlink(&target, &fixture.nix_conf).unwrap();
+
+    assert_eq!(
+      Ownership::detect_with(&fixture.nix_conf, &fixture.lookup()),
+      Ownership::Imperative
+    );
+  }
+
+  /// The wire spelling and the `Display` form are the same string, as
+  /// `PrestageStatus` already guarantees for its own.
+  #[test]
+  fn wire_spelling_matches_display() {
+    assert_eq!(Ownership::Imperative.as_str(), "imperative");
+    assert_eq!(Ownership::Declarative.to_string(), "declarative");
+    assert!(Ownership::Declarative.is_declarative());
+    assert!(!Ownership::Imperative.is_declarative());
+    assert_eq!(
+      serde_json::to_string(&Ownership::Declarative).unwrap(),
+      "\"declarative\""
+    );
+  }
+}
+
+#[cfg(test)]
+#[expect(
+  clippy::unwrap_used,
+  clippy::expect_used,
+  clippy::panic,
+  reason = "Fine in tests"
+)]
+mod conf_owner_tests {
+  //! The `ConfOwner` half of `xi-binary-cache-conf-owner`: the 2x2 of
+  //! scope against ownership, driven through [`Prestage`].
+  //!
+  //! Three of the four cells are here (tasks 3.5, 3.6, 3.7); the fourth
+  //! (system scope with an imperative `nix.conf`) is what
+  //! `tests/bdd_sources_cache_prestage.rs` has asserted since the
+  //! capability shipped, and those tests are deliberately untouched,
+  //! because "no behaviour change" is the claim task 3.2 makes.
+  //!
+  //! The declarative cells go through [`Prestage::run_with_owner`]
+  //! rather than through a re-rooted process environment, which is the
+  //! seam's whole purpose: a test for "refuses to write a store-managed
+  //! `nix.conf`" must not need the process to believe a temp directory
+  //! is `/nix/store`. Selection itself is still asserted, against a
+  //! real planted symlink, through [`Prestage::conf_owner_with`].
+  //!
+  //! At the bottom of the file for the reason `ownership_tests` gives.
+
+  use std::{
+    cell::RefCell,
+    fs,
+    os::unix::fs as unix_fs,
+    path::{Path, PathBuf},
+  };
+
+  use tempfile::TempDir;
+
+  use super::{
+    AmendOutcome,
+    AttrReader,
+    CACHE_MODULE_OPTION,
+    CacheSettings,
+    ConfOwner,
+    ConfPaths,
+    ConfWrite,
+    DaemonReload,
+    DeclarativeOwner,
+    INCLUDE_LINE,
+    ImperativeOwner,
+    KeyAdvertiser,
+    Ownership,
+    Prestage,
+    PrestageOptions,
+    PrestageStatus,
+    SYSROOT_ENV,
+    Scope,
+    candidate_attr_paths,
+    parse_xi_conf,
+  };
+  use crate::{
+    sink::Sink,
+    sources::{
+      receipt::RECEIPT_NAME as GENERIC_RECEIPT_NAME,
+      transaction::SENTINEL_NAME,
+    },
+  };
+
+  const CACHE: &str = "https://cache.example.org";
+  const KEY: &str =
+    "cache.example.org-1:QmFzZTY0S2V5VmFsdWVIZXJlRm9yVGVzdGluZz0=";
+  const FLAKE: &str = "/srv/nix-config";
+
+  /// A flake that declares one cache and one key at every attribute
+  /// path, so discovery answers from the first candidate it tries.
+  struct Declaring;
+
+  impl AttrReader for Declaring {
+    fn read(
+      &self,
+      _flake_ref: &str,
+      attr_path: &str,
+    ) -> Result<Option<String>, String> {
+      Ok(if attr_path.ends_with(".substituters") {
+        Some(CACHE.to_owned())
+      } else if attr_path.ends_with(".trusted-public-keys") {
+        Some(KEY.to_owned())
+      } else {
+        None
+      })
+    }
+  }
+
+  /// A host that vouches for the one declared key, so the guard passes
+  /// and the ownership decision is the only thing under test.
+  struct Vouching;
+
+  impl KeyAdvertiser for Vouching {
+    fn advertised_keys(
+      &self,
+      _substituter: &str,
+    ) -> Result<Vec<String>, String> {
+      Ok(vec![KEY.to_owned()])
+    }
+  }
+
+  /// A reloader that records whether it was asked. A declarative run
+  /// must not ask: there is no new config for a daemon to re-read.
+  #[derive(Default)]
+  struct Reloader {
+    called: RefCell<usize>,
+  }
+
+  impl DaemonReload for Reloader {
+    fn reload(&self) -> Result<(), String> {
+      *self.called.borrow_mut() += 1;
+      Ok(())
+    }
+  }
+
+  /// One machine under a temp sysroot, with its `nix.conf` planted in
+  /// one of the shapes a real host presents.
+  struct Machine {
+    root:      TempDir,
+    nix_dir:   PathBuf,
+    state_dir: PathBuf,
+    paths:     ConfPaths,
+    reload:    Reloader,
+  }
+
+  impl Machine {
+    /// A host whose `nix.conf` a module renders: the NixOS double hop,
+    /// `nix.conf` -> `../static/nix/nix.conf` -> the store, planted
+    /// under this fixture's own store directory.
+    fn declarative(scope: Scope) -> Self {
+      let machine = Self::new(scope);
+      let base = machine.root.path();
+      let store_file = base.join("nix/store/aaaa-nix.conf");
+      fs::create_dir_all(base.join("nix/store")).unwrap();
+      fs::write(&store_file, "substituters = https://cache.nixos.org\n")
+        .unwrap();
+      // Beside the `nix` directory, whichever scope that is, so the
+      // relative first hop below resolves for both. The system shape is
+      // literally NixOS's `/etc/static/nix`; the user shape is the same
+      // two-hop indirection, which is what the detector has to resolve
+      // through either way.
+      let static_dir = machine
+        .nix_dir
+        .parent()
+        .expect("the nix directory has a parent")
+        .join("static/nix");
+      fs::create_dir_all(&static_dir).unwrap();
+      unix_fs::symlink(&store_file, static_dir.join("nix.conf")).unwrap();
+      unix_fs::symlink("../static/nix/nix.conf", &machine.paths.nix_conf)
+        .unwrap();
+      machine
+    }
+
+    /// A host whose `nix.conf` somebody wrote by hand.
+    fn imperative(scope: Scope) -> Self {
+      let machine = Self::new(scope);
+      fs::write(
+        &machine.paths.nix_conf,
+        "experimental-features = nix-command flakes\n",
+      )
+      .unwrap();
+      machine
+    }
+
+    fn new(scope: Scope) -> Self {
+      let root = tempfile::tempdir().unwrap();
+      // The real per-scope directory names, under a temp root, so the
+      // user-scope cells are not quietly testing a system-scope path.
+      let nix_dir = match scope {
+        Scope::System => root.path().join("etc/nix"),
+        Scope::User => root.path().join("home/.config/nix"),
+      };
+      let state_dir = match scope {
+        Scope::System => root.path().join("var/lib/xi"),
+        Scope::User => root.path().join("home/.local/state/xi"),
+      };
+      for dir in [&nix_dir, &state_dir] {
+        fs::create_dir_all(dir).unwrap();
+      }
+      Self {
+        paths: ConfPaths::under(&nix_dir, &state_dir),
+        nix_dir,
+        state_dir,
+        root,
+        reload: Reloader::default(),
+      }
+    }
+
+    fn prestage<'a>(
+      &'a self,
+      scope: Scope,
+      reader: &'a dyn AttrReader,
+      advertiser: &'a dyn KeyAdvertiser,
+    ) -> Prestage<'a> {
+      Prestage {
+        scope,
+        paths: self.paths.clone(),
+        lock_state_dir: self.state_dir.clone(),
+        reader,
+        advertiser,
+        reload: &self.reload,
+      }
+    }
+
+    /// An environment that re-roots the store at this fixture, so a
+    /// planted symlink reads as a store path without the real
+    /// `/nix/store` being involved.
+    fn lookup(&self) -> impl Fn(&str) -> Option<String> {
+      let root = self.root.path().display().to_string();
+      move |key: &str| (key == SYSROOT_ENV).then(|| root.clone())
+    }
+
+    fn reloads(&self) -> usize {
+      *self.reload.called.borrow()
+    }
+
+    /// The three files a prestage would have left behind, asserted
+    /// absent one at a time so a failure names which one appeared.
+    fn assert_recorded_nothing(&self) {
+      assert!(
+        !self.paths.receipt.exists(),
+        "a refused prestage must record no reversal receipt"
+      );
+      assert!(
+        !self.state_dir.join(GENERIC_RECEIPT_NAME).exists(),
+        "a refused prestage must append no crash-recovery receipt"
+      );
+      assert!(
+        !self.state_dir.join(SENTINEL_NAME).exists(),
+        "a refused prestage must leave no transaction sentinel"
+      );
+    }
+  }
+
+  /// Every entry in `dir` with what `lstat` says about it, so a test
+  /// can assert the directory came out of a run untouched. Link targets
+  /// are in, because replacing a symlink with a file of the same bytes
+  /// is precisely the damage being guarded against.
+  fn entries(dir: &Path) -> Vec<String> {
+    let mut found: Vec<String> = fs::read_dir(dir)
+      .unwrap()
+      .map(|entry| {
+        let path = entry.unwrap().path();
+        let meta = fs::symlink_metadata(&path).unwrap();
+        let shape = if meta.file_type().is_symlink() {
+          format!("link->{}", fs::read_link(&path).unwrap().display())
+        } else if meta.is_dir() {
+          "dir".to_owned()
+        } else {
+          format!("file:{}", fs::read_to_string(&path).unwrap())
+        };
+        format!("{} {shape}", path.display())
+      })
+      .collect();
+    found.sort();
+    found
+  }
+
+  fn candidates() -> Vec<String> {
+    candidate_attr_paths("box", "alice")
+  }
+
+  /// Task 3.5: a system scope whose `nix.conf` is a store symlink.
+  ///
+  /// Four assertions in one test because they are one requirement:
+  /// nothing written, no receipt, the module option named, exit zero.
+  /// Splitting them would let three of the four pass while the machine
+  /// still lost its symlink.
+  #[test]
+  fn system_prestage_refuses_a_store_managed_nix_conf() {
+    let m = Machine::declarative(Scope::System);
+    let before = entries(&m.nix_dir);
+    let prestage = m.prestage(Scope::System, &Declaring, &Vouching);
+
+    // Task 3.4: the owner comes from the detector, not from the scope.
+    let owner = prestage.conf_owner_with(&m.lookup());
+    assert_eq!(owner.ownership(), Ownership::Declarative);
+
+    let report = prestage
+      .run_with_owner(
+        FLAKE,
+        &candidates(),
+        &PrestageOptions::default(),
+        &Sink::capture(),
+        &*owner,
+      )
+      // Exit zero: a refusal is a result. An `Err` here would make
+      // every NixOS host's prestage fail for doing the right thing.
+      .expect("refusing a module-owned nix.conf is not a failure");
+
+    assert_eq!(report.ownership, Ownership::Declarative);
+    assert_eq!(report.status, PrestageStatus::Unchanged);
+    let remedy = report
+      .module_remedy
+      .as_ref()
+      .expect("the refusal must name what to declare instead");
+    assert_eq!(remedy.option, CACHE_MODULE_OPTION);
+    assert!(
+      remedy.head.contains("NixOS"),
+      "a system scope's remedy names the system module head: {remedy}"
+    );
+    // The settings are still reported: the operator cannot declare what
+    // they are not shown.
+    assert_eq!(report.settings.substituters, [CACHE]);
+    assert_eq!(report.settings.trusted_public_keys, [KEY]);
+    assert!(report.amend.is_none(), "no amend was attempted");
+    assert!(!report.reloaded);
+
+    // Nothing was written. Not `xi.conf`, and - the one that matters -
+    // `nix.conf` is still the symlink it was, not a regular file with
+    // an `!include` line in it.
+    assert_eq!(
+      entries(&m.nix_dir),
+      before,
+      "the declarative path must leave the directory exactly as it was"
+    );
+    assert!(!m.paths.xi_conf.exists(), "xi.conf must not be written");
+    assert!(
+      fs::symlink_metadata(&m.paths.nix_conf)
+        .unwrap()
+        .file_type()
+        .is_symlink(),
+      "nix.conf must still be the store symlink"
+    );
+    m.assert_recorded_nothing();
+    assert_eq!(m.reloads(), 0, "nothing changed, so nothing to reload");
+  }
+
+  /// Task 3.6: the cell that must keep working. A user whose own
+  /// `~/.config/nix/nix.conf` is an ordinary file gets the write, with
+  /// no sysroot and no injected owner - the detector's real answer.
+  #[test]
+  fn user_prestage_writes_an_unmanaged_nix_conf() {
+    let m = Machine::imperative(Scope::User);
+    let prestage = m.prestage(Scope::User, &Declaring, &Vouching);
+
+    assert_eq!(
+      prestage.conf_owner().ownership(),
+      Ownership::Imperative,
+      "a regular file is nobody's but xi's"
+    );
+
+    let report = prestage
+      .run(
+        FLAKE,
+        &candidates(),
+        &PrestageOptions::default(),
+        &Sink::capture(),
+      )
+      .expect("prestage");
+
+    assert_eq!(report.status, PrestageStatus::Applied);
+    assert_eq!(report.ownership, Ownership::Imperative);
+    assert!(
+      report.module_remedy.is_none(),
+      "there is nothing to declare when the file was xi's to write"
+    );
+    assert_eq!(report.amend, Some(AmendOutcome::Added));
+
+    let fragment = fs::read_to_string(&m.paths.xi_conf)
+      .expect("the user-scope fragment must be written");
+    assert_eq!(parse_xi_conf(&fragment), report.settings);
+    let conf = fs::read_to_string(&m.paths.nix_conf).unwrap();
+    assert_eq!(conf.lines().filter(|l| l.trim() == INCLUDE_LINE).count(), 1);
+    // The operator's own line survived, which is the reason xi writes a
+    // fragment and references it rather than editing their file.
+    assert!(conf.contains("experimental-features"));
+    assert!(m.paths.receipt.exists(), "the write must be reversible");
+    assert_eq!(m.reloads(), 0, "a user scope has no daemon to reload");
+  }
+
+  /// Task 3.7: the cell that was missed, and the reason ownership is a
+  /// property of a path rather than of a scope.
+  ///
+  /// home-manager's own `nix.settings` installs
+  /// `~/.config/nix/nix.conf` through `xdg.configFile`, which is a
+  /// store symlink exactly like a NixOS `environment.etc` entry. So
+  /// "user scope" does not imply "xi may write", and the remedy has to
+  /// name the home-manager option: a standalone-home-manager user on a
+  /// non-NixOS host cannot write `/etc/nix` either, so pointing them at
+  /// it would leave them with no route at all.
+  #[test]
+  fn user_prestage_refuses_a_home_manager_managed_nix_conf() {
+    let m = Machine::declarative(Scope::User);
+    let before = entries(&m.nix_dir);
+    let prestage = m.prestage(Scope::User, &Declaring, &Vouching);
+
+    let owner = prestage.conf_owner_with(&m.lookup());
+    assert_eq!(
+      owner.ownership(),
+      Ownership::Declarative,
+      "a store-symlinked user nix.conf is as managed as a system one"
+    );
+
+    let report = prestage
+      .run_with_owner(
+        FLAKE,
+        &candidates(),
+        &PrestageOptions::default(),
+        &Sink::capture(),
+        &*owner,
+      )
+      .expect("refusing a module-owned user nix.conf is not a failure");
+
+    let remedy = report
+      .module_remedy
+      .as_ref()
+      .expect("the refusal must name what to declare instead");
+    assert!(
+      remedy.head.contains("home-manager"),
+      "the user scope's remedy is the home-manager head: {remedy}"
+    );
+    assert!(
+      !remedy.head.contains("NixOS") && !remedy.head.contains("nixosModules"),
+      "a user who cannot write /etc/nix must not be sent to NixOS: {remedy}"
+    );
+    assert_eq!(remedy.option, CACHE_MODULE_OPTION);
+
+    assert_eq!(entries(&m.nix_dir), before);
+    assert!(!m.paths.xi_conf.exists());
+    m.assert_recorded_nothing();
+    assert_eq!(m.reloads(), 0);
+  }
+
+  /// The two heads differ, and they differ in the direction that
+  /// matters. Asserted on the remedy directly, because the two scope
+  /// tests above each see only their own half.
+  #[test]
+  fn the_remedy_head_is_scope_aware() {
+    let system = DeclarativeOwner::for_scope(Scope::System);
+    let user = DeclarativeOwner::for_scope(Scope::User);
+
+    assert_ne!(system.remedy().head, user.remedy().head);
+    assert_eq!(system.remedy().option, user.remedy().option);
+    assert!(system.remedy().to_string().contains(CACHE_MODULE_OPTION));
+    assert!(user.remedy().head.contains("home-manager"));
+  }
+
+  /// Task 3.2's "no behaviour change", at the seam rather than through
+  /// a whole run: the imperative owner writes on the first call and
+  /// reports nothing changed on the second, which is what
+  /// `PrestageStatus::Unchanged` and the skipped daemon reload are
+  /// derived from.
+  #[test]
+  fn the_imperative_owner_is_idempotent() {
+    let m = Machine::imperative(Scope::System);
+    let settings = CacheSettings {
+      substituters:        vec![CACHE.to_owned()],
+      trusted_public_keys: vec![KEY.to_owned()],
+    };
+
+    let first = ImperativeOwner.apply(&m.paths, &settings).unwrap();
+    assert!(first.changed());
+    assert!(matches!(first, ConfWrite::Applied {
+      fragment_written: true,
+      amend:            AmendOutcome::Added,
+      appended:         Some(_),
+    }));
+
+    let second = ImperativeOwner.apply(&m.paths, &settings).unwrap();
+    assert!(!second.changed());
+    assert!(matches!(second, ConfWrite::Applied {
+      fragment_written: false,
+      amend:            AmendOutcome::AlreadyPresent,
+      appended:         None,
+    }));
+  }
+
+  /// The declarative owner is inert. Asserted on a sysroot where the
+  /// paths point at files that *could* be written, so a passing run
+  /// proves restraint rather than a missing directory.
+  #[test]
+  fn the_declarative_owner_writes_nothing_anywhere() {
+    let m = Machine::imperative(Scope::System);
+    let before = entries(&m.nix_dir);
+    let settings = CacheSettings {
+      substituters:        vec![CACHE.to_owned()],
+      trusted_public_keys: vec![KEY.to_owned()],
+    };
+
+    let write = DeclarativeOwner::for_scope(Scope::System)
+      .apply(&m.paths, &settings)
+      .unwrap();
+
+    match write {
+      ConfWrite::Superseded {
+        remedy,
+        settings: reported,
+      } => {
+        // Task 3.3: it returns the settings it would have written.
+        assert_eq!(reported, settings);
+        assert_eq!(remedy.option, CACHE_MODULE_OPTION);
+      },
+      ConfWrite::Applied { .. } => {
+        panic!("the declarative owner must never report a write")
+      },
+    }
+    assert_eq!(entries(&m.nix_dir), before);
+    assert!(!m.paths.xi_conf.exists());
+  }
+}
+
+#[cfg(test)]
+#[expect(clippy::expect_used, clippy::unwrap_used, reason = "Fine in tests")]
+mod pull_source_tests {
+  //! `xi-binary-cache-pull-source`: `[cache.*]` targets as the second
+  //! input to the one writer (tasks 4.1, 4.2, 4.4, 4.5).
+  //!
+  //! The key resolver is injected rather than real, because
+  //! [`super::ConfiguredPullKeys`] shells out to `nix key
+  //! convert-secret-to-public` for a target whose key has to be derived
+  //! from its `signing_key`, and none of these assertions are about
+  //! `nix`.
+  //!
+  //! At the bottom of the file for the reason `ownership_tests` gives.
+
+  use std::{fs, path::PathBuf};
+
+  use tempfile::TempDir;
+
+  use super::{
+    AttrReader,
+    CONFIG_PULL_SOURCE,
+    CacheSettings,
+    CacheTarget,
+    ConfigPullSource,
+    ImperativeOwner,
+    KeyAdvertiser,
+    NoReload,
+    Prestage,
+    PrestageOptions,
+    PrestageStatus,
+    PullKeyResolver,
+    Scope,
+    candidate_attr_paths,
+    parse_xi_conf,
+  };
+  use crate::sink::Sink;
+
+  const FLAKE_CACHE: &str = "https://cache.flake.example";
+  const FLAKE_KEY: &str =
+    "cache.flake.example-1:QmFzZTY0S2V5VmFsdWVIZXJlRm9yVGVzdGluZz0=";
+  const R2_PULL: &str = "https://pull.r2.example";
+  const R2_KEY: &str =
+    "pull.r2.example-1:QmFzZTY0S2V5VmFsdWVIZXJlRm9yVGVzdGluZz0=";
+  const FLAKE_REF: &str = "/srv/nix-config";
+
+  /// A flake that declares nothing, so what lands in `xi.conf` can only
+  /// have come from the config source.
+  struct Silent;
+
+  impl AttrReader for Silent {
+    fn read(&self, _: &str, _: &str) -> Result<Option<String>, String> {
+      Ok(None)
+    }
+  }
+
+  /// A flake that declares its own cache, for the merge case.
+  struct Declaring;
+
+  impl AttrReader for Declaring {
+    fn read(
+      &self,
+      _flake_ref: &str,
+      attr_path: &str,
+    ) -> Result<Option<String>, String> {
+      Ok(if attr_path.ends_with(".substituters") {
+        Some(FLAKE_CACHE.to_owned())
+      } else if attr_path.ends_with(".trusted-public-keys") {
+        Some(FLAKE_KEY.to_owned())
+      } else {
+        None
+      })
+    }
+  }
+
+  /// Vouches for every key, so the guard is not what is under test.
+  struct Vouching;
+
+  impl KeyAdvertiser for Vouching {
+    fn advertised_keys(&self, _: &str) -> Result<Vec<String>, String> {
+      Ok(vec![FLAKE_KEY.to_owned(), R2_KEY.to_owned()])
+    }
+  }
+
+  /// The injected key resolver: whatever the target spelled out, with
+  /// no `nix` in sight.
+  struct ExplicitKeys;
+
+  impl PullKeyResolver for ExplicitKeys {
+    fn pull_public_key(&self, target: &CacheTarget) -> Option<String> {
+      target.pull_public_key.clone()
+    }
+  }
+
+  /// A target configured for pull.
+  fn pulling(name: &str) -> CacheTarget {
+    CacheTarget {
+      name: name.to_owned(),
+      pull_url: Some(R2_PULL.to_owned()),
+      pull_public_key: Some(R2_KEY.to_owned()),
+      ..CacheTarget::default()
+    }
+  }
+
+  /// The proposal's own target: an R2 bucket with credentials, and no
+  /// `pull_url` anywhere.
+  fn push_only(name: &str) -> CacheTarget {
+    CacheTarget {
+      name: name.to_owned(),
+      push_url: Some("s3://xi-cache?endpoint=https://r2.example".to_owned()),
+      ..CacheTarget::default()
+    }
+  }
+
+  struct Fixture {
+    _root:     TempDir,
+    nix_dir:   PathBuf,
+    state_dir: PathBuf,
+    paths:     super::ConfPaths,
+    reload:    NoReload,
+  }
+
+  impl Fixture {
+    /// A host whose `nix.conf` somebody wrote by hand, which is the
+    /// cell the config source has to work in.
+    fn new() -> Self {
+      let root = tempfile::tempdir().unwrap();
+      let nix_dir = root.path().join("etc/nix");
+      let state_dir = root.path().join("var/lib/xi");
+      for dir in [&nix_dir, &state_dir] {
+        fs::create_dir_all(dir).unwrap();
+      }
+      let paths = super::ConfPaths::under(&nix_dir, &state_dir);
+      fs::write(&paths.nix_conf, "experimental-features = nix-command\n")
+        .unwrap();
+      Self {
+        _root: root,
+        nix_dir,
+        state_dir,
+        paths,
+        reload: NoReload,
+      }
+    }
+
+    fn prestage<'a>(
+      &'a self,
+      reader: &'a dyn AttrReader,
+      advertiser: &'a dyn KeyAdvertiser,
+    ) -> Prestage<'a> {
+      Prestage {
+        scope: Scope::User,
+        paths: self.paths.clone(),
+        lock_state_dir: self.state_dir.clone(),
+        reader,
+        advertiser,
+        reload: &self.reload,
+      }
+    }
+  }
+
+  fn candidates() -> Vec<String> {
+    candidate_attr_paths("box", "alice")
+  }
+
+  /// Task 4.4: a config-declared target yields its URL and key in the
+  /// written settings - in the report, and in the bytes on disk, which
+  /// are what Nix will actually read.
+  #[test]
+  fn a_config_declared_target_is_written_like_a_flake_declared_one() {
+    let f = Fixture::new();
+    let config =
+      ConfigPullSource::select(&[pulling("r2")], None, &ExplicitKeys);
+    assert_eq!(config.settings.substituters, [R2_PULL]);
+    assert_eq!(config.settings.trusted_public_keys, [R2_KEY]);
+
+    let report = f
+      .prestage(&Silent, &Vouching)
+      .run_with_owner_and_config(
+        FLAKE_REF,
+        &candidates(),
+        &config,
+        &PrestageOptions::default(),
+        &Sink::capture(),
+        &ImperativeOwner,
+      )
+      .expect("a config-declared target is prestageable");
+
+    assert_eq!(report.status, PrestageStatus::Applied);
+    assert_eq!(report.settings.substituters, [R2_PULL]);
+    assert_eq!(report.settings.trusted_public_keys, [R2_KEY]);
+    // The provenance says where they came from, since no attribute path
+    // answered at all.
+    assert_eq!(report.attr_path.as_deref(), Some(CONFIG_PULL_SOURCE));
+
+    let on_disk = parse_xi_conf(&fs::read_to_string(&f.paths.xi_conf).unwrap());
+    assert_eq!(on_disk.substituters, [R2_PULL]);
+    assert_eq!(on_disk.trusted_public_keys, [R2_KEY]);
+    assert_eq!(
+      report.config_targets.len(),
+      1,
+      "the contributing target is reported too"
+    );
+    assert!(report.config_targets[0].contributes());
+  }
+
+  /// Task 4.5: the proposal's reproduction. A push-only target writes
+  /// no substituter and is *named* for it, rather than disappearing out
+  /// of an empty list.
+  #[test]
+  fn a_push_only_target_is_named_in_the_report() {
+    let f = Fixture::new();
+    let config =
+      ConfigPullSource::select(&[push_only("r2")], None, &ExplicitKeys);
+    assert!(config.is_empty(), "no pull_url, so nothing to write");
+
+    let report = f
+      .prestage(&Silent, &Vouching)
+      .run_with_owner_and_config(
+        FLAKE_REF,
+        &candidates(),
+        &config,
+        &PrestageOptions::default(),
+        &Sink::capture(),
+        &ImperativeOwner,
+      )
+      .expect("a push-only target is a normal config, not a failure");
+
+    assert_eq!(report.status, PrestageStatus::Missing);
+    assert!(
+      report.settings.substituters.is_empty(),
+      "no substituter was written for it"
+    );
+    assert!(
+      !f.paths.xi_conf.exists(),
+      "nothing to write means no fragment"
+    );
+
+    let named = &report.config_targets;
+    assert_eq!(named.len(), 1, "the target is carried, not dropped");
+    assert_eq!(named[0].name, "r2");
+    assert!(!named[0].contributes());
+    assert!(named[0].push_configured, "it is configured for push");
+    let note = named[0].note().expect("a target that contributed nothing");
+    assert!(
+      note.contains("push configured, pull not configured"),
+      "got: {note}"
+    );
+    assert_eq!(
+      report.config_targets[0].note(),
+      config.notes().first().cloned()
+    );
+  }
+
+  /// Task 4.2's other half: a target configured for nothing at all is
+  /// still named, and says something different from the push-only one.
+  /// Two gaps that read the same way are one gap the operator cannot
+  /// act on.
+  #[test]
+  fn a_target_configured_for_nothing_says_so_differently() {
+    let bare = CacheTarget {
+      name: "ghost".to_owned(),
+      ..CacheTarget::default()
+    };
+    let config = ConfigPullSource::select(&[bare], None, &ExplicitKeys);
+
+    let note = config.notes().first().cloned().expect("a note");
+    assert!(note.contains("ghost"), "got: {note}");
+    assert!(note.contains("neither push nor pull"), "got: {note}");
+  }
+
+  /// Task 4.1: both sources feed the same struct, deduplicated, flake
+  /// first. A machine declaring its cache in the flake *and* in
+  /// `[cache.*]` gets one entry, not two.
+  #[test]
+  fn the_two_sources_merge_without_duplicating() {
+    let f = Fixture::new();
+    let shared = CacheTarget {
+      name: "shared".to_owned(),
+      pull_url: Some(FLAKE_CACHE.to_owned()),
+      pull_public_key: Some(FLAKE_KEY.to_owned()),
+      ..CacheTarget::default()
+    };
+    let config =
+      ConfigPullSource::select(&[shared, pulling("r2")], None, &ExplicitKeys);
+
+    let report = f
+      .prestage(&Declaring, &Vouching)
+      .run_with_owner_and_config(
+        FLAKE_REF,
+        &candidates(),
+        &config,
+        &PrestageOptions::default(),
+        &Sink::capture(),
+        &ImperativeOwner,
+      )
+      .expect("two sources are not a conflict");
+
+    assert_eq!(report.settings.substituters, [FLAKE_CACHE, R2_PULL]);
+    assert_eq!(report.settings.trusted_public_keys, [FLAKE_KEY, R2_KEY]);
+    let provenance = report.attr_path.expect("a provenance");
+    assert!(provenance.contains("nixosConfigurations"), "{provenance}");
+    assert!(provenance.contains(CONFIG_PULL_SOURCE), "{provenance}");
+  }
+
+  /// A key is only written beside the cache it signs for. A
+  /// `pull_public_key` on a target with no `pull_url` would otherwise
+  /// make its holder a signing authority for everything this machine
+  /// builds, in exchange for nothing.
+  #[test]
+  fn a_key_without_a_substituter_is_not_trusted() {
+    let keyed = CacheTarget {
+      name: "r2".to_owned(),
+      pull_public_key: Some(R2_KEY.to_owned()),
+      ..CacheTarget::default()
+    };
+    let config = ConfigPullSource::select(&[keyed], None, &ExplicitKeys);
+
+    assert_eq!(config.settings, CacheSettings::default());
+    assert_eq!(
+      config.targets[0].trusted_public_key.as_deref(),
+      Some(R2_KEY),
+      "still reported, so the doctor can tell this gap from an unkeyed one"
+    );
+  }
+
+  /// The fixture directory is only read when nothing is written, which
+  /// is what makes the push-only case safe to run on any machine.
+  #[test]
+  fn a_run_that_writes_nothing_touches_no_file() {
+    let f = Fixture::new();
+    let before = fs::read_to_string(&f.paths.nix_conf).unwrap();
+    let config =
+      ConfigPullSource::select(&[push_only("r2")], None, &ExplicitKeys);
+
+    f.prestage(&Silent, &Vouching)
+      .run_with_owner_and_config(
+        FLAKE_REF,
+        &candidates(),
+        &config,
+        &PrestageOptions::default(),
+        &Sink::capture(),
+        &ImperativeOwner,
+      )
+      .unwrap();
+
+    assert_eq!(fs::read_to_string(&f.paths.nix_conf).unwrap(), before);
+    assert!(!f.paths.receipt.exists());
+    assert!(
+      fs::read_dir(&f.nix_dir).unwrap().count() == 1,
+      "only the nix.conf the fixture planted"
+    );
+  }
+}
+
+#[cfg(test)]
+#[expect(
+  clippy::expect_used,
+  clippy::panic,
+  clippy::unwrap_used,
+  reason = "Fine in tests"
+)]
+mod double_declaration_tests {
+  //! The double-declaration half of `xi-binary-cache-conf-owner`
+  //! (tasks 8.1 - 8.4): one cache declared by `nix.conf` itself and by
+  //! xi's fragment at the same time.
+  //!
+  //! At the bottom of the file for the reason `ownership_tests` gives.
+
+  use std::{fs, path::PathBuf};
+
+  use tempfile::TempDir;
+
+  use super::{
+    AttrReader,
+    CacheSettings,
+    ConfPaths,
+    ImperativeOwner,
+    KeyAdvertiser,
+    NoReload,
+    Prestage,
+    PrestageError,
+    PrestageOptions,
+    Scope,
+    SubstituterDeclaration,
+    candidate_attr_paths,
+    declared_substituters,
+    detect_overlaps,
+    render_xi_conf,
+  };
+  use crate::sink::Sink;
+
+  const CACHE: &str = "https://cache.example";
+  const KEY: &str = "cache.example-1:QmFzZTY0S2V5VmFsdWVIZXJlRm9yVGVzdGluZz0=";
+
+  struct Declaring;
+
+  impl AttrReader for Declaring {
+    fn read(
+      &self,
+      _flake_ref: &str,
+      attr_path: &str,
+    ) -> Result<Option<String>, String> {
+      Ok(if attr_path.ends_with(".substituters") {
+        Some(CACHE.to_owned())
+      } else if attr_path.ends_with(".trusted-public-keys") {
+        Some(KEY.to_owned())
+      } else {
+        None
+      })
+    }
+  }
+
+  struct Vouching;
+
+  impl KeyAdvertiser for Vouching {
+    fn advertised_keys(&self, _: &str) -> Result<Vec<String>, String> {
+      Ok(vec![KEY.to_owned()])
+    }
+  }
+
+  struct Fixture {
+    _root:     TempDir,
+    state_dir: PathBuf,
+    paths:     ConfPaths,
+    reload:    NoReload,
+  }
+
+  impl Fixture {
+    /// A host whose `nix.conf` body is `body`, which is where a module
+    /// renders its own `extra-substituters`.
+    fn with_nix_conf(body: &str) -> Self {
+      let root = tempfile::tempdir().unwrap();
+      let nix_dir = root.path().join("etc/nix");
+      let state_dir = root.path().join("var/lib/xi");
+      for dir in [&nix_dir, &state_dir] {
+        fs::create_dir_all(dir).unwrap();
+      }
+      let paths = ConfPaths::under(&nix_dir, &state_dir);
+      fs::write(&paths.nix_conf, body).unwrap();
+      Self {
+        _root: root,
+        state_dir,
+        paths,
+        reload: NoReload,
+      }
+    }
+
+    fn prestage<'a>(
+      &'a self,
+      reader: &'a dyn AttrReader,
+      advertiser: &'a dyn KeyAdvertiser,
+    ) -> Prestage<'a> {
+      Prestage {
+        scope: Scope::System,
+        paths: self.paths.clone(),
+        lock_state_dir: self.state_dir.clone(),
+        reader,
+        advertiser,
+        reload: &self.reload,
+      }
+    }
+  }
+
+  /// Task 8.1: the four-way resolution, which is
+  /// `HomeActivationMode`'s shape and must stay it - the overlap
+  /// warning exists for exactly one of the four cells.
+  #[test]
+  fn the_four_way_resolution_warns_on_exactly_one_cell() {
+    for (module, prestaged, expected) in [
+      (true, true, SubstituterDeclaration::Both),
+      (true, false, SubstituterDeclaration::Module),
+      (false, true, SubstituterDeclaration::Prestage),
+      (false, false, SubstituterDeclaration::None),
+    ] {
+      let resolved = SubstituterDeclaration::resolve(module, prestaged);
+      assert_eq!(resolved, expected, "({module}, {prestaged})");
+      assert_eq!(
+        resolved.overlap_warning(CACHE, Scope::System).is_some(),
+        expected == SubstituterDeclaration::Both,
+        "only Both is an overlap: {expected:?}"
+      );
+    }
+  }
+
+  /// `nix.conf`'s own declarations are the union of its assignments,
+  /// comments excluded, and xi's `!include` line names none of them.
+  #[test]
+  fn nix_confs_own_declarations_are_read_as_a_union() {
+    let body = "# extra-substituters = https://commented.example\n\
+                substituters = https://one.example\n\
+                extra-substituters = https://two.example \
+                https://one.example\n\
+                !include xi.conf\n";
+    assert_eq!(declared_substituters(body), [
+      "https://one.example",
+      "https://two.example"
+    ]);
+  }
+
+  /// Task 8.2: status names the substituter and both sources.
+  #[test]
+  fn status_names_the_overlapping_substituter_and_both_sources() {
+    let f = Fixture::with_nix_conf(&format!(
+      "extra-substituters = {CACHE}\n!include xi.conf\n"
+    ));
+    fs::write(
+      &f.paths.xi_conf,
+      render_xi_conf(&CacheSettings {
+        substituters:        vec![CACHE.to_owned()],
+        trusted_public_keys: vec![KEY.to_owned()],
+      }),
+    )
+    .unwrap();
+
+    let report = f.prestage(&Declaring, &Vouching).status().expect("status");
+
+    assert_eq!(report.overlaps.len(), 1, "one cache, declared twice");
+    let overlap = &report.overlaps[0];
+    assert_eq!(overlap.substituter, CACHE);
+    assert_eq!(overlap.declaration, SubstituterDeclaration::Both);
+    assert!(overlap.warning.contains(CACHE), "{}", overlap.warning);
+    assert!(overlap.warning.contains("nix.conf"), "{}", overlap.warning);
+    assert!(overlap.warning.contains("xi.conf"), "{}", overlap.warning);
+    assert!(
+      overlap.warning.contains("unstage"),
+      "the remedy travels with the warning: {}",
+      overlap.warning
+    );
+  }
+
+  /// A cache declared only once is not an overlap, which is the
+  /// assertion that keeps the warning worth reading.
+  #[test]
+  fn one_declaration_is_not_an_overlap() {
+    let prestaged = CacheSettings {
+      substituters:        vec![CACHE.to_owned()],
+      trusted_public_keys: Vec::new(),
+    };
+    assert!(
+      detect_overlaps(
+        "experimental-features = nix-command\n",
+        &prestaged,
+        Scope::System
+      )
+      .is_empty()
+    );
+  }
+
+  /// Task 8.3 / 8.4: prestage refuses to add a substituter `nix.conf`
+  /// already declares, writes nothing at all, and names `unstage`.
+  #[test]
+  fn prestage_refuses_to_declare_the_same_cache_twice() {
+    let body = format!("extra-substituters = {CACHE}\n");
+    let f = Fixture::with_nix_conf(&body);
+
+    let err = f
+      .prestage(&Declaring, &Vouching)
+      .run_with_owner(
+        "/srv/nix-config",
+        &candidate_attr_paths("box", "alice"),
+        &PrestageOptions::default(),
+        &Sink::capture(),
+        &ImperativeOwner,
+      )
+      .expect_err("a second declaration of the same cache is refused");
+
+    let PrestageError::DoubleDeclaration {
+      ref substituters, ..
+    } = err
+    else {
+      panic!("expected DoubleDeclaration, got {err:?}");
+    };
+    assert_eq!(substituters, &[CACHE.to_owned()]);
+
+    let message = err.to_string();
+    assert!(message.contains(CACHE), "{message}");
+    assert!(
+      message.contains("sources cache unstage"),
+      "the refusal names the verb that undoes it: {message}"
+    );
+
+    // Nothing was written: not the fragment, not the include line, not
+    // a receipt. `cache_posthook`'s refusal is the precedent, and it
+    // writes nothing either.
+    assert!(!f.paths.xi_conf.exists(), "no fragment");
+    assert!(!f.paths.receipt.exists(), "no receipt");
+    assert_eq!(
+      fs::read_to_string(&f.paths.nix_conf).unwrap(),
+      body,
+      "nix.conf is byte-identical to how it was found"
+    );
+  }
+
+  /// The refusal is scoped to the caches that actually overlap: a
+  /// `nix.conf` declaring something else entirely is no reason to
+  /// refuse.
+  #[test]
+  fn an_unrelated_declaration_does_not_refuse() {
+    let f = Fixture::with_nix_conf(
+      "extra-substituters = https://unrelated.example\n",
+    );
+
+    let report = f
+      .prestage(&Declaring, &Vouching)
+      .run_with_owner(
+        "/srv/nix-config",
+        &candidate_attr_paths("box", "alice"),
+        &PrestageOptions::default(),
+        &Sink::capture(),
+        &ImperativeOwner,
+      )
+      .expect("a different cache is not a double declaration");
+
+    assert_eq!(report.settings.substituters, [CACHE]);
+    assert!(f.paths.xi_conf.exists());
+  }
 }

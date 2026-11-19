@@ -1,5 +1,7 @@
 use std::{
+  fs,
   io::Write as _,
+  os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt},
   path::{Path, PathBuf},
   process::Stdio,
   sync::mpsc,
@@ -272,22 +274,10 @@ pub fn push_single_target(target: &CacheTarget, out_path: &Path) -> Result<()> {
   if !target.push_command.is_empty() {
     push_via_command(&target.push_command, out_path)
   } else if let Some(url) = target.effective_push_url() {
-    push_via_nix_copy(
-      &url,
-      target.signing_key.as_deref(),
-      target.credentials.as_ref(),
-      out_path,
-    )
+    push_via_nix_copy(target, &url, out_path)
   } else if let Some(path) = &target.push_url_file {
     let url = Secret::from_file(Path::new(path))?;
-    url.with_secret(|url| {
-      push_via_nix_copy(
-        url,
-        target.signing_key.as_deref(),
-        target.credentials.as_ref(),
-        out_path,
-      )
-    })
+    url.with_secret(|url| push_via_nix_copy(target, url, out_path))
   } else {
     Ok(())
   }
@@ -690,33 +680,46 @@ fn build_copy_command(
   Ok(cmd)
 }
 
+/// Takes the whole `target` rather than its `signing_key` and
+/// `credentials` separately, because the unsigned branch below has to
+/// name the target in what it says and the four-argument shape had no
+/// way to.
 fn push_via_nix_copy(
+  target: &CacheTarget,
   url: &str,
-  signing_key: Option<&str>,
-  credentials: Option<&CacheCredentials>,
   out_path: &Path,
 ) -> Result<()> {
   info!("[cache] pushing to {}", optimize_store_uri(url));
 
-  if let Some(key) = signing_key {
-    debug!("[cache] signing store paths with key: {key}");
-    let status = std::process::Command::new(find_real_nix_binary())
-      .args(["store", "sign", "--recursive", "--key-file", key])
-      .arg(out_path)
-      .stdout(Stdio::null())
-      .stderr(Stdio::null())
-      .status()
-      .wrap_err("Failed to run nix store sign")?;
+  match signing_posture(target) {
+    SigningPosture::Signed(ref key) => {
+      debug!("[cache] signing store paths with key: {}", key.display());
+      let status = std::process::Command::new(find_real_nix_binary())
+        .args(["store", "sign", "--recursive", "--key-file"])
+        .arg(key)
+        .arg(out_path)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .wrap_err("Failed to run nix store sign")?;
 
-    if !status.success() {
-      warn!(
-        "[cache] nix store sign exited with status {status}, continuing \
-         without signing"
-      );
-    }
+      if !status.success() {
+        warn!(
+          "[cache] nix store sign exited with status {status}, continuing \
+           without signing"
+        );
+      }
+    },
+    // The silence this fills. A keyless target used to push with no
+    // mention of it, and the paths were then refused on the way back
+    // under `require-sigs = true` with nothing in the push's own output
+    // to explain why.
+    SigningPosture::Unsigned => {
+      warn!("{}", unsigned_push_warning(&target.name));
+    },
   }
 
-  let output = build_copy_command(url, credentials, out_path)?
+  let output = build_copy_command(url, target.credentials.as_ref(), out_path)?
     .stdout(Stdio::null())
     .stderr(Stdio::piped())
     .output()
@@ -771,6 +774,421 @@ fn push_via_command(push_command: &[String], out_path: &Path) -> Result<()> {
     warn!("[cache] {msg}");
     color_eyre::eyre::bail!("{msg}")
   }
+}
+
+// ---------------------------------------------------------------------------
+// The signing key lifecycle
+// ---------------------------------------------------------------------------
+
+/// Directory, under the xi config directory, holding the signing
+/// secrets xi mints itself.
+///
+/// Its own subdirectory rather than beside `config.toml`, because the
+/// config directory is the one an operator copies between machines,
+/// pastes into an issue and lets an editor back up. A secret under
+/// `keys/` is still copied by someone who means to copy it, and is not
+/// caught by a glob that meant to catch configuration.
+pub const SIGNING_KEY_DIR: &str = "keys";
+
+/// Suffix of a generated signing secret's filename.
+const SIGNING_KEY_SUFFIX: &str = ".secret";
+
+/// Mode a signing secret carries. A cache signing key is a credential:
+/// anyone who can read it can sign paths the machine will then trust.
+const SECRET_MODE: u32 = 0o600;
+
+/// Mode of the directory holding signing secrets, matching
+/// `create_config_dir`'s own `0o700` in `crates/xi/src/config.rs`.
+const SECRET_DIR_MODE: u32 = 0o700;
+
+/// Nix's own name for a target's key, as `nix key generate-secret
+/// --key-name` wants it and as the `<name>:<base64>` public key then
+/// advertises it.
+///
+/// The `-1` suffix is the convention every published cache follows
+/// (`cache.nixos.org-1`): it is a key *generation* counter, so rotating
+/// a compromised key means minting `-2` while `-1` stays trusted for
+/// the paths already signed under it. Without the suffix the first
+/// rotation has nowhere to go but a rename, which invalidates every
+/// signature already in the bucket.
+#[must_use]
+pub fn signing_key_name(target_name: &str) -> String {
+  format!("{target_name}-1")
+}
+
+/// Whether `target_name` may be joined onto a directory to derive a
+/// path.
+///
+/// `[cache.<name>]` keys come out of TOML, and a quoted TOML key admits
+/// any string at all, a `..`-walking one included. Joining one onto the
+/// config directory unchecked would mint a secret outside it. The
+/// derivation refuses rather than sanitising: a silently rewritten name
+/// produces a file whose name and whose `--key-name` disagree, and the
+/// public key an operator then publishes names a target that does not
+/// exist.
+fn usable_as_filename(target_name: &str) -> bool {
+  !target_name.is_empty()
+    && target_name != "."
+    && target_name != ".."
+    && target_name
+      .chars()
+      .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+}
+
+/// Where xi puts the signing secret it mints for `target_name`.
+///
+/// Derived from the target name under `config_dir`, which is what lets
+/// `xi cache key` take no argument in the common case. `config_dir` is
+/// passed in rather than resolved here because the caller knows which
+/// `config.toml` is in play - `XI_CONFIG` can move it anywhere - and a
+/// key under one config directory recorded by a file in another is a
+/// pair that cannot be moved together.
+///
+/// # Errors
+///
+/// Returns an error, naming `signing_key` as the way to say it by hand,
+/// when the target name is not usable as a single filename.
+pub fn derived_signing_key_path(
+  config_dir: &Path,
+  target_name: &str,
+) -> Result<PathBuf> {
+  if !usable_as_filename(target_name) {
+    color_eyre::eyre::bail!(
+      "cache target name '{target_name}' cannot be turned into a key filename \
+       (letters, digits, '-', '_' and '.' only); set `signing_key` on that \
+       target to name the file yourself"
+    );
+  }
+  Ok(
+    config_dir
+      .join(SIGNING_KEY_DIR)
+      .join(format!("{target_name}{SIGNING_KEY_SUFFIX}")),
+  )
+}
+
+/// Where a target's signing secret lives, and who decided.
+///
+/// The distinction is the whole of "honour an explicit `signing_key`
+/// verbatim". A `Configured` path is produced by something that is not
+/// xi - a sops-nix or agenix mount, a hardware token's export, a
+/// deployment secret - so xi neither mints into it nor relocates it nor
+/// records it, because all three would fight whatever does own it. A
+/// `Derived` path is xi's own, and is therefore the only one worth
+/// writing back to `config.toml`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum KeyLocation {
+  /// `signing_key` was set, so this path is taken verbatim.
+  Configured(PathBuf),
+  /// Nothing was set, so the path is derived from the target name.
+  Derived(PathBuf),
+}
+
+impl KeyLocation {
+  /// The path, whichever way it was decided.
+  #[must_use]
+  pub fn path(&self) -> &Path {
+    match self {
+      Self::Configured(path) | Self::Derived(path) => path,
+    }
+  }
+
+  /// Whether xi chose this path, and so may both mint into it and
+  /// record it.
+  #[must_use]
+  pub const fn is_derived(&self) -> bool {
+    matches!(self, Self::Derived(_))
+  }
+}
+
+/// Resolve where `target`'s signing secret belongs, without touching
+/// the filesystem.
+///
+/// # Errors
+///
+/// Propagates [`derived_signing_key_path`]'s refusal of an unusable
+/// target name. An explicit `signing_key` is never refused: it is the
+/// operator's own spelling and xi has no opinion about it.
+pub fn resolve_signing_key_location(
+  target: &CacheTarget,
+  config_dir: &Path,
+) -> Result<KeyLocation> {
+  if let Some(configured) = &target.signing_key {
+    return Ok(KeyLocation::Configured(PathBuf::from(configured)));
+  }
+  derived_signing_key_path(config_dir, &target.name).map(KeyLocation::Derived)
+}
+
+/// Mints one Ed25519 signing secret.
+///
+/// A trait for the reason [`crate::sources::cache_prestage::AttrReader`]
+/// is one: the unit tests for "creates with `0600`" and "does not
+/// regenerate" must not need a `nix` on `PATH`, and must not produce
+/// real key material on a developer's machine to prove that a mode is
+/// right.
+pub trait SecretMinter {
+  /// The secret, in Nix's own `<name>:<base64>` wire form, byte-for-byte
+  /// as it is to be stored.
+  ///
+  /// # Errors
+  ///
+  /// Returns a message naming why no secret was produced. A `String`
+  /// rather than a report, matching this seam's siblings in
+  /// `cache_prestage`, so an implementation owes nothing but words.
+  fn mint(&self, key_name: &str) -> Result<Secret, String>;
+}
+
+/// The real minter: `nix key generate-secret --key-name <key_name>`.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct NixSecretMinter;
+
+impl SecretMinter for NixSecretMinter {
+  fn mint(&self, key_name: &str) -> Result<Secret, String> {
+    let output = std::process::Command::new(find_real_nix_binary())
+      .args(["key", "generate-secret", "--key-name", key_name])
+      .stdin(Stdio::null())
+      .stdout(Stdio::piped())
+      .stderr(Stdio::piped())
+      .output()
+      .map_err(|e| format!("failed to run nix key generate-secret: {e}"))?;
+
+    if !output.status.success() {
+      return Err(format!(
+        "nix key generate-secret exited with status {}: {}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr).trim()
+      ));
+    }
+
+    // Stored byte-for-byte rather than trimmed. `nix store sign
+    // --key-file` reads back exactly what `nix key generate-secret`
+    // wrote - that pairing is the documented one - so re-deciding the
+    // trailing newline here would be xi inventing a third opinion about
+    // a format neither end asked it about.
+    let raw = String::from_utf8(output.stdout).map_err(|e| {
+      format!("nix key generate-secret produced non-UTF-8 output: {e}")
+    })?;
+    if raw.trim().is_empty() {
+      return Err(
+        "nix key generate-secret exited zero but produced no key".to_owned(),
+      );
+    }
+    Ok(Secret::new(raw))
+  }
+}
+
+/// What [`ensure_signing_key`] found, or did.
+///
+/// An outcome rather than a `bool`, following
+/// [`crate::cache_posthook::AmendOutcome`]: the verb has to report
+/// "created" and "was already there" differently, and a caller reading
+/// `true` has to go and look up which way round it was.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyOutcome {
+  /// The secret did not exist and was minted.
+  Created,
+  /// The secret was already there and was left alone.
+  AlreadyPresent,
+}
+
+impl KeyOutcome {
+  /// The wire spelling.
+  #[must_use]
+  pub const fn as_str(self) -> &'static str {
+    match self {
+      Self::Created => "created",
+      Self::AlreadyPresent => "already_present",
+    }
+  }
+}
+
+/// Create `path`'s signing secret if it is not already there, at mode
+/// `0600`.
+///
+/// Modelled on `xi_vm::ssh_key::ensure_keypair`, this codebase's one
+/// precedent for the shape, which returns early on an existing key and
+/// carries the test asserting a second call must not regenerate.
+/// Idempotent for the same reason: `xi cache key` may be run again after
+/// a target is renamed, after a second target is added, or after a
+/// half-finished first run, and none of those may invalidate the
+/// signatures already sitting in the bucket.
+///
+/// What this replaces is a paragraph of documentation nobody wrote. The
+/// operator was expected to know to run `nix key generate-secret`, to
+/// redirect it to a path xi would later agree with, and to `chmod 600`
+/// it afterwards - with a world-readable cache signing key as the
+/// failure mode of forgetting the third step.
+///
+/// # Errors
+///
+/// Returns an error when the containing directory cannot be created,
+/// when the minter fails, or when the secret cannot be written. Nothing
+/// is written on a mint failure, which matters more than it looks: this
+/// function returns early on an *existing* file, so an empty file left
+/// behind by a failed mint would be mistaken for a key forever.
+pub fn ensure_signing_key(
+  path: &Path,
+  target_name: &str,
+) -> Result<KeyOutcome> {
+  ensure_signing_key_with(path, target_name, &NixSecretMinter)
+}
+
+/// [`ensure_signing_key`] against an arbitrary minter.
+///
+/// The injection point every test uses.
+///
+/// # Errors
+///
+/// As [`ensure_signing_key`].
+pub fn ensure_signing_key_with(
+  path: &Path,
+  target_name: &str,
+  minter: &dyn SecretMinter,
+) -> Result<KeyOutcome> {
+  if path.exists() {
+    tighten_secret_mode(path);
+    return Ok(KeyOutcome::AlreadyPresent);
+  }
+
+  let dir = path.parent().ok_or_else(|| {
+    color_eyre::eyre::eyre!(
+      "signing key path {} has no parent directory",
+      path.display()
+    )
+  })?;
+  fs::DirBuilder::new()
+    .recursive(true)
+    .mode(SECRET_DIR_MODE)
+    .create(dir)
+    .wrap_err_with(|| format!("failed to create {}", dir.display()))?;
+
+  // Minted before the file is opened, so a failed mint leaves nothing
+  // behind for the early return above to mistake for a key.
+  let key_name = signing_key_name(target_name);
+  let secret = minter.mint(&key_name).map_err(|e| {
+    color_eyre::eyre::eyre!(
+      "failed to generate a signing key for '{target_name}': {e}; install \
+       nix, or set `signing_key` on that target to a key you provide yourself"
+    )
+  })?;
+
+  // `mode` on the open and *then* `set_permissions`, which is
+  // `write_private`'s own belt and braces in `crates/xi/src/config.rs`.
+  // The mode on the open is what keeps the secret from ever existing
+  // group- or world-readable; the explicit set is what makes the final
+  // mode true regardless of umask. `create_new` rather than `create`
+  // because reaching here means the file did not exist a moment ago, so
+  // a file now in the way is a race worth refusing rather than
+  // truncating.
+  let mut file = fs::OpenOptions::new()
+    .create_new(true)
+    .write(true)
+    .mode(SECRET_MODE)
+    .open(path)
+    .wrap_err_with(|| format!("failed to create {}", path.display()))?;
+  secret
+    .with_secret(|key| file.write_all(key.as_bytes()))
+    .wrap_err_with(|| format!("failed to write {}", path.display()))?;
+  drop(file);
+  fs::set_permissions(path, fs::Permissions::from_mode(SECRET_MODE))
+    .wrap_err_with(|| {
+      format!("failed to set private permissions on {}", path.display())
+    })?;
+
+  info!(
+    "[cache] generated signing key '{key_name}' at {}",
+    path.display()
+  );
+  Ok(KeyOutcome::Created)
+}
+
+/// Narrow an existing secret's mode when somebody else can read it.
+///
+/// Only ever narrows, and only when the group or other bits carry
+/// anything at all, so an operator who went further than `0600` keeps
+/// their choice while a key left behind by the hand-rolled
+/// `nix key generate-secret > file` the proposal describes stops being
+/// world-readable. A failure is logged rather than raised: the key is
+/// usable either way, and refusing the verb over a mode xi did not set
+/// would be worse than saying so.
+fn tighten_secret_mode(path: &Path) {
+  let Ok(metadata) = fs::metadata(path) else {
+    return;
+  };
+  // Spelled as "any of the group or other bits are set" rather than as
+  // "none of them are", because an octal mask is how a file mode is
+  // read and the inverted form is the one `verbose_bit_mask` rewrites
+  // into a bit count.
+  let readable_by_others = metadata.permissions().mode() & 0o077 != 0;
+  if !readable_by_others {
+    return;
+  }
+  if let Err(e) =
+    fs::set_permissions(path, fs::Permissions::from_mode(SECRET_MODE))
+  {
+    warn!(
+      "[cache] {} is readable by others and could not be tightened: {e}",
+      path.display()
+    );
+  }
+}
+
+/// Whether a push signs, and with what.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SigningPosture {
+  /// `signing_key` names a secret, so `nix store sign` runs first.
+  Signed(PathBuf),
+  /// No `signing_key`. The paths go up unsigned, and a puller running
+  /// the default `require-sigs = true` will refuse them.
+  Unsigned,
+}
+
+impl SigningPosture {
+  /// Whether the push will sign.
+  #[must_use]
+  pub const fn is_signed(&self) -> bool {
+    matches!(self, Self::Signed(_))
+  }
+}
+
+/// Whether a push to `target` will sign the paths it uploads.
+///
+/// Pulled out of the `if let Some(key)` that used to sit inline in
+/// [`push_via_nix_copy`] for two reasons.
+///
+/// The unsigned case had no voice. A target with no `signing_key` pushed
+/// in complete silence, and the paths were then refused on the way back
+/// under `require-sigs = true` with nothing in the push's own output to
+/// explain it - the second of the three stacked silences this change
+/// exists to remove.
+///
+/// And the answer has to be assertable without running a push, because
+/// the one thing a push must never do is mint a key. Generating key
+/// material as a side effect of a build would write a credential nobody
+/// asked for, at a path nobody chose, under whatever privilege the build
+/// happened to hold. `xi cache key` is the only verb that mints.
+#[must_use]
+pub fn signing_posture(target: &CacheTarget) -> SigningPosture {
+  target
+    .signing_key
+    .as_ref()
+    .map_or(SigningPosture::Unsigned, |key| {
+      SigningPosture::Signed(PathBuf::from(key))
+    })
+}
+
+/// The one sentence said when a push uploads unsigned paths.
+///
+/// One function so the push log, `xi cache doctor` and anything else
+/// that notices cannot drift apart - the same reason
+/// `HomeActivationMode`'s overlap wording lives in one place rather than
+/// at each of its two surfaces.
+#[must_use]
+pub fn unsigned_push_warning(target_name: &str) -> String {
+  format!(
+    "[cache] '{target_name}' has no signing_key, so these paths go up \
+     unsigned and a puller running the default require-sigs = true will \
+     refuse them; run `xi cache key` to generate one"
+  )
 }
 
 /// Resolve the effective trusted public key for a target's pull
@@ -1267,5 +1685,298 @@ mod tests {
     let v: super::CacheNotification = serde_json::from_str(json).unwrap();
     assert!(!v.success);
     assert_eq!(v.stderr, "connection refused");
+  }
+}
+
+#[cfg(test)]
+#[expect(clippy::unwrap_used, reason = "Fine in tests")]
+mod signing_key_tests {
+  use std::{os::unix::fs::PermissionsExt, path::Path};
+
+  use super::{
+    KeyLocation,
+    KeyOutcome,
+    SECRET_MODE,
+    SIGNING_KEY_DIR,
+    Secret,
+    SecretMinter,
+    SigningPosture,
+    derived_signing_key_path,
+    ensure_signing_key_with,
+    push_single_target,
+    resolve_signing_key_location,
+    signing_key_name,
+    signing_posture,
+    unsigned_push_warning,
+  };
+  use crate::args::CacheTarget;
+
+  /// A minter that answers without a `nix`, and counts how often it was
+  /// asked.
+  ///
+  /// The count is the whole point of the fixture: "must not regenerate"
+  /// is a claim about how many times the secret was produced, and a test
+  /// that only compared file contents would pass against an
+  /// implementation that re-minted the same bytes.
+  struct CountingMinter {
+    minted: std::cell::Cell<usize>,
+  }
+
+  impl CountingMinter {
+    const fn new() -> Self {
+      Self {
+        minted: std::cell::Cell::new(0),
+      }
+    }
+  }
+
+  impl SecretMinter for CountingMinter {
+    fn mint(&self, key_name: &str) -> Result<Secret, String> {
+      self.minted.set(self.minted.get() + 1);
+      // Shaped like Nix's own output: `<name>:<base64>` and a trailing
+      // newline, so the "stored byte-for-byte" claim is exercised.
+      Ok(Secret::new(format!("{key_name}:c2VjcmV0\n")))
+    }
+  }
+
+  /// A minter that always fails, for the "nothing left behind" claim.
+  struct FailingMinter;
+
+  impl SecretMinter for FailingMinter {
+    fn mint(&self, _key_name: &str) -> Result<Secret, String> {
+      Err("no nix on this machine".to_owned())
+    }
+  }
+
+  fn target(name: &str) -> CacheTarget {
+    CacheTarget {
+      name: name.to_owned(),
+      ..CacheTarget::default()
+    }
+  }
+
+  // 1.5, first half.
+  #[test]
+  fn an_absent_key_is_created_private_to_its_owner() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = derived_signing_key_path(dir.path(), "r2").unwrap();
+    let minter = CountingMinter::new();
+
+    let outcome = ensure_signing_key_with(&path, "r2", &minter).unwrap();
+
+    assert_eq!(outcome, KeyOutcome::Created);
+    assert_eq!(minter.minted.get(), 1);
+    let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+    assert_eq!(
+      mode & 0o777,
+      SECRET_MODE,
+      "a signing key must be readable by its owner only, got {mode:o}"
+    );
+    // The directory is no good at `0600` either: a key nobody can list
+    // is a key nobody can rotate.
+    let dir_mode = std::fs::metadata(path.parent().unwrap())
+      .unwrap()
+      .permissions()
+      .mode();
+    assert_eq!(dir_mode & 0o077, 0, "got {dir_mode:o}");
+    // Nix's own bytes, newline included.
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "r2-1:c2VjcmV0\n");
+  }
+
+  // 1.5, second half. The claim `ensure_keypair`'s own test makes.
+  #[test]
+  fn a_present_key_is_byte_and_mtime_identical_on_a_second_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = derived_signing_key_path(dir.path(), "r2").unwrap();
+    let minter = CountingMinter::new();
+    ensure_signing_key_with(&path, "r2", &minter).unwrap();
+
+    let before = std::fs::read(&path).unwrap();
+    let mtime_before = std::fs::metadata(&path).unwrap().modified().unwrap();
+
+    let outcome = ensure_signing_key_with(&path, "r2", &minter).unwrap();
+
+    assert_eq!(outcome, KeyOutcome::AlreadyPresent);
+    assert_eq!(minter.minted.get(), 1, "must not regenerate");
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    assert_eq!(
+      std::fs::metadata(&path).unwrap().modified().unwrap(),
+      mtime_before
+    );
+  }
+
+  #[test]
+  fn a_failed_mint_leaves_no_file_for_the_next_run_to_trust() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = derived_signing_key_path(dir.path(), "r2").unwrap();
+
+    let err = ensure_signing_key_with(&path, "r2", &FailingMinter).unwrap_err();
+
+    assert!(!path.exists(), "an empty file would read as a key forever");
+    let message = err.to_string();
+    assert!(message.contains("no nix on this machine"), "{message}");
+    assert!(
+      message.contains("signing_key"),
+      "the remedy must name the field that opts out: {message}"
+    );
+  }
+
+  #[test]
+  fn an_existing_world_readable_key_is_tightened_in_place() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = derived_signing_key_path(dir.path(), "r2").unwrap();
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, "r2-1:c2VjcmV0\n").unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644))
+      .unwrap();
+    let before = std::fs::read(&path).unwrap();
+
+    let outcome =
+      ensure_signing_key_with(&path, "r2", &CountingMinter::new()).unwrap();
+
+    assert_eq!(outcome, KeyOutcome::AlreadyPresent);
+    assert_eq!(
+      std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+      SECRET_MODE
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), before, "contents untouched");
+  }
+
+  // 1.2, both halves, and 1.6's "not relocated".
+  #[test]
+  fn the_default_location_comes_from_the_target_name() {
+    let location =
+      resolve_signing_key_location(&target("r2"), Path::new("/cfg/xi"))
+        .unwrap();
+
+    assert_eq!(
+      location,
+      KeyLocation::Derived(Path::new("/cfg/xi/keys/r2.secret").to_path_buf())
+    );
+    assert!(location.is_derived());
+    assert_eq!(signing_key_name("r2"), "r2-1");
+  }
+
+  #[test]
+  fn an_explicit_signing_key_is_taken_verbatim() {
+    let configured = CacheTarget {
+      signing_key: Some("/run/secrets/r2-cache".to_owned()),
+      ..target("r2")
+    };
+
+    let location =
+      resolve_signing_key_location(&configured, Path::new("/cfg/xi")).unwrap();
+
+    assert_eq!(
+      location,
+      KeyLocation::Configured(Path::new("/run/secrets/r2-cache").to_path_buf())
+    );
+    assert!(
+      !location.is_derived(),
+      "a configured path is never xi's to record or move"
+    );
+    // The config directory contributes nothing, which is what "never
+    // relocate" means: a sops-nix or agenix mount keeps working.
+    assert!(!location.path().starts_with("/cfg/xi"));
+  }
+
+  // 1.6. The explicit path is neither written nor relocated, and the
+  // derived path it would otherwise have used stays empty.
+  #[test]
+  fn an_explicit_signing_key_is_neither_written_nor_relocated() {
+    let dir = tempfile::tempdir().unwrap();
+    let elsewhere = tempfile::tempdir().unwrap();
+    let configured_path = elsewhere.path().join("r2-cache");
+    std::fs::write(&configured_path, "r2-1:bW91bnRlZA==\n").unwrap();
+    let before = std::fs::read(&configured_path).unwrap();
+    let configured = CacheTarget {
+      signing_key: Some(configured_path.display().to_string()),
+      ..target("r2")
+    };
+
+    let location =
+      resolve_signing_key_location(&configured, dir.path()).unwrap();
+
+    assert_eq!(location.path(), configured_path.as_path());
+    assert_eq!(std::fs::read(&configured_path).unwrap(), before);
+    assert!(
+      !dir.path().join(SIGNING_KEY_DIR).exists(),
+      "nothing may be derived beside a key the operator already named"
+    );
+  }
+
+  #[test]
+  fn a_target_name_that_is_not_a_filename_is_refused_by_name() {
+    let err = derived_signing_key_path(Path::new("/cfg/xi"), "../../etc/nix")
+      .unwrap_err();
+    let message = err.to_string();
+    assert!(message.contains("../../etc/nix"), "{message}");
+    assert!(message.contains("signing_key"), "{message}");
+
+    for rejected in ["", ".", "..", "a/b", "name with spaces"] {
+      assert!(
+        derived_signing_key_path(Path::new("/cfg/xi"), rejected).is_err(),
+        "'{rejected}' must not become a filename"
+      );
+    }
+    for accepted in ["r2", "dauliac-r2", "my_cache", "cache.example.com"] {
+      assert!(
+        derived_signing_key_path(Path::new("/cfg/xi"), accepted).is_ok(),
+        "'{accepted}' is an ordinary target name"
+      );
+    }
+  }
+
+  // 1.7. Key generation must never be a side effect of a push.
+  #[test]
+  fn a_push_against_a_keyless_target_mints_no_key_and_says_so() {
+    let dir = tempfile::tempdir().unwrap();
+    let keyless = CacheTarget {
+      // `true` rather than a real store URI: the claim is about what the
+      // push does *not* do, and a push that cannot reach a bucket makes
+      // the claim just as well as one that can.
+      push_command: vec!["true".to_owned()],
+      ..target("r2")
+    };
+    let derived = derived_signing_key_path(dir.path(), "r2").unwrap();
+
+    // The result is deliberately ignored: whether `true` is on PATH
+    // changes whether the push succeeds and changes nothing about the
+    // key.
+    let _ignored =
+      push_single_target(&keyless, Path::new("/nix/store/not-a-real-path"));
+
+    assert!(!derived.exists(), "a push must not mint a key");
+    assert!(!dir.path().join(SIGNING_KEY_DIR).exists());
+    assert_eq!(signing_posture(&keyless), SigningPosture::Unsigned);
+    assert!(!signing_posture(&keyless).is_signed());
+
+    let warning = unsigned_push_warning(&keyless.name);
+    assert!(warning.contains("r2"), "{warning}");
+    assert!(warning.contains("unsigned"), "{warning}");
+    assert!(warning.contains("require-sigs"), "{warning}");
+    assert!(
+      warning.contains("xi cache key"),
+      "the remedy must name the verb that mints: {warning}"
+    );
+  }
+
+  #[test]
+  fn a_keyed_target_signs_with_the_path_it_was_given() {
+    let keyed = CacheTarget {
+      signing_key: Some("/run/secrets/r2-cache".to_owned()),
+      ..target("r2")
+    };
+    assert_eq!(
+      signing_posture(&keyed),
+      SigningPosture::Signed(Path::new("/run/secrets/r2-cache").to_path_buf())
+    );
+    assert!(signing_posture(&keyed).is_signed());
+  }
+
+  #[test]
+  fn outcome_wire_spelling_is_stable() {
+    assert_eq!(KeyOutcome::Created.as_str(), "created");
+    assert_eq!(KeyOutcome::AlreadyPresent.as_str(), "already_present");
   }
 }

@@ -32,10 +32,12 @@ use tracing::{debug, info, warn};
 
 use super::{
   Scope,
+  cache_prestage,
   config::{Installer, ScopePaths},
   lock::{ActorName, LockOptions, SourcesLock},
 };
 use crate::{
+  args::CacheTarget,
   prompt::{Answer, Confirmation},
   sink::{Sink, Stream},
 };
@@ -291,6 +293,269 @@ impl Runner for RecordingRunner {
 
   fn run_shell(&self, script: &str) -> io::Result<CommandOutcome> {
     Ok(self.record(script.to_owned()))
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Cache prestage  -  the one phase that is a capability, not a command
+// ---------------------------------------------------------------------------
+
+/// Puts this host's declared substituters in effect before the first
+/// build.
+///
+/// A second seam beside [`Runner`] rather than an argv run through it,
+/// because this phase is not a command: it is
+/// [`cache_prestage::Prestage`], a library call that reads a flake
+/// attribute and `[cache.*]`, writes `xi.conf`, amends `nix.conf` and
+/// records a receipt that can reverse all of it byte-for-byte. Spelling
+/// it as `xi ... sources cache prestage` through the runner would mean
+/// re-entering a binary that, during a bootstrap, is `./xi-bootstrap`
+/// in a directory about to be deleted.
+///
+/// The same reason [`Runner`] exists applies: the phase's test must not
+/// need a `nix` to evaluate a flake, nor write this machine's
+/// `/etc/nix`. [`RecordingPrestager`] is the double.
+pub trait CachePrestager {
+  /// Prestage the caches `sources_dir`'s flake (and this scope's
+  /// config) declare.
+  ///
+  /// # Errors
+  ///
+  /// The message names why. A phase that fails records nothing, so the
+  /// receipt never claims substituters that are not in effect.
+  fn prestage(&self, sources_dir: &Path) -> Result<PrestageEffect, String>;
+}
+
+/// What a [`CachePrestager`] did, in the terms the receipt needs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PrestageEffect {
+  /// Which scope's files were (or were not) written - the scope an
+  /// unstage has to be aimed at.
+  pub scope:   Scope,
+  /// Whether this run wrote anything, i.e. whether there is anything
+  /// for [`Reversal::CacheUnstage`] to undo.
+  ///
+  /// False for three different runs that all end well: a flake that
+  /// declares no cache, a fragment that already held exactly these
+  /// bytes, and a host whose `nix.conf` a Nix module owns. In the
+  /// middle case some *earlier* prestage wrote the fragment, and
+  /// reversing that from this receipt would undo an act the bootstrap
+  /// did not perform.
+  pub wrote:   bool,
+  /// The one line the operator sees for this phase, and the note a
+  /// no-op records in the receipt so the file says why there is
+  /// nothing to reverse.
+  pub summary: String,
+}
+
+/// The real prestage: [`cache_prestage::Prestage`] against this host's
+/// own files.
+///
+/// Holds what the phase cannot derive from a `sources_dir`: which scope
+/// is being bootstrapped, and the `[cache.*]` targets `config.toml`
+/// declared with the candidate they are scoped against. The targets are
+/// not an optional extra - a bare machine's flake may declare no cache
+/// at all while the operator's config declares the only one that
+/// matters, which is the gap `xi-binary-cache-pull-source` exists to
+/// close.
+#[derive(Debug, Clone)]
+pub struct NixCachePrestager {
+  scope:               Scope,
+  targets:             Vec<CacheTarget>,
+  candidate:           Option<String>,
+  trust_declared_keys: bool,
+}
+
+impl NixCachePrestager {
+  /// A prestager for `scope` with no config targets, i.e. the flake
+  /// attribute as the only input source.
+  #[must_use]
+  pub const fn new(scope: Scope) -> Self {
+    Self {
+      scope,
+      targets: Vec::new(),
+      candidate: None,
+      trust_declared_keys: false,
+    }
+  }
+
+  /// Add the `[cache.*]` input source, scoped to `candidate` the way
+  /// every other cache verb scopes it.
+  #[must_use]
+  pub fn with_targets(
+    mut self,
+    targets: Vec<CacheTarget>,
+    candidate: Option<String>,
+  ) -> Self {
+    self.targets = targets;
+    self.candidate = candidate;
+    self
+  }
+
+  /// Take the declared key list on faith, as
+  /// `--trust-declared-keys` does.
+  #[must_use]
+  pub const fn trusting_declared_keys(mut self, trust: bool) -> Self {
+    self.trust_declared_keys = trust;
+    self
+  }
+}
+
+impl CachePrestager for NixCachePrestager {
+  fn prestage(&self, sources_dir: &Path) -> Result<PrestageEffect, String> {
+    // `path:` so Nix reads the clone as a flake reference and not as an
+    // attribute, same spelling `cache_prestage::default_flake_ref` uses.
+    let flake_ref = format!("path:{}", sources_dir.display());
+    let candidates = cache_prestage::candidates_for(None, None)
+      .map_err(|err| err.to_string())?;
+    let config = cache_prestage::ConfigPullSource::live(
+      &self.targets,
+      self.candidate.as_deref(),
+    );
+
+    let live = cache_prestage::Prestage::live(self.scope);
+    let prestage = live.as_prestage();
+    let owner = prestage.conf_owner();
+    let report = prestage
+      .run_under_held_lock(
+        &flake_ref,
+        &candidates,
+        &config,
+        &cache_prestage::PrestageOptions {
+          trust_declared_keys: self.trust_declared_keys,
+        },
+        &*owner,
+      )
+      .map_err(|err| err.to_string())?;
+
+    Ok(PrestageEffect {
+      scope:   self.scope,
+      wrote:   report.status == cache_prestage::PrestageStatus::Applied,
+      summary: prestage_summary(&report, &flake_ref),
+    })
+  }
+}
+
+/// One line describing what a prestage run means for the first build.
+///
+/// Four outcomes, each of which the operator reads differently: the
+/// caches are in effect, they were already in effect, a module owns the
+/// file and has to declare them, or nothing declared any and the first
+/// build will substitute from whatever this host already trusted.
+fn prestage_summary(
+  report: &cache_prestage::PrestageReport,
+  flake_ref: &str,
+) -> String {
+  let notes = report
+    .config_targets
+    .iter()
+    .filter_map(cache_prestage::TargetPull::note)
+    .collect::<Vec<_>>()
+    .join("; ");
+  let suffix = if notes.is_empty() {
+    String::new()
+  } else {
+    format!(" ({notes})")
+  };
+
+  match report.status {
+    cache_prestage::PrestageStatus::Applied => {
+      format!(
+        "prestaged {} substituter(s) from {flake_ref} into {}{suffix}",
+        report.settings.substituters.len(),
+        report.paths.xi_conf.display()
+      )
+    },
+    cache_prestage::PrestageStatus::Unchanged => {
+      report.module_remedy.as_ref().map_or_else(
+        || {
+          format!(
+            "{} already declares these substituters; nothing was \
+             written{suffix}",
+            report.paths.xi_conf.display()
+          )
+        },
+        |remedy| {
+          format!(
+            "a Nix module manages {}, so nothing was written: {remedy}",
+            report.paths.nix_conf.display()
+          )
+        },
+      )
+    },
+    cache_prestage::PrestageStatus::Missing => {
+      format!(
+        "neither {flake_ref} nor this scope's config declares a substituter; \
+         the first build uses whatever this host already trusts{suffix}"
+      )
+    },
+  }
+}
+
+/// A prestager that records instead of prestaging.
+///
+/// [`RecordingRunner`]'s counterpart for the second seam, and for the
+/// same two uses: the test double, and the dry-run executor for a plan
+/// that must describe this phase without performing it.
+#[derive(Debug)]
+pub struct RecordingPrestager {
+  effect:  PrestageEffect,
+  failure: Option<String>,
+  asked:   RefCell<Vec<PathBuf>>,
+}
+
+impl RecordingPrestager {
+  /// A prestager that claims to have written `scope`'s files.
+  #[must_use]
+  pub fn writing(scope: Scope) -> Self {
+    Self {
+      effect:  PrestageEffect {
+        scope,
+        wrote: true,
+        summary: "recorded prestage wrote the fragment".to_owned(),
+      },
+      failure: None,
+      asked:   RefCell::new(Vec::new()),
+    }
+  }
+
+  /// A prestager that wrote nothing, for `reason`.
+  #[must_use]
+  pub fn quiet(scope: Scope, reason: &str) -> Self {
+    Self {
+      effect:  PrestageEffect {
+        scope,
+        wrote: false,
+        summary: reason.to_owned(),
+      },
+      failure: None,
+      asked:   RefCell::new(Vec::new()),
+    }
+  }
+
+  /// A prestager that fails with `message`.
+  #[must_use]
+  pub fn failing(scope: Scope, message: &str) -> Self {
+    Self {
+      failure: Some(message.to_owned()),
+      ..Self::writing(scope)
+    }
+  }
+
+  /// Every sources dir it was asked about, in order.
+  #[must_use]
+  pub fn asked(&self) -> Vec<PathBuf> {
+    self.asked.borrow().clone()
+  }
+}
+
+impl CachePrestager for RecordingPrestager {
+  fn prestage(&self, sources_dir: &Path) -> Result<PrestageEffect, String> {
+    self.asked.borrow_mut().push(sources_dir.to_path_buf());
+    if let Some(message) = &self.failure {
+      return Err(message.clone());
+    }
+    Ok(self.effect.clone())
   }
 }
 
@@ -811,6 +1076,23 @@ pub enum Reversal {
     /// What to delete.
     path: PathBuf,
   },
+  /// Reverse the cache prestage for one scope.
+  ///
+  /// Not a [`Reversal::Run`] argv, for the same reason
+  /// [`CachePrestager`] is not a command: putting `nix.conf` back
+  /// byte-for-byte is driven by a receipt
+  /// ([`cache_prestage::CacheReceipt`]) that records what the file
+  /// looked like before xi touched it, and no argv can carry that. In
+  /// process like [`Reversal::RemovePath`] already is, and honouring
+  /// `XI_NIX_SYSROOT` the same way every other path in that capability
+  /// does.
+  ///
+  /// Recorded only when the phase actually wrote something: see
+  /// [`PrestageEffect::wrote`].
+  CacheUnstage {
+    /// Whose `nix.conf` to restore.
+    scope: Scope,
+  },
   /// A sibling capability owns the reversal and has not landed yet.
   ///
   /// Recorded rather than silently dropped: a receipt that claims a
@@ -875,6 +1157,27 @@ impl Reversal {
           fs::remove_file(path)?;
         }
         Ok(())
+      },
+      Self::CacheUnstage { scope } => {
+        let live = cache_prestage::Prestage::live(*scope);
+        match live.as_prestage().unstage() {
+          Ok(report) => {
+            info!("restored {}", report.nix_conf.display());
+            Ok(())
+          },
+          // Already reversed, by hand or by an earlier `xi ... sources
+          // cache unstage`. Missing is not a malfunction here any more
+          // than it is in `CacheReceipt::load`, and an `uninstall` that
+          // failed on it would strand every entry recorded before it.
+          Err(cache_prestage::PrestageError::NotPrestaged { path }) => {
+            debug!(
+              "no cache prestage receipt at {}; nothing to reverse",
+              path.display()
+            );
+            Ok(())
+          },
+          Err(err) => Err(BootstrapError::CacheUnstageFailed(err.to_string())),
+        }
       },
       Self::Pending { capability, note } => {
         warn!(
@@ -1075,6 +1378,25 @@ pub enum BootstrapError {
     /// Its exit code.
     code:    i32,
   },
+
+  /// The cache-prestage phase could not put the substituters in
+  /// effect.
+  ///
+  /// Carries the capability's own message rather than an exit code: the
+  /// failure comes from a library call (an unverifiable signing key, a
+  /// `nix.conf` that cannot be read), not from a command with a status.
+  #[error(
+    "cache prestage failed: {0}\nNothing was recorded for that phase; fix the \
+     complaint and re-run, and the first build will be cache-fast."
+  )]
+  CachePrestageFailed(String),
+
+  /// `uninstall` could not reverse the cache prestage.
+  #[error(
+    "could not reverse the cache prestage: {0}\nThe rest of the receipt was \
+     left in place, so a retry picks up where this stopped."
+  )]
+  CacheUnstageFailed(String),
 
   /// A reversal command failed during `uninstall`.
   #[error("reversal `{command}` exited {code}")]
@@ -1297,6 +1619,7 @@ impl Action {
     &self,
     runner: &dyn Runner,
     facts: &HostFacts,
+    prestager: &dyn CachePrestager,
   ) -> Result<Option<Reversal>, BootstrapError> {
     match self {
       Self::CheckPreflight(opts) => {
@@ -1330,20 +1653,29 @@ impl Action {
         Ok(Some(Reversal::RemovePath { path: dest.clone() }))
       },
 
-      // Owned by xi-sources-cache-prestage. Recorded as pending rather
-      // than silently skipped: the first build on this host did not get
-      // the operator's substituters, and the receipt should say so.
+      // The phase this capability was planned around from the start.
+      // It stood as a `warn!` stub while `xi-sources-cache-prestage`
+      // could read only a flake attribute, which is why a fresh
+      // machine's first build substituted from `cache.nixos.org` and
+      // nothing else, however many `[cache.*]` targets its config
+      // declared. Both input sources now feed the one writer, so the
+      // phase performs it.
       Self::CachePrestage { sources_dir } => {
-        warn!(
-          "cache prestage is owned by xi-sources-cache-prestage and is not \
-           implemented yet; the first build will use whatever substituters {} \
-           already has",
-          sources_dir.display()
-        );
-        Ok(Some(Reversal::pending(
-          "xi-sources-cache-prestage",
-          "restore the substituter configuration",
-        )))
+        let effect = prestager
+          .prestage(sources_dir)
+          .map_err(BootstrapError::CachePrestageFailed)?;
+        info!("{}", effect.summary);
+        // A real reversal when something was written, and the reason
+        // there is nothing to reverse when nothing was. Never
+        // `Reversal::pending` again: that recorded an unpaid debt, and
+        // the debt is paid.
+        Ok(Some(if effect.wrote {
+          Reversal::CacheUnstage {
+            scope: effect.scope,
+          }
+        } else {
+          Reversal::nothing(&effect.summary)
+        }))
       },
 
       Self::FirstSwitch {
@@ -1568,7 +1900,10 @@ impl BootstrapPlan {
   /// phase and holds it for every phase, not just `CloneSources`: a
   /// concurrent daemon tick or switch must not race the machine's own
   /// first-run adoption. Released by `Drop` once this returns, success or
-  /// failure alike.
+  /// failure alike. That lock is why the cache-prestage phase goes
+  /// through [`cache_prestage::Prestage::run_under_held_lock`] rather
+  /// than the locking entry point every other caller uses: the holder
+  /// cannot wait on itself.
   ///
   /// # Errors
   ///
@@ -1580,6 +1915,7 @@ impl BootstrapPlan {
     &self,
     runner: &dyn Runner,
     facts: &HostFacts,
+    prestager: &dyn CachePrestager,
     sink: &Sink,
   ) -> Result<Receipt, BootstrapError> {
     let intent = format!("xi {} bootstrap", self.scope.as_str());
@@ -1604,7 +1940,7 @@ impl BootstrapPlan {
         ),
       )?;
 
-      match action.apply(runner, facts) {
+      match action.apply(runner, facts, prestager) {
         Ok(None) => {
           info!("phase {kind} was a no-op");
           txn.commit()?;
@@ -1882,6 +2218,13 @@ mod tests {
       wsl:                Wsl::No,
       declares_lix_cache: false,
     }
+  }
+
+  /// The cache-prestage seam for every plan test that is not about the
+  /// cache: it claims to have written, so the phase records its real
+  /// reversal, and it evaluates no flake and writes no `/etc/nix`.
+  fn prestager() -> RecordingPrestager {
+    RecordingPrestager::writing(Scope::System)
   }
 
   // -- 4.3 platform classifiers -------------------------------------------
@@ -2424,7 +2767,7 @@ mod tests {
     let runner = RecordingRunner::new().with_program("nix");
 
     let receipt = full_plan(&tmp)
-      .execute(&runner, &facts(), &Sink::capture())
+      .execute(&runner, &facts(), &prestager(), &Sink::capture())
       .expect("the plan must run");
 
     // InstallNix is absent: `nix` was already present, which the spec
@@ -2440,6 +2783,186 @@ mod tests {
     assert_eq!(receipt.remote.as_deref(), Some("https://git.example/cfg"));
   }
 
+  // -- 4.3 the cache-prestage phase ---------------------------------------
+
+  /// Task 4.3: the phase performs the prestage and records how to
+  /// reverse it.
+  ///
+  /// Both halves in one test because they are one claim: a phase that
+  /// acts but records `Reversal::pending` is the stub this replaced, and
+  /// a phase that records a reversal without acting is worse.
+  #[test]
+  fn the_cache_prestage_phase_prestages_the_clone_and_records_the_unstage() {
+    let tmp = TempDir::new().unwrap();
+    let runner = RecordingRunner::new().with_program("nix");
+    let prestager = RecordingPrestager::writing(Scope::System);
+
+    let receipt = full_plan(&tmp)
+      .execute(&runner, &facts(), &prestager, &Sink::capture())
+      .expect("the plan must run");
+
+    assert_eq!(
+      prestager.asked(),
+      vec![tmp.path().join("sources")],
+      "the phase prestages from the clone phase 3 made, not from somewhere \
+       else"
+    );
+    let entry = receipt
+      .entries
+      .iter()
+      .find(|e| e.action == ActionKind::CachePrestage)
+      .expect("the phase must appear in the receipt");
+    assert_eq!(entry.reversal, Reversal::CacheUnstage {
+      scope: Scope::System,
+    });
+  }
+
+  /// A run that wrote nothing - no cache declared anywhere, or a
+  /// module-owned `nix.conf` - records the reason, not a debt.
+  #[test]
+  fn a_prestage_that_wrote_nothing_records_why_there_is_nothing_to_reverse() {
+    let tmp = TempDir::new().unwrap();
+    let runner = RecordingRunner::new().with_program("nix");
+    let prestager =
+      RecordingPrestager::quiet(Scope::System, "a Nix module manages nix.conf");
+
+    let receipt = full_plan(&tmp)
+      .execute(&runner, &facts(), &prestager, &Sink::capture())
+      .expect("writing nothing is not a failure");
+
+    let entry = receipt
+      .entries
+      .iter()
+      .find(|e| e.action == ActionKind::CachePrestage)
+      .expect("the phase still ran");
+    let Reversal::Nothing { note } = &entry.reversal else {
+      panic!("expected a reason, got {:?}", entry.reversal);
+    };
+    assert!(note.contains("Nix module"), "got: {note}");
+    assert!(
+      !matches!(entry.reversal, Reversal::Pending { .. }),
+      "the pending debt this phase used to record has been paid"
+    );
+  }
+
+  /// A failing prestage stops the plan before the first switch, and
+  /// contributes no receipt entry: the host's substituters are not in
+  /// effect and the receipt must not say otherwise.
+  #[test]
+  fn a_failing_prestage_stops_the_plan_and_records_nothing_for_itself() {
+    let tmp = TempDir::new().unwrap();
+    let runner = RecordingRunner::new().with_program("nix");
+    let prestager =
+      RecordingPrestager::failing(Scope::System, "refusing 1 unverifiable key");
+
+    let err = full_plan(&tmp)
+      .execute(&runner, &facts(), &prestager, &Sink::capture())
+      .expect_err("a failing prestage must stop the plan");
+    let BootstrapError::CachePrestageFailed(message) = &err else {
+      panic!("expected CachePrestageFailed, got {err:?}");
+    };
+    assert!(message.contains("unverifiable"), "got: {message}");
+
+    let receipt = Receipt::load(&tmp.path().join(RECEIPT_FILE))
+      .expect("load")
+      .expect("the partial receipt must exist");
+    assert_eq!(receipt.applied_kinds(), vec![
+      ActionKind::CheckPreflight,
+      ActionKind::CloneSources,
+    ]);
+    assert!(
+      !runner.ran("nixos-rebuild"),
+      "the first switch must not run without the caches it was sequenced after"
+    );
+  }
+
+  /// The reversal is real, which is the other half of task 4.3: it puts
+  /// `nix.conf` back byte-for-byte and takes the fragment and the
+  /// receipt with it.
+  ///
+  /// `#[serial]` plus `EnvGuard`, the house pattern, because
+  /// `Reversal::CacheUnstage` resolves this scope's real paths and the
+  /// only honest way to point it at a fixture is the same
+  /// XDG re-rooting the capability already honours. User scope on
+  /// purpose: the system scope's reversal would reload the nix-daemon,
+  /// which is a `systemctl` call no test may make.
+  #[test]
+  #[serial_test::serial]
+  fn the_cache_unstage_reversal_restores_nix_conf_byte_for_byte() {
+    let tmp = TempDir::new().unwrap();
+    let config_home = tmp.path().join("config");
+    let state_home = tmp.path().join("state");
+    let _config = crate::test_utils::EnvGuard::new(
+      "XDG_CONFIG_HOME",
+      &config_home.display().to_string(),
+    );
+    let _state = crate::test_utils::EnvGuard::new(
+      "XDG_STATE_HOME",
+      &state_home.display().to_string(),
+    );
+
+    let paths = cache_prestage::ConfPaths::resolve(Scope::User);
+    fs::create_dir_all(paths.nix_conf.parent().unwrap()).unwrap();
+    fs::create_dir_all(paths.receipt.parent().unwrap()).unwrap();
+
+    let before = "experimental-features = nix-command flakes\n";
+    let appended = format!("{}\n", cache_prestage::INCLUDE_LINE);
+    fs::write(&paths.nix_conf, format!("{before}{appended}")).unwrap();
+    let settings = cache_prestage::CacheSettings {
+      substituters:        vec!["https://cache.example.org".to_owned()],
+      trusted_public_keys: Vec::new(),
+    };
+    fs::write(&paths.xi_conf, cache_prestage::render_xi_conf(&settings))
+      .unwrap();
+    cache_prestage::CacheReceipt {
+      schema_version: cache_prestage::CACHE_SCHEMA_VERSION,
+      scope: Scope::User,
+      nix_conf: paths.nix_conf.clone(),
+      xi_conf: paths.xi_conf.clone(),
+      nix_conf_sha256_before: cache_prestage::sha256_hex(before),
+      include_line: cache_prestage::INCLUDE_LINE.to_owned(),
+      appended_suffix: Some(appended),
+      timestamp: "2026-01-01T00:00:00Z".to_owned(),
+      attr_path: "nixCache.settings".to_owned(),
+      settings,
+    }
+    .store(&paths.receipt)
+    .unwrap();
+
+    let runner = RecordingRunner::new();
+    Reversal::CacheUnstage { scope: Scope::User }
+      .execute(&runner)
+      .expect("the recorded prestage must reverse");
+
+    assert_eq!(fs::read_to_string(&paths.nix_conf).unwrap(), before);
+    assert!(!paths.xi_conf.exists(), "the fragment must be gone");
+    assert!(!paths.receipt.exists(), "the cache receipt must be gone");
+    assert!(
+      runner.calls().is_empty(),
+      "the reversal is a library call, not a command"
+    );
+  }
+
+  /// Nothing to reverse is not a failure: an operator who already ran
+  /// `unstage` by hand must still be able to finish an `uninstall`.
+  #[test]
+  #[serial_test::serial]
+  fn a_cache_unstage_with_no_receipt_is_not_a_failure() {
+    let tmp = TempDir::new().unwrap();
+    let _config = crate::test_utils::EnvGuard::new(
+      "XDG_CONFIG_HOME",
+      &tmp.path().join("config").display().to_string(),
+    );
+    let _state = crate::test_utils::EnvGuard::new(
+      "XDG_STATE_HOME",
+      &tmp.path().join("state").display().to_string(),
+    );
+
+    Reversal::CacheUnstage { scope: Scope::User }
+      .execute(&RecordingRunner::new())
+      .expect("a prestage that is already reversed is reversed");
+  }
+
   /// xi-spbi: every phase's receipt save runs inside the transaction
   /// boundary `xi-sources-crash-recovery` requires, and a fully
   /// successful run leaves no trace of it - each phase's sentinel is
@@ -2450,7 +2973,7 @@ mod tests {
     let runner = RecordingRunner::new().with_program("nix");
 
     full_plan(&tmp)
-      .execute(&runner, &facts(), &Sink::capture())
+      .execute(&runner, &facts(), &prestager(), &Sink::capture())
       .expect("the plan must run");
 
     assert!(
@@ -2546,7 +3069,7 @@ mod tests {
     let runner = RecordingRunner::new().with_program("nix");
 
     full_plan(&tmp)
-      .execute(&runner, &facts(), &Sink::capture())
+      .execute(&runner, &facts(), &prestager(), &Sink::capture())
       .expect("the plan must run");
 
     let lock_path = tmp.path().join("state").join(lock::LOCK_FILE);
@@ -2586,7 +3109,7 @@ mod tests {
     .expect("the test takes the free lock first");
 
     let err = full_plan(&tmp)
-      .execute(&runner, &facts(), &Sink::capture())
+      .execute(&runner, &facts(), &prestager(), &Sink::capture())
       .expect_err("a held lock must refuse the plan");
     let BootstrapError::Lock(message) = &err else {
       panic!("expected BootstrapError::Lock, got {err:?}");
@@ -2609,7 +3132,7 @@ mod tests {
     f.nix_present = false;
 
     let err = full_plan(&tmp)
-      .execute(&runner, &f, &Sink::capture())
+      .execute(&runner, &f, &prestager(), &Sink::capture())
       .expect_err("a failing installer must stop the plan");
     assert!(matches!(err, BootstrapError::InstallerFailed { .. }));
 
@@ -2631,7 +3154,7 @@ mod tests {
     f.nix_present = false;
 
     full_plan(&tmp)
-      .execute(&runner, &f, &Sink::capture())
+      .execute(&runner, &f, &prestager(), &Sink::capture())
       .expect_err("a failing clone must stop the plan");
 
     let receipt = Receipt::load(&tmp.path().join(RECEIPT_FILE))
@@ -2677,7 +3200,7 @@ mod tests {
       path: receipt_path.clone(),
     });
     plan
-      .execute(&runner, &facts(), &Sink::capture())
+      .execute(&runner, &facts(), &prestager(), &Sink::capture())
       .expect("bootstrap");
     assert!(receipt_path.is_file());
 

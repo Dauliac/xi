@@ -105,7 +105,17 @@ impl args::OsArgs {
       OsSubcommand::Info(args) => args.info(sink),
       OsSubcommand::Rollback(args) => args.rollback(elevation, sink),
       OsSubcommand::BuildImage(args) => args.build_image(&elevation, sink),
-      OsSubcommand::Sources(proxy) => proxy.run(Self::scope(), sink),
+      // `elevation` is threaded, not dropped. This arm read
+      // `proxy.run(Self::scope(), sink)` while every sibling above
+      // passed the strategy on, so `-e, --elevation-strategy` did
+      // nothing for `xi os sources cache prestage` even though that
+      // subcommand's own `--help` advertises it, and the privileged
+      // write had to be reached by prefixing `sudo` by hand.
+      // `Self::scope()` is `System`, so the write this guards is
+      // `/etc/nix`. See `openspec/changes/xi-binary-cache-pull`.
+      OsSubcommand::Sources(proxy) => {
+        proxy.run(Self::scope(), Some(&elevation), sink)
+      },
     }
   }
 }

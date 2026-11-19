@@ -42,6 +42,7 @@ pub mod failure;
 pub mod flake_output;
 pub mod glyph;
 pub mod installable;
+pub mod nix_trust;
 pub mod nix_value;
 pub mod nixlog;
 pub mod override_input;

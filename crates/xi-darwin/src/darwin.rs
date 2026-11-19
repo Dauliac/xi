@@ -60,7 +60,13 @@ impl DarwinArgs {
         args.rebuild(&Build, elevation, sink)
       },
       DarwinSubcommand::Repl(args) => args.run(),
-      DarwinSubcommand::Sources(proxy) => proxy.run(Self::scope(), sink),
+      // Same drop as `crates/xi-nixos/src/nixos.rs` had, same fix:
+      // `Self::scope()` is `System` on nix-darwin too, so this head
+      // reaches a `/etc/nix` write and must pass the strategy its
+      // siblings get. See `openspec/changes/xi-binary-cache-pull`.
+      DarwinSubcommand::Sources(proxy) => {
+        proxy.run(Self::scope(), Some(&elevation), sink)
+      },
     }
   }
 }
