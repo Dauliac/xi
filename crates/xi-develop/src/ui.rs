@@ -19,7 +19,7 @@
 //! the wrapping all belong to the renderer the composition root hands down,
 //! which is why every surface takes a `&dyn Renderer` and this crate names
 //! none. The module used to pick a `style::Icon` per line and interpolate
-//! it with `xi_core::style::status_line`, which a later phase deletes
+//! it with `xi_core::style::status_line`, which has since been deleted
 //! outright. Two of that module's three old section-14 claims - that
 //! output is "deliberately monochrome", and that `Plain` is the renderer
 //! this crate renders through - are the ones bead xi-dqc4 exists to
@@ -174,7 +174,7 @@ mod tests {
 
   /// Scenario: this module places no character of its own.
   ///
-  /// A glyph constant, an [`Icon`](xi_core::style::Icon) or a column width
+  /// A glyph constant, a severity glyph chosen here, or a column width
   /// here would mean the formatting came back to the call site, and the
   /// output cannot tell the difference: bytes rendered through the
   /// component and bytes typed by hand look identical.
