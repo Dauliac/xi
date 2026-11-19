@@ -600,9 +600,48 @@ Cross-links to `xi-output-design-system`, whose beads this change touches:
       a `Palette` rather than a `&dyn Renderer`, and `Block` has no
       shape for one typed value.
 
-- [ ] 8.1c The byte-pinning test. Deferred with 8.1b, because what it is meant
+- [x] 8.1c The byte-pinning test. Deferred with 8.1b, because what it is meant
       to pin is the cross-view identity between `xi flake show` and
       `xi search`, and half of that is not ported yet.
+
+      DONE, and NOT as the test this item described. The identity it
+      wanted to pin does not exist, which was measured rather than
+      assumed: `xi flake show` renders `Block::Inventory` carrying name,
+      kind and description, and `crates/xi-flake/src/show_view.rs` sets
+      no version at all; `xi search` renders `Block::KeyVal` carrying
+      version and description. Different shapes, different facts, so
+      there is no cross-view identity to byte-pin.
+
+      And `xi search` could not be made to match by moving to
+      `Block::Inventory`: it renders through `Plain`, and
+      `Plain::write_inventory` drops the version, so the move would have
+      deleted package versions from the only output an operator gets.
+      That is bd:xi-xoz7, a design decision rather than a port.
+
+      What landed instead pins the discipline the item was protecting:
+      `crates/xi-core/tests/bdd_name_version_joins.rs`, a workspace
+      ratchet on `render_name_version` itself. The existing guard in
+      `crates/xi-search/tests/bdd_output_surface.rs` is crate-local
+      while the function is declared in `xi-core`, so a seventh crate
+      could have started calling it unnoticed. Two scenarios: no crate
+      outside a named allowance calls the join, and no allowance entry
+      outlives the site it names, so the list shrinks as ports land
+      rather than quietly permitting a regression.
+
+      It follows `tests/bdd_glyph_table.rs`'s precedent - a ratchet in
+      `xi-core` policing every other crate's use of what `xi-core`
+      declares - including its rule that the scan forbids an UNKNOWN
+      caller rather than requiring the known ones to be present, because
+      a Nix per-member build stubs the sibling crates.
+
+      The allowance is three entries: the declaration, and the two
+      remaining production callers `crates/xi-repl/src/render.rs` and
+      `crates/xi-repl/src/doc.rs`, both blocked by bd:xi-oqbm.
+
+      Both scenarios were proven to fire rather than asserted: adding a
+      call in `xi-flake` failed the first, and stubbing the call out of
+      `xi-repl/src/doc.rs` failed the second. Both files restored
+      byte-identical afterwards.
 - [x] 8.2a Port `xi-develop/src/diff.rs` onto the `Diff` family.
       The family had to move into the facade first, for the reason the
       dependency-graph model did: both diffs in this workspace are produced by
