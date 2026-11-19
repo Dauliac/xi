@@ -36,14 +36,14 @@
       "key": "crates/xi-core/src/failure.rs",
       "count": 1,
       "bead": "xi-rs49",
-      "why": "A locked std::io::stderr() in the failure reporter. It is also the subject of 14.7, which takes the reporter's formatting opinions away; whichever lands first, the handle goes."
+      "why": "The blocker is NOT the lock, which this reason used to say. Sink::emit already goes through io::stderr().write_fmt and drops the error, which is the panic-safety property failure.rs:122-125 asks for, and std's impl Write for Stderr takes the lock for the whole write_fmt, so the explicit .lock() buys nothing for one line. What blocks it is composition: the panic hook closure is 'static with no sink in scope, so install() would take one, and its two callers are crates/xi/src/logging.rs:103 and crates/xi-sources-daemon/src/main.rs:458. That second crate holds zero Sink and cannot construct one, because crates/xi/tests/bdd_composition_root.rs allows exactly one construction site. So this needs a ruling on whether a second binary may be its own composition root - the same question the xi-sources-daemon entry raises."
     },
     {
       "class": "stream-write-outside-root",
       "key": "crates/xi-sources-daemon/src/main.rs",
       "count": 2,
-      "bead": "xi-rs49",
-      "why": "A PLACEMENT QUESTION, not only a port. xi-sources-daemon is a SECOND binary with its own main(), and these two sites are its own stdio relay and its own tracing writer - the exact two things crates/xi/src/{lib,logging}.rs do inside the composition root. Task 15.3 enforced exactly one Sink::stdio() construction site, in crates/xi, so widening streams::COMPOSITION_ROOT to a second main() would weaken that claim and was deliberately not done here. Whether a second binary gets a second root is for the spec to say; until it does, the question is written down rather than answered by a gate."
+      "bead": "xi-twky",
+      "why": "RESTATED, not ported, and measured against the class's own source. Both sites are stream-handle acquisitions in this crate's OWN main.rs, which is its entry point. :415 hands stdin and stdout to control::relay_stdio, which moves raw length-prefixed frames byte-for-byte and whose own doc says it 'has no opinion on whether the frame it relays is a PauseRequest or an AdvanceNow'. A Sink has nothing to carry: these are not operator-facing bytes, and a port at :415 was judged actively harmful. The narrowing to consider is permitting src/main.rs and src/bin/*.rs, which are entry points by definition. Same underlying question as failure.rs's entry: may a second binary be its own composition root?"
     },
     {
       "class": "formatting-outside-layers",
