@@ -495,7 +495,7 @@ Cross-links to `xi-output-design-system`, whose beads this change touches:
       channel on the rows carrying no news. The gap the mark would occupy is
       still drawn, so the columns line up. 8.2a is the port that proved it and
       the half still open is 8.2c.
-- [ ] 6.7 Narrow `Pen::plain` to take `Prose`, whose constructor refuses any
+- [x] 6.7 Narrow `Pen::plain` to take `Prose`, whose constructor refuses any
       glyph-table character and any delimiter the gate class lists.
       DEVIATION, measured before building. What shipped is
       `pub(crate) fn plain(&mut self, text: &str)` in
@@ -514,6 +514,24 @@ Cross-links to `xi-output-design-system`, whose beads this change touches:
       takes the body ink. Who may write bytes is a different question from
       what a sentence resolves to. This item closes by being restated.
 
+
+      TICKED LATE, and the delay is worth recording because it was my
+      error rather than a drift. The deviation above is sound and I
+      reopened the bead anyway, in commit 9e73bec, on a partial read: I
+      checked that `Pen::plain` takes `&str` and that `Prose::of`
+      validates nothing, concluded the work was undone, and did not read
+      the deviation note sitting directly beneath the item that says
+      exactly that and argues it is correct.
+      Re-verified at this commit, all three of its claims hold:
+      `plain` is `pub(crate)` (`surface.rs:338`); the only mention of
+      `pen.plain` anywhere outside `design-system/component/src/` is a
+      doc comment at `design-system/semantic/src/component.rs:166`, not
+      a call; and neither `xi` nor `xi-live` names `Pen` at all.
+      So `pub(crate)` really is the stronger guarantee. A `Prose`
+      newtype would still let any caller construct one and write
+      arbitrary prose through it; `pub(crate)` lets a caller outside this
+      crate write nothing. Narrowing the type would have been a weaker
+      fix that looked stricter, which is the trap worth remembering.
 ## 7. The closure argument (P2)
 
 - [x] 7.1 Build the dependency-graph view from rows only: frame rule, h1,
