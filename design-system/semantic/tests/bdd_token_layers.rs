@@ -346,8 +346,18 @@ fn the_intention_layer_is_enumerable_but_not_nameable() {
 /// flight and waiting. Every other molecule agrees with its own glyph;
 /// that one could not, so it is a composition for the `Summary`
 /// primitive rather than a row.
+///
+/// `at-tally` is NOT that row returning, and the difference is the
+/// reason the withdrawal was right. `mol-tally-cell` was a MOLECULE: a
+/// glyph beside a count, and its glyph varied across four outcomes, so
+/// it had four intentions and the rule "a glyph and its ink always
+/// agree" had nothing to agree on. `at-tally` is an atom with no glyph
+/// at all - a count and its noun, `11 outputs` - and one intention for
+/// every instance of it. A composition that could not pick an ink and a
+/// value that has exactly one are different objects that happened to
+/// share a word.
 #[test]
-fn the_inventory_is_twenty_atoms_and_seven_molecules() {
+fn the_inventory_is_twenty_three_atoms_and_seven_molecules() {
   let atoms = ComponentToken::ALL
     .iter()
     .filter(|t| t.level() == Level::Atom)
@@ -356,7 +366,7 @@ fn the_inventory_is_twenty_atoms_and_seven_molecules() {
     .iter()
     .filter(|t| t.level() == Level::Molecule)
     .count();
-  assert_eq!(atoms, 20, "the atom inventory is closed");
+  assert_eq!(atoms, 23, "the atom inventory is closed");
   assert_eq!(molecules, 7, "and so is the molecule inventory");
   assert_eq!(ComponentToken::ALL.len(), atoms + molecules);
 }
@@ -365,6 +375,14 @@ fn the_inventory_is_twenty_atoms_and_seven_molecules() {
 ///
 /// "The inventory states which atoms are gated and which are declared, so
 /// the limit of the gate is documented rather than discovered."
+///
+/// Two rows now, and they are the same answer reached from opposite
+/// ends. `at-origin-local` is one word that happens to be ordinary
+/// English, so a pattern would recolour `--local` and the word "local"
+/// in prose. `at-name` is an OPEN set with no shape at all - "no pattern
+/// distinguishes `openssl-3.4.1` from any other word", which is the
+/// sentence the inventory used to give for why a name was not a row.
+/// The sentence survived; what changed is which question it answers.
 #[test]
 fn the_limit_of_the_gate_is_documented() {
   let declared: Vec<_> = ComponentToken::ALL
@@ -374,9 +392,11 @@ fn the_limit_of_the_gate_is_documented() {
     .collect();
   assert_eq!(
     declared,
-    vec!["at-origin-local"],
-    "`local` is the one atom whose shape is an ordinary English word; if a \
-     second one is added it has to say so here rather than be found later"
+    // In `ALL` order, which is the order the reference document lists
+    // the rows in, not alphabetical.
+    vec!["at-origin-local", "at-name"],
+    "a declared row is one no pattern can find; if a third is added it has to \
+     say so here rather than be found later"
   );
 }
 

@@ -201,8 +201,24 @@ fn every_class_in_the_corpus_resolves_a_row() {
 /// because regenerating it *is* running the renderer.
 ///
 /// The rule is unchanged. A row must be drawn by one of the two.
+///
+/// Three of the names below are vouched for by a different file in that
+/// crate - `tests/bdd_inventory_facts.rs` - and the distinction matters
+/// enough to state. `bdd_rendered_rows.rs` draws a specimen per row by
+/// calling one composition function, which proves the row can be drawn;
+/// `at-name`, `at-version` and `at-tally` have no such function, because
+/// the inventory inks them where it places them. Their evidence is
+/// therefore the whole inventory surface, rendered, with each class
+/// asserted to carry its own ink - which is stronger evidence and not
+/// weaker, since it is the real call site rather than a specimen of one.
 const DRAWN_BY_THE_RENDERER: &[&str] = &[
   "at-kind",
+  // Bead xi-hxja. Evidence: `bdd_inventory_facts.rs`, scenarios
+  // `the_name_and_its_version_are_separate_rows` and
+  // `the_group_header_is_a_heading_and_a_tally`.
+  "at-name",
+  "at-version",
+  "at-tally",
   "at-flag-default",
   "at-flag-dirty",
   "at-transfer-pull",
@@ -709,6 +725,12 @@ fn every_shared_ink_is_declared_with_its_reason() {
   let declared: BTreeMap<&str, Vec<&str>> = BTreeMap::from([
     // A fact about the run, and the structure that frames one. Both
     // recede so the content wins.
+    //
+    // `at-version` and `at-tally` joined them in bead xi-hxja for the
+    // same sentence read one word further: a version and a count are
+    // facts ABOUT an identity, and a fact at the identity's own
+    // strength competes with it. That is `at-prose`'s argument applied
+    // to two shorter runs of text.
     ("p-ash-500", vec![
       "at-dur",
       "at-dur-pred",
@@ -716,6 +738,8 @@ fn every_shared_ink_is_declared_with_its_reason() {
       "at-prose",
       "at-rate",
       "at-rev",
+      "at-tally",
+      "at-version",
       "mol-flag-label",
       "mol-qualifier",
     ]),
@@ -732,9 +756,24 @@ fn every_shared_ink_is_declared_with_its_reason() {
       "mol-inflight",
     ]),
     // Identity: which thing, not how it is going.
+    //
+    // `at-name` is the member this group was already describing before
+    // it existed: `at-remote`'s own rationale reads "identity ink, the
+    // same as a derivation name", which decided a name's intention and
+    // then gave it nowhere to live. Bead xi-hxja gave it the row.
+    //
+    // It joins rather than taking the louder rung, and the measurement
+    // is why: `ink-1` is the only non-hue above `ink-2`, and the pair
+    // measures CIEDE2000 6.7 dark / 9.3 light at the `ansi_256` tier
+    // `sgr.rs` emits (11.4 / 10.0 at 24-bit, which is not what an
+    // operator receives). Three of the four rows here - a name, its
+    // kind and its default flag - are drawn on ONE inventory row, and
+    // what holds them apart is the measured name column, the column
+    // gap and `mol-qualifier`, none of which is the colour channel.
     ("p-ash-300", vec![
       "at-flag-default",
       "at-kind",
+      "at-name",
       "at-remote",
       "at-title-h2",
     ]),

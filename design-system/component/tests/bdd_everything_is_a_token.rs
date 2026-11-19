@@ -25,7 +25,14 @@
 //!
 //! # Why this is a ratchet and not a prohibition
 //!
-//! Thirty-one sites remain. Rewriting all of them in one change would be
+//! Thirty sites remain. The thirty-first was an inventory group's
+//! header - a name, a count, a noun and a pair of parentheses - ported
+//! by bead xi-hxja into `at-title-h2` for the heading and a new
+//! `at-tally` row for the count and its noun. It is the shape this
+//! module's own paragraph below predicted: "the ones that matter embed
+//! punctuation ... a pair of parentheses".
+//!
+//! Rewriting all of them in one change would be
 //! a diff nobody can review against a rule nobody has tested, so the
 //! count is pinned instead: it may fall and it may not rise. That is the
 //! same shape as `crates/xtask/arch-allowlist.json`, for the same
@@ -51,7 +58,7 @@ use std::{fs, path::PathBuf};
 /// **This number may only go down.** Lower it when a site is ported;
 /// never raise it. A new site means a component decided something a row
 /// should own, and the fix is the row, not the baseline.
-const COMPOSED_WRITES: usize = 31;
+const COMPOSED_WRITES: usize = 30;
 
 /// The needle: text built with `format!` and pushed through the one pen
 /// method that applies no ink.

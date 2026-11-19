@@ -31,6 +31,11 @@
 
 use core::fmt;
 
+// `Tally` is reached through its module rather than through the flat
+// re-export list in `xi-design-semantic`'s `lib.rs`, which does not name
+// it yet. The path is the tier below this one either way; what the flat
+// list buys is spelling, not reach.
+use xi_design_semantic::atoms::Tally;
 use xi_design_semantic::{
   ComponentToken,
   FlagLabel,
@@ -50,6 +55,7 @@ use xi_view::{
   HealthCheck,
   HostBoard,
   Inventory,
+  InventoryGroup,
   InventoryItem,
   OutputKind,
   ReplTurn,
@@ -254,12 +260,7 @@ fn write_inventory(
   let members = indent.nested();
   for group in &inventory.groups {
     pen.indent(indent)?;
-    pen.plain(&format!(
-      "{} ({} {})",
-      group.name,
-      group.count(),
-      group.noun
-    ))?;
+    write_group_header(pen, group)?;
     if group.count() == 0 {
       // An empty group is stated, not dropped: a dropped group and an
       // unsupported one look the same to a reader who does not know the
@@ -279,15 +280,15 @@ fn write_inventory(
     let width = drawn
       .shown()
       .iter()
-      .filter(|item| item.has_facts())
+      .filter(|item| draws_facts(item))
       .map(|item| pen.surface().columns(&named(item)))
       .max()
       .unwrap_or(0);
     for item in drawn.shown() {
       pen.indent(members)?;
       let name = named(item);
-      pen.plain(&name)?;
-      if item.has_facts() {
+      write_named(pen, item)?;
+      if draws_facts(item) {
         pen.pad_to(pen.surface().columns(&name), width)?;
         pen.gap(Gap::COLUMN)?;
         write_facts(pen, item, members, width)?;
@@ -302,23 +303,126 @@ fn write_inventory(
   Ok(())
 }
 
-/// An item's name, with its version where it has one.
+/// An item's name, with its version where it has one, as ONE string.
 ///
 /// The one place the two are joined, which is the whole point: three call
 /// sites spelled this, and `xi_core::nix_value::render_entry` existed to
 /// hold the fourth.
 ///
-/// The parentheses are the last delimiter in this function that is not a
-/// row, and they are here rather than at a call site so there is exactly
-/// one of them to replace. What they are waiting on is a token for a
-/// version: a version is a fact with no row of its own today, and giving
-/// it one is an intention decision rather than a rename. Bead xi-hxja,
-/// which also covers the name itself and the group header.
+/// This spells; [`write_named`] draws. The split is not a tidy-up: the
+/// name column is measured over this and written by that, so a surface
+/// whose two halves disagreed would pad every row by the wrong amount
+/// and do it invisibly. One `#[test]` below holds them to the same
+/// columns, which is the only thing that makes keeping both safe.
 fn named(item: &InventoryItem) -> String {
   item.version.as_deref().map_or_else(
     || item.name.clone(),
     |version| format!("{} ({version})", item.name),
   )
+}
+
+/// An item's name, with its version where it has one, as ROWS.
+///
+/// Bead xi-hxja. A name used to be `pen.plain`, which is the one run of
+/// bytes on this row that asked for no ink - and `plain` is not "no
+/// colour", it is the operator's own foreground, which on most dark
+/// themes is the loudest thing on the surface. So the thing a reader
+/// scans for was both untokened and, by accident, shouting.
+///
+/// It is `at-name` now, which resolves the same ink as `at-kind` beside
+/// it rather than a louder one. That was measured, not assumed, and the
+/// numbers are on `ComponentToken::AtName`'s rationale: the only
+/// non-hue above `ink-2` is `ink-1`, and `ink-1` against `ink-2` is
+/// CIEDE2000 6.7 at the `ansi_256` tier `sgr.rs` actually emits. What
+/// holds a name apart from the facts is this row's LAYOUT - the measured
+/// column, then [`Gap::COLUMN`] - and the colour channel is spent where
+/// it can be received, which is the name against its own version.
+///
+/// # The parentheses are still not a row
+///
+/// They are the one thing in this function bead xi-hxja could not
+/// finish. A delimited label has rows for its delimiters - `label-open`
+/// and `label-close`, the chevrons - and they are the wrong ones here:
+/// section 8.1 made the chevron pair mean "a flag", so a
+/// chevroned version would say a
+/// version is a flag. A version wants its own pair, and a character is
+/// `xi-design-primitive`'s glyph table with a role above it in
+/// `xi-design-semantic`'s.
+///
+/// The same `(` is written by hand at three sites - here, the group
+/// header below, and `elide.rs`'s reason suffix - which is one more than
+/// the inventory's own bar for earning a row.
+fn write_named(pen: &mut Pen<'_>, item: &InventoryItem) -> fmt::Result {
+  pen.inked(ComponentToken::AtName, &item.name)?;
+  if let Some(version) = item.version.as_deref() {
+    pen.plain(" (")?;
+    pen.inked(ComponentToken::AtVersion, version)?;
+    pen.plain(")")?;
+  }
+  Ok(())
+}
+
+/// A group's name, and how many members it has.
+///
+/// Two rows and not one, which is the whole of this half of bead
+/// xi-hxja. The whole header was one composed string pushed through the
+/// pen method that applies no ink: a heading, a count, a noun and a pair
+/// of parentheses, none of them asking for anything. The spelling of
+/// that call is deliberately not quoted here, because
+/// `tests/bdd_everything_is_a_token.rs` greps this crate's own source
+/// for it and a quotation in a doc comment would hold its ratchet up by
+/// one.
+///
+/// The heading is `at-title-h2`, a row that already existed and whose
+/// documented example is literally `packages` - this call site is the
+/// one the row was written for, and it was drawing through `plain`
+/// anyway. The count and its noun are `at-tally`, which recedes: a
+/// group's content is its name, and `(11 outputs)` says how far to
+/// scroll rather than what is there.
+///
+/// The parentheses are the same unfinished delimiter [`write_named`]
+/// describes.
+fn write_group_header(
+  pen: &mut Pen<'_>,
+  group: &InventoryGroup,
+) -> fmt::Result {
+  pen.inked(ComponentToken::AtTitleH2, &group.name)?;
+  pen.plain(" (")?;
+  pen.inked(
+    ComponentToken::AtTally,
+    &Tally::of(group.count(), &group.noun).spelled(),
+  )?;
+  pen.plain(")")
+}
+
+/// Whether this item draws anything to the RIGHT of its name column.
+///
+/// Not [`InventoryItem::has_facts`], and the difference is a defect
+/// found while splitting the name from its version. `has_facts` counts
+/// the version; [`facts_of`] does not, because a version is drawn inside
+/// the name run and never in the fact column. An item carrying only a
+/// version therefore satisfied `has_facts`, was padded out to the name
+/// column, was given a [`Gap::COLUMN`] - and then had nothing to put in
+/// it, emitting the name run followed by the padding and a newline.
+///
+/// The surface this was first attributed to was wrong and the correction
+/// is worth keeping: `crates/xi-vm/src/list_view.rs` never calls
+/// `at_version`. The two production callers are
+/// `crates/xi-develop/src/lib.rs:311` and `crates/xi-flake/src/show.rs`,
+/// and both happen to set a second fact as well, so the trailing-space
+/// case is latent rather than shipping. The predicate was still wrong.
+///
+/// The predicate has to be the one the drawing uses or it will drift
+/// again, so this asks `facts_of` rather than restating its conditions.
+/// The `Vec` is the price of that and is paid at most twice per row on a
+/// list capped at ten.
+///
+/// Fixing it in `has_facts` instead would be wrong: that method answers
+/// a question about the MODEL, and "does this item have facts" is still
+/// yes for a versioned one. What was wrong is that a renderer used a
+/// model predicate to decide a layout.
+fn draws_facts(item: &InventoryItem) -> bool {
+  !facts_of(item).is_empty()
 }
 
 /// One thing an item says about itself, beside its name.

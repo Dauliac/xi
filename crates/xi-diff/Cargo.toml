@@ -13,6 +13,16 @@ dix.workspace        = true
 tracing.workspace    = true
 xi-core.workspace    = true
 xi-remote.workspace  = true
+xi-view.workspace    = true
+
+# `size` is `dix`'s byte type, and it reaches this crate only through
+# `dix`'s own public signatures. It is a dev-dependency because the
+# fixtures are the only place this crate has to *name* it: a store path
+# info carries a `Size`, so building two snapshots to diff needs one.
+# Production code only ever calls `Display` on the values `dix` hands
+# back, which needs no dependency edge at all.
+[dev-dependencies]
+size = "0.5"
 
 [lints]
 workspace = true

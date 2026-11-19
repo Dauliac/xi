@@ -1,12 +1,23 @@
-//! The eleven atoms: one value each, one intention each, at the type
-//! level.
+//! The atoms: one value each, one intention each, at the type level.
+//!
+//! The heading counted them ("the eleven atoms") and the count was wrong
+//! by nine before bead xi-hxja touched it. A number in a heading is a
+//! second place to maintain the inventory, and
+//! `tests/bdd_token_layers.rs` is the first; it asserts the count and
+//! fails when it moves, which is what a count is for.
 //!
 //! > "Each resolves exactly one intention **at the type level**, so a
 //! > renderer cannot pass an ink."
 //!
-//! Every type here has exactly one field, and that field holds the
-//! *value*. There is no ink field, no glyph field and no style field, so
-//! the sentence above is not a rule a reviewer has to remember. The
+//! Every type here holds only the *value*. There is no ink field, no
+//! glyph field and no style field, so the sentence above is not a rule a
+//! reviewer has to remember.
+//!
+//! That used to read "exactly one field", which was a true observation
+//! standing in for the rule it was evidence of. [`Tally`] has two - a
+//! count and its noun - and is not an exception to anything, because
+//! both of them are the value. The rule was never about the count of
+//! fields; it is about what a field is allowed to be. The
 //! measured defect it prevents is in the change's own numbers: a measured
 //! duration wore **seven** different inks across 145 occurrences and a
 //! store path **three** across 28, one of them brighter than the openable
@@ -509,6 +520,128 @@ impl Remote {
 
 impl Atom for Remote {
   const TOKEN: ComponentToken = ComponentToken::AtRemote;
+}
+
+/// What a thing is called.
+///
+/// The atom the molecule vocabulary has been describing a slot for since
+/// it was written: `Qualifier::PARTS` is `[Part::Name, Part::Separator,
+/// Part::Target]`, and `Part::Name` is documented as "the thing being
+/// qualified" with nothing behind it to resolve. This is what was
+/// missing.
+///
+/// Validated for nothing, deliberately, and this is the one atom where
+/// that is a decision rather than laziness. [`Rev`] validates because an
+/// unbounded 7-hex run matches inside a store hash; a name has no shape
+/// to validate against, which is exactly why its token answers
+/// [`Gating::Declared`](crate::Gating). A constructor that rejected
+/// something would be inventing the pattern the gate was told it does
+/// not have.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Name(String);
+
+impl Name {
+  /// Name a thing.
+  #[must_use]
+  pub fn of(name: impl Into<String>) -> Self {
+    Self(name.into())
+  }
+
+  /// The name.
+  #[must_use]
+  pub fn as_str(&self) -> &str {
+    &self.0
+  }
+}
+
+impl Atom for Name {
+  const TOKEN: ComponentToken = ComponentToken::AtName;
+}
+
+/// Which build of a thing.
+///
+/// Separate from [`Name`] because the two resolve differently - a
+/// version recedes behind the name it qualifies - and a single atom
+/// holding both could not express that. The facade keeps them as two
+/// fields for the same reason.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Version(String);
+
+impl Version {
+  /// Name a version.
+  #[must_use]
+  pub fn of(version: impl Into<String>) -> Self {
+    Self(version.into())
+  }
+
+  /// The version.
+  #[must_use]
+  pub fn as_str(&self) -> &str {
+    &self.0
+  }
+}
+
+impl Atom for Version {
+  const TOKEN: ComponentToken = ComponentToken::AtVersion;
+}
+
+/// How many members something has, and of what.
+///
+/// The one atom in this module with two fields, and the module's own
+/// opening claim - "every type here has exactly one field, and that
+/// field holds the value" - is why that needs saying. The claim's
+/// purpose is that there is no ink field, no glyph field and no style
+/// field, so a renderer cannot pass an ink. That holds here: both fields
+/// are the value. A tally is a count AND its noun or it is a bare
+/// integer, and `11` on its own is the shape that was being written as
+/// `format!("{} {}", count, noun)` at three sites.
+///
+/// The noun is a `String` rather than `xi-view`'s `Unit`, because an
+/// inventory group names its own ("outputs", "checks", "hosts") and a
+/// closed enumeration here would be this tier deciding what a consumer's
+/// groups may be called.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Tally {
+  count: usize,
+  noun:  String,
+}
+
+impl Tally {
+  /// Count members.
+  #[must_use]
+  pub fn of(count: usize, noun: impl Into<String>) -> Self {
+    Self {
+      count,
+      noun: noun.into(),
+    }
+  }
+
+  /// How many.
+  #[must_use]
+  pub const fn count(&self) -> usize {
+    self.count
+  }
+
+  /// Of what.
+  #[must_use]
+  pub fn noun(&self) -> &str {
+    &self.noun
+  }
+
+  /// The tally as a reader meets it.
+  ///
+  /// The spelling is here and not at the call site for the reason
+  /// [`PathAtom::spelled`] gives: the parts are reachable, so
+  /// `format!("{count} {noun}")` is the obvious thing to write at three
+  /// different sites and three chances to write it differently.
+  #[must_use]
+  pub fn spelled(&self) -> String {
+    format!("{} {}", self.count, self.noun)
+  }
+}
+
+impl Atom for Tally {
+  const TOKEN: ComponentToken = ComponentToken::AtTally;
 }
 
 #[cfg(test)]

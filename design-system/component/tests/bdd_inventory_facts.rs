@@ -222,3 +222,161 @@ fn the_facts_are_inked_where_colour_is_permitted() {
     );
   }
 }
+
+/// The SGR run that immediately precedes `needle` in `bytes`.
+///
+/// Returns the whole escape sequence, which is what says WHICH ink was
+/// asked for. Comparing two of them is how a scenario asserts that two
+/// runs of text resolved different rows without this file having to name
+/// a palette entry: an `Ink` cannot be constructed here, and a test that
+/// hard-coded `p-ash-300` would fail the day the ladder is repainted for
+/// a reason that has nothing to do with it.
+fn sgr_before(bytes: &str, needle: &str) -> String {
+  let at = bytes
+    .find(needle)
+    .unwrap_or_else(|| panic!("{needle} is not drawn:\n{bytes:?}"));
+  let head = &bytes[..at];
+  let start = head
+    .rfind('\u{1b}')
+    .unwrap_or_else(|| panic!("{needle} is preceded by no escape at all"));
+  assert!(
+    head[start..].ends_with('m'),
+    "{needle} is not immediately preceded by a complete SGR, so it took \
+     whatever ink was already set:\n{bytes:?}"
+  );
+  head[start..].to_owned()
+}
+
+///  Scenario: a member's name and its version are two rows, not one
+///  string.
+///
+///  Bead xi-hxja. The two were joined with `format!` and the whole result
+///  went through the pen method that applies no ink - and that method is
+///  not "no colour", it is whatever foreground the operator's terminal is
+///  set to, which on most dark themes is the loudest ink on the surface.
+///  The thing a reader scans for was untokened AND, by accident,
+///  shouting.
+#[test]
+fn the_name_and_its_version_are_separate_rows() {
+  let bytes = render(
+    vec![InventoryItem::bare("vendor-cargo-deps").at_version("1.2.3")],
+    "xterm-kitty",
+  );
+
+  let name = sgr_before(&bytes, "vendor-cargo-deps");
+  let version = sgr_before(&bytes, "1.2.3");
+  assert_ne!(
+    name, version,
+    "a name and its version resolve one ink, so the identity and the fact \
+     that qualifies it are one component wearing two names:\n{bytes:?}"
+  );
+
+  // AND the name does NOT take the view title's ink. That is the half of
+  // this bead that was measured and declined: `ink-1` is the only
+  // non-hue above `ink-2`, and `ink-1` against `ink-2` is CIEDE2000 6.7
+  // at the `ansi_256` tier `sgr.rs` emits. Spending the heading's own
+  // ink on thirty member names would have bought a distinction the wire
+  // cannot carry.
+  assert_ne!(
+    ComponentToken::AtName.intention().ink(Scheme::Dark).rgb(),
+    ComponentToken::AtTitleH1
+      .intention()
+      .ink(Scheme::Dark)
+      .rgb(),
+    "a member name took the view heading's ink"
+  );
+}
+
+///  Scenario: and the column is measured over what is actually drawn.
+///
+///  The failure that splitting a spelling into two writes invites, and
+///  the reason the inventory keeps both a spelling function and a
+///  drawing one. The name column is measured from the first and written
+///  by the second; if they disagreed by a single cell every versioned row
+///  would be padded wrong, and it would be wrong invisibly.
+#[test]
+fn a_versioned_name_occupies_the_columns_it_was_measured_for() {
+  let bytes = render(
+    vec![
+      InventoryItem::bare("aa").of_kind(OutputKind::Shell),
+      InventoryItem::bare("b")
+        .at_version("1.2.3")
+        .of_kind(OutputKind::Shell),
+    ],
+    "dumb",
+  );
+
+  let column = |needle: &str| -> usize {
+    bytes
+      .lines()
+      .find(|line| line.contains(needle))
+      .unwrap_or_else(|| panic!("{needle} is not drawn:\n{bytes}"))
+      .find("nix-shell")
+      .unwrap_or_else(|| panic!("{needle}'s row has no kind:\n{bytes}"))
+  };
+  assert_eq!(
+    column("aa"),
+    column("b (1.2.3)"),
+    "the facts do not start at one column, so the name column was measured \
+     over a spelling other than the one drawn:\n{bytes}"
+  );
+}
+
+///  Scenario: an item that is only a name and a version gets no column
+///  either.
+///
+///  Found while splitting the two, and older than the split.
+///  `InventoryItem::has_facts` counts the version and the fact list does
+///  not, because a version is drawn inside the name run. So a
+///  version-only item was padded to the name column, given a column gap,
+///  and then had nothing to put in it: `only-version (1.0)` followed by
+///  three spaces and a newline, in every surface that lists one.
+///
+///  The sibling of `a_bare_name_is_not_padded`, which could not catch it
+///  because a bare name is the one case the old predicate got right.
+#[test]
+fn a_name_with_only_a_version_is_not_padded() {
+  let bytes = render(
+    vec![
+      InventoryItem::bare("only-version").at_version("1.0"),
+      InventoryItem::bare("a-much-longer-name"),
+    ],
+    "dumb",
+  );
+  for line in bytes.lines() {
+    assert_eq!(
+      line.trim_end(),
+      line,
+      "a row with nothing to the right of its name was padded: {line:?}"
+    );
+  }
+}
+
+///  Scenario: a group header is a heading and a tally, not a format
+///  string.
+///
+///  The third untokened run bead xi-hxja names. `at-title-h2` already
+///  existed and its documented example is literally `packages`, which is
+///  this call site; it was drawing through the uninked path anyway. The
+///  count and its noun are the new `at-tally`, and they recede, because a
+///  group's content is its name and `(1 outputs)` says how far to scroll.
+#[test]
+fn the_group_header_is_a_heading_and_a_tally() {
+  let bytes = render(vec![InventoryItem::bare("xi")], "xterm-kitty");
+
+  let heading = sgr_before(&bytes, "packages");
+  let tally = sgr_before(&bytes, "1 outputs");
+  assert_ne!(
+    heading, tally,
+    "the group name and the count of it resolve one ink, so the heading and \
+     its measurement are one component:\n{bytes:?}"
+  );
+
+  // AND the tally recedes behind the heading rather than the other way
+  // round, asserted on the layer rather than on the bytes.
+  assert!(
+    ComponentToken::AtTally.intention().recession()
+      > ComponentToken::AtTitleH2.intention().recession(),
+    "the count is at least as loud as the group it counts"
+  );
+}

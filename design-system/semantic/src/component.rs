@@ -20,11 +20,23 @@
 //! # Why the inventory is small
 //!
 //! "A shape earns a row only where it appears in more than one
-//! component, which is where drift can occur." Eleven atoms and five
-//! molecules, and the things that are deliberately *not* rows - a
-//! derivation name, a unit, a label - are owned by whatever places them,
-//! because no pattern distinguishes `openssl-3.4.1` from any other word
-//! and a checker that pretended otherwise would recolour prose.
+//! component, which is where drift can occur." Twenty-three atoms and
+//! seven molecules.
+//!
+//! The paragraph here used to end "and the things that are deliberately
+//! *not* rows - a derivation name, a unit, a label - are owned by
+//! whatever places them, because no pattern distinguishes
+//! `openssl-3.4.1` from any other word and a checker that pretended
+//! otherwise would recolour prose."
+//!
+//! A name is a row as of bead xi-hxja, and the sentence above is what
+//! was wrong with the old one rather than what was right about it: it
+//! answers "can a checker FIND this" and then draws a conclusion about
+//! whether the thing may EXIST. Those are different questions, and
+//! [`Gating`] is the type that holds them apart. `at-kind` made the same
+//! trip for the same reason. What is still true is the half about
+//! ownership - the component that places a name owns it - and that is
+//! now stated as `Gating::Declared` instead of as an absence.
 
 use crate::intention::Intention;
 
@@ -140,6 +152,41 @@ pub enum ComponentToken {
   MolDeltaOver,
   /// Faster than its usual. `▼ -18s`.
   MolDeltaUnder,
+  /// What a thing is called. `devshell`, `vendor-cargo-deps`.
+  ///
+  /// The row the module documentation above declined twice, in the same
+  /// sentence it declined [`AtKind`](Self::AtKind) with: "no pattern
+  /// distinguishes `openssl-3.4.1` from any other word". That remains
+  /// true, and it is an argument about a *gate*, not about a row - so
+  /// this one answers [`Gating::Declared`] rather than not existing. A
+  /// name arrives in `InventoryItem::name`, a typed field, and the
+  /// component that places it knows exactly what it is holding.
+  ///
+  /// Until bead xi-hxja it was the one run of bytes on an inventory row
+  /// with no token at all: `pen.plain(&name)`, which takes whatever
+  /// foreground the operator's terminal happens to be set to. That is
+  /// not "no ink" - on most dark themes it is the loudest ink on the
+  /// surface - so the name's prominence was both unmanaged and
+  /// scheme-blind.
+  AtName,
+  /// Which build of the thing. `1.2.3`.
+  ///
+  /// A fact *about* an identity rather than the identity, which is what
+  /// decides its intention. See [`rationale`](Self::rationale).
+  AtVersion,
+  /// How many members a group has, and of what. `11 outputs`.
+  ///
+  /// A count with its noun, which is the half of a group heading that is
+  /// not the heading. Earned by the rule the module documentation sets -
+  /// "a shape earns a row only where it appears in more than one
+  /// component" - and it clears it: `xi-design-component` builds this
+  /// exact shape at two sites, an inventory's group header and
+  /// `write_value`'s `Value::Count`, and `mol-elision` carries the same
+  /// count-and-noun a third time with a glyph in front of it. The step
+  /// board's `done of total steps` is NOT one of them and is not waiting
+  /// on this row: a ratio is two counts, and which of them a reader is
+  /// being told is the whole of what it says.
+  AtTally,
   /// What KIND of thing an output is. `nixos-module`, `nix-shell`.
   ///
   /// The row `xi-output-tokens` declined, and the reason it gave was
@@ -196,6 +243,9 @@ impl ComponentToken {
     Self::MolInflight,
     Self::MolDeltaOver,
     Self::MolDeltaUnder,
+    Self::AtName,
+    Self::AtVersion,
+    Self::AtTally,
     Self::AtKind,
     Self::AtFlagDefault,
     Self::AtFlagDirty,
@@ -229,6 +279,9 @@ impl ComponentToken {
       Self::MolInflight => "mol-inflight",
       Self::MolDeltaOver => "mol-delta-over",
       Self::MolDeltaUnder => "mol-delta-under",
+      Self::AtName => "at-name",
+      Self::AtVersion => "at-version",
+      Self::AtTally => "at-tally",
       Self::AtKind => "at-kind",
       Self::AtFlagDefault => "at-flag-default",
       Self::AtFlagDirty => "at-flag-dirty",
@@ -274,7 +327,16 @@ impl ComponentToken {
       // `local` is an ordinary English word, which is why it is only
       // ever matched as a whole field and never inside running prose.
       // The same sentence is what stops the rule recolouring `--local`.
-      Self::AtOriginLocal => Gating::Declared,
+      //
+      // A NAME is the same answer reached from the other end: not one
+      // word that happens to be ordinary, but an open set with no shape
+      // at all. The module documentation gives the reason in full -
+      // "no pattern distinguishes `openssl-3.4.1` from any other word" -
+      // and that sentence is why the inventory declined the row. It is
+      // an argument about what a checker can find, so it settles the
+      // gating and not the existence: the component that places a name
+      // owns it, exactly as the same paragraph says.
+      Self::AtOriginLocal | Self::AtName => Gating::Declared,
       _ => Gating::Gated,
     }
   }
@@ -298,6 +360,8 @@ impl ComponentToken {
       | Self::AtOriginLocal
       | Self::MolFlagLabel
       | Self::MolQualifier
+      | Self::AtVersion
+      | Self::AtTally
       | Self::AtProse => Intention::INK_3,
       // What the operator acts on, retypes, or must notice, plus the
       // two transfer counts.
@@ -331,10 +395,16 @@ impl ComponentToken {
       // One ink for every kind, which is the whole request: a
       // `nixos-module` must look the same in `xi show` as in a doctor
       // report or the reader learns it twice.
+      //
+      // `AtName` joins them rather than taking the louder rung above,
+      // and that was measured rather than argued. See
+      // [`rationale`](Self::rationale) for the numbers.
       Self::AtTitleH1 => Intention::INK_1,
-      Self::AtRemote | Self::AtKind | Self::AtFlagDefault | Self::AtTitleH2 => {
-        Intention::INK_2
-      },
+      Self::AtRemote
+      | Self::AtKind
+      | Self::AtName
+      | Self::AtFlagDefault
+      | Self::AtTitleH2 => Intention::INK_2,
       // Ground truth and absence, both deliberately recessed.
       Self::AtPathStore
       | Self::MolElision
@@ -376,6 +446,9 @@ impl ComponentToken {
       Self::MolInflight => "23 pulling",
       Self::MolDeltaOver => "+22s",
       Self::MolDeltaUnder => "-18s",
+      Self::AtName => "vendor-cargo-deps",
+      Self::AtVersion => "1.2.3",
+      Self::AtTally => "11 outputs",
       Self::AtKind => "nixos-module",
       Self::AtFlagDefault => "default",
       Self::AtFlagDirty => "dirty",
@@ -491,6 +564,47 @@ impl ComponentToken {
          column to line up, so something has to be drawn, and whatever is \
          drawn must not read as content. This is the row that stops that mark \
          being a hyphen somebody typed."
+      },
+      Self::AtName => {
+        "Identity, and the SAME ink as a kind rather than a louder one. The \
+         louder one was tried first and does not exist: `ink-1` is the only \
+         non-hue above `ink-2`, and `sgr.rs` emits `38;5;{ansi_256}` and \
+         nothing else, so what an operator receives for `ink-1` against \
+         `ink-2` is xterm 255 against xterm 252 - CIEDE2000 6.7 dark and 9.3 \
+         light, under normal vision and all three dichromacies alike, since \
+         both are greys. At 24-bit the same pair reads 11.4 and 10.0, which is \
+         exactly how bead xi-t1kr's collision read as 0.7 while shipping 0.0. \
+         There is no headroom either: xterm 255 is 3.5 from pure white and \
+         xterm 233 is 3.2 from black. A name at `ink-1` would have bought a \
+         distinction the wire cannot carry, and spent the view title's own ink \
+         to do it - thirty member names at the loudness `at-title-h1` reserves \
+         for the one thing a reader looks for first. What separates a name \
+         from the facts beside it is therefore layout and not colour: a \
+         measured column, a column gap, then the qualifier rule. \
+         `at-flag-default` and `at-kind` already sit side by side on this same \
+         row sharing this same ink, held apart the same way."
+      },
+      Self::AtVersion => {
+        "A fact about an identity, not the identity, so it recedes behind the \
+         name the way prose does - and for the same reason `at-prose` gives: a \
+         version at the name's strength competes with the name it qualifies, \
+         which is the wrong way round. This is the separation the palette can \
+         actually deliver: `ink-2` against `ink-3` measures 20.0 on the wire \
+         and 17.0 at 24-bit dark, 15.8 and 17.7 light, clearing 10 in every \
+         scheme-by-simulation cell. The counter-argument is real and is \
+         recorded rather than hidden: `openssl-3.4.1` and `openssl-3.5.0` \
+         differ ONLY by version, so a version can be the identity. It is not \
+         here, because `InventoryItem` carries the two as separate fields and \
+         no surface in this workspace lists two members that differ only by \
+         version."
+      },
+      Self::AtTally => {
+        "How many, of what. Recessed with the other facts, because a group \
+         heading's content is its name: `packages` says what the next eleven \
+         rows are and `(11 outputs)` says how far to scroll. Shares `ink-3` \
+         with the durations and the rules for one reason - structure and \
+         measurement both recede so the identity wins - and it is separable \
+         from the heading it follows at 20.0 on the wire."
       },
       Self::AtKind => {
         "Identity, not severity. Every kind wears one ink, so a `nixos-module` \
