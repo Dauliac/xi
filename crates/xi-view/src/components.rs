@@ -1039,13 +1039,29 @@ pub enum TurnResult {
     ///
     /// A MEASURED GAP. This is a `String`, so a derivation's name, its
     /// version and its prose have to be joined before they can be put
-    /// in it, and `xi-repl` joins them twice, differently:
-    /// `xi_repl::turn::body_text` spells `hello-2.12 (a friendly
-    /// program)` and `xi_repl::render::render_derivation` spells
-    /// `hello (2.12)  -  a friendly program`. The component tier, over
-    /// the same three facts as an [`InventoryItem`], spells
-    /// `hello (2.12) :: a friendly program`. One value, three spellings,
-    /// in one crate plus the design system.
+    /// in it, and `xi-repl` joins them THREE times, differently. A
+    /// draft of this note said twice and named the wrong two, so the
+    /// count and the liveness are both recorded here:
+    ///
+    /// | site | spelling | reached by an operator |
+    /// | ---- | -------- | ---------------------- |
+    /// | `xi_repl::render::render_derivation` | `hello (2.12)  -  a friendly program` | yes, `session::evaluate` |
+    /// | `xi_repl::doc::render_package_doc` | `hello (2.12)` then the prose on its own dim line | yes, `session` dispatches `:doc` |
+    /// | `xi_repl::turn::body_text` | `hello-2.12 (a friendly program)` | no, nothing in `crates/` calls it |
+    ///
+    /// The component tier, over the same three facts as an
+    /// [`InventoryItem`], spells `hello (2.12) :: a friendly program`.
+    /// So one value has four spellings in this workspace, and the only
+    /// one that builds a `TurnResult` at all is the one no operator
+    /// sees.
+    ///
+    /// That last row is why re-typing this field is not on its own the
+    /// fix. `body_text` is the only producer, so changing `String` to a
+    /// fact list would correct a spelling nobody reads while both live
+    /// spellings keep composing bytes from a `Palette` and handing them
+    /// straight to a sink. The facade is not between `xi repl` and the
+    /// screen yet; see `xi_repl::render`'s note for what is missing on
+    /// that side.
     ///
     /// Exporting a separator constant through this facade would make
     /// those three agree on a character while leaving all three joins

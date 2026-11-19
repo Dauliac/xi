@@ -1,8 +1,5 @@
 use tracing::{debug, trace, warn};
-use xi_core::{
-  nix_value,
-  sink::{Sink, Stream},
-};
+use xi_core::sink::{Sink, Stream};
 use xi_view::{Block, KeyVal, Value};
 
 use super::common;
@@ -21,28 +18,35 @@ pub fn print(
     sink.blank(Stream::Out);
     trace!("{elem:#?}");
 
-    let version = &elem.package_pversion;
-    let version = if version.is_empty() {
-      None
-    } else {
-      Some(version.as_str())
-    };
-    sink.line(
-      Stream::Out,
-      nix_value::render_name_version(&elem.package_attr_name, version),
-    );
+    // The heading is the attribute name, alone. It used to be
+    // `nix_value::render_name_version(name, version)`, which joined the
+    // two with a parenthesis chosen in a consumer - bead xi-txm6.8.1b.
+    // A version is a fact ABOUT the thing named rather than part of its
+    // name, so it is a row beside the package's other facts now and the
+    // renderer owns both the label column and what sits between a key
+    // and its value.
+    sink.line(Stream::Out, &elem.package_attr_name);
 
-    // The prose used to be an unlabelled paragraph the consumer wrapped
-    // against a width it read itself; it is a labelled fact about the
-    // package now, and the renderer decides how wide it may be.
+    // One block, not two, so the key column is computed across every
+    // fact this package has rather than per field. The prose used to be
+    // an unlabelled paragraph the consumer wrapped against a width it
+    // read itself; it is a labelled fact now, and the renderer decides
+    // how wide it may be.
+    let mut fields = KeyVal::new();
+    if !elem.package_pversion.is_empty() {
+      fields =
+        fields.with("Version", Value::text(elem.package_pversion.as_str()));
+    }
     if let Some(description) = &elem.package_description {
-      common::print_block(
-        Block::KeyVal(
-          KeyVal::new()
-            .with("Description", Value::text(description.replace('\n', " "))),
-        ),
-        sink,
-      );
+      fields =
+        fields.with("Description", Value::text(description.replace('\n', " ")));
+    }
+    // A hit with neither version nor description draws no block at all,
+    // rather than an empty one: the previous shape printed nothing when
+    // the description was absent, and an empty `KeyVal` would be a
+    // silent behavioural change dressed as a port.
+    if !fields.rows().is_empty() {
+      common::print_block(Block::KeyVal(fields), sink);
     }
 
     for url in &elem.package_homepage {

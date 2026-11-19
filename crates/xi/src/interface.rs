@@ -137,7 +137,8 @@ pub enum XiCommand {
 /// `FlagGroup` of the one `UsageBlock`. Keep it in sync with the
 /// `// -- Group --` comments on [`XiCommand`] above - those comments are
 /// what a human reads when adding a command; this table is what the view
-/// reads, and `bdd_help_usage` fails the build when the two disagree.
+/// reads, and `bdd_help_usage` fails the build when the two disagree in
+/// either direction.
 ///
 /// A command this table does not name is not lost: it lands in a
 /// trailing `Commands` group of its own, visibly unfiled. The textual
@@ -147,7 +148,14 @@ pub enum XiCommand {
 /// `help` is clap's own synthetic subcommand rather than an arm of
 /// [`XiCommand`], and it is named here anyway: it is a command an
 /// operator can type, and "Other" is where it belongs.
-const COMMAND_GROUPS: &[(&str, &[&str])] = &[
+///
+/// `pub` so `bdd_help_usage` can read it. Drift has two directions and
+/// the rendered page only shows one of them: a command missing from the
+/// table is visible on the page (it lands under `Commands`), but a name
+/// in the table with no command behind it is SKIPPED by
+/// `usage_view::commands` and leaves no trace at all. Asserting the
+/// second direction needs the table itself, not its rendering.
+pub const COMMAND_GROUPS: &[(&str, &[&str])] = &[
   ("Config mgmt", &["os", "home", "darwin", "system"]),
   ("Flake ops", &[
     "build", "check", "run", "fmt", "show", "init", "update", "ci", "lib",

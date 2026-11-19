@@ -84,6 +84,16 @@ this change touched anything:
 | light  | deuteranopia | `danger` vs `in-flight`  | 6.3    |
 | light  | tritanopia   | `danger` vs `in-flight`  | 0.3    |
 
+That count is **historical**, and a reader who runs the tool today will get a
+different one: `just measure-hues` now tallies the cells it measured, per tier
+and overall, instead of anybody copying a figure into prose. Three of eight was
+exact against the palette at b2d58e2 and was stale one commit later at 23810f7,
+where repainting `p-red-l` took the 24-bit count to one of eight. The count
+moves whenever the palette does, which is the whole reason it is printed rather
+than written down. What does not move is the conclusion it supports: a palette
+with any failing cell cannot satisfy a universal bar, and it has had one
+throughout.
+
 The criterion applied here is therefore **floor-preserving** rather than
 absolute: a pair that cleared 10 before must still clear 10 after, and a pair
 already below it must not get worse. That is weaker than the spec sentence and

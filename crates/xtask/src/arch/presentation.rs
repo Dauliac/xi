@@ -204,3 +204,52 @@ fn finding(node: &CrateNode, dep: &str, shipped: &[Table]) -> Finding {
     bead:   None,
   }
 }
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn the_banned_set_is_the_spec_sentence_and_cannot_shrink_quietly() {
+    // Why a list gets a test: this class's `found` count fell from 3 to
+    // 2 when `textwrap` left crates/xi-search/Cargo.toml, and a count
+    // falling is indistinguishable from a needle being deleted unless
+    // something pins the needles. The spec sentence under "The banned
+    // set is explicit and checked" is reproduced here verbatim and in
+    // its order, so removing a name from `BANNED` is a failing test
+    // rather than a quieter gate.
+    const SPEC: &[&str] = &[
+      "yansi",
+      "owo-colors",
+      "colored",
+      "console",
+      "crossterm",
+      "ratatui",
+      "indicatif",
+      "comfy-table",
+      "tabled",
+      "textwrap",
+      "unicode-width",
+      "terminal_size",
+      "dialoguer",
+      "inquire",
+    ];
+    assert_eq!(&BANNED[..SPEC.len()], SPEC);
+    // And the fifteenth, which the spec does not name. Bead xi-56va
+    // measured it into the list; the scenario's last line - "a new crate
+    // added to that list fails the check until it is placed" - is the
+    // permission for it to be here.
+    assert_eq!(BANNED[SPEC.len()..], ["nu-ansi-term"]);
+  }
+
+  #[test]
+  fn the_facade_is_not_a_home_for_a_presentation_crate() {
+    // `UI_DEFINITION_CRATES` and `PRESENTATION_HOMES` are two lists that
+    // agree about everything except `xi-view`, and the difference is a
+    // scenario of its own - "The facade carries no presentation
+    // dependency of its own". Deriving one from the other would repeal
+    // it silently, so the disagreement is asserted.
+    assert!(!PRESENTATION_HOMES.contains(&"xi-view"));
+    assert!(crate::inventory::rules::UI_DEFINITION_CRATES.contains(&"xi-view"));
+  }
+}

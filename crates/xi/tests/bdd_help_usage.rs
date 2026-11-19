@@ -297,6 +297,62 @@ fn every_top_level_command_is_filed_in_a_bounded_context() {
   );
 }
 
+/// And every name in the table has a command behind it.
+///
+/// The other direction of the same drift, and the one the rendered page
+/// cannot show. `usage_view::commands` looks each name up and SKIPS the
+/// ones it cannot resolve, which is right - an unresolvable name is not
+/// an empty row to draw - but it means a command that gets renamed
+/// leaves a dead entry in `COMMAND_GROUPS` that nothing complains about.
+/// Measured before this test existed: adding `"deploy-legacy"` to the
+/// `Deployment` group, a verb removed from the CLI three tasks ago, left
+/// all thirty-five help tests green.
+///
+/// Reading the table rather than the page is the whole point: a dead
+/// name is invisible in the rendering by construction.
+#[test]
+fn every_name_in_the_group_table_has_a_command_behind_it() {
+  use clap::CommandFactory;
+
+  let mut cmd = xi::interface::Main::command();
+  cmd.build();
+  let visible: Vec<&str> = cmd
+    .get_subcommands()
+    .filter(|s| !s.is_hide_set())
+    .map(clap::Command::get_name)
+    .collect();
+
+  for (label, names) in xi::interface::COMMAND_GROUPS {
+    for name in *names {
+      assert!(
+        visible.contains(name),
+        "`COMMAND_GROUPS` files `{name}` under `{label}`, but no visible \
+         subcommand is called that. Known commands: {visible:?}"
+      );
+    }
+  }
+}
+
+/// A command is filed once, not twice.
+///
+/// Nothing in `usage_view::commands` stops two groups from naming the
+/// same command: the first claim wins the ordering and the second emits
+/// a second row, so the command appears twice and the page says two
+/// different things about where it belongs.
+#[test]
+fn no_command_is_filed_in_two_bounded_contexts() {
+  let mut seen: Vec<&str> = Vec::new();
+  for (_, names) in xi::interface::COMMAND_GROUPS {
+    for name in *names {
+      assert!(
+        !seen.contains(name),
+        "`{name}` is filed in two groups of `COMMAND_GROUPS`"
+      );
+      seen.push(name);
+    }
+  }
+}
+
 /// The root page and a subcommand page are one surface, so they open the
 /// same way.
 ///

@@ -57,8 +57,8 @@
 
 use xi_design_semantic::{ComponentToken, GlyphRole, Ink, Intention, Scheme};
 
-/// The dark ink one named intention resolves, reached the only way a
-/// consumer can reach it.
+/// The ink one named intention resolves under one scheme, reached the
+/// only way a consumer can reach it.
 ///
 /// Deliberately indirect. `Intention::ACCENT` is `pub(crate)`, so the
 /// route runs through the inventory (which names the palette entry an
@@ -73,18 +73,23 @@ use xi_design_semantic::{ComponentToken, GlyphRole, Ink, Intention, Scheme};
 /// reachable only through [`GlyphRole`]. A helper that searched only the
 /// component tokens would make the second scenario below unwritable and
 /// look like a dead palette entry rather than a missing route.
-fn dark_ink_of(intention: &str) -> Ink {
+///
+/// Both schemes, because bead `xi-4xit` repainted the light scheme and
+/// the file that measured it had no way to say so: every scenario here
+/// was dark-only, so the light entries carried measured numbers in prose
+/// with nothing holding them.
+fn ink_of(intention: &str, scheme: Scheme) -> Ink {
   let entry = Intention::inventory()
     .into_iter()
     .find(|row| row.name() == intention)
     .unwrap_or_else(|| panic!("the layer declares an intention {intention}"))
-    .palette_name(Scheme::Dark);
+    .palette_name(scheme);
   let from_tokens = ComponentToken::ALL
     .iter()
-    .map(|token| token.intention().ink(Scheme::Dark));
+    .map(|token| token.intention().ink(scheme));
   let from_glyphs = GlyphRole::ALL
     .iter()
-    .map(|role| role.intention().ink(Scheme::Dark));
+    .map(|role| role.intention().ink(scheme));
   from_tokens
     .chain(from_glyphs)
     .find(|ink| ink.palette_name() == entry)
@@ -94,6 +99,25 @@ fn dark_ink_of(intention: &str) -> Ink {
          entry is dead or {intention} has no public route"
       )
     })
+}
+
+/// The dark ink, which is what the two `xi-t1kr` scenarios were written
+/// against.
+fn dark_ink_of(intention: &str) -> Ink {
+  ink_of(intention, Scheme::Dark)
+}
+
+/// Every channel of one entry, at the three tiers a terminal might
+/// receive, as the tuple the scenarios below compare.
+///
+/// A tuple rather than three asserts per entry because the useful
+/// failure names all three tiers at once: a repaint that moved only the
+/// `ansi_256` approximation is a different event from one that moved the
+/// 24-bit value, and a reader diagnosing either wants to see both
+/// columns side by side.
+fn channels(ink: &Ink) -> ((u8, u8, u8), u8, u8) {
+  let rgb = ink.rgb();
+  ((rgb.r, rgb.g, rgb.b), ink.ansi_256(), ink.ansi_16())
 }
 
 /// Scenario: `success` and `accent` are separable under tritanopia.
@@ -190,8 +214,14 @@ fn success_and_accent_are_separable_under_tritanopia() {
 ///   "this is running" by hue, which is arguably worse than the pair the bead
 ///   names, and it is untouchable by moving the cyan: the two are already at
 ///   opposite ends of every axis tritanopia keeps.
-/// * the light scheme is worse still, at `danger` against `in-flight` 0.3 and
-///   `success` against `accent` 7.1.
+/// * the light scheme USED to be worse still, at `danger` against `in-flight`
+///   0.3 and `success` against `accent` 7.1. Bead `xi-4xit` repainted both and
+///   neither is a collision any more: measured at this commit with `just
+///   measure-hues`, light `danger`/`in-flight` is 24.1 under tritanopia and
+///   24.7 under deuteranopia, and light `success`/`accent` is 10.9 under
+///   tritanopia. The whole light scheme clears 10 at every simulation now,
+///   which the dark scheme does not. `the_light_scheme_clears_ten` below is
+///   what holds that, because this sentence has already been stale once.
 ///
 /// What makes those survivable is the rule the layer was built on:
 /// severity never rides on hue alone. The glyph and the severity word
@@ -236,4 +266,104 @@ fn the_dark_collisions_this_change_does_not_fix_are_named() {
     "accent was separated by this change and must not be listed as an unfixed \
      collision"
   );
+}
+
+/// Scenario: the light scheme clears ten at every simulation.
+///
+/// GIVEN that bead `xi-4xit` repainted `p-red-l` and `p-cyan-l` because the
+/// light scheme had never been measured when the fifth hue was chosen
+/// WHEN the two pairs that failed are resolved through the inventory and
+/// their channels read
+/// THEN both carry the repainted values, at every tier
+///
+/// WHY THIS SCENARIO EXISTS, and it is not hypothetical: the repaint was
+/// SILENTLY REVERTED once. An agent put `p-red-l` back to `#C62828` while
+/// leaving the comment at the constant, `crates/xi-repl/src/theme.rs` and
+/// the vendored snapshots all describing the fix. Nothing in this file
+/// noticed, because every scenario here was dark-only - the module doc
+/// said so and generalised `ink_of` to take a `Scheme` without ever
+/// adding a light scenario to use it. What caught the revert was
+/// `bdd_published_snapshot.rs`, and only because the `.tsv` copies had
+/// not been regenerated to match; had the reverting agent regenerated
+/// them, the two copies would have agreed with each other and the suite
+/// would have stayed green on a palette an operator cannot read. That is
+/// precisely the failure mode `xi-t1kr` already shipped once.
+///
+/// So this pins the light values the way the scenario above pins the dark
+/// ones: through the inventory, at all three tiers, with the superseded
+/// values named so a reader diagnosing a failure knows which direction
+/// the move went.
+///
+/// | pair, under tritanopia      | before | after |
+/// |-----------------------------|--------|-------|
+/// | `danger` vs `in-flight`     | 0.3    | 24.1  |
+/// | `success` vs `accent`       | 7.1    | 10.9  |
+///
+/// and under deuteranopia `danger` vs `in-flight` went 6.3 -> 24.7.
+/// Reproduce every figure with `just measure-hues`, which reads
+/// `design-system/primitive/src/palette.rs` rather than quoting it.
+///
+/// The `ansi_16` approximations are pinned but deliberately NOT claimed
+/// to be separable: `p-red-l` is xterm colour 1 and that tier is the
+/// operator's own theme. The tritanopia collision there is bead
+/// `xi-3kuo`.
+#[test]
+fn the_light_scheme_clears_ten() {
+  let danger = ink_of("danger", Scheme::Light);
+  let in_flight = ink_of("in-flight", Scheme::Light);
+  let success = ink_of("success", Scheme::Light);
+  let accent = ink_of("accent", Scheme::Light);
+
+  // GIVEN the four resolve the entries the measurement was taken on
+  assert_eq!(danger.palette_name(), "p-red-l");
+  assert_eq!(in_flight.palette_name(), "p-amber-l");
+  assert_eq!(success.palette_name(), "p-green-l");
+  assert_eq!(accent.palette_name(), "p-cyan-l");
+
+  // THEN `danger` is the repainted red. It was Rgb(0xC6, 0x28, 0x28) /
+  // 124 / 1, which measured 0.3 under tritanopia against the amber
+  // below.
+  assert_eq!(
+    channels(&danger),
+    ((0x78, 0x00, 0x10), 52, 1),
+    "p-red-l moved; re-measure it against p-amber-l with `just measure-hues` \
+     before changing this. It has been reverted once"
+  );
+
+  // AND `in-flight` is the amber it was measured against, unmoved: the
+  // separation is a property of the pair, so pinning one end would not
+  // notice the other moving into it.
+  assert_eq!(
+    channels(&in_flight),
+    ((0xB2, 0x6A, 0x00), 136, 3),
+    "p-amber-l moved; re-measure the pair before changing this"
+  );
+
+  // AND `accent` is the repainted cyan, which is the other half of
+  // xi-4xit. It was Rgb(0x0B, 0x6E, 0xA8), which measured 7.1 under
+  // tritanopia against the green below.
+  assert_eq!(
+    channels(&accent),
+    ((0x00, 0x62, 0x94), 24, 6),
+    "p-cyan-l moved; re-measure it against p-green-l before changing this"
+  );
+  assert_eq!(
+    channels(&success),
+    ((0x1F, 0x8A, 0x56), 29, 2),
+    "p-green-l moved; re-measure the pair before changing this"
+  );
+
+  // AND no two of them are the same colour at the two tiers a design
+  // system decides. `ansi_16` is excluded on purpose: it is the
+  // operator's theme, `p-red-l` is colour 1 by tier coherence, and the
+  // collision there is filed as xi-3kuo rather than asserted away.
+  for (one, other) in [
+    (&danger, &in_flight),
+    (&success, &accent),
+    (&danger, &success),
+    (&in_flight, &accent),
+  ] {
+    assert_ne!(one.rgb(), other.rgb());
+    assert_ne!(one.ansi_256(), other.ansi_256());
+  }
 }

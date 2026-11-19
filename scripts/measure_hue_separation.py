@@ -258,7 +258,12 @@ def hues_of(entries, scheme, tier):
 
 
 def measure(colours, threshold, candidate):
-    """The original report: a matrix per vision type, then a verdict. Returns 1 on any FAIL."""
+    """The original report: a matrix per vision type, then a verdict.
+
+    Returns `(below, total)` over the four verdict rows rather than an exit code, because
+    `report` has to tally cells across every scheme and tier it was asked for and a boolean
+    cannot be summed. The caller that wants a gate turns `below` into one.
+    """
     names = list(colours)
     width = max(len(n) for n in names)
     verdicts = []
@@ -299,27 +304,37 @@ def measure(colours, threshold, candidate):
 
     scope = "every pair" if candidate is None else f"{candidate}'s own separations"
     print(f"\n== verdict against threshold {threshold:g}, over {scope} ==")
-    failed = False
+    below = 0
     for kind, (a, b, d) in verdicts:
         mark = "PASS" if d >= threshold else "FAIL"
         if d < threshold:
-            failed = True
+            below += 1
         print(f"  {mark}  {kind:<13} worst {a} vs {b} = {d:.1f}")
-    return 1 if failed else 0
+    return below, len(verdicts)
 
 
 def report(entries, path, schemes, tiers, threshold, candidate):
     """Every requested scheme and tier of the palette as it stands, as a report rather than a gate.
 
-    Exit code is 0 even where a cell is under the threshold. The incumbent palette fails 10 in
-    three of the eight scheme-by-simulation cells at the 24-bit tier, and in twelve of the
-    twenty-four once the two index tiers are counted too, and has since before any of this was
-    measured; a non-zero exit here would report a filed, documented fact as a fresh regression.
-    The three-of-eight figure is the one `measurement-t1kr.md` reasons from, and it is a 24-bit
-    figure: `ansi_16` is the worst of the three tiers in both schemes (bead xi-3kuo). Use the
-    explicit `name=value` form when you want a gate.
+    Exit code is 0 even where a cell is under the threshold, because the palette has carried
+    collisions since before any of this was measured and a non-zero exit would report a filed,
+    documented fact as a fresh regression. Use the explicit `name=value` form when you want a
+    gate.
+
+    How many cells are under the threshold is COUNTED from the run and printed, never asserted
+    here. An earlier version of this docstring asserted "three of the eight 24-bit cells, twelve
+    of the twenty-four across all tiers". Both were exact against the palette at b2d58e2 and
+    both were stale one commit later at 23810f7, where repainting `p-red-l` and `p-cyan-l` took
+    them to one of eight and eight of twenty-four. A tool vendored so that a published figure
+    cannot drift from the palette it describes is the last place to keep a hand-copied figure.
+    The three-of-eight number is still the one `measurement-t1kr.md` reasons from; it is a
+    historical 24-bit figure there and that file says so.
+
+    `ansi_16` remains the worst of the three tiers in both schemes (bead xi-3kuo), which the
+    printed tally shows rather than claims.
     """
     print(f"# palette: {path}")
+    tally = {}
     for scheme in schemes:
         for tier in tiers:
             colours = hues_of(entries, scheme, tier)
@@ -327,14 +342,26 @@ def report(entries, path, schemes, tiers, threshold, candidate):
                 raise SystemExit(f"no `p-<hue>-{SCHEME_SUFFIX[scheme]}` entries in {path}")
             spelled = "  ".join(f"{n}={v}" for n, v in colours.items())
             print(f"\n\n### scheme {scheme}, tier {tier}\n# {spelled}")
-            measure({n: to_linear(parse_value(v)) for n, v in colours.items()},
-                    threshold, candidate)
+            below, total = measure(
+                {n: to_linear(parse_value(v)) for n, v in colours.items()},
+                threshold, candidate)
+            previous = tally.get(tier, (0, 0))
+            tally[tier] = (previous[0] + below, previous[1] + total)
+
+    print(f"\n\n# Cells below the threshold of {threshold:g}, counted from the run above:")
+    for tier in tiers:
+        below, total = tally[tier]
+        print(f"#   {tier:<9} {below} of {total}")
+    overall = (sum(b for b, _ in tally.values()), sum(t for _, t in tally.values()))
+    print(f"#   {'all':<9} {overall[0]} of {overall[1]}")
     print(
-        "\n\n# Reported, not gated: cells under the threshold are the incumbent collisions this\n"
+        "#\n"
+        "# Reported, not gated: cells under the threshold are the incumbent collisions this\n"
         "# palette has always had. They are named in\n"
         "# openspec/changes/xi-ui-design-system-layers/measurement-t1kr.md, and the criterion\n"
         "# applied there is floor-preserving (a pair that cleared 10 must still clear it, a pair\n"
-        "# already below it must not get worse) rather than absolute."
+        "# already below it must not get worse) rather than absolute. Quote this tally with the\n"
+        "# commit it was taken at: it is a fact about one palette, not about the method."
     )
     return 0
 
@@ -397,7 +424,8 @@ def main(argv):
         if not value:
             raise SystemExit(f"expected name=hex, got {item!r}")
         colours[name] = to_linear(parse_value(value))
-    return measure(colours, threshold, candidate)
+    below, _ = measure(colours, threshold, candidate)
+    return 1 if below else 0
 
 
 if __name__ == "__main__":

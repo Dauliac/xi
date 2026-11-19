@@ -62,13 +62,21 @@
 //!
 //! That bounds xi-oqbm, which wants `TurnResult::Value::rendered` to
 //! stop being a pre-formatted `String`. Changing it would fix a spelling
-//! nobody reads, and the two spellings the bead compares are not
-//! symmetric: `body_text` below is dead and `render::render_derivation`
-//! is live, and the live one never builds a `ReplTurn` at all - it
-//! composes bytes from a `Palette` and hands them to the sink. The
-//! facade is not between `xi repl` and the screen yet, so re-typing a
-//! facade field cannot be the fix. Closing the loop is `session` going
-//! through a renderer; see `render.rs` for what is missing on that side.
+//! nobody reads, and the spellings the bead compares are not symmetric:
+//! `body_text` below is dead and `render::render_derivation` is live,
+//! and the live one never builds a `ReplTurn` at all - it composes
+//! bytes from a `Palette` and hands them to the sink. The facade is not
+//! between `xi repl` and the screen yet, so re-typing a facade field
+//! cannot be the fix. Closing the loop is `session` going through a
+//! renderer; see `render.rs` for what is missing on that side.
+//!
+//! The bead also counts one spelling short, and the one it misses is
+//! live. `doc::render_package_doc` is a THIRD join of the same three
+//! facts - the name and version through
+//! `xi_core::nix_value::render_name_version`, then the prose on its own
+//! line in `Role::Dim` - and `session::evaluate` dispatches `:doc` to
+//! it at `session.rs:476`. So the live joins are `render.rs` and
+//! `doc.rs`, and the bead examined neither.
 
 use xi_develop::daemon::protocol_v3::ExprEvalResult;
 use xi_view::{ReplTurn, TurnResult};

@@ -201,8 +201,37 @@ pair named because that is what changed:
 
 Every cell improves, so the admission still holds; the point of the table is
 that "the binding constraint is the candidate against cyan" was a fact about one
-palette and is now true in two simulations out of four. The light row is
-unchanged, because `p-cyan-l` did not move.
+palette and is now true in two simulations out of four.
+
+An earlier version of this section said "the light row is unchanged, because
+`p-cyan-l` did not move". That sentence is withdrawn, and how it failed is worth
+more than the number it got wrong. `p-cyan-l` did move, at 23810f7, from
+`#0B6EA8` to `#006294`; and while this correction was being written it had moved
+back again in an uncommitted working tree. So the claim was not merely stale, it
+was **unstable**, and no figure written here can settle it.
+
+What is stable is the dependency, so that is what gets recorded. Violet's
+binding pair in the light scheme is cyan in **all four** simulations, so the
+light "Admitted" row is a fact about `p-cyan-l` and nothing else. Measured
+cell by cell, `p-red-l`'s own repaint at 23810f7 moves none of the four, because
+red is never the binding pair.
+
+| `p-cyan-l` | normal | deuteranopia | protanopia | tritanopia |
+| ---------- | ------ | ------------ | ---------- | ---------- |
+| `#0B6EA8`  | 26.5   | 10.6         | 17.2       | 13.0       |
+| `#006294`  | 24.7   | 11.3         | 16.0       | 10.8       |
+
+Violet is admissible at either value, which is why this is a correction and not
+a reopening. The direction is worth a reader's attention though: the darker cyan
+buys deuteranopia and spends tritanopia, taking that cell to **10.8** against a
+bar of 10. The light admission has the thinnest margin in the document and it
+gets thinner whenever cyan darkens.
+
+Do not quote either row as current. Derive it:
+
+```
+just measure-hues --scheme light --tier rgb --candidate violet
+```
 
 ## Admitted
 
@@ -212,17 +241,21 @@ unchanged, because `p-cyan-l` did not move.
 | warning   | light  | `p-violet-l` | `#6D28D9` |
 
 All twenty-four distances at or above 10. Both rows reproduce exactly from the
-in-tree tool, which is not true of the whole table above.
+in-tree tool when it is given the values of the day, which is not true of the
+whole table above.
 
 | scheme | normal | deuteranopia | protanopia | tritanopia |
 | ------ | ------ | ------------ | ---------- | ---------- |
 | dark   | 34.0   | 11.8         | 19.3       | 20.4       |
 | light  | 26.5   | 10.6         | 17.2       | 13.0       |
 
-The dark row is the figure **at admission**, against the cyan of the day. See
-"Superseded by bead xi-t1kr" above for the same row against the current palette,
-where every cell improves. All twenty-four are at the 24-bit tier; the scope
-limit the Method section states applies to this table too.
+**Both** rows are the figures at admission, against the cyan of the day, and
+neither is a claim about the palette as it stands. For the dark row see
+"Superseded by bead xi-t1kr" above, where every cell improves; for the light row
+see the same section, where `p-cyan-l` turned out to have moved too and the row
+with it. The admission survives both, which is the only thing this table is
+still asserting. All twenty-four are at the 24-bit tier; the scope limit the
+Method section states applies to this table too.
 
 Reproduce with, which reads the values out of `palette.rs` instead of restating
 them, so a repaint cannot leave the command agreeing with a palette that no

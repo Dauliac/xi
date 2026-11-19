@@ -125,6 +125,16 @@ const STYLING_IMPORTS: &[&str] =
 /// colour crates the scans above already cover.
 const LAYOUT_CRATES: &[&str] = &["textwrap", "unicode-width", "terminal_size"];
 
+/// Spellings that join a name and a version into one string.
+///
+/// `xi_core::nix_value` is where the joins live - `render_name_version`
+/// and `render_entry` both return `name (1.2.3)` with the delimiter
+/// chosen in the callee. Naming the module as well as the function is
+/// deliberate: a second join added there would be reachable through the
+/// same import and this scan would never see it otherwise.
+const NAME_VERSION_JOINS: &[&str] =
+  &["render_name_version", "render_entry", "nix_value"];
+
 /// Spellings that mean the terminal is being measured in this crate.
 ///
 /// `with_termwidth` is `textwrap`'s; the other two are how the same
@@ -420,6 +430,55 @@ fn this_crate_measures_no_terminal() {
     offenders.is_empty(),
     "the width is measured once at the composition root and passed down; {} \
      site(s) measure it here:\n  {}",
+    offenders.len(),
+    offenders.join("\n  ")
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Requirement: this crate joins no two facts into one (bead xi-txm6.8.1b)
+// ---------------------------------------------------------------------------
+
+/// Scenario: no source file here joins a name to a version.
+///
+/// `render::packages::print` opened each hit with
+/// `nix_value::render_name_version(&elem.package_attr_name, version)`,
+/// which spells `name (1.2.3)`. The parenthesis is a delimiter chosen in
+/// a consumer, and the deeper half is that a version is a fact ABOUT the
+/// thing named rather than part of its name: once the two are one string
+/// no renderer can lay them out, align them or leave one of them out.
+/// The version is a row on the hit's `KeyVal` block now, beside its
+/// description, so the renderer owns the label column and what sits
+/// between a key and its value.
+///
+/// # Why this claim is asserted once rather than twice
+///
+/// Every other requirement in this file is pinned both behaviourally and
+/// over the sources. This one cannot be: `render` and `types` are
+/// private modules, so an integration test can neither construct a
+/// `PackageSearchResult` nor call `packages::print`, and that function
+/// shells out to `nix eval` through `resolve_nixpkgs_path` before it
+/// writes a byte. Widening the crate's public surface to let a test
+/// reach in would be a worse trade than stating the gap here.
+#[test]
+fn no_source_file_joins_a_name_to_a_version() {
+  let mut offenders = Vec::new();
+
+  for path in rust_sources(&src_root()) {
+    for (number, line) in read(&path).lines().enumerate() {
+      let code = code_of(line);
+      for name in NAME_VERSION_JOINS {
+        if code.contains(name) {
+          offenders.push(format!("{}:{} {name}", path.display(), number + 1));
+        }
+      }
+    }
+  }
+
+  assert!(
+    offenders.is_empty(),
+    "a version is a row beside the name, not a string joined to it; {} \
+     site(s) join them here:\n  {}",
     offenders.len(),
     offenders.join("\n  ")
   );

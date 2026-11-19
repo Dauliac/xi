@@ -449,4 +449,53 @@ mod tests {
     // word does not make it the call site's to spell.
     assert_eq!(presentation_in("[{section}]"), 1);
   }
+  #[test]
+  fn the_narrowings_did_not_take_the_shapes_they_were_aimed_past() {
+    // The third and fourth narrowings each removed a shape, and a
+    // narrowing with nothing holding its edge is how a class stops
+    // counting the thing it was written for. These are the live sites
+    // that must still score, read off the tree at the commit that
+    // narrowed it:
+    //
+    // * crates/xi-flake/src/test.rs:1012, a clear-screen - an ESC that DOES
+    //   carry the introducer, which is the half the narrowing kept.
+    assert_eq!(presentation_in("\\x1b[2J\\x1b[H"), 1);
+    // * crates/xi-core/src/installable/mod.rs, eight usage labels - a bracket
+    //   pair whose body is whitespace AROUND a word, which the trim must not
+    //   swallow along with the pair that is only whitespace.
+    assert_eq!(presentation_in("[PATH]"), 1);
+    assert_eq!(presentation_in("[ dirty ]"), 1);
+  }
+
+  #[test]
+  fn a_brace_pair_is_not_a_label_in_either_spelling() {
+    // The symmetry the fourth narrowing was taken for. `[ ]` and `{ }`
+    // are the same shape four lines apart in `xi-repl`'s renderer, and
+    // braces can never join `LABEL_DELIMITERS` while `{name}` is a
+    // format placeholder - so the only way the file gets one rule
+    // instead of two is for `[ ]` to score what `{ }` scores.
+    assert_eq!(presentation_in("{ }"), 0);
+    assert_eq!(presentation_in("{}"), 0);
+    assert_eq!(presentation_in("{name}"), 0);
+  }
+
+  #[test]
+  fn an_osc_escape_is_the_blind_spot_this_class_declares() {
+    // Pinned rather than left in prose, because a declared gap that
+    // nothing asserts is a gap nobody notices closing. `BLIND_SPOTS`
+    // names this one with its live site,
+    // crates/xi-search/src/render/common.rs:27, as a FALSE NEGATIVE: a
+    // hand-typed escape in a consumer crate that scores zero because
+    // the needle requires the CSI introducer `[` and OSC-8 opens with
+    // `]`. Widening the needle is a new finding and therefore a new
+    // allowlist entry, which is a hand edit with a bead; this test is
+    // what makes that widening deliberate instead of accidental.
+    assert_eq!(presentation_in("\\x1b]8;;{link}\\x1b\\\\"), 0);
+    assert!(
+      BLIND_SPOTS
+        .iter()
+        .any(|line| line.contains("an OSC escape")),
+      "the gap is reported as well as asserted"
+    );
+  }
 }

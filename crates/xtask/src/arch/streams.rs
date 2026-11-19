@@ -71,11 +71,18 @@
 //!   counting the one place that decision is made while ignoring its every use
 //!   was the class disagreeing with itself.
 //!
-//! What it costs: a consumer that acquires a `main.rs` can print from it
-//! unexamined. The bound is that a consumer is a library and has no
-//! `main.rs` to hide in, and that the exemption is **sized** in the
-//! report like every other - three entry points in this workspace today,
-//! two writes behind them.
+//! What it costs, stated without the softening the first draft of this
+//! paragraph carried. It said "a consumer is a library and has no
+//! `main.rs` to hide in", and that is not a bound at all: cargo
+//! auto-discovers `src/main.rs` and `src/bin/*.rs`, so any library crate
+//! in this workspace is one new file - and no manifest edit - away from
+//! a region this class will not read. The real bound is that the
+//! exemption is **sized** in the report like every other, and that the
+//! size is small enough to check by eye: three entry points in this
+//! workspace today, zero of them under `src/bin/`, two writes behind
+//! them. A fourth appearing is a number moving in a report somebody
+//! reads, which is the same protection the `xtask` exemption has and no
+//! more.
 //!
 //! What it does **not** answer: `crates/xi-core/src/failure.rs`, which
 //! the allowlist pairs with this question. That file is a library
@@ -379,4 +386,86 @@ pub fn in_composition_root(rel: &str) -> bool {
   COMPOSITION_ROOT.iter().any(|prefix| {
     rel == prefix.trim_end_matches('/') || rel.starts_with(prefix)
   })
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn an_entry_point_is_a_main_or_a_bin_target() {
+    // Both spellings cargo gives a binary target, because cargo
+    // auto-discovers both and the exemption has to cover what cargo
+    // builds rather than what a manifest happens to spell out.
+    assert!(is_entry_point("crates/xi-sources-daemon/src/main.rs"));
+    assert!(is_entry_point("crates/xi-core/src/bin/probe.rs"));
+    // `src/bin/<name>/main.rs` is the directory form of the same target.
+    assert!(is_entry_point("crates/xi-core/src/bin/probe/main.rs"));
+  }
+
+  #[test]
+  fn a_library_is_not_an_entry_point_however_it_is_spelled() {
+    // The half of the predicate that has to hold, because the whole
+    // exemption rests on it: the library beside a `main.rs` keeps the
+    // rule. `bin.rs` and `binary.rs` are the near misses - the needle
+    // carries both slashes so a file merely NAMED after the directory
+    // cannot claim it, the same shape `sinker.rs` cannot claim
+    // `sink.rs`'s exemption.
+    assert!(!is_entry_point("crates/xi-core/src/lib.rs"));
+    assert!(!is_entry_point("crates/xi-core/src/bin.rs"));
+    assert!(!is_entry_point("crates/xi-core/src/binary.rs"));
+    // A module called `main` that is not the crate root's `main.rs`.
+    assert!(!is_entry_point("crates/xi-core/src/daemon/main.rs"));
+  }
+
+  #[test]
+  fn the_leading_slash_keeps_a_crate_named_src_out() {
+    // The doc calls this load-bearing, so it is asserted rather than
+    // claimed: a crate whose directory is literally `src` would end in
+    // `src/main.rs` with nothing before it.
+    assert!(!is_entry_point("src/main.rs"));
+    assert!(!is_entry_point("src/bin/tool.rs"));
+  }
+
+  #[test]
+  fn a_handle_reference_counts_as_much_as_the_call() {
+    // `.with_writer(std::io::stderr)` hands tracing the function. The
+    // needles carry no `(` for exactly this, and this is the live shape
+    // at crates/xi-sources-daemon/src/main.rs.
+    assert_eq!(writes_in("fn a() { let _ = io::stdout(); }\n").len(), 1);
+    assert_eq!(
+      writes_in("fn a() { f().with_writer(std::io::stderr); }\n").len(),
+      1
+    );
+  }
+
+  #[test]
+  fn a_command_builder_is_not_a_handle() {
+    // `Command::stdout` is spelled `.stdout(` and appears in 19 files of
+    // process plumbing. A needle that matched it would make this class
+    // noise, which is the argument that keeps a bare `stdout(` out of
+    // `HANDLES`.
+    assert!(
+      writes_in("fn a(c: &mut Command) { c.stdout(piped()); }\n").is_empty()
+    );
+  }
+
+  #[test]
+  fn the_report_names_the_line_it_counted() {
+    // The number a reader needs and the class used to withhold. A grep
+    // reads raw bytes where this reads the lexer's code view, so the two
+    // can disagree about which lines they are discussing; printing the
+    // line this class actually counted is what settles that.
+    assert_eq!(at_lines(&[(415, 1)]), "line 415");
+    assert_eq!(at_lines(&[(415, 1), (468, 2)]), "lines 415, 468 (2)");
+  }
+
+  #[test]
+  fn a_sibling_of_the_root_path_is_not_the_root() {
+    // The trailing `/` the constant's doc calls load-bearing.
+    assert!(in_composition_root("crates/xi/src/lib.rs"));
+    assert!(in_composition_root("crates/xi-core/src/sink.rs"));
+    assert!(!in_composition_root("crates/xi-core/src/sinker.rs"));
+    assert!(!in_composition_root("crates/xi-core/src/lib.rs"));
+  }
 }

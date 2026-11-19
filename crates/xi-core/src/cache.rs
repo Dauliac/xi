@@ -643,23 +643,23 @@ fn drain_view(outcomes: &[DrainOutcome]) -> Option<View> {
   let any_failed = outcomes.iter().any(|outcome| {
     matches!(*outcome, DrainOutcome::Settled { success: false, .. })
   });
-  for _dup in outcomes
-    .iter()
-    .filter(|o| matches!(**o, DrainOutcome::Settled { success: false, .. }))
-  {
-    let _ = any_failed;
-    report = report
-      // The wording matches `xi_develop::status`'s to the byte, and that
-      // is load-bearing rather than tidy: `Remedies::push` deduplicates
-      // on the COMMAND alone, so if a report ever carries both this
-      // remedy and that one, the first pushed wins and the other
-      // sentence is dropped without a word. Two sentences for one
-      // command is a silent coin-toss over which advice an operator
-      // reads.
-      .remedying(Remedy::always(
-        "xi cache retry",
-        "flush the queued cache pushes",
-      ));
+  if any_failed {
+    // Once for the whole drain, under the guard, rather than once per
+    // failing target. A loop over the failures renders identically -
+    // `Remedies::push` would collapse the copies - but it would be the
+    // defect this port removed, kept alive and merely hidden by a
+    // property of the container.
+    //
+    // The wording matches `xi_develop::status`'s to the byte, and that
+    // is load-bearing rather than tidy: that deduplication keys on the
+    // COMMAND alone, so if a report ever carries both this remedy and
+    // that one, the first pushed wins and the other sentence is dropped
+    // without a word. Two sentences for one command is a silent
+    // coin-toss over which advice an operator reads.
+    report = report.remedying(Remedy::always(
+      "xi cache retry",
+      "flush the queued cache pushes",
+    ));
   }
 
   // `StatusReport` and not `CachePushTty`: the view name states a
@@ -1531,6 +1531,13 @@ mod drain_view_tests {
   /// The defect the port removed: the old code printed the advice once
   /// per failing target, so eight targets meant eight copies of one
   /// sentence.
+  ///
+  /// This pins the surface and not the construction, and the difference
+  /// is worth stating. `Remedies::push` collapses repeats of a command,
+  /// so a `drain_view` that pushed once per failure would satisfy this
+  /// assertion too. Nothing a caller can observe tells the two apart;
+  /// the `any_failed` guard is what makes the once-ness the code's and
+  /// not the container's, and only a reader can check that.
   #[test]
   fn eight_failing_targets_state_the_remedy_exactly_once() {
     let outcomes: Vec<_> = (0..8)
