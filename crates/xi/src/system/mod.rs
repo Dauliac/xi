@@ -7,10 +7,11 @@ use color_eyre::{
   Result,
   eyre::{Context, bail},
 };
+use nix_command::find_real_nix_binary;
 use tracing::{debug, warn};
 use xi_core::{
   args::DiffType,
-  command::{Command, ElevationStrategy, find_real_nix_binary},
+  command::{Command, ElevationStrategy},
   installable::{CommandContext, resolve_toplevel},
   prompt::Confirmation,
   sink::Sink,

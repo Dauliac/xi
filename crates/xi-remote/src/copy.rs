@@ -8,10 +8,11 @@ use color_eyre::{
   Result,
   eyre::{Context, eyre},
 };
+use nix_command::{CommandKind, NixCommand};
 use subprocess::{Exec, Redirection};
 use tracing::{debug, error, info};
 use xi_core::{
-  command::{CommandKind, NixCommand, exec_with_streaming},
+  command::exec_with_streaming,
   sink::{Sink, Stream},
 };
 

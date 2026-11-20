@@ -5,17 +5,11 @@ use std::{
 };
 
 use color_eyre::eyre::{Context, Result, bail, eyre};
+use nix_command::{CommandKind, NixCommand, find_real_nix_binary};
 use tracing::{debug, info, warn};
 use xi_core::{
   args::DiffType,
-  command::{
-    self,
-    Command,
-    CommandKind,
-    ElevationStrategy,
-    NixCommand,
-    find_real_nix_binary,
-  },
+  command::{self, Command, ElevationStrategy},
   installable::{CommandContext, Installable, resolve_toplevel},
   prompt::Confirmation,
   sink::{Sink, Stream},

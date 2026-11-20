@@ -1649,6 +1649,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "nix-facts"
+version = "0.1.0"
+dependencies = [
+ "nix-command",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 2.0.19",
+]
+
+[[package]]
 name = "notify"
 version = "7.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3732,6 +3743,7 @@ dependencies = [
  "clap_complete",
  "color-eyre",
  "nix",
+ "nix-command",
  "tempfile",
  "tracing",
  "xi-core",
@@ -3860,6 +3872,7 @@ dependencies = [
  "clap",
  "clap_complete",
  "color-eyre",
+ "nix-command",
  "tempfile",
  "tracing",
  "xi-core",
@@ -3893,6 +3906,7 @@ dependencies = [
  "clap_complete",
  "color-eyre",
  "nix",
+ "nix-command",
  "serde_json",
  "tempfile",
  "tracing",
@@ -3947,6 +3961,7 @@ dependencies = [
  "clap",
  "color-eyre",
  "elasticsearch-dsl",
+ "nix-command",
  "regex",
  "reqwest",
  "secrecy",

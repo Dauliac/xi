@@ -7,9 +7,10 @@ use color_eyre::{
   Result,
   eyre::{Context, bail, eyre},
 };
+use nix_command::{CommandKind, NixCommand};
 use tracing::{debug, info, warn};
 use xi_core::{
-  command::{self, Command, CommandKind, NixCommand},
+  command::{self, Command},
   installable::{CommandContext, Installable},
   prompt::Confirmation,
   sink::Sink,

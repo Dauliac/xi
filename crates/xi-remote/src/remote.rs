@@ -16,14 +16,13 @@ use color_eyre::{
   Result,
   eyre::{Context, bail, eyre},
 };
+use nix_command::{CommandKind, NixCommand};
 use secrecy::{ExposeSecret, SecretString};
 use subprocess::{Exec, Redirection};
 use tracing::{debug, error, info, warn};
 use xi_core::{
   command::{
-    CommandKind,
     ElevationStrategy,
-    NixCommand,
     cache_password,
     get_cached_password,
     get_sudo_opts,

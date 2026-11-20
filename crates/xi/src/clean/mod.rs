@@ -17,11 +17,12 @@ use nix::{
   fcntl::AtFlags,
   unistd::{AccessFlags, faccessat},
 };
+use nix_command::find_real_nix_binary;
 use regex::Regex;
 use tracing::{Level, debug, info, instrument, span, warn};
 use walkdir::WalkDir;
 use xi_core::{
-  command::{Command, ElevationStrategy, find_real_nix_binary},
+  command::{Command, ElevationStrategy},
   prompt::Confirmation,
   sink::{Sink, Stream},
 };

@@ -1,12 +1,10 @@
 use std::sync::OnceLock;
 
+use nix_command::{CommandKind, NixCommand};
 use regex::Regex;
 use subprocess::Redirection;
 use tracing::warn;
-use xi_core::{
-  command::{CommandKind, NixCommand},
-  sink::{Sink, Stream},
-};
+use xi_core::sink::{Sink, Stream};
 use xi_view::{Block, Plain, Renderer as _, Report, View, ViewName};
 
 static HYPERLINKS_SUPPORTED: OnceLock<bool> = OnceLock::new();

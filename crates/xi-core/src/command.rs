@@ -13,7 +13,24 @@ use color_eyre::{
   Result,
   eyre::{self, Context, bail},
 };
-pub use nix_command::{CommandKind, NixCommand, find_real_nix_binary};
+// Bead xi-watm.4.1 deleted a
+// `pub use nix_command::{CommandKind, NixCommand, find_real_nix_binary};`
+// from this line. It read as a facade and was a transitive door:
+// `xi-darwin`, `xi-nixos`, `xi-home` and `xi-search` reached
+// `nix-command` through it while declaring no edge to it at all, which is
+// why `openspec/changes/xi-nix-fact-repository/design.md` section 5 calls
+// the claim that Cargo makes such a bypass impossible verified false. A
+// manifest-scanning gate would have read green for all seventeen crates
+// that name `xi-core` while the door stood open - the same shape as the
+// design system's `layer-reexport-leak`, which exists because
+// `xi_core::glyph` re-exported the value tier. Those four now declare
+// `nix-command` and name it directly; `xi` and `xi-remote` already
+// declared it and were only reaching the wrong way.
+//
+// `find_real_nix_binary` is not re-imported privately here because this
+// module never called it. Only the re-export's consumers did, which is the
+// tell that the line was serving them rather than this file.
+use nix_command::{CommandKind, NixCommand};
 use secrecy::{ExposeSecret, SecretString};
 use subprocess::{Exec, ExitStatus, Redirection};
 use thiserror::Error;

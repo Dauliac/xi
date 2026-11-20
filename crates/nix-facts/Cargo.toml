@@ -1,0 +1,42 @@
+[package]
+name                   = "nix-facts"
+description            = "The typed representation of what Nix said, and the decode from Nix's own output into it - no IO, no xi"
+version                = "0.1.0"
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+publish                = true
+
+# The version is this crate's own, not `version.workspace = true`, for the
+# reason `crates/nix-command` carries 0.2.3 against a workspace at 4.5.0: a
+# crate that is published on its own is versioned on its own, or every xi
+# release becomes a breaking release of a crate nothing in it changed.
+#
+# Every edge below is argued for in `tests/bdd_manifest_discipline.rs`, and
+# a name that is not in that file's `ALLOWED` fails the build. The rule is
+# not "few dependencies": it is that this crate may not name an `xi-*`
+# crate at all, because consumers name the representation and never the
+# reverse (docs/adr/0001-three-crates-for-nix-state.md). That inversion is
+# a property of this manifest, so this manifest is what gets read.
+[dependencies]
+# How a `nix` invocation is spelled. A question's recipe names the
+# invocation whose output answers it; running one happens a crate out.
+nix-command.workspace = true
+# Nix's machine-readable output is JSON, and so is what the fact store's
+# disk tier writes back. One set of derives, on the types themselves.
+serde.workspace      = true
+serde_json.workspace = true
+# A key is a digest over the recipe output, the question discriminant and
+# the installation. Arithmetic over bytes, so it belongs on this side.
+sha2.workspace = true
+# Decode fails on input it did not expect, and a caller has to tell that
+# apart from an invocation failing.
+thiserror.workspace = true
+
+# Deliberately empty while it can be. A decode test needs output captured
+# from a real `nix` invocation and a literal to compare it against, and
+# neither of those is a crate.
+[dev-dependencies]
+
+[lints]
+workspace = true

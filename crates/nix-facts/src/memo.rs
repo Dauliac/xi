@@ -1,0 +1,227 @@
+//! The first tier, and where the tier contract gets established.
+
+use std::{
+  any::Any,
+  collections::HashMap,
+  hash::Hash,
+  sync::{Arc, PoisonError, RwLock},
+};
+
+/// Answers this process has already been given, held by key.
+///
+/// The simplest of the three tiers in
+/// `openspec/changes/xi-nix-fact-repository/design.md` section 4, and
+/// the one that must exist before the others, because it is where the
+/// contract all three are built against is stated:
+///
+/// **Tier order is latency-only.** Every tier answers the same question
+/// with the same key, so a tier that is absent, cold, corrupt or
+/// disabled changes HOW LONG an answer takes and never WHAT it is.
+///
+/// That is the deliverable, not the map. It is what lets any step of the
+/// migration in section 6 be abandoned mid-flight: a half-landed tier
+/// can only cost time. `tests/bdd_memo_tier.rs` asserts THREE of the
+/// four states that clause names - cold, corrupt and disabled - and
+/// every one of its six scenarios was watched to fail against a
+/// deliberately broken memo rather than assumed to.
+///
+/// ABSENT is the state it does NOT assert, and this sentence read
+/// "asserts each of the four states" until an adversarial verifier
+/// measured it. A tier is absent only relative to a STACK of tiers, and
+/// nothing composes one yet, so absence has no shape here to take. The
+/// nearest thing is [`Self::disabled`], whose map is literally absent,
+/// and that is a different claim.
+///
+/// # It does not assemble its key, deliberately
+///
+/// A key is `(format, family, schema, recipe output, question
+/// discriminant, installation)` (design.md section 2) and none of that
+/// is composed here. The generic `K` is opaque to this type, which only
+/// hashes and compares it.
+///
+/// That is the invariant's own requirement and not a convenience. "Every
+/// tier answers the same question with the same key" is only provable if
+/// the key is computed ONCE above the tiers and handed to each of them.
+/// A tier that derived its own key could disagree with its siblings
+/// about what two asks mean, and then the difference between tiers would
+/// stop being latency - which is the one thing the contract forbids and
+/// the thing nothing downstream could detect.
+///
+/// # No IO, which is why it can live here
+///
+/// This crate performs no IO and this type performs none either: it
+/// retains what it is handed and asks a closure for what it has not
+/// been handed. The expensive thing behind that closure - a subprocess,
+/// a read of the state dir, a round trip to the develop daemon - stays
+/// on the caller's side of the seam.
+///
+/// # Two limits, declared rather than discovered
+///
+/// * **It is shared by `&` and is therefore locked, not owned.** The develop
+///   daemon is the process this tier matters most in and it is multi-threaded,
+///   so every method takes `&self` and the map sits behind an `RwLock`. A
+///   poisoned lock is recovered with [`PoisonError::into_inner`] rather than
+///   propagated: the only mutation here replaces a whole entry, so a panic
+///   elsewhere cannot leave a torn one, and refusing to serve afterwards would
+///   be this tier changing an answer - which is the one thing it may not do.
+/// * **Nothing is evicted but everything, and only when asked.** There is no
+///   size bound and no eviction policy. Within one process the key set is the
+///   set of distinct questions that process asks, which is small and bounded by
+///   the code rather than by input. A long- lived holder - the daemon - is the
+///   case where that stops being true, and its answer is
+///   [`Self::invalidate_all`] driven by its watcher. The disk tier's growth is
+///   a different problem with its own bead; this is not it.
+pub struct Memo<K> {
+  /// `None` is a disabled tier.
+  ///
+  /// An `Option` rather than a `bool` beside a map, so that a disabled
+  /// memo has nowhere to put an answer. A flag can be read wrongly by
+  /// one of two methods; an absent map cannot be written to at all.
+  entries: Option<RwLock<HashMap<K, Arc<dyn Any + Send + Sync>>>>,
+}
+
+impl<K> Memo<K> {
+  /// A memo that retains answers, holding none yet.
+  ///
+  /// There is no `new` and no [`Default`] on purpose. Whether a tier is
+  /// on is a policy the composition root owns, and the invariant says
+  /// both settings are correct - so neither may be the one a
+  /// construction site gets by saying nothing.
+  #[must_use]
+  pub fn enabled() -> Self {
+    Self {
+      entries: Some(RwLock::new(HashMap::new())),
+    }
+  }
+
+  /// A memo that retains nothing, ever.
+  ///
+  /// This exists because the invariant makes it a legitimate
+  /// configuration rather than a test affordance: "a tier that is
+  /// absent, cold, corrupt or DISABLED changes how long an answer takes
+  /// and never what it is". A tier that could not be turned off would
+  /// leave that clause unassertable, and an unassertable clause of a
+  /// correctness invariant is a hope.
+  ///
+  /// It is also the shape a bisect wants. If an operator reports a
+  /// wrong answer, disabling the tier is the one-line experiment that
+  /// decides whether the tier is implicated, and it is only a valid
+  /// experiment because turning it off cannot change a correct answer.
+  #[must_use]
+  pub const fn disabled() -> Self {
+    Self { entries: None }
+  }
+}
+
+impl<K: Eq + Hash> Memo<K> {
+  /// Answer `key`, asking `ask` only if this memo cannot.
+  ///
+  /// `ask` is the tier's cold path and is the only thing here that can
+  /// cost anything. It returns a `Result` because the cold path can
+  /// fail - Nix can be absent, or can refuse - and the caller has to be
+  /// told which.
+  ///
+  /// `A` must be [`Clone`] because an answer is served to every asker
+  /// while staying held for the next one. Answers are small by nature
+  /// (a version string, a store path, a sorted feature list), so the
+  /// clone is cheap, and it keeps the storage representation out of the
+  /// answer type: an `Arc<Q::Answer>` in the seam would make every
+  /// consumer carry the tier's bookkeeping in its own types.
+  ///
+  /// # Errors
+  ///
+  /// Whatever `ask` returns, unchanged. Nothing here can fail on its
+  /// own.
+  pub fn answer<A, E>(
+    &self,
+    key: K,
+    ask: impl FnOnce() -> Result<A, E>,
+  ) -> Result<A, E>
+  where
+    A: Any + Clone + Send + Sync,
+  {
+    if let Some(held) = self.served(&key) {
+      return Ok(held);
+    }
+
+    // Only the `Ok` is retained, and the `?` is what makes that true.
+    // A tier that memoised the whole `Result` - which is what anyone
+    // trying to stop paying for a failing subprocess would reach for -
+    // turns a transient failure into a permanent non-answer, and that
+    // changes WHAT comes back rather than how long it takes.
+    // PROVEN: retaining `ask()` whole instead reds exactly
+    // `a_failed_ask_is_not_held_as_though_it_were_an_answer` and
+    // leaves the other scenarios green.
+    let answer = ask()?;
+    self.retain(key, answer.clone());
+    Ok(answer)
+  }
+
+  /// Drop everything held, so the next ask of every key is cold.
+  ///
+  /// Whole-memo rather than per-key, and that is the right shape for
+  /// the only caller that will have one. The develop daemon's
+  /// `IDLE_TIMEOUT_SECS` is 3600
+  /// (`crates/xi-develop/src/daemon/server.rs:72`), so a key memoised
+  /// in that process can live an hour, and a memo that lives too long
+  /// is a stale serve rather than a slow one. design.md section 4 says
+  /// to invalidate from the daemon's WATCHER and not on a timer: a
+  /// watcher event names a path, not a key, and mapping one to the
+  /// other would be a guess about which facts a file can influence.
+  /// Dropping everything is a strict over-approximation, so it is safe
+  /// by construction, and the cost it pays is exactly the cost the
+  /// invariant says a tier is allowed to pay - time.
+  ///
+  /// There is deliberately no expiry and no clock here. A time-based
+  /// rule serves a stale answer for the length of its window by design,
+  /// and no window is short enough to make that a latency question.
+  pub fn invalidate_all(&self) {
+    let Some(entries) = self.entries.as_ref() else {
+      return;
+    };
+
+    entries
+      .write()
+      .unwrap_or_else(PoisonError::into_inner)
+      .clear();
+  }
+
+  /// What is held for `key`, if it is an `A`.
+  fn served<A>(&self, key: &K) -> Option<A>
+  where
+    A: Any + Clone + Send + Sync,
+  {
+    let held = {
+      let entries = self
+        .entries
+        .as_ref()?
+        .read()
+        .unwrap_or_else(PoisonError::into_inner);
+      Arc::clone(entries.get(key)?)
+    };
+
+    // A mismatch is a MISS and never a panic. The key carries the
+    // family (design.md section 2), so two answer types under one key
+    // means a key was assembled wrongly - and the invariant says a
+    // corrupt tier costs time and not an answer. Panicking here would
+    // turn a later bead's key bug into a crash in front of an
+    // operator; returning `None` turns it into a recomputation.
+    // PROVEN: replacing this with a panic on the mismatch reds exactly
+    // `a_held_answer_of_the_wrong_type_is_a_miss_and_not_a_wrong_answer`
+    // and leaves the other scenarios green.
+    held.downcast_ref::<A>().cloned()
+  }
+
+  /// Hold `answer` under `key` for the next asker.
+  fn retain<A>(&self, key: K, answer: A)
+  where
+    A: Any + Send + Sync,
+  {
+    let Some(entries) = self.entries.as_ref() else {
+      return;
+    };
+
+    let mut entries = entries.write().unwrap_or_else(PoisonError::into_inner);
+    entries.insert(key, Arc::new(answer));
+  }
+}
