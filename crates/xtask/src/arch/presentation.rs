@@ -50,8 +50,76 @@
 //!   thing from inside the crate; this class now says it from outside without
 //!   an exception to carry.
 //!
-//! So the set of crates allowed to name a presentation crate is the three
-//! the spec sentence names, and nothing is inferred.
+//! So the set of crates allowed to name a presentation crate is the one the
+//! spec sentence names, and nothing is inferred - with one TRANSLATION,
+//! recorded because it is arithmetic a reader checks. The sentence says
+//! `xi-tokens`, `xi-ui` or `xi-live`, which is three names, and
+//! [`PRESENTATION_HOMES`] holds four. No crate was added: `xi-tokens` SPLIT
+//! into `xi-design-primitive` and `xi-design-semantic` when the tiers
+//! landed, and `xi-ui` became `xi-design-component` alone, so the four ARE
+//! the three after the rename. The direction is the spec's own, under
+//! "The facade is the only UI crate a consumer may name": "`xi-ui`
+//! implements the `Renderer` trait
+//! and draws; `xi-tokens` owns the capability cascade, the ink, the glyphs
+//! and the width". Today `capability.rs`, `ink.rs`, `glyph.rs` and
+//! `width.rs` are all in `design-system/semantic`, and `SYNCHRONISED` moved
+//! there from `crates/xi-tokens/src/capability.rs` at the same line number,
+//! while `Line` and `Json` are in `design-system/component`. This paragraph
+//! first landed with the split attributed the other way round, which
+//! inverts the lineage of the one tier the spec calls the presentation
+//! vocabulary itself. It also used to say "the three the spec sentence
+//! names" directly above a four-element list, which is the drift that
+//! teaches a reader to stop checking the list at all.
+//!
+//! # Why the list is not narrowed, though nothing exercises it
+//!
+//! Bead `xi-dkdg`, second half, asks whether `textwrap` should lose its home
+//! here. The premise measures true: no member manifest names `textwrap`, it
+//! is absent from `Cargo.lock`, and `design-system/component/src/prose.rs`
+//! carries a "Why there is no `textwrap`" section arguing the ban is
+//! load-bearing, because `textwrap` would bring `unicode-width` - a second
+//! opinion about how wide a character is - into the one tier that decides
+//! width itself.
+//!
+//! The measurement moves the question rather than answering it. The
+//! permission is not unexercised for `textwrap`; it is UNEXERCISABLE for all
+//! fifteen names in three of the four homes, and those three refused it from
+//! inside before this class existed:
+//!
+//! * `design-system/semantic`, `design-system/component` and `xi-live` each
+//!   carry the whole banned set, plus `color-eyre`, in their own
+//!   `tests/bdd_manifest_discipline.rs`, beside a `PERMITTED` list of exactly
+//!   two names checked against their own manifest. Those fail the build on a
+//!   third edge of ANY name, which is strictly tighter than refusing fifteen.
+//! * `xi-live`'s says so in as many words: "Carried even though this crate is
+//!   one of the three homes the set is *allowed* in: the permission is for the
+//!   UI definition as a whole and the argument above is that `xi-live` still
+//!   does not need any of them."
+//!
+//! So narrowing [`PRESENTATION_HOMES`] buys nothing those three tests do not
+//! already hold, and costs the one thing this list is for: quoting the spec.
+//! A list that has stopped matching the sentence it cites cannot be read
+//! against the spec at all, and re-pinning the sentence is a spec edit - its
+//! own crate names are stale, as above - not a gate edit. The bead is
+//! therefore RESTATED here rather than acted on, which is the call this
+//! class already makes for `supports-hyperlinks` in the opposite direction:
+//! widening the spec's list is a spec decision, and so is narrowing it.
+//! `the_home_list_cannot_shrink_quietly_either` is what makes the restating
+//! hold, because this list had no pin at all while [`BANNED`] had one.
+//!
+//! # The fourth home, where the hole actually is
+//!
+//! It is the opposite of a narrowing. `design-system/primitive/Cargo.toml`
+//! says its own `tests/bdd_manifest_discipline.rs` "fails the build on one"
+//! added dependency, and that file DOES NOT EXIST:
+//! `design-system/primitive/tests/` is absent, and the manifest-discipline
+//! targets in this tree are `xi-debug`, `xi-timings`, `xi-view`, `xi-live`,
+//! `xi-nixlog`, `design-system/semantic` and `design-system/component`. So
+//! `xi-design-primitive`'s zero-dependency invariant - the one the hermetic
+//! tier argument and `prose.rs`'s ban both rest on - is held by a comment
+//! citing a test that is not there. That is a missing test under
+//! `design-system/`, not a change to this class, and it is stated here so it
+//! is known rather than discovered.
 
 use serde::Serialize;
 
@@ -98,12 +166,16 @@ pub const BANNED: &[&str] = &[
 
 /// The crates a presentation dependency may live in.
 ///
-/// The spec names exactly these three, and since bead xi-w0ie they are also
-/// exactly the renderers: `UI_DEFINITION_CRATES` minus the facade. The two
+/// These four are the spec sentence's three names after the tier rename, not
+/// a fourth home somebody added: see the module documentation, which does
+/// that arithmetic rather than asserting a count this list contradicts. Since
+/// bead xi-w0ie they are also exactly the renderers:
+/// `UI_DEFINITION_CRATES` minus the facade. The two
 /// lists agreeing is a fact about this tree rather than a derivation - the
 /// facade's exclusion is a scenario of its own - so they stay written out
-/// separately. See the module documentation for why `xi-view` is held out and
-/// why `xi-nixlog` is no longer a special case at all.
+/// separately. See the module documentation for why `xi-view` is held out,
+/// why `xi-nixlog` is no longer a special case at all, and why this list is
+/// not narrowed even though no home exercises its permission.
 pub const PRESENTATION_HOMES: &[&str] = &[
   "xi-design-component",
   "xi-design-primitive",
@@ -240,6 +312,50 @@ mod tests {
     // added to that list fails the check until it is placed" - is the
     // permission for it to be here.
     assert_eq!(BANNED[SPEC.len()..], ["nu-ansi-term"]);
+  }
+
+  #[test]
+  fn the_home_list_cannot_shrink_quietly_either() {
+    // The sibling above pins `BANNED` because a count falling is
+    // indistinguishable from a needle being deleted. This list had no
+    // pin, and the asymmetry matters more than it looks: removing a
+    // NEEDLE can only lower a count, which the ratchet in
+    // `arch-allowlist.json` at least makes visible, while removing a
+    // HOME removes a permission and so can never raise a finding at
+    // all. It is the one edit to this class that no ratchet anywhere
+    // can see.
+    //
+    // Bead `xi-dkdg` is a live proposal to make exactly that edit -
+    // drop `textwrap`'s home because nothing exercises it. The module
+    // documentation records why it is restated rather than acted on;
+    // this is the assertion that makes "restated" mean something,
+    // because a deliberate narrowing now has to edit a test and name
+    // the spec sentence that permits it.
+    const HOMES: &[&str] = &[
+      "xi-design-component",
+      "xi-design-primitive",
+      "xi-design-semantic",
+      "xi-live",
+    ];
+    assert_eq!(PRESENTATION_HOMES, HOMES);
+    // And every home is on `UI_DEFINITION_CRATES`, which is what stops
+    // the two lists drifting apart: `arch::graph::renderers` is derived
+    // from that one, so a home missing from it would be a place
+    // presentation may live here and a consumer there.
+    //
+    // It is NOT a check that the crate exists, and this comment first
+    // claimed it was. `UI_DEFINITION_CRATES` is "named rather than
+    // detected: a crate in this list need not exist" in its own words,
+    // and the gate report prints "named and not yet in the tree" for
+    // exactly that case; adding `xi-ghost-crate` to both lists leaves
+    // this test green, measured. Proving a home exists means reading
+    // the manifest table, which is a different test.
+    for home in PRESENTATION_HOMES {
+      assert!(
+        crate::inventory::rules::UI_DEFINITION_CRATES.contains(home),
+        "{home} is not a UI definition crate of this workspace"
+      );
+    }
   }
 
   #[test]

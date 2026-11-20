@@ -152,13 +152,18 @@ pub fn run(
 
     let mut fields = KeyVal::new().with("Source", Value::text(&**db_path));
     if !rec.packages.is_empty() {
-      // The `", "` is still chosen here, and it is the one formatting
-      // decision this port could not hand over: `Value` has `Text`,
-      // `Count`, `Absent`, `State`, `Path` and `Origin`, and no variant
-      // that carries a list of names for a renderer to join. Recorded
-      // rather than hidden - a `Value::List` on the facade would close
-      // it, and nothing short of that does.
-      fields = fields.with("Packages", Value::text(rec.packages.join(", ")));
+      // This read `Value::text(rec.packages.join(", "))`, with a comment
+      // saying the `", "` was the one formatting decision the textwrap
+      // port could not hand over: `Value` had `Text`, `Count`, `Absent`,
+      // `State`, `Path` and `Origin` and no variant carrying a list for
+      // a renderer to join. Bead xi-unv7 added `Value::List`, so the
+      // names cross as names and what goes between them is the
+      // renderer's - `LIST_RULE` in `xi-design-component`'s
+      // `primitives.rs` for `Line`, and its documented twin in
+      // `xi-view`'s `renderers.rs` for the `Plain` this surface draws
+      // through. The separator is unchanged on purpose: the comma was
+      // the right character picked in the wrong place.
+      fields = fields.with("Packages", Value::list(&rec.packages));
     }
     print_block(Block::KeyVal(fields), sink);
   }

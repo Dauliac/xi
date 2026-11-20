@@ -13,6 +13,18 @@
 //! glyph field and no style field, so the sentence above is not a rule a
 //! reviewer has to remember.
 //!
+//! # The one type here that is not an atom
+//!
+//! [`Annotation`] holds no value and resolves no token, so the opening
+//! sentence is about every type here except it. No count, deliberately:
+//! the heading above records what a number in prose costs, and one
+//! exception is cheaper to state than a tally that needs maintaining.
+//!
+//! It is the pair that wraps a fact appended to the thing it qualifies,
+//! and it is here because a delimiter is vocabulary: the tier that owns
+//! meaning owns it, rather than whichever renderer happens to draw one.
+//! Its own documentation says why it is not a row.
+//!
 //! That used to read "exactly one field", which was a true observation
 //! standing in for the rule it was evidence of. [`Tally`] has two - a
 //! count and its noun - and is not an exception to anything, because
@@ -644,6 +656,84 @@ impl Atom for Tally {
   const TOKEN: ComponentToken = ComponentToken::AtTally;
 }
 
+/// A fact appended to the thing it qualifies, in the pair this tier owns.
+///
+/// Bead xi-hxja, the half its first pass could not finish. The name and
+/// the version each took a row and the two marks between them took
+/// neither: they went through the pen method that applies no ink, which
+/// is the method for bytes nobody decided. Measured on `xterm-kitty`
+/// before this landed, with the escapes written out:
+///
+/// ```text
+/// ESC[38;5;252m xi ESC[0m  " ("  ESC[38;5;245m 1.2.3 ESC[0m  ")"
+/// ```
+///
+/// The name resolves `ansi_256` 252 and the version 245. The marks
+/// resolve nothing, and "nothing" is not absence of colour - it is
+/// whatever foreground the operator's terminal is set to, so on a dark
+/// theme the punctuation was the *loudest* run on the row, brighter than
+/// the identity it exists to set off. The group header's `(11 outputs)`
+/// had the same two marks for the same reason.
+///
+/// # Why this is not its own row
+///
+/// `mol-flag-label` is one, and the difference is a rule rather than an
+/// inconsistency. A chevroned flag wraps content that resolves TWO rows,
+/// `at-flag-default` being informational and `at-flag-dirty` a warning,
+/// so its delimiters cannot take the content's ink without changing
+/// colour along with it; they need a row of their own to stay recessed,
+/// which is exactly what that molecule's "two inks, one molecule" says.
+/// `mol-qualifier` needs one for the mirror-image reason: ` :: ` stands
+/// BETWEEN two facts and belongs to neither, so there is no content
+/// whose row it could take.
+///
+/// A pair wrapping ONE fact has neither problem. It takes that fact's
+/// row, so `at-version` and `at-tally` draw their own punctuation in
+/// their own ink and a reader meets `(1.2.3)` as one receded unit
+/// instead of a value in one strength between two marks in another. The
+/// delimiter is decided once here, the ink is decided once at the row,
+/// and a call site can express neither.
+///
+/// What a `mol-annotation` row would buy over this is a delimiter whose
+/// ink is independent of its content. No surface in this workspace needs
+/// that: both sites that draw a pair wrap content on `ink-3`. The day one
+/// wraps content on a hue, the rule above is what says to add the row -
+/// and the rule, not the row, is the thing worth having now.
+///
+/// # The spacing is part of the constant
+///
+/// For the reason [`Qualifier::RULE`](crate::Qualifier::RULE) gives about
+/// its own: a mark whose padding is decided by the caller is a mark that
+/// aligns differently in two columns. [`Annotation::OPEN`] therefore
+/// carries the gap that separates the pair from the word before it, and a
+/// caller has nowhere to put a second one.
+///
+/// Not an [`Atom`], and that is the claim rather than an omission: this
+/// resolves no token, because the token it would resolve is already the
+/// one its content resolves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Annotation;
+
+impl Annotation {
+  /// The gap and the opening mark.
+  pub const OPEN: &'static str = " (";
+  /// The closing mark.
+  pub const CLOSE: &'static str = ")";
+
+  /// `fact` as a reader meets it, wrapped and spaced.
+  ///
+  /// The one place the pair is spelled. It hands back a string rather
+  /// than writing, because the two halves of an inventory row need it
+  /// for different things: a name column is MEASURED over this spelling
+  /// and then DRAWN from it, and a surface whose two halves disagreed by
+  /// one cell would pad every versioned row wrong and do it invisibly.
+  #[must_use]
+  pub fn around(fact: &str) -> String {
+    let (open, close) = (Self::OPEN, Self::CLOSE);
+    format!("{open}{fact}{close}")
+  }
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
@@ -664,6 +754,15 @@ mod tests {
     assert!(Rev::new("7551caf").is_ok());
     assert!(Rev::new("0rw4gdh428adakpd9lj18b7jcpx7cq3n").is_err());
     assert!(Rev::new("7551ca").is_err());
+  }
+
+  #[test]
+  fn an_annotation_carries_its_own_gap_and_both_marks() {
+    // The gap is inside the constant, so the two halves of an inventory
+    // row cannot spell it differently - which is the failure a measured
+    // column and a drawn one invite.
+    assert_eq!(Annotation::around("1.2.3"), " (1.2.3)");
+    assert_eq!(Annotation::around("11 outputs"), " (11 outputs)");
   }
 
   #[test]

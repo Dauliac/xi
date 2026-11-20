@@ -31,11 +31,11 @@
 
 use core::fmt;
 
-// `Tally` is reached through its module rather than through the flat
-// re-export list in `xi-design-semantic`'s `lib.rs`, which does not name
-// it yet. The path is the tier below this one either way; what the flat
-// list buys is spelling, not reach.
-use xi_design_semantic::atoms::Tally;
+// `Tally` and `Annotation` are reached through their module rather than
+// through the flat re-export list in `xi-design-semantic`'s `lib.rs`,
+// which does not name either yet. The path is the tier below this one
+// either way; what the flat list buys is spelling, not reach.
+use xi_design_semantic::atoms::{Annotation, Tally};
 use xi_design_semantic::{
   ComponentToken,
   FlagLabel,
@@ -312,12 +312,22 @@ fn write_inventory(
 /// This spells; [`write_named`] draws. The split is not a tidy-up: the
 /// name column is measured over this and written by that, so a surface
 /// whose two halves disagreed would pad every row by the wrong amount
-/// and do it invisibly. One `#[test]` below holds them to the same
-/// columns, which is the only thing that makes keeping both safe.
+/// and do it invisibly.
+/// `tests/bdd_inventory_facts.rs`'s
+/// `a_versioned_name_occupies_the_columns_it_was_measured_for` holds
+/// them to the same columns, which is the only thing that makes keeping
+/// both safe.
+///
+/// The pair around the version used to be typed here, as part of a
+/// format string, and the one in [`write_named`] was typed there. Two
+/// spellings of one delimiter, which is the drift this function's own
+/// doc warns about applied to the punctuation rather than to the width.
+/// [`Annotation::around`] is the single spelling both halves ask for
+/// now, gap included.
 fn named(item: &InventoryItem) -> String {
   item.version.as_deref().map_or_else(
     || item.name.clone(),
-    |version| format!("{} ({version})", item.name),
+    |version| format!("{}{}", item.name, Annotation::around(version)),
   )
 }
 
@@ -338,26 +348,52 @@ fn named(item: &InventoryItem) -> String {
 /// column, then [`Gap::COLUMN`] - and the colour channel is spent where
 /// it can be received, which is the name against its own version.
 ///
-/// # The parentheses are still not a row
+/// # The parentheses, which were the half left over
 ///
-/// They are the one thing in this function bead xi-hxja could not
-/// finish. A delimited label has rows for its delimiters - `label-open`
-/// and `label-close`, the chevrons - and they are the wrong ones here:
-/// section 8.1 made the chevron pair mean "a flag", so a
-/// chevroned version would say a
-/// version is a flag. A version wants its own pair, and a character is
-/// `xi-design-primitive`'s glyph table with a role above it in
-/// `xi-design-semantic`'s.
+/// This function used to write them itself, as a literal through the pen
+/// method that applies no ink, between two runs that each took a row.
+/// The row either side was right and the marks between them were the
+/// defect the whole change exists to forbid: a delimiter chosen at the
+/// place that draws it.
 ///
-/// The same `(` is written by hand at three sites - here, the group
-/// header below, and `elide.rs`'s reason suffix - which is one more than
-/// the inventory's own bar for earning a row.
+/// Measured rather than argued, on `xterm-kitty`: the name arrived as
+/// `ansi_256` 252 and the version as 245, with ` (` and `)` carrying no
+/// sequence at all. That is not "no colour" - it is the operator's own
+/// foreground, so the punctuation was the loudest run on a row whose
+/// point is the name.
+///
+/// They are [`Annotation`] now, which the tier below owns, and they are
+/// drawn inside the version's own [`ComponentToken::AtVersion`] run - so
+/// one call writes `" (1.2.3)"` where three used to write it in three
+/// strengths. That type's documentation carries the rule for when a pair
+/// takes its content's row and when it needs one of its own, and why
+/// this is the first case.
+///
+/// The glyph route was considered and is NOT what landed, which is worth
+/// recording because this comment used to propose it: `label-open` and
+/// `label-close` are the wrong characters, since section 8.1 made the
+/// chevron pair mean "a flag" and a chevroned version would say a
+/// version is a flag. A new pair in `xi-design-primitive`'s glyph table
+/// would be a second vocabulary for the same two cells, and the glyph
+/// table's own rule is that a role is named for what it means - a
+/// parenthesis means "appended fact" only in the construct that drew it.
+///
+/// The pair is still written by hand elsewhere in this tier, and the
+/// sites are NAMED rather than counted. This comment carried a tally
+/// twice and it was low both times: it said three, the port that landed
+/// corrected it, and a grep over the tier found more again. A number in
+/// prose rots the next time one site is ported, so here is the set. In
+/// this file, `write_plan` and `write_host_board` below. Outside it,
+/// `elide.rs`'s reason suffix, `line.rs`'s failure layer and its `when`
+/// condition, `primitives.rs`'s outcome word and `surface.rs`'s rung
+/// source. None of them is an inventory row, which is why this change
+/// stops here; each that wraps ONE fact on a row that is not a hue is
+/// the same one-line port as the two above, by the rule on
+/// [`Annotation`].
 fn write_named(pen: &mut Pen<'_>, item: &InventoryItem) -> fmt::Result {
   pen.inked(ComponentToken::AtName, &item.name)?;
   if let Some(version) = item.version.as_deref() {
-    pen.plain(" (")?;
-    pen.inked(ComponentToken::AtVersion, version)?;
-    pen.plain(")")?;
+    pen.inked(ComponentToken::AtVersion, &Annotation::around(version))?;
   }
   Ok(())
 }
@@ -380,19 +416,20 @@ fn write_named(pen: &mut Pen<'_>, item: &InventoryItem) -> fmt::Result {
 /// group's content is its name, and `(11 outputs)` says how far to
 /// scroll rather than what is there.
 ///
-/// The parentheses are the same unfinished delimiter [`write_named`]
-/// describes.
+/// The parentheses are [`Annotation`], the same pair [`write_named`]
+/// draws and for the same reason. They are inside the tally's own run,
+/// so `(11 outputs)` recedes as one unit behind the group name rather
+/// than reaching the operator as a count in one strength between two
+/// marks in whatever strength their terminal defaults to.
 fn write_group_header(
   pen: &mut Pen<'_>,
   group: &InventoryGroup,
 ) -> fmt::Result {
   pen.inked(ComponentToken::AtTitleH2, &group.name)?;
-  pen.plain(" (")?;
   pen.inked(
     ComponentToken::AtTally,
-    &Tally::of(group.count(), &group.noun).spelled(),
-  )?;
-  pen.plain(")")
+    &Annotation::around(&Tally::of(group.count(), &group.noun).spelled()),
+  )
 }
 
 /// Whether this item draws anything to the RIGHT of its name column.

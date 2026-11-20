@@ -173,6 +173,15 @@ pub enum ComponentToken {
   ///
   /// A fact *about* an identity rather than the identity, which is what
   /// decides its intention. See [`rationale`](Self::rationale).
+  ///
+  /// The example is bare on purpose, and the row draws more than it:
+  /// where a version is appended to a name it arrives wrapped in
+  /// [`Annotation`](crate::atoms::Annotation), and the pair is inked
+  /// through THIS row rather than through one of its own. The rule that
+  /// decides which pairs get a row is on that type; what matters here is
+  /// that the pair is not part of what `at-version` *is*, so widening
+  /// the example to `(1.2.3)` would claim a version is never printed
+  /// without one.
   AtVersion,
   /// How many members a group has, and of what. `11 outputs`.
   ///
@@ -186,6 +195,15 @@ pub enum ComponentToken {
   /// board's `done of total steps` is NOT one of them and is not waiting
   /// on this row: a ratio is two counts, and which of them a reader is
   /// being told is the whole of what it says.
+  ///
+  /// Those two sites differ in exactly the way that settles where a
+  /// delimiter lives. A group header APPENDS its tally, so the count
+  /// arrives wrapped in [`Annotation`](crate::atoms::Annotation) and
+  /// this row inks the two marks along with it; `write_value`'s count is
+  /// bare. Had the pair been folded into the row - or into
+  /// [`crate::atoms::Tally::spelled`] - the bare site would have grown
+  /// parentheses it has no reason for, which is why the pair is a
+  /// separate spelling that a caller applies and cannot vary.
   AtTally,
   /// What KIND of thing an output is. `nixos-module`, `nix-shell`.
   ///

@@ -23,6 +23,7 @@ use xi_design_semantic::{
   GlyphRole,
   Qualifier,
   Scheme,
+  atoms::Annotation,
 };
 use xi_view::{
   Block,
@@ -231,6 +232,22 @@ fn the_facts_are_inked_where_colour_is_permitted() {
 /// a palette entry: an `Ink` cannot be constructed here, and a test that
 /// hard-coded `p-ash-300` would fail the day the ladder is repainted for
 /// a reason that has nothing to do with it.
+///
+/// # The needle has to START an inked run
+///
+/// Stated because it is load-bearing and was discovered by this helper
+/// refusing a needle rather than by anybody reading it. The assertion
+/// below is that the bytes from the last escape up to the needle are a
+/// COMPLETE sequence, so a needle that sits part-way inside a run - a
+/// version inside the pair that wraps it, say - fails here with "took
+/// whatever ink was already set", which is the opposite of what is
+/// happening.
+///
+/// That refusal is worth keeping: a helper that walked back over text to
+/// find the governing sequence would also pass for a span that really
+/// did take the previous run's ink. So a scenario asking about a span
+/// inside a run asks with the run's own first bytes, which for a
+/// parenthesised fact is [`Annotation::around`].
 fn sgr_before(bytes: &str, needle: &str) -> String {
   let at = bytes
     .find(needle)
@@ -264,7 +281,10 @@ fn the_name_and_its_version_are_separate_rows() {
   );
 
   let name = sgr_before(&bytes, "vendor-cargo-deps");
-  let version = sgr_before(&bytes, "1.2.3");
+  // Asked for as the whole parenthesised run rather than as the bare
+  // version, because the version stopped starting its own run when the
+  // pair around it joined it: see `sgr_before`'s own documentation.
+  let version = sgr_before(&bytes, &Annotation::around("1.2.3"));
   assert_ne!(
     name, version,
     "a name and its version resolve one ink, so the identity and the fact \
@@ -365,7 +385,9 @@ fn the_group_header_is_a_heading_and_a_tally() {
   let bytes = render(vec![InventoryItem::bare("xi")], "xterm-kitty");
 
   let heading = sgr_before(&bytes, "packages");
-  let tally = sgr_before(&bytes, "1 outputs");
+  // As with a version: the pair opens the run the count arrives in, so
+  // the count is not what the SGR immediately precedes.
+  let tally = sgr_before(&bytes, &Annotation::around("1 outputs"));
   assert_ne!(
     heading, tally,
     "the group name and the count of it resolve one ink, so the heading and \
@@ -378,6 +400,126 @@ fn the_group_header_is_a_heading_and_a_tally() {
     ComponentToken::AtTally.intention().recession()
       > ComponentToken::AtTitleH2.intention().recession(),
     "the count is at least as loud as the group it counts"
+  );
+}
+
+///  Scenario: the pair around a version is drawn in the version's own
+///  run.
+///
+///  The half of bead xi-hxja that was left over, and the only half whose
+///  defect was in the punctuation rather than in the words. The name
+///  took `at-name` and the version took `at-version`; the two marks
+///  between them took the pen method that applies no ink, which is the
+///  method for bytes nobody decided. Measured on `xterm-kitty` before
+///  this landed, escapes written out:
+///
+///  ```text
+///  ESC[38;5;252m name ESC[0m  " ("  ESC[38;5;245m 1.2.3 ESC[0m  ")"
+///  ```
+///
+///  So the marks arrived in whatever foreground the operator's terminal
+///  was set to, which on a dark theme is brighter than either run beside
+///  them: the loudest thing on a row whose point is the name.
+///
+///  Asserted on the escapes rather than on a palette name, because the
+///  claim is about WHICH inked run the marks are inside, and that is a
+///  fact about the bytes rather than about the ladder.
+#[test]
+fn the_pair_around_a_version_is_drawn_in_the_versions_own_run() {
+  let bytes = render(
+    vec![InventoryItem::bare("vendor-cargo-deps").at_version("1.2.3")],
+    "xterm-kitty",
+  );
+  // Scoped to the member's line, because the group header above it
+  // carries a pair of its own and `find` would match that one first.
+  let row = bytes
+    .lines()
+    .find(|line| line.contains("vendor-cargo-deps"))
+    .unwrap_or_else(|| panic!("the row is not drawn:\n{bytes:?}"));
+
+  // The opening mark STARTS an inked run, which is the whole claim: it
+  // used to follow the reset that closed the name's.
+  let run = sgr_before(row, Annotation::OPEN);
+  assert_ne!(
+    run, "\u{1b}[0m",
+    "the opening mark follows a reset, so it takes whatever ink the terminal \
+     already had set:\n{row:?}"
+  );
+
+  // AND the mark, the version and the closing mark are all inside that
+  // one run, which is what says the pair was not written beside the
+  // version in some other strength.
+  assert!(
+    row.contains(&format!("{run}{}\u{1b}[0m", Annotation::around("1.2.3"))),
+    "the pair and the version are not one inked run:\n{row:?}"
+  );
+
+  // AND the run is not the name's. The pair recedes with the fact it
+  // wraps rather than with the identity it is appended to.
+  assert_ne!(
+    run,
+    sgr_before(row, "vendor-cargo-deps"),
+    "the version's run took the name's ink:\n{row:?}"
+  );
+}
+
+///  Scenario: and so is the pair around a group's tally.
+///
+///  The same defect at the other site, which the source called "the same
+///  unfinished delimiter" and which is fixed by the same pair rather than
+///  by a second one. Separate scenario because the content inside differs
+///  - a tally, not a version - and the whole point of the pair being the
+///  tier's is that neither site can spell it its own way.
+#[test]
+fn the_pair_around_a_group_tally_is_drawn_in_the_tallys_own_run() {
+  let bytes = render(vec![InventoryItem::bare("xi")], "xterm-kitty");
+  let header = bytes
+    .lines()
+    .find(|line| line.contains("packages"))
+    .unwrap_or_else(|| panic!("the header is not drawn:\n{bytes:?}"));
+
+  let run = sgr_before(header, Annotation::OPEN);
+  assert_ne!(
+    run, "\u{1b}[0m",
+    "the opening mark follows a reset, so the heading's ink ended and nothing \
+     began:\n{header:?}"
+  );
+  assert!(
+    header.contains(&format!(
+      "{run}{}\u{1b}[0m",
+      Annotation::around("1 outputs")
+    )),
+    "the pair and the count are not one inked run:\n{header:?}"
+  );
+  assert_ne!(
+    run,
+    sgr_before(header, "packages"),
+    "the tally's run took the heading's ink:\n{header:?}"
+  );
+}
+
+///  Scenario: and the port moved no character.
+///
+///  The guard on the two scenarios above. Both are about escapes, and a
+///  change that had moved the gap into the wrong half of the pair, or
+///  dropped it, would satisfy them while printing `vendor-cargo-deps(…)`
+///  to every operator with a plain terminal. At Tier 0 there is no ink
+///  at all, so the spelling is the whole of what is observable - and the
+///  gap is inside [`Annotation::OPEN`], which is the only reason it
+///  cannot be spelled two ways by the two halves of this row.
+#[test]
+fn the_pair_spells_the_same_bytes_it_always_did() {
+  let bytes = render(
+    vec![InventoryItem::bare("vendor-cargo-deps").at_version("1.2.3")],
+    "dumb",
+  );
+  assert!(
+    bytes.contains("vendor-cargo-deps (1.2.3)"),
+    "the version's pair or its gap changed spelling:\n{bytes}"
+  );
+  assert!(
+    bytes.contains("packages (1 outputs)"),
+    "the group header's pair or its gap changed spelling:\n{bytes}"
   );
 }
 

@@ -265,6 +265,22 @@ fn presentation_in_line(literal: &str, continued: bool) -> usize {
   // char is COMPARED against somebody else's stream, never emitted. A
   // lone ESC with no introducer is a parser's input token; ink is the
   // introducer and the parameters after it.
+  //
+  // "SGR" IS SHORTHAND AND IT UNDER-DESCRIBES THE NEEDLE, which is the
+  // CSI introducer and nothing more. An SGR sequence ends in `m`; this
+  // matches every CSI sequence whatever it ends in, so cursor and screen
+  // control count too. That is not a defect - a consumer typing
+  // `CSI 2 J` is choosing terminal behaviour exactly as one typing
+  // `CSI 31 m` is choosing a colour - but the shorthand has already
+  // misdescribed a finding once. `crates/xi-flake/src/test.rs:1012` is
+  // `"\x1b[2J\x1b[H"`, ED then CUP, and its allowlist entry called it
+  // "a raw SGR clear-screen" carrying "ink"; it carries no ink at all,
+  // and the entry now records what the bytes are and that xi-live owns
+  // them. The word stays because `streams.rs` and `inventory/` spell it
+  // the same way and one vocabulary beats a half-renamed one; this
+  // paragraph is the correction. Narrowing the needle to require the
+  // `m` would clear that finding and blind the class to every other
+  // control sequence, which is the move this module's docs refuse.
   if literal.contains("\\x1b[") || literal.contains("\\u{1b}[") {
     count += 1;
   }

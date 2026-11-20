@@ -845,6 +845,27 @@ impl Absence {
 pub enum Value {
   /// Plain prose.
   Text(String),
+  /// Several names, in the order the producer listed them.
+  ///
+  /// A list rather than a joined string, because joining is choosing a
+  /// character and the character is the renderer's. Until this variant
+  /// existed, `crates/xi-search/src/offline.rs` wrote
+  /// `rec.packages.join(", ")` and carried a comment saying it had no
+  /// choice: `Text`, `Count`, `Absent`, `State`, `Path` and `Origin`
+  /// between them had nowhere to put a list, so the one surviving
+  /// formatting decision in a crate that had otherwise stopped
+  /// formatting bytes was a separator a consumer picked. Bead xi-unv7.
+  ///
+  /// `Text` is still right for prose that happens to contain commas.
+  /// The distinction is whose the commas are: the producer's words, or
+  /// punctuation between items the producer handed over separately.
+  ///
+  /// Unbounded by construction, like `Text` and unlike every other
+  /// variant - which is why `xi-design-component`'s `write_keyval` fits
+  /// this one too. It fitted `Text` alone before this landed, and the
+  /// reason it gave for that ("the one variant whose length is
+  /// unbounded by construction") now has two members.
+  List(Vec<String>),
   /// A quantity with its noun.
   Count {
     /// How many.
@@ -872,6 +893,45 @@ impl Value {
   #[must_use]
   pub fn text(s: impl Into<String>) -> Self {
     Self::Text(s.into())
+  }
+
+  /// Convenience for a list of names the caller does not own.
+  ///
+  /// Mirrors [`Value::text`], and for a sharper reason than symmetry.
+  /// A consumer holding a `Vec<String>` already has the cheapest path and
+  /// should write `Value::List(v)`, which moves. This exists for the
+  /// consumer that holds a BORROW - a slice, an iterator, a `&[&str]`
+  /// const - because that consumer otherwise reaches for `.join` again
+  /// while it works out the conversion, and the `.join` is the thing this
+  /// variant exists to take away.
+  ///
+  /// `AsRef<str>` rather than `Into<String>`, which is the whole point and
+  /// was wrong when this shipped. `Into<String>` reads as the more
+  /// permissive bound and is not: `IntoIterator for &[&str]` yields
+  /// `&&str`, and `String: From<&&str>` is not satisfied, so
+  /// `Value::list(NAMES)` over a `const NAMES: &[&str]` failed to compile
+  /// with E0277. The paragraph above promised that exact case while the
+  /// signature refused it, and the proof it was refused is that this
+  /// crate's OWN test had to write
+  /// `PACKAGES.iter().map(|name| (*name).to_owned())` - the conversion
+  /// the constructor was written to delete. Found by compiling it, not by
+  /// reading it.
+  ///
+  /// The cost is honest and it is why both paths exist: `AsRef<str>`
+  /// copies, so an owning caller that came through here would allocate
+  /// twice. That caller has `Value::List` and the doc sends it there.
+  #[must_use]
+  pub fn list<I, S>(items: I) -> Self
+  where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+  {
+    Self::List(
+      items
+        .into_iter()
+        .map(|item| item.as_ref().to_owned())
+        .collect(),
+    )
   }
 }
 

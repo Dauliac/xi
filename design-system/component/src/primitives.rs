@@ -22,6 +22,11 @@
 
 use core::fmt;
 
+// `Tally` through its module and not the flat re-export list, which does
+// not name it yet. `components.rs` reaches it the same way and says why:
+// the path is the tier below this one either way, and what the flat list
+// buys is spelling rather than reach.
+use xi_design_semantic::atoms::Tally;
 use xi_design_semantic::{ComponentToken, Gap, Indent, Measure, Motion};
 use xi_view::{
   Bar,
@@ -292,6 +297,44 @@ fn write_indeterminate(
 
 // -- KeyVal -------------------------------------------------------------
 
+/// What goes between two names in a [`Value::List`].
+///
+/// Spacing included in the constant, for the reason `Qualifier::RULE`
+/// gives about the ` :: ` rule: a separator whose padding the caller
+/// decides is a separator that aligns differently in two columns.
+///
+/// A comma and a space, and not `GlyphRole::FieldSeparator` through
+/// `rows::column_rule`, because that row divides two TALLIES - two
+/// measurements packed into one line - and a list of names is making a
+/// different claim. It is also the spelling the consumer already had:
+/// bead xi-unv7 closed `rec.packages.join(", ")` in
+/// `crates/xi-search/src/offline.rs`, where the comma was the right
+/// character chosen in the wrong place, so moving the decision here is
+/// meant to leave the bytes alone.
+///
+/// # Where this should live, and why it does not yet
+///
+/// In `xi-design-semantic`, beside `Qualifier`, as a `Series` molecule
+/// with a token of its own - that is where every other separator in
+/// this workspace lives and it is the only place both renderers could
+/// read ONE copy from. `Plain` carries the same two characters as
+/// `LIST_RULE` in `crates/xi-view/src/renderers.rs`, which cannot be
+/// avoided from that side: the facade may not name this tier. Bead
+/// xi-unv7's file partition did not include the semantic crate, so the
+/// duplicate is recorded rather than hidden, exactly as `Value::Count`'s
+/// already is.
+const LIST_RULE: &str = ", ";
+
+/// A list of names as one run of bytes.
+///
+/// Here and not at the two call sites below for the reason
+/// `PathAtom::spelled` gives: the parts are reachable, so `items.join`
+/// is the obvious thing to write twice and the second chance to write
+/// it differently.
+fn show_list(items: &[String]) -> String {
+  items.join(LIST_RULE)
+}
+
 /// Write one value.
 ///
 /// # Errors
@@ -300,7 +343,28 @@ fn write_indeterminate(
 pub fn write_value(pen: &mut Pen<'_>, value: &Value) -> fmt::Result {
   match value {
     Value::Text(text) => pen.plain(text),
-    Value::Count { n, unit } => pen.plain(&format!("{n} {unit}")),
+    // Every item is a name, so one token covers the run and nothing is
+    // lost by joining before inking. `AtName` and not `AtProse`: these
+    // are identities a reader may have to type back, which is the
+    // distinction `at-name` exists to carry.
+    Value::List(items) => pen.inked(ComponentToken::AtName, &show_list(items)),
+    // `Tally` owns the count-and-noun spelling, and `at-tally` owns its
+    // ink. This was `pen.plain(&format!("{n} {unit}"))`: the same bytes
+    // with no ink at all, which on a dark theme is not "no ink" but the
+    // loudest one the terminal has - the defect `AtName`'s own row
+    // documents. `AtTally`'s row was earned partly by this site; see
+    // bd:xi-xoz7, which found the two spellings colliding in the dark.
+    //
+    // `n` is a `u64` on the facade and a `usize` here; the saturation
+    // is what the conversion costs on a 32-bit target and is preferred
+    // to a cast that would wrap silently.
+    Value::Count { n, unit } => {
+      pen.inked(
+        ComponentToken::AtTally,
+        &Tally::of(usize::try_from(*n).unwrap_or(usize::MAX), unit.as_str())
+          .spelled(),
+      )
+    },
     Value::Absent(absence) => {
       // Absent facts render absent rather than being omitted: a dropped
       // row and an unsupported one look the same to a reader who does
@@ -356,38 +420,52 @@ fn write_keyval(
     pen.plain(":")?;
     pen.pad_to(pen.surface().columns(&row.key), width)?;
     pen.gap(Gap::FACT)?;
+    // What the row has spent before the value starts: the indent, the
+    // padded key column, its colon, and the gap. Counted and not
+    // guessed, for the reason the status list gives - what is left for
+    // the value is what the surface has minus exactly this.
+    //
+    // Hoisted out of the `Text` arm when `Value::List` joined it: two
+    // arms needing the same budget is what made it a fact about the
+    // ROW rather than about one variant.
+    let used =
+      usize::from(indent.get()) + width + 1 + usize::from(Gap::FACT.get());
     match &row.value {
-      // `Value::Text` is fitted to what the surface has left, and the
-      // other variants are not. Bead xi-8ni9: this block went into the
-      // live region, a `Text` row carried whatever nix had last said,
-      // and nothing bounded it, so the row was as wide as the longest
-      // line the build happened to emit. On an 80-column terminal the
-      // first `error: builder for '/nix/store/...' failed` line made the
-      // block need 116 columns, `Terminal::admits` refused it, and the
-      // region retired **permanently** after one frame. The fit check
-      // was right; this row was what it was handed.
+      // The unbounded variants are fitted to what the surface has left,
+      // and the bounded ones are not. Bead xi-8ni9: this block went into
+      // the live region, a `Text` row carried whatever nix had last
+      // said, and nothing bounded it, so the row was as wide as the
+      // longest line the build happened to emit. On an 80-column
+      // terminal the first `error: builder for '/nix/store/...' failed`
+      // line made the block need 116 columns, `Terminal::admits` refused
+      // it, and the region retired **permanently** after one frame. The
+      // fit check was right; this row was what it was handed.
       //
-      // `Text` only, because it is the one variant whose length is
-      // unbounded by construction. A `Count` is a number and a unit, a
-      // `State` is a word, an `Origin` is an enum. A `Path` *can* be
-      // long, and is deliberately left whole: a store path is the
-      // actionable thing in the row, and SC-ODS-003 asks for it to be
-      // printed rather than elided.
+      // `Text` was the only member of that set until bead xi-unv7 added
+      // `List`, which is unbounded the same way and for the same
+      // reason: its length is the producer's, not the schema's. A
+      // `Count` is a number and a unit, a `State` is a word, an
+      // `Origin` is an enum. A `Path` *can* be long, and is
+      // deliberately left whole: a store path is the actionable thing
+      // in the row, and SC-ODS-003 asks for it to be printed rather
+      // than elided.
       //
       // `write_status_list` below has done this since it was written.
       // The two differed, and only one of them was reached by a region.
       Value::Text(text) => {
-        // The indent, the padded key column, its colon, and the gap.
-        // Counted and not guessed, for the reason the status list gives:
-        // what is left for the value is what the surface has minus
-        // exactly this.
-        let used =
-          usize::from(indent.get()) + width + 1 + usize::from(Gap::FACT.get());
         // The value of a key/value row is prose: it is whatever the
         // producer said, and nothing about it is a fact with a row of
         // its own. A `Value::Count` or a `Value::Path` takes its own
         // token through `write_value`.
         pen.fitted(ComponentToken::AtProse, text, used)?;
+      },
+      // Joined here rather than inked item by item, which costs nothing
+      // because `write_value` gives the whole run one token anyway, and
+      // buys the fit: `Pen::fitted` takes one string and one token, so
+      // a per-item loop could not be bounded without this crate
+      // re-deciding where to stop mid-list.
+      Value::List(items) => {
+        pen.fitted(ComponentToken::AtName, &show_list(items), used)?;
       },
       other => write_value(pen, other)?,
     }

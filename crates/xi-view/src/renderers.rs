@@ -431,9 +431,55 @@ mod reference {
     )
   }
 
+  /// What goes between two names in a [`Value::List`].
+  ///
+  /// Spacing included in the constant, for the reason
+  /// `xi-design-semantic`'s `Qualifier::RULE` gives about the ` :: `
+  /// rule: a separator whose padding the caller decides is a separator
+  /// that aligns differently in two columns.
+  ///
+  /// # Why this is a second copy, and why that is not an oversight
+  ///
+  /// `xi-design-component` writes the same two characters, as
+  /// `LIST_RULE` in its `primitives.rs`. The right home for one copy is
+  /// `xi-design-semantic`, beside `Qualifier`, where every other
+  /// separator in this workspace lives - and this crate may not name
+  /// that one, because the dependency runs the other way. So the
+  /// facade's renderer cannot read a separator out of the design
+  /// system; it can only agree with it.
+  ///
+  /// That is already true of `Value::Count`, whose `{n} {unit}` is
+  /// spelled here and as `Tally::spelled` there, and of the whole of
+  /// `write_inventory`.
+  ///
+  /// This paragraph said the drift was "caught rather than prevented,
+  /// by `design-system/component/tests/bdd_corpus_surfaces.rs`", and a
+  /// verifier measured that and it is false. That file names `Plain`
+  /// nowhere and renders only through `Line`, so it cannot compare the
+  /// two spellings. Nothing else can either: the one harness that does
+  /// render one view model through both,
+  /// `design-system/component/tests/bdd_inventory_fact_parity.rs`, is
+  /// scoped to `InventoryItem` and draws no key/value row at all.
+  /// Changing the sibling copy to a different separator left the
+  /// workspace's pass count unmoved, because every scenario in
+  /// `crates/xi-view/tests/bdd_value_list.rs` draws through `Plain` and
+  /// no test renders a [`Value::List`] through `Line`.
+  ///
+  /// So the duplicate is RECORDED and not caught. Recorded here so the
+  /// next edit knows there is a sibling to move with it, and knows that
+  /// no test will say so if it forgets.
+  const LIST_RULE: &str = ", ";
+
   fn show_value(value: &Value) -> String {
     match value {
       Value::Text(text) => text.clone(),
+      // Joined by the renderer, which is the point of the variant: the
+      // consumer handed over names and not a sentence. `xi search` is
+      // the surface this reaches - it draws through `Plain::bare` - so
+      // dropping the list here would have deleted the package column
+      // from the only output an operator gets. See bd:xi-xoz7 for why
+      // that is a live hazard rather than a hypothetical one.
+      Value::List(items) => items.join(LIST_RULE),
       Value::Count { n, unit } => format!("{n} {unit}"),
       Value::Absent(absence) => format!("absent -- {}", absence.because),
       Value::State { outcome, text } => format!("{text} ({})", outcome.word()),
