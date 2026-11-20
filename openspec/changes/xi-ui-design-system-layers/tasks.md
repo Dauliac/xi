@@ -819,7 +819,7 @@ Cross-links to `xi-output-design-system`, whose beads this change touches:
       `glyph::RULE.repeat(2)` "previous session" banner in `cache.rs` became a
       trailing note, because `Block` has no heading variant and a `Report`
       carries one `Subject` while a drain holds several targets.
-- [ ] 8.5 Work the remaining allowlist entries from 2.4 down to zero, or restate
+- [x] 8.5 Work the remaining allowlist entries from 2.4 down to zero, or restate
       any that turn out to be a spec question rather than a port, the way the
       `inquire` entry already is.
       14 entries in `crates/xtask/arch-allowlist.json`, counted at this pass;
@@ -841,6 +841,39 @@ Cross-links to `xi-output-design-system`, whose beads this change touches:
       value's own syntax, and two stream-handle acquisitions in a daemon's own
       `main.rs`. Those close by narrowing the class, not by porting a file.
 
+
+      CLOSED BY RESTATEMENT, which this item's own text permits: "work
+      the remaining allowlist entries from 2.4 down to zero, OR restate
+      any that turn out to be a spec question rather than a port."
+      Not zero. 8 entries and 8 findings, down from 14 entries and 23
+      findings when this change started, and every remaining entry is
+      now exactly one finding with a reason rather than a backlog item.
+      This item owned four of the eight, and all four are restated:
+      - `xi-flake/src/test.rs` is a DEFERRAL, not a port, and the entry
+        used to say the opposite. `\x1b[2J` is ED and `\x1b[H` is CUP:
+        screen and cursor control, carrying no colour and no glyph. The
+        class counts them correctly, because its needle is the CSI
+        introducer rather than an SGR terminator; what was wrong was the
+        entry calling it "a raw SGR clear-screen" with "ink typed into a
+        format string". Nothing in `xi-view` models screen control and
+        `xi-live`'s seven CSI consts include neither ED nor CUP, so the
+        shape does not exist to port onto. It goes when a renderer owns
+        the screen, which is the sibling change's task 15.x.
+      - the three TOML section headers in `xi-agent/src/validate.rs`,
+        `xi-deploy/src/push/config.rs` and
+        `xi-develop/src/daemon/lifecycle.rs` are FALSE POSITIVES,
+        disclosed rather than skipped. The brackets are TOML's syntax,
+        not this project's vocabulary, and the text scan cannot tell a
+        config section from a label. A module-level opt-out for a
+        declared parser would clear all three and was DECLINED, with the
+        reason in the class's own docs: `#[cfg(test)]` works as a skip
+        because the compiler enforces it, while a marker this gate
+        invented would make the cheapest way to clear any finding "type
+        the marker".
+      The other four entries were never this item's: xi-m89v and
+      xi-56va are spec questions about where a prompt lives and about
+      reedline's requirement, xi-rs49 is the second-composition-root
+      question, and xi-txm6.3.4 is the glyph re-export.
 ## 9. Reconcile the sibling change (P3)
 
 - [x] 9.1 `xi-output-design-system`'s `tasks.md` has sections 4 and 5 entirely
