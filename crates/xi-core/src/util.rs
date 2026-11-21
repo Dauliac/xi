@@ -23,6 +23,68 @@ pub enum NixVariant {
   Determinate,
 }
 
+impl NixVariant {
+  /// Which Nix printed `version`, read out of the whole `--version`
+  /// output.
+  ///
+  /// EXTRACTED from the closure inside [`get_nix_variant`] rather than
+  /// written here fresh, and the body is unchanged from what that
+  /// closure held. That closure now CALLS this, which the first
+  /// revision of the extraction failed to do: it left the original
+  /// branches in place as well, so this function had no production
+  /// caller at all while the tests below pinned it.
+  /// `the_decode_exists_once_and_production_reads_it` exists because of
+  /// that commit. Bead `xi-watm.2.6` went looking for the test that
+  /// covered the decode and there was none: the only tests that reach
+  /// it are two proptests in `crate::checks` that call
+  /// `required_features()` twice and assert the two calls agree, which
+  /// a decode hard-coded to any single variant also satisfies. A
+  /// decode sealed inside a `OnceLock` initialiser cannot be asserted
+  /// at all - the first caller in the process fixes the value for every
+  /// later one - so moving it out is what made
+  /// `tests/bdd_nix_variant_decode.rs` possible to write.
+  ///
+  /// It takes the WHOLE output and not a line, because that is what the
+  /// closure did and this extraction changes no behaviour. The match is
+  /// a lowercased substring search rather than a reading of the
+  /// parenthesised vendor, which has one consequence worth knowing
+  /// before anyone tidies it: `nix (Lix, like Nix) 2.95.2` contains
+  /// `Nix`, so the `lix` arm MUST be tried before anything looks for
+  /// `nix`. Here nothing does - mainline is the fallback rather than a
+  /// match - but a rewrite that made it a match would invert the two.
+  ///
+  /// # This is not `nix_facts::Variant`, and the gap is a decision
+  ///
+  /// `nix_facts::Variant` is `{CppNix, Lix, Unknown}` and has no
+  /// `Determinate`, so it cannot carry what four production sites
+  /// branch on: `crate::checks` at three places and
+  /// `crates/xi-remote/src/remote.rs:875`, which returns NO
+  /// `--extra-experimental-features` flags for Determinate because
+  /// Determinate does not treat those features as experimental.
+  /// Routing this decode at that enum as it stands would send
+  /// Determinate to `Unknown`, match none of those arms, and change
+  /// what xi sends to a remote host. The two also disagree about an
+  /// unmeasured fork, which this reads as mainline Nix and nix-facts
+  /// deliberately reads as `Unknown`. Both differences are pinned by
+  /// test, so whoever reconciles them does it on purpose.
+  #[must_use]
+  pub fn of(version: &str) -> Self {
+    let lowered = version.to_lowercase();
+
+    // FIXME: This fails to account for Nix variants we don't check for
+    // and assumes the environment is mainstream Nix. Carried over
+    // verbatim with the body; `nix_facts::Variant::Unknown` is the
+    // other answer and the one the fact store argues for.
+    if lowered.contains("determinate") {
+      Self::Determinate
+    } else if lowered.contains("lix") {
+      Self::Lix
+    } else {
+      Self::Nix
+    }
+  }
+}
+
 static NIX_VERSION_OUTPUT: OnceLock<Option<String>> = OnceLock::new();
 static NIX_VARIANT: OnceLock<NixVariant> = OnceLock::new();
 static NIX_EXPERIMENTAL_FEATURES: OnceLock<HashSet<String>> = OnceLock::new();
@@ -90,17 +152,15 @@ pub fn get_nix_variant() -> &'static NixVariant {
       return NixVariant::Nix;
     };
 
-    let output_lower = output_str.to_lowercase();
-
-    // FIXME: This fails to account for Nix variants we don't check for and
-    // assumes the environment is mainstream Nix.
-    if output_lower.contains("determinate") {
-      NixVariant::Determinate
-    } else if output_lower.contains("lix") {
-      NixVariant::Lix
-    } else {
-      NixVariant::Nix
-    }
+    // A CALL and not the decode itself. The decode stood here as a
+    // lowercase-and-three-branches inline in this closure, and the
+    // extraction to `NixVariant::of` left that copy behind: for one
+    // commit `tests/bdd_nix_variant_decode.rs` pinned a function with no
+    // production caller while the variant four sites branch on came from
+    // the copy, and every scenario in that file was green throughout.
+    // `the_decode_exists_once_and_production_reads_it` fails the build if
+    // the copy comes back.
+    NixVariant::of(output_str)
   });
 
   #[allow(clippy::expect_used)]

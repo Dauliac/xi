@@ -10,7 +10,7 @@
 //! > composition root
 //! > **AND** it fails the build on any of them
 //!
-//! Five classes, in five modules, because they are established several
+//! Six classes, in six modules, because they are established several
 //! different ways and a module that claimed otherwise would be lying in its
 //! signature:
 //!
@@ -18,16 +18,24 @@
 //! | ----- | ------ | ------ |
 //! | consumer-to-renderer edges | [`edges`] (task 15.2) | manifest |
 //! | presentation above the facade | [`presentation`] (15.5) | manifest |
+//! | the nix runner outside the fact store | [`facts`] (3.2) | manifest |
 //! | stream writes outside the root | [`streams`] (15.5) | source scan |
 //! | the value tier re-exported | [`layers`] (2.1) | rustdoc + scan |
 //! | formatting outside the layers | [`formatting`] (2.2) | source scan |
 //!
-//! The last two are `openspec/changes/xi-ui-design-system-layers`, and the
-//! fifth is the one that reaches what the first three cannot. They check
-//! manifest edges, presentation dependencies and stream handles; none of
-//! them reads what a write CARRIES, so all three were green over a
+//! [`layers`] and [`formatting`] are
+//! `openspec/changes/xi-ui-design-system-layers`, and the second of them is
+//! the one that reaches what the manifest and stream classes cannot. They
+//! check manifest edges, presentation dependencies and stream handles; none
+//! of them reads what a write CARRIES, so all three were green over a
 //! `write!(rendered, " [default]")` in a domain crate for as long as it
 //! existed.
+//!
+//! [`facts`] is `openspec/changes/xi-nix-fact-repository`, and it is the
+//! only class here that is not about presentation at all: it asks who may
+//! invoke Nix, not who may write a byte. It shares [`presentation`]'s shape
+//! because the question has the same form - one banned dependency name, a
+//! named set of homes - and nothing else.
 //!
 //! Each class states its own method in the report, and each carries its own
 //! blind-spot list, which the report prints. That is the scenario "The gate
@@ -56,6 +64,7 @@
 
 pub mod allowlist;
 pub mod edges;
+pub mod facts;
 pub mod formatting;
 pub mod graph;
 pub mod layers;
@@ -125,6 +134,7 @@ pub fn run(root: &Path, json: bool, bless: bool) -> Result<bool, String> {
   let graph = graph::read(root)?;
   let edges = edges::check(&graph);
   let presentation = presentation::check(&graph);
+  let facts = facts::check(&graph);
   let streams = streams::check(root, &graph)?;
   let layers = layers::check(root, &graph)?;
   let formatting = formatting::check(root, &graph)?;
@@ -146,6 +156,7 @@ pub fn run(root: &Path, json: bool, bless: bool) -> Result<bool, String> {
     });
   }
   findings.extend(presentation.findings.iter().cloned());
+  findings.extend(facts.findings.iter().cloned());
   findings.extend(streams.findings.iter().cloned());
   findings.extend(layers.findings.iter().cloned());
   findings.extend(formatting.findings.iter().cloned());
@@ -178,7 +189,10 @@ pub fn run(root: &Path, json: bool, bless: bool) -> Result<bool, String> {
   if json {
     let payload = serde_json::json!({
       "schema": "xi.arch/v2",
-      "tasks": ["15.2", "15.5"],
+      // Task 3.2 is `openspec/changes/xi-nix-fact-repository`; the other
+      // two are xi-output-design-system. The numbers collide across
+      // changes, which is why the schema version is not derived from them.
+      "tasks": ["15.2", "15.5", "3.2"],
       "classes": &classes,
       "findings": &findings,
       "violations": &violations,
@@ -213,6 +227,7 @@ pub fn run(root: &Path, json: bool, bless: bool) -> Result<bool, String> {
       "reported_not_gated": {
         "facade_adoption": &edges.adoption,
         "presentation_dev_only": &presentation.dev_only,
+        "nix_runner_dev_only": &facts.dev_only,
         "stream_exemptions": &streams.exempt,
       },
       "pass": passes,
@@ -227,6 +242,7 @@ pub fn run(root: &Path, json: bool, bless: bool) -> Result<bool, String> {
       &graph,
       &edges,
       &presentation,
+      &facts,
       &streams,
       &layers,
       &formatting,
@@ -335,6 +351,13 @@ fn classes(
     known,
   ));
   out.push(class_line(
+    facts::CLASS,
+    facts::TITLE,
+    Method::Manifest,
+    findings,
+    known,
+  ));
+  out.push(class_line(
     streams::CLASS,
     streams::TITLE,
     Method::SourceScan,
@@ -387,13 +410,14 @@ fn class_line(
 /// The human report: one line per class, then the detail of anything broken.
 #[expect(
   clippy::too_many_arguments,
-  reason = "One printer over five classes, which is the point of having one \
-            report rather than five gates"
+  reason = "One printer over six classes, which is the point of having one \
+            report rather than six gates"
 )]
 fn print_report(
   graph: &graph::Graph,
   edges: &edges::Report,
   presentation: &presentation::Found,
+  facts: &facts::Found,
   streams: &streams::Found,
   layers: &layers::Found,
   formatting: &formatting::Found,
@@ -402,7 +426,7 @@ fn print_report(
   known: &Allowlist,
   violations: &[&Finding],
 ) {
-  println!("xi architecture gate (tasks 15.2 and 15.5)\n");
+  println!("xi architecture gate (tasks 15.2, 15.5 and 3.2)\n");
   println!(
     "  {:<44} {:<12} {:>5} {:>5} {:>5}",
     "rule", "checked by", "found", "known", "new"
@@ -460,6 +484,12 @@ fn print_report(
   println!(
     "  presentation may live in: {}",
     presentation::PRESENTATION_HOMES.join(", ")
+  );
+  // The homes, not the banned name: a reader checking this class needs to
+  // know who is ALLOWED, because that is the half no finding can reveal.
+  println!(
+    "  the nix runner may be named by: {}",
+    facts::FACT_HOMES.join(", ")
   );
   println!(
     "  the composition root is: {}",
@@ -570,6 +600,10 @@ fn print_report(
     "  presentation crates named only in [dev-dependencies]: {}",
     list(&presentation.dev_only)
   );
+  println!(
+    "  the nix runner named only in [dev-dependencies]: {}",
+    list(&facts.dev_only)
+  );
   println!("  stream writes behind an exemption, sized:");
   for exempt in &streams.exempt {
     println!(
@@ -585,6 +619,10 @@ fn print_report(
   }
   println!("  the presentation class, checked by manifest:");
   for line in presentation::BLIND_SPOTS {
+    println!("  {line}");
+  }
+  println!("  the fact class, checked by manifest:");
+  for line in facts::BLIND_SPOTS {
     println!("  {line}");
   }
   println!("  the stream class, checked by source scan:");
@@ -603,10 +641,11 @@ fn print_report(
   if violations.is_empty() && beadless.is_empty() {
     println!(
       "\nPASS: no edge runs from a consumer to a renderer, no presentation \
-       crate sits\nabove the facade, no stream is written outside the \
-       composition root, the value\ntier is not re-exported and no \
-       presentation byte is written outside the design\nsystem, except the {} \
-       finding(s) the allowlist names, each owned by a bead.",
+       crate sits\nabove the facade, no crate but the fact store names the \
+       nix runner, no stream\nis written outside the composition root, the \
+       value tier is not re-exported and\nno presentation byte is written \
+       outside the design system, except the {}\nfinding(s) the allowlist \
+       names, each owned by a bead.",
       findings.len()
     );
   } else {

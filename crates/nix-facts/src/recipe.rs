@@ -1,18 +1,27 @@
-//! The four key recipes, declared whole; one of them computed.
+//! The four key recipes, declared whole; two of them computed.
 
 use std::fmt;
 
-// One recipe per file once it has a computation, which `Installation`
-// is the first to have. The other three cannot be computed on this side
-// of the seam at all, so they stay as the variants below and nothing
-// more.
+// One recipe per file once it has a computation. `Installation` was the
+// first to have one and `StorePath` is the second, which is why this
+// comment no longer says "the other three cannot be computed on this
+// side of the seam at all": that was read as a property of the
+// remaining variants when it is really a property of what their output
+// is. `StorePath`'s output is the path the caller already holds, so
+// there is nothing to obtain and no IO to perform. The two that are
+// left need a subprocess before there is anything to digest.
 mod installation;
+mod store_path;
 
-pub use crate::recipe::installation::{
-  ConfigFile,
-  Installation,
-  InstallationKey,
-  Variant,
+pub use crate::recipe::{
+  installation::{ConfigFile, Installation, InstallationKey, Variant},
+  store_path::{
+    MalformedStorePath,
+    STORE_DIR,
+    StorePath,
+    StorePathKey,
+    Validity,
+  },
 };
 
 /// How the subject of a question is identified, and therefore what has
@@ -23,14 +32,19 @@ pub use crate::recipe::installation::{
 /// trait unusable, since a question whose recipe was missing could not
 /// be written at all.
 ///
-/// ONE of them is computed, and it is the only one that can be. This
-/// paragraph read "None of them is COMPUTED here, which is not an
-/// omission to be filled in later by this file", and the first clause of
-/// that is now wrong: [`Installation`] is a digest over values handed
-/// in, so it needs no IO and lives in `recipe/installation.rs`. The rest
-/// holds. The other three each need a subprocess or a path read before
-/// there is anything to digest, so they cannot be computed on this side
-/// of the seam at all and remain variants and nothing more.
+/// TWO of them are computed. This paragraph read "ONE of them is
+/// computed, and it is the only one that can be", and the second clause
+/// was wrong rather than merely out of date: [`StorePath`] is computed
+/// here too, and the reason it can be is not that it was overlooked.
+/// A recipe is computable on this side of the seam when its output is
+/// something the caller already holds. [`Installation`] is a digest over
+/// values handed in, and [`StorePath`]'s output is the path string
+/// itself, so neither needs IO.
+///
+/// [`Self::FlakeSource`] and [`Self::Derivation`] are the two that
+/// remain, and they each need a subprocess before there is anything to
+/// digest, so they cannot be computed here at all and are variants and
+/// nothing more.
 ///
 /// The recipe is chosen by the question's author and never by the
 /// caller. That is the property that stops a caller keying a fact
@@ -59,6 +73,12 @@ pub enum Recipe {
   /// A read adds an existence predicate rather than an expiry: the
   /// content behind a store path cannot change, but the path can be
   /// garbage-collected out from under a stored answer.
+  ///
+  /// Computed by [`StorePath`], which also REFUSES a path that is not
+  /// one. The refusal is the load-bearing half: this key never
+  /// expires, so a name whose target can move must not be allowed to
+  /// take one, and the existence predicate cannot catch that - a
+  /// repointed symlink still exists.
   StorePath,
   /// A flake's own source, as `locked.narHash` from
   /// `nix flake metadata --json <root> --no-write-lock-file`.

@@ -265,7 +265,23 @@ const NOTE: &[&str] = &[
   "`bead` is required. An entry without one is a failure in its own right, so \
    an allowlisted violation can never decay into a forgotten one.",
   "What each class checks, by what method, and what it cannot see: \
-   crates/xtask/src/arch/{edges,presentation,streams}.rs.",
+   crates/xtask/src/arch/{edges,presentation,facts,streams,layers,formatting}.\
+   rs. This line named three of them while five were running, which is the \
+   drift that teaches a reader to stop opening the modules at all.",
+  "THE THIRTEEN `nix-command-outside-facts` ENTRIES ARE NOT THIRTEEN PIECES \
+   OF PORTING WORK. That class landed with every current declaration written \
+   down (bead xi-watm.4.2), and each entry's reason opens with ASK, ACT or \
+   MIXED because the two are removed by different things. An ASK is a port: \
+   crates/xi-search names the runner at one site, src/render/common.rs:131, \
+   and porting it deletes the dependency. An ACT is a ruling: \
+   crates/xi-repl's only use is an interactive `nix repl` session, and no \
+   port can remove that, so its entry stands until somebody decides whether \
+   an act site belongs in FACT_HOMES. Ten of the thirteen are MIXED, which is \
+   why the class has one home and not the four design.md section 5 asks for - \
+   a home is per-crate and the distinction is per-call-site. \
+   crates/xtask/src/arch/facts.rs carries the measurement, including the two \
+   sites in crates/xi-nixos that make a crate the design calls an act site \
+   ask a question.",
   "Two classes landed in task 2.1 and 2.2. `layer-reexport-leak` found \
    NOTHING at first, which was a real result and not a broken scan: section 1 \
    built the tier boundary correctly. It has one live finding now, the \

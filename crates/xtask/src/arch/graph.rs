@@ -32,6 +32,23 @@
 //! `xi-design-component` under the key `ui`. The key is what a reader sees; the
 //! `package` value is what cargo links. This module resolves to the `package`
 //! value when one is present, so a rename cannot hide an edge.
+//!
+//! A rename has a SECOND spelling, and it used to hide one. Cargo lets the
+//! `package =` live in the root `[workspace.dependencies]` while the member
+//! writes only `runner.workspace = true`, so the member's own manifest
+//! carries no occurrence of the real name anywhere - not as a key, not as a
+//! value. [`declared_dependencies`] therefore takes the root's key-to-package
+//! map and resolves `workspace = true` through it; see
+//! [`workspace_renames`].
+//!
+//! It is not a hypothetical. The spelling is live in this workspace at
+//! `Cargo.toml`'s `rnix-parser = { package = "rnix", ... }`, and it is the
+//! spelling that defeated three successive fixes of `crates/nix-facts`'s own
+//! manifest guard, each found by attacking the previous fix. It was harmless
+//! here only because neither `rnix-parser` nor `rnix` is banned by any class;
+//! a `runner = { package = "nix-command" }` would have been invisible to
+//! [`super::facts`] for the same reason, which is the scenario
+//! `an_inherited_rename_cannot_hide_the_nix_runner` now holds.
 
 use std::{
   collections::{BTreeMap, BTreeSet},
@@ -363,6 +380,12 @@ pub fn read(root: &Path) -> Result<Graph, String> {
     .map_err(|e| format!("read {}: {e}", root_manifest.display()))?;
   let workspace_deps = workspace_dependencies(&text)
     .map_err(|e| format!("{}: {e}", root_manifest.display()))?;
+  // Read once, from the root, and handed to every member: a member that
+  // inherits a renamed dependency carries the key and not the package, so
+  // this map is the only thing that can turn the key back into the name
+  // every class is written against.
+  let renames = workspace_renames(&text)
+    .map_err(|e| format!("{}: {e}", root_manifest.display()))?;
 
   let mut dirs: Vec<(String, PathBuf)> = Vec::new();
   for member_root in MEMBER_ROOTS {
@@ -394,7 +417,7 @@ pub fn read(root: &Path) -> Result<Graph, String> {
     let manifest = dir.join("Cargo.toml");
     let text = fs::read_to_string(&manifest)
       .map_err(|e| format!("read {}: {e}", manifest.display()))?;
-    let deps = declared_dependencies(&text)
+    let deps = declared_dependencies(&text, &renames)
       .map_err(|e| format!("{}: {e}", manifest.display()))?;
     // The package name, not the directory name. A crate's role is decided
     // by what it IS called, because that is what a consumer's manifest
@@ -450,6 +473,9 @@ pub fn package_name(text: &str) -> Result<Option<String>, String> {
 pub fn workspace_dependencies(text: &str) -> Result<BTreeSet<String>, String> {
   let doc: toml_edit::DocumentMut =
     text.parse().map_err(|e| format!("parse TOML: {e}"))?;
+  // Resolved against an empty rename map on purpose: this reads the ROOT
+  // manifest, which is where a rename is declared, so there is no outer
+  // table left for one of its own keys to inherit from.
   let mut out = BTreeSet::new();
   if let Some(table) = doc
     .get("workspace")
@@ -464,13 +490,52 @@ pub fn workspace_dependencies(text: &str) -> Result<BTreeSet<String>, String> {
   Ok(out)
 }
 
+/// Every key the root's `[workspace.dependencies]` renames, mapped to the
+/// package it renames to.
+///
+/// Only the entries where the two differ, because the rest are the identity
+/// and a member inheriting one of those already resolves to its own key.
+/// This is what makes the inherited spelling of a rename visible to a member
+/// manifest that never mentions the real name; see the module documentation.
+///
+/// # Errors
+///
+/// Fails if `text` is not valid TOML.
+pub fn workspace_renames(
+  text: &str,
+) -> Result<BTreeMap<String, String>, String> {
+  let doc: toml_edit::DocumentMut =
+    text.parse().map_err(|e| format!("parse TOML: {e}"))?;
+  let mut out = BTreeMap::new();
+  if let Some(table) = doc
+    .get("workspace")
+    .and_then(toml_edit::Item::as_table_like)
+    .and_then(|ws| ws.get("dependencies"))
+    .and_then(toml_edit::Item::as_table_like)
+  {
+    for (key, item) in table.iter() {
+      let package = package_of(key, item);
+      if package != key {
+        out.insert(key.to_owned(), package);
+      }
+    }
+  }
+  Ok(out)
+}
+
 /// Every package a crate manifest names, mapped to the tables naming it.
+///
+/// `inherited` is [`workspace_renames`] of the root manifest, which is the
+/// only place the second spelling of a rename can be read from: a member
+/// writing `runner.workspace = true` holds no occurrence of the package
+/// name at all.
 ///
 /// # Errors
 ///
 /// Fails if `text` is not valid TOML.
 pub fn declared_dependencies(
   text: &str,
+  inherited: &BTreeMap<String, String>,
 ) -> Result<BTreeMap<String, BTreeSet<Table>>, String> {
   let doc: toml_edit::DocumentMut =
     text.parse().map_err(|e| format!("parse TOML: {e}"))?;
@@ -479,7 +544,10 @@ pub fn declared_dependencies(
   let mut collect = |item: Option<&toml_edit::Item>, table: Table| {
     if let Some(deps) = item.and_then(toml_edit::Item::as_table_like) {
       for (key, value) in deps.iter() {
-        out.entry(package_of(key, value)).or_default().insert(table);
+        out
+          .entry(member_package_of(key, value, inherited))
+          .or_default()
+          .insert(table);
       }
     }
   };
@@ -510,7 +578,7 @@ const TABLES: &[(&str, Table)] = &[
   ("build-dependencies", Table::Build),
 ];
 
-/// The package a dependency entry resolves to.
+/// The package a dependency entry resolves to by its own text alone.
 ///
 /// `ui = { package = "xi-design-component" }` is an edge to
 /// `xi-design-component`, not to `ui`, so a rename cannot hide one.
@@ -521,4 +589,40 @@ fn package_of(key: &str, item: &toml_edit::Item) -> String {
     .and_then(toml_edit::Item::as_str)
     .unwrap_or(key)
     .to_owned()
+}
+
+/// The package a MEMBER's dependency entry resolves to, inherited renames
+/// included.
+///
+/// Three spellings, resolved in the order cargo itself resolves them:
+///
+/// 1. a local `package =` wins outright, which is [`package_of`];
+/// 2. `workspace = true` with no local `package =` takes the root's answer for
+///    this key, which is where an INHERITED rename lives;
+/// 3. otherwise the key is the package name.
+///
+/// The `workspace = true` test is what keeps step 2 exact rather than a
+/// lookup on the key alone: a member declaring its own `runner = { path =
+/// ... }` beside a root that renames the key `runner` resolves to `runner`,
+/// because that member is not inheriting anything.
+fn member_package_of(
+  key: &str,
+  item: &toml_edit::Item,
+  inherited: &BTreeMap<String, String>,
+) -> String {
+  let table = item.as_table_like();
+  if let Some(local) = table
+    .and_then(|entry| entry.get("package"))
+    .and_then(toml_edit::Item::as_str)
+  {
+    return local.to_owned();
+  }
+  let inherits = table
+    .and_then(|entry| entry.get("workspace"))
+    .and_then(toml_edit::Item::as_bool)
+    .unwrap_or(false);
+  match inherited.get(key) {
+    Some(renamed) if inherits => renamed.clone(),
+    _ => key.to_owned(),
+  }
 }

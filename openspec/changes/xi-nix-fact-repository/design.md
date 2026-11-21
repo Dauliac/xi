@@ -24,19 +24,34 @@ is restaged unchanged.
 
 ### What was rejected, and why the top-ranked design lost its key
 
-**`fingerprint` is ABSENT in all eight states.** The winning design mixed
-"Nix's own fingerprint" into all four of its key recipes. This machine's
-runtime does not emit the field. A key that depends on a field one supported
-runtime omits is a key on some machines and nothing on others, and the
-failure mode is a store that silently has no identity.
+**`fingerprint` IS RUNTIME-DEPENDENT.** The winning design mixed "Nix's own
+fingerprint" into all four of its key recipes. MEASURED across all three
+runtimes present on this machine: PRESENT in all sixteen states on CppNix
+2.34.7 and 2.34.8, ABSENT in all sixteen on Lix 2.95.2. A key that exists on
+some supported runtimes and not others is a key on some machines and nothing
+on others, and the failure mode is a store that silently has no identity.
 
-The runtime here is **Lix 2.95.2**, not CppNix. `nix --version` reports
-`nix (Nix) 2.34.7` inside this repo because xi's dev shim answers - a `#!`
-wrapper that execs `./target/debug/xi` relative to cwd. One design agent
-quoted 2.34.7 as measured; it had measured the shim. I made the same mistake
-first. Resolve the binary the way
-`nix_command::find_real_nix_binary_uncached` does: walk `PATH`, skip
-anything whose first two bytes are `#!`.
+It also MOVES ON A BARE `touch` on the `path:` fetcher, which would
+reintroduce the mtime key this design rejects, for one whole fetcher. And it
+is not cheaper: it arrives in the same `flake metadata --json` call as
+`narHash`.
+
+CORRECTION, because round 1 of the measurement got the reason right and the
+fact wrong. Round 1 said "`fingerprint` is absent in every state" and
+attributed `nix (Nix) 2.34.7` to xi's dev shim answering for itself, so a
+design agent that quoted 2.34.7 "had measured the shim". Round 2 found THREE
+real ELF runtimes here, two of them CppNix, and that the shim sets
+`XI_NIX_BIN` to a real CppNix 2.34.7 and execs through it - so 2.34.7 was a
+real runtime's real version, and the agent had only named the wrong one.
+
+Worse for round 1: **`XI_NIX_BIN` wins over `PATH`**.
+`nix-command/src/lib.rs:306-313` checks it first and xi's devshell sets it,
+so inside this devshell xi invokes CppNix 2.34.7 while round 1's script
+walked `PATH` and measured Lix. Resolve a binary the way
+`find_real_nix_binary_uncached` actually does, INCLUDING the `XI_NIX_BIN`
+branch. Both runtimes are supported deliberately: `nix/overlays.nix:38-46`
+builds the wrapper from `realNix = prev.nix` and documents the Lix route, so
+the consumer's overlay order decides which they get.
 
 **No mtime pre-filter.** The top design guarded key derivation with "if
 `(mtime, len)` of `flake.nix`, `flake.lock` and every tracked `*.nix` are
@@ -103,8 +118,65 @@ detection breaks.
 Deep: one entry point, type-indexed. A caller learns one function and one
 trait.
 
+### CORRECTION: the seam is in the fact store, not in `nix-facts`
+
+A draft of this section put the whole seam in `crates/nix-facts` and that is
+wrong. It was found by the agent on bead `xi-watm.2.6`, which tried to USE
+the interface to migrate three `OnceLock`s and could not, because the
+implementation had faithfully built what this section described:
+`crates/nix-facts/src/facts.rs` returns `Error::NoAnswerObtained`
+UNCONDITIONALLY. It is a stub, and it cannot be anything else.
+
+The contradiction is between two sentences I wrote myself:
+
+- `specs/xi-nix-facts/spec.md:12`: `nix-facts` "MUST perform no IO".
+- the same requirement: the fact store "is the only module that obtains a
+  fact by running anything".
+
+`Facts::get` OBTAINS. Obtaining means running Nix. So `get` cannot live in
+`nix-facts`, and no amount of care inside that crate can make it work.
+
+The agent was right to refuse both available workarounds, and its reasons
+are worth keeping:
+
+- calling `nix_facts::Memo` directly from a consumer compiles today, but it
+  creates a SECOND access path, which is the one thing section 2's "one
+  access path" forbids. Step 3 would then have to unpick it.
+- collapsing the three statics into one `OnceLock<Installation>` is unsafe
+  for a subtler reason: a lazily filled `Installation` has a `key()` that
+  silently omits inputs it never sampled. That is the "key that fails to
+  move" failure mode, which is the one class of bug this whole design exists
+  to prevent. Filling it eagerly instead adds a subprocess to commands that
+  currently pay none.
+
+SO THE SPLIT, corrected:
+
+| Crate | Holds | IO |
+| --- | --- | --- |
+| `nix-command` | how to invoke Nix | spawns |
+| `nix-facts` | `Question`, `Recipe`, `Env`, the fact TYPES, and decode | none |
+| the fact store | `Facts::open`, `Facts::get`, the three tiers, the invoking | yes |
+
+`crates/nix-facts/src/facts.rs` and `src/memo.rs` therefore belong in the
+fact store crate. A tier is a lifetime concern and lifetime is the store's
+job; the memo only looked like it belonged beside the types because it was
+the cheapest tier to write first.
+
+WHAT THIS DOES NOT CHANGE: the seam's SHAPE is unaffected. `get` stays
+type-indexed, `open` still takes an `Env` rather than sampling, and there is
+still no `trait FactStore`. Only the crate changes, and the tests that
+construct a fact from literals keep working because the TYPES stay in
+`nix-facts` where they have no IO.
+
+ONE MORE ORDERING CONSEQUENCE, which the same agent spotted: section 6's
+step 1 says the three `OnceLock`s are deleted in the step that lands the
+crate. The `Installation` family is the WORST first migration, because its
+key contains its own answer - it is the key material every other family
+mixes in. `StorePath` consumers should migrate first, on a family whose key
+is genuinely free. Section 6's step order is corrected to match.
+
 ```rust
-// crates/nix-facts
+// crates/nix-facts: the types and the decode, no IO
 pub trait Question {
   type Answer;
   const FAMILY: &'static str;

@@ -91,6 +91,7 @@ fn found(payload: &Value, class: &str) -> u64 {
 
 const PRESENTATION: &str = "presentation-above-facade";
 const STREAMS: &str = "stream-write-outside-root";
+const FACTS: &str = "nix-command-outside-facts";
 
 /// A synthetic workspace, built one file at a time.
 struct Fixture {
@@ -129,6 +130,21 @@ impl Fixture {
       &dir.join("Cargo.toml"),
       &format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\n\n{body}"),
     );
+    self
+  }
+
+  /// Append `line` to the root manifest's `[workspace.dependencies]`.
+  ///
+  /// That table is the last thing [`Fixture::new`] writes, so an append
+  /// lands inside it. It exists for the inherited-rename scenario, which
+  /// is the one spelling of a dependency name that the member manifest
+  /// does not contain at all.
+  fn workspace_dep(&self, line: &str) -> &Self {
+    let path = self.root.join("Cargo.toml");
+    let mut text = fs::read_to_string(&path).expect("a root manifest");
+    text.push_str(line);
+    text.push('\n');
+    write(&path, &text);
     self
   }
 
@@ -271,6 +287,107 @@ fn nu_ansi_term_is_in_the_banned_set() {
   // placement work starts.
   assert_eq!(broken(&payload, PRESENTATION), 1, "{payload:#}");
   assert_eq!(code, 1, "{payload:#}");
+}
+
+// ---------------------------------------------------------------------------
+// A Nix fact has exactly one owner
+// ---------------------------------------------------------------------------
+
+#[test]
+fn a_crate_that_is_not_the_fact_store_may_not_name_the_nix_runner() {
+  // GIVEN a crate that is not the fact store, naming the crate that knows
+  // how to invoke Nix. That is the scenario "A consumer that asks Nix
+  // directly fails the gate" under the requirement "A Nix fact has exactly
+  // one owner" in openspec/changes/xi-nix-fact-repository/specs/
+  // xi-nix-facts/spec.md.
+  let fixture = Fixture::new("runner-in-consumer");
+  fixture.krate("xi-core", "[dependencies]\nnix-command = \"0.2\"\n");
+
+  // WHEN the workspace manifests are read
+  let (code, payload) = run_json(&fixture.root);
+
+  // THEN the build fails, and the message names the manifest and the table.
+  assert_eq!(broken(&payload, FACTS), 1, "{payload:#}");
+  assert_eq!(code, 1, "{payload:#}");
+  let (_, text) = run(&fixture.root, &[]);
+  assert!(text.contains("crates/xi-core/Cargo.toml"), "{text}");
+  assert!(text.contains("nix-command"), "{text}");
+  assert!(text.contains("[dependencies]"), "{text}");
+}
+
+#[test]
+fn the_fact_store_may_name_the_nix_runner() {
+  // GIVEN the fact store, which is the one crate the requirement names:
+  // "Every piece of state xi learns from Nix MUST be obtained through the
+  // fact store."
+  let fixture = Fixture::new("runner-in-facts");
+  fixture.krate("nix-facts", "[dependencies]\nnix-command = \"0.2\"\n");
+
+  // WHEN the gate runs
+  let (code, payload) = run_json(&fixture.root);
+
+  // THEN nothing is found at all. A rule that fired here would forbid the
+  // fact store from obtaining a fact, which is its whole job.
+  assert_eq!(found(&payload, FACTS), 0, "{payload:#}");
+  assert_eq!(code, 0, "{payload:#}");
+}
+
+#[test]
+fn the_nix_runner_in_the_dev_table_is_reported_and_never_gated() {
+  // GIVEN a consumer naming the runner only for its tests. The requirement
+  // is about state "xi learns from Nix", which is a property of what ships;
+  // a test that shells out to Nix learns nothing the program then trusts.
+  // The presentation class draws the line in the same place and for the
+  // same reason, so the two manifest classes answer the dev table alike.
+  //
+  // No member of this workspace exercises this branch: all fourteen
+  // declarations measured at 6c98ef6 sit in `[dependencies]`. The fixture
+  // is therefore the only proof the filter works, which is why it exists.
+  let fixture = Fixture::new("runner-in-dev");
+  fixture.krate("xi-core", "[dev-dependencies]\nnix-command = \"0.2\"\n");
+
+  // WHEN the gate runs
+  let (code, payload) = run_json(&fixture.root);
+
+  // THEN it passes, and the fact is disclosed rather than dropped.
+  assert_eq!(found(&payload, FACTS), 0, "{payload:#}");
+  assert_eq!(code, 0, "{payload:#}");
+  assert_eq!(
+    payload["reported_not_gated"]["nix_runner_dev_only"],
+    serde_json::json!(["xi-core -> nix-command"]),
+    "{payload:#}"
+  );
+}
+
+#[test]
+fn an_inherited_rename_cannot_hide_the_nix_runner() {
+  // GIVEN the THIRD spelling of a dependency name, which is the one that
+  // defeated three successive fixes of `crates/nix-facts`'s own manifest
+  // guard: the `package =` sits in the ROOT `[workspace.dependencies]` and
+  // the member writes only `workspace = true`, so nothing in the member's
+  // own manifest carries the real name at all.
+  //
+  // It is not hypothetical in this tree. The root manifest already reads
+  // `rnix-parser = { package = "rnix", version = "0.15.1" }`, so the
+  // spelling is live here; it is harmless only because neither of those
+  // two names is banned by any class. This scenario went red before the
+  // resolution in `arch::graph::declared_dependencies` existed.
+  let fixture = Fixture::new("runner-inherited-rename");
+  fixture.workspace_dep(
+    "runner = { package = \"nix-command\", path = \"crates/nix-command\" }",
+  );
+  fixture.krate("xi-core", "[dependencies]\nrunner.workspace = true\n");
+
+  // WHEN the workspace manifests are read
+  let (code, payload) = run_json(&fixture.root);
+
+  // THEN the finding names `nix-command`, the package cargo links, rather
+  // than `runner`, the key a reader of the member manifest sees.
+  assert_eq!(broken(&payload, FACTS), 1, "{payload:#}");
+  assert_eq!(code, 1, "{payload:#}");
+  let (_, text) = run(&fixture.root, &[]);
+  assert!(text.contains("crates/xi-core/Cargo.toml"), "{text}");
+  assert!(text.contains("nix-command"), "{text}");
 }
 
 // ---------------------------------------------------------------------------
@@ -443,6 +560,7 @@ fn each_class_states_the_method_that_establishes_it() {
   for (class, method) in [
     ("consumer-names-renderer", "manifest"),
     ("presentation-above-facade", "manifest"),
+    (FACTS, "manifest"),
     ("stream-write-outside-root", "source-scan"),
   ] {
     let entry = class_of(&payload, class);
@@ -458,6 +576,10 @@ fn each_class_states_the_method_that_establishes_it() {
   for marker in [
     "the edge class, checked by manifest:",
     "the presentation class, checked by manifest:",
+    // The fact class landed without one, which is the failure mode this
+    // scenario is for: a class whose blind spots live only in its module
+    // doc is a class whose limit a reader of the report discovers later.
+    "the fact class, checked by manifest:",
     "the stream class, checked by source scan:",
   ] {
     assert!(text.contains(marker), "{marker} missing from:\n{text}");

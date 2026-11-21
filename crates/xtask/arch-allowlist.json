@@ -5,7 +5,8 @@
     "A finding with no entry here fails the build. So does a finding whose count exceeds its entry's. There is no command that adds an entry: a new one is a hand edit, with its bead and its reason, which is exactly what makes it visible in review.",
     "`cargo run -p xtask -- arch --bless` only ever REMOVES. It drops entries the tree no longer needs and lowers counts that fell, and it refuses outright while any finding is unallowed.",
     "`bead` is required. An entry without one is a failure in its own right, so an allowlisted violation can never decay into a forgotten one.",
-    "What each class checks, by what method, and what it cannot see: crates/xtask/src/arch/{edges,presentation,streams}.rs.",
+    "What each class checks, by what method, and what it cannot see: crates/xtask/src/arch/{edges,presentation,facts,streams,layers,formatting}.rs. This line named three of them while five were running, which is the drift that teaches a reader to stop opening the modules at all.",
+    "THE THIRTEEN `nix-command-outside-facts` ENTRIES ARE NOT THIRTEEN PIECES OF PORTING WORK. That class landed with every current declaration written down (bead xi-watm.4.2), and each entry's reason opens with ASK, ACT or MIXED because the two are removed by different things. An ASK is a port: crates/xi-search names the runner at one site, src/render/common.rs:131, and porting it deletes the dependency. An ACT is a ruling: crates/xi-repl's only use is an interactive `nix repl` session, and no port can remove that, so its entry stands until somebody decides whether an act site belongs in FACT_HOMES. Ten of the thirteen are MIXED, which is why the class has one home and not the four design.md section 5 asks for - a home is per-crate and the distinction is per-call-site. crates/xtask/src/arch/facts.rs carries the measurement, including the two sites in crates/xi-nixos that make a crate the design calls an act site ask a question.",
     "Two classes landed in task 2.1 and 2.2. `layer-reexport-leak` found NOTHING at first, which was a real result and not a broken scan: section 1 built the tier boundary correctly. It has one live finding now, the transitional re-export in crates/xi-core/src/glyph.rs, and the unit tests in `arch/layers.rs` still carry the proof for the shapes this tree does not contain. `formatting-outside-layers` found 382 bytes in 54 files and now finds 12 in 5, narrowed by FOUR measured refinements: only a literal that IS a bracketed token counts; `#[cfg(test)]` fixtures are skipped; an ESC counts only before the CSI introducer, in either of its two spellings; and a bracket pair that is empty after trimming is not a label. A gate that lands red with mostly false positives is the gate that gets ignored.",
     "A KEY IS NEVER A LINE NUMBER. `layer-reexport-leak` keyed by `path:line` until an entry had to be re-pinned by hand for a violation that had not moved - a module doc grew and pushed the unchanged `pub use` thirty-three lines down the file. It keys by path now and carries the lines in its detail, like the other two source-scan classes. The cost is that two leaks in one file are one entry with a count of two, so an entry can no longer allow one line and refuse its neighbour; the ratchet on the count is what still catches the third. An entry that needs re-pinning whenever the prose above it is edited trains a reader to edit this file without re-reading the violation, which is the one habit a ratchet cannot survive.",
     "Every class now reports the LINE it counted, in the finding's detail. It did not, and the cost was measured: a brief handing crates/xi-nixlog/src/ansi.rs to somebody quoted line 12, a doc comment, while the byte the gate counted was the `const ESC` at line 88. A grep reads raw bytes and these classes read the lexer's code and literal views, so the two can disagree about which lines they are discussing and neither can tell.",
@@ -25,6 +26,97 @@
       "count": 1,
       "bead": "xi-56va",
       "why": "reedline's Highlighter trait requires nu_ansi_term::Style/Color for its StyledText buffer, so xi-repl carries a second colour vocabulary. It was in no banned list anywhere in this workspace until task 15.5 added it, which is why the gate reported green over it. Adding it is the point of the scenario's last line, 'a new crate added to that list fails the check until it is placed'."
+    },
+    {
+      "class": "nix-command-outside-facts",
+      "key": "xi -> nix-command",
+      "count": 1,
+      "bead": "xi-watm.8.1",
+      "why": "ACT, and the composition root. Measured at 6c98ef6, all four of its uses are actions or passthrough: src/proxy.rs:288 resolves the real binary for `xi nix <args>`, the passthrough that must spawn nix with the operator's own arguments and so can never be a fact; src/proxy.rs:178 and :881 read nix-command's flag-arity schema in order to PARSE those arguments; src/interface.rs:499 maps a subcommand to a CommandKind for the same proxy; src/clean/mod.rs:427 runs garbage collection; src/system/mod.rs:181 runs `nix build --no-link --profile`. No fact query anywhere. design.md section 5 would make this a source-level home; it is an entry instead because ASK and ACT are properties of a call site and this class reads manifests, which crates/xtask/src/arch/facts.rs argues at length. So this line is waiting on a ruling, not on a port."
+    },
+    {
+      "class": "nix-command-outside-facts",
+      "key": "xi-agent -> nix-command",
+      "count": 1,
+      "bead": "xi-watm.8.1",
+      "why": "ASK. src/outputs.rs:76 spawns a hand-built `nix flake show --json` off find_real_nix_binary, which is a fact and also a hand-rolled resolve: bead xi-watm.4.4's class will see the second half, this one sees only the manifest edge. Bead xi-watm.6.1 collapses FlakeSummary and FlakeReference in src/schema.rs, which is where that output lands, so this entry can go to zero by porting rather than by ruling."
+    },
+    {
+      "class": "nix-command-outside-facts",
+      "key": "xi-core -> nix-command",
+      "count": 1,
+      "bead": "xi-watm.8.1",
+      "why": "MIXED, and the widest surface of the thirteen: ten files. ASK: src/util.rs:391 `nix config` and :554 `nix eval`, the three OnceLocks (bead xi-watm.2.6); src/nix_trust.rs:114 (bead xi-watm.2.7); src/sources/deployment.rs:396 (bead xi-watm.2.8); src/suggest.rs:21 `nix flake`; FlakeFeatures in src/checks.rs (bead xi-watm.6.2). ACT: src/update.rs:37 `nix flake update`, src/cache.rs:869, :905, :1154 and :1489 for binary-cache push and copy, src/command.rs:1303. Each named bead removes one ask and the finding survives every one of them, because the acts remain; it goes when the last ask does. This is also the crate whose src/command.rs:17 used to re-export the runner, which is why bead xi-watm.4.3 exists."
+    },
+    {
+      "class": "nix-command-outside-facts",
+      "key": "xi-darwin -> nix-command",
+      "count": 1,
+      "bead": "xi-watm.8.1",
+      "why": "ACT. src/darwin.rs:235 runs `nix build --no-link --profile <SYSTEM_PROFILE>` and :312 runs CommandKind::Repl, which is interactive; those two are the whole of this crate's use of the runner. Note what the design says and the tree does not: it names this crate as running `nix-env --set-profile`, and the only `nix-env --profile ... --set` anywhere in the tree is a remote shell string at crates/xi-deploy/src/backend/builtin.rs:152, a third crate. An act site keeps the dependency, so this entry waits on the ruling that promotes an act site into FACT_HOMES, not on a port."
+    },
+    {
+      "class": "nix-command-outside-facts",
+      "key": "xi-deploy -> nix-command",
+      "count": 1,
+      "bead": "xi-watm.8.1",
+      "why": "MIXED. ASK: src/backend/deploy_rs.rs:139, src/backend/builtin.rs:196 and src/push/engine.rs:385, each `nix eval --json` for a deployment attribute. ACT: Build and Copy at deploy_rs.rs:189 and :219, builtin.rs:109 and :135, engine.rs:409 and :546, plus the `nix-env --profile ... --set` remote shell string at builtin.rs:152 - the only one in this workspace, and the invocation design.md attributes to xi-darwin and xi-nixos."
+    },
+    {
+      "class": "nix-command-outside-facts",
+      "key": "xi-develop -> nix-command",
+      "count": 1,
+      "bead": "xi-watm.8.1",
+      "why": "MIXED, and the one crate whose asks also cross a process boundary. ASK: src/enter.rs:232 `print-dev-env`, :299 `flake metadata`, src/daemon/v3_handlers.rs:319 `nix eval`, src/env_file.rs:353 and src/daemon/server.rs:1402. ACT: src/enter.rs:49 Build, v3_handlers.rs:397 Repl. Beads xi-watm.6.3 and xi-watm.6.4 collapse its two partial representations and xi-watm.7.1 serves facts from the daemon; the finding outlives all three, because Build and Repl are not questions."
+    },
+    {
+      "class": "nix-command-outside-facts",
+      "key": "xi-flake -> nix-command",
+      "count": 1,
+      "bead": "xi-watm.8.1",
+      "why": "MIXED, and the most call sites of the thirteen: six files and over thirty invocations. ASK: src/flake_lib.rs:40, :107 and :145, src/lib.rs:821, :1104, :1358, :1430 and :1467 `nix eval`, src/lib.rs:873 `flake show`, src/doctor.rs:454 and :609, src/ci.rs:58. ACT: Build, Run, Fmt, Shell, `flake init` and `flake update` throughout src/lib.rs and src/locate.rs. No bead ports this crate yet, which is a fact about the plan rather than about the crate, and it is the reason this entry is the one to read before anyone calls section 4 nearly done."
+    },
+    {
+      "class": "nix-command-outside-facts",
+      "key": "xi-home -> nix-command",
+      "count": 1,
+      "bead": "xi-watm.8.1",
+      "why": "MIXED, and the smallest mix of the ten. ASK: src/home.rs:384 and :440, `nix eval` for an installable's attributes. ACT: :525 CommandKind::Repl. Three sites in one file, so after xi-search this is the cheapest ask side in the workspace to port."
+    },
+    {
+      "class": "nix-command-outside-facts",
+      "key": "xi-nixos -> nix-command",
+      "count": 1,
+      "bead": "xi-watm.8.1",
+      "why": "MIXED, and the measurement that kept FACT_HOMES at one name. design.md section 5 names this crate an act site, and two of its three uses are: src/nixos.rs:491 runs `nix build --no-link --profile` and :1434 runs CommandKind::Repl, while the `switch-to-configuration` call at :498 is a plain Command that never touches the runner. But src/generations.rs:128 and :174 run `nix path-info -Sh --json` for a closure size, which is a fact in the plainest sense. A source-level home for this crate would have made the class permanently green over exactly the kind of invocation it exists to find. The path-info pair is a port; what is left after it is a ruling."
+    },
+    {
+      "class": "nix-command-outside-facts",
+      "key": "xi-remote -> nix-command",
+      "count": 1,
+      "bead": "xi-watm.8.1",
+      "why": "MIXED. ASK: src/remote.rs:1413 `nix eval`. ACT: src/copy.rs:93 `nix copy` and src/remote.rs:1627 `nix build`. One ask against two acts, and the ask is a single site."
+    },
+    {
+      "class": "nix-command-outside-facts",
+      "key": "xi-repl -> nix-command",
+      "count": 1,
+      "bead": "xi-watm.8.1",
+      "why": "ACT, and the clearest of the three act-only crates. src/raw.rs:52 is this crate's only use of the runner and it is CommandKind::Repl, an interactive session the operator types into; hosting that session is what the crate is for. Nothing here produces a fact, so no port can remove the dependency and this entry waits on the ruling that promotes an act site into FACT_HOMES."
+    },
+    {
+      "class": "nix-command-outside-facts",
+      "key": "xi-search -> nix-command",
+      "count": 1,
+      "bead": "xi-watm.8.1",
+      "why": "ASK, and the only pure one. src/render/common.rs:131 is a single `nix eval`, and it is the whole of this crate's use of the runner. One site, one fact, one file: this is the first entry the class can delete outright, and deleting it removes the dependency rather than arguing about it."
+    },
+    {
+      "class": "nix-command-outside-facts",
+      "key": "xi-vm -> nix-command",
+      "count": 1,
+      "bead": "xi-watm.8.1",
+      "why": "MIXED, and the one place CommandKind alone tells you the wrong answer: all three sites are CommandKind::Build. src/manifest.rs:107 and :146 build, which is an act; :162 runs the same subcommand with `--print-out-paths` to learn the realised store path, which is a fact and is the StorePath and Derivation recipes' own territory (beads xi-watm.2.4 and xi-watm.5.2). An entry that had said ACT on the strength of the subcommand name would have been wrong, which is why the why of every entry here names lines rather than subcommands."
     },
     {
       "class": "stream-write-outside-root",

@@ -64,17 +64,26 @@
 //!
 //! # What is deliberately not here yet
 //!
-//! * **One recipe of the four is computed, and it is not wired into a key
-//!   yet.** This paragraph read "No recipe is computed", and that is now wrong:
-//!   [`Installation`] digests the runtime's own identity and
-//!   [`Installation::key`] produces the value design.md section 2 mixes into
-//!   every OTHER key. The other three cannot be computed here, because getting
-//!   anything to digest for them is IO. What is still missing is the MIXING.
-//!   Nothing carries an [`InstallationKey`] into a composed key, because no
+//! * **Two recipes of the four are computed, and neither is wired into a key
+//!   yet.** This paragraph read "One recipe of the four is computed", and said
+//!   of the rest that "the other three cannot be computed here, because getting
+//!   anything to digest for them is IO". The count has moved and the reason was
+//!   too broad. [`Installation`] digests the runtime's own identity, and
+//!   [`StorePath`] computes bead `xi-watm.2.4`'s recipe, whose output is the
+//!   path string a caller already holds - so it needs no IO either, and what
+//!   decides computability here is whether the output has to be OBTAINED, not
+//!   how cheap it is. [`Recipe::FlakeSource`] and [`Recipe::Derivation`] are
+//!   the two that genuinely cannot be: each needs a subprocess first.
+//!
+//!   What is still missing is the MIXING. Nothing carries an
+//!   [`InstallationKey`] or a [`StorePathKey`] into a composed key, because no
 //!   composed key exists: [`Facts::get`] has no tier to read and no answer to
-//!   file. Until a key type exists, the recipe is a value a consumer can
-//!   compute and compare and nothing consults it, which is bead `xi-watm.2.4`'s
-//!   ground rather than this one's.
+//!   file. So both recipes are values a consumer can compute and compare while
+//!   nothing consults them. This paragraph named `xi-watm.2.4` as the bead that
+//!   would close that, which was a wrong forward-reference: that bead is the
+//!   [`StorePath`] recipe and it deliberately stops short of a key type and of
+//!   any storage, since the disk tier of bead `xi-watm.3.1` is sequenced behind
+//!   it so that a format has a recipe to store.
 //! * **One tier, and it is not wired to [`Facts`].** This paragraph read "No
 //!   tier. No in-process memo, nothing on disk, nothing from the develop
 //!   daemon", and the first clause of that is now wrong: [`Memo`] is here. The
@@ -113,5 +122,16 @@ pub use crate::{
   facts::Facts,
   memo::Memo,
   question::Question,
-  recipe::{ConfigFile, Installation, InstallationKey, Recipe, Variant},
+  recipe::{
+    ConfigFile,
+    Installation,
+    InstallationKey,
+    MalformedStorePath,
+    Recipe,
+    STORE_DIR,
+    StorePath,
+    StorePathKey,
+    Validity,
+    Variant,
+  },
 };
