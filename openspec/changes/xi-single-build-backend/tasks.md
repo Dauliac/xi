@@ -1,0 +1,227 @@
+# Tasks: xi-single-build-backend
+
+Three phases, each shippable alone. The phase boundaries are not cosmetic:
+phase 1 removes a network dependency and is worth landing on its own even if
+phases 2 and 3 are never done, and phase 3 is a measurement that may
+correctly decide to do nothing.
+
+One rule runs through all of it: **the seam goes in before the logic**. The
+module this replaces had no way to be tested without a real Nix, and that is
+the recorded cause of `xi-b7fv` surviving. Task 2.1 is the invoker seam, and
+nothing in phase 2 lands before it.
+
+## 0. Measure the baseline before changing anything (P1, blocks phase 3)
+
+- [ ] 0.1 Record the wall-clock split between evaluation and realisation for
+      `xi ci` on a real flake, in two states: cold store with nothing
+      substitutable, and warm store with everything already built. Commit the
+      method and numbers as `measurement-eval-vs-build-split.md`.
+      This is the input to phase 3's decision and it must be taken **before**
+      phase 2 changes the invocation shape, or there is nothing to compare to.
+- [ ] 0.2 Record which flake was measured and how many buildable outputs it
+      has. A split measured on a three-output flake does not generalise to
+      one with five hundred, and a number without its denominator will be
+      quoted as if it did.
+
+## 1. Own the aggregator: delete the network fetch (P1, independent)
+
+- [ ] 1.1 Vendor the wrapper flake into xi's own package: an input named
+      `flake` and a `packages.default` depending on every output of it.
+      Roughly thirty lines. Build it from xi's store path with
+      `--override-input flake <ref>`, exactly as today.
+      **Not** `nix build --expr` with `builtins.getFlake`: on a dirty local
+      path that needs `--impure`, which also opens environment access and
+      changes evaluation semantics for every CI run. Trading a network fetch
+      for `--impure` is not an improvement.
+- [ ] 1.2 Delete `DEVOUR_FLAKE_REV` (`crates/xi-flake/src/lib.rs:106`) and
+      the `github:srid/devour-flake/{REV}#default` installable at
+      `lib.rs:1529`. Keep the attribution: devour-flake is srid's design and
+      the vendored wrapper is the same mechanism, so say so in the Nix file
+      rather than silently absorbing it.
+- [ ] 1.3 Prove `--offline` now works: with every flake input already in the
+      store and no network, `xi ci --offline` must reach the build stage.
+      Today it cannot, because the first thing the build path does is fetch a
+      third-party flake. Record the before and after.
+- [ ] 1.4 Confirm `nix flake metadata` and `xi doctor` can now account for
+      every dependency of the build path. This is the `[BB-002]` second
+      scenario and it is the reason 1.1 vendors rather than inlines.
+
+## 2. The native driver (P1, blocked by nothing, but 2.1 blocks the rest)
+
+- [ ] 2.1 **The seam, first.** Give the build path a trait for its Nix
+      invoker, taken as a parameter, never constructed. Copy the shape of
+      `crates/xi-deploy/src/push/engine.rs:217` (`pub trait Nix`), which six
+      test files in `crates/xi-deploy/tests/` already drive with fixtures.
+      Measured justification: **zero tests in the workspace name
+      `resolve_backend` or `CiBackend`**, `xi-flake` has two integration test
+      files and both are view tests, and that is why a dispatch function with
+      an unreachable branch went unnoticed until an operator hit it.
+- [ ] 2.2 Discovery: reuse the `nix flake show --json [--all-systems]` that
+      `step_eval_all_systems` (`crates/xi-flake/src/ci.rs:205`) already runs.
+      It currently returns `(StepResult, Option<Value>, Vec<String>)` and the
+      JSON is bound to `_eval_json` and dropped at `ci.rs:685`. That value is
+      the discovery result this phase needs, so stop discarding it rather
+      than adding a second evaluation.
+- [ ] 2.3 Selection: filter to buildable outputs through
+      `FlakeOutputKind::Derivation` (`crates/xi-core/src/flake_output.rs:222`).
+      Do not re-derive the category list; `openspec/project.md` names
+      `FlakeOutput` as the single source of truth and `[BB-004]` pins it.
+- [ ] 2.4 Submission: one `nix build` carrying every selected installable,
+      with `--keep-going`, `--no-link`, and
+      `--log-format internal-json`. One invocation, not a pool. The reasoning
+      is in the design document's first section and the requirement is
+      `[BB-003]`; a pool would replace Nix's scheduler with a worse one and
+      pay N evaluations of the flake's common ancestry.
+- [ ] 2.5 Reporting: consume the stream through `crates/xi-nixlog`'s
+      `Session` (`session.rs:104`, `observe_line` at `:148`) and render
+      through the existing facade. The scheduler holds no colour, no width
+      and no terminal, per that crate's own stated rule.
+- [ ] 2.6 **The load-bearing test.** Against a committed recording of a real
+      `internal-json` stream containing a build failure among successes,
+      assert the failure is attributed to the correct derivation and the
+      others are reported as succeeded, with no store, no flake and no
+      network. `[BB-005]`'s third scenario.
+      If this cannot be made to pass, phase 2 does not ship: consolidating to
+      one invocation would then be trading reporting quality for scheduling
+      quality, which is the opposite of the point.
+- [ ] 2.7 Delete the selection machinery: `CiBackend`
+      (`crates/xi-flake/src/args.rs:9`), `resolve_backend` and
+      `detect_nix_fast_build` (`lib.rs:1625`, `:1632`),
+      `build_all_nix_fast_build` (`:1660`), `build_all_for_flake_ref`
+      (`:1514`), the `--backend` flag (`args.rs:269`, `args.rs:584`), and the
+      `[ci] backend` parser (`project_config.rs:333`).
+- [x] 2.8 ~~Delete the vendored wrapper from task 1.1. Enumerating
+      installables makes an aggregator unnecessary.~~ **STRUCK. This task was
+      wrong and measurement reversed it.** One `nix build` with N installables
+      evaluates the shared ancestry N times, not once, so enumerating
+      installables does NOT make the aggregator unnecessary: the aggregator is
+      the only submission shape whose evaluation cost is O(1) in the number of
+      outputs, and it gives up neither parallelism nor per-derivation
+      reporting. The vendored wrapper from task 1.1 is **permanent**.
+      Evidence and method: `measurement-eval-sharing-and-the-aggregate.md`.
+      Replaced by tasks 2.13 and 2.14.
+- [ ] 2.13 Add `Plan::Aggregate` as a third variant beside `Installables` and
+      `FlakeCheck`, and route `xi build --all` and the `xi ci` build stage
+      through it. `Installables` stays for explicit user queries like
+      `xi build .#a .#b`, where N is small and the user named exactly those,
+      so N evaluations is the honest cost of the request.
+- [ ] 2.14 Decide how the aggregate learns its output categories, and measure
+      rather than prefer. It must enumerate inside Nix, because that is what
+      makes it one evaluation, but `openspec/project.md` names
+      `crates/xi-core/src/flake_output.rs` as the single source of truth and
+      that is Rust. Three candidates: generate the Nix expression from the
+      Rust taxonomy; enumerate generically in Nix so neither side holds a
+      list; or duplicate with a test asserting the two agree. The generic
+      option is the most attractive and the least obviously possible, so try
+      it first and record why it does or does not work. For scale: devour-flake
+      covers 7 categories, xi's taxonomy has 19.
+- [ ] 2.9 Migration, and it is the only part that can break a working setup.
+      `crates/xi/src/config.rs:275` lists `"ci_backend"` in the `BUILD`
+      allowlist consumed by `reject_unknown`, **which returns an error**. So
+      deleting the key does not ignore it, it fails every config that still
+      carries it before xi does any work. Keep the key in the allowlist,
+      ignore it, and warn by name. Same for `--backend` and `XI_CI_BACKEND`:
+      clap rejects unknown long flags itself, so retain it hidden and
+      ignored for one release. The `--no-nom` breakage in `xi-8igc` is what
+      skipping this step costs.
+- [ ] 2.10 Update the three `modules/*/package.nix`: drop
+      `ci_backend` from the documented settings and drop `nix-fast-build`
+      from the wrapped tool set (`modules/shared/lib/wrapper.nix:68` collects
+      it). Regenerate anything generated and re-run `just workflows-sync` if
+      the workflow surface moves.
+- [ ] 2.11 Close `xi-6jes` and `xi-b7fv` with a note pointing here, because
+      they are deleted rather than fixed: with no flag and no key there is no
+      selection path left to get wrong.
+- [ ] 2.12 Rewrite `docs/guides/develop/ci.md`'s "Choose a build backend"
+      section. It currently documents a three-row backend table, `--backend
+      nix-fast-build`, `[ci] backend` and `[build] ci_backend`, all of which
+      this phase removes. Also fix the `auto` row, which describes behaviour
+      that never ran.
+
+## 3. Decide on nix-eval-jobs with the measurement, not an opinion (P2)
+
+- [ ] 3.1 Re-measure the eval/realisation split from task 0.1 against the
+      phase 2 implementation, same flake, same two store states.
+- [ ] 3.2 Apply the stated decision rule rather than re-arguing it. If
+      evaluation is a small fraction of total wall-clock in both states, do
+      **not** reintroduce `nix-eval-jobs`: pipelining would optimise a
+      rounding error at the cost of a dependency, and recording that
+      conclusion is a complete and successful outcome for this phase.
+- [ ] 3.3 Only if evaluation dominates the warm case, and only if the warm
+      case is the common one, add streaming evaluation as an **internal,
+      optional accelerator**. It must not appear in the interface: no flag,
+      no config key, no help text. `[BB-001]` forbids the user-facing
+      version, and the one-adapter rule makes this an internal seam rather
+      than an interface.
+- [ ] 3.4 If 3.3 lands, assert the absence in the interface, not just the
+      presence of the behaviour. A test that the help output and the config
+      allowlist gained no strategy knob is what stops this growing back into
+      the thing phase 2 deleted.
+
+## 4. Non-goals, recorded so they are not re-opened (P3)
+
+- [ ] 4.1 Write down, in the capability spec or its purpose section, that a
+      native Nix evaluator and a native builder are out of scope and why:
+      evaluation needs `libnixexpr` (no stable C ABI, and pinning a version
+      collides with Lix support, already measured in `crates/nix-facts` where
+      `fingerprint` is absent on Lix 2.95.2) or Tvix; realisation needs the
+      sandbox, cgroups and store protocol that live in `nix-daemon`.
+      `openspec/project.md` already states "Nix is required at runtime", so
+      the target is one external binary, not zero.
+- [ ] 4.2 Record that `--skip-cached` was considered and not ported. `nix
+      build` already substitutes rather than rebuilds, so the correctness
+      benefit is zero and the saving is download volume on outputs we asked
+      for. If wanted later, the honest shape is a `nix path-info --store
+      <substituter>` pre-pass, as its own change with its own justification.
+
+## 5. The crates (P1, blocks phase 2's seam work)
+
+Three new crates, all `publish = true`, all naming no `xi-*` consumer, copying
+`nix-command`, which already proves the property. Rationale and the deletion
+test for each are in `design.md` under "The crates, and where the seams are".
+
+- [ ] 5.1 Extract the output taxonomy from `xi-core` into `nix-flake-output`.
+      Blast radius measured: 10 crates name `FlakeOutput`, across 527 lines.
+      This is an import-path change rather than a semantic one, but it is 10
+      crates, so land it on its own before anything depends on it.
+      Justification is concrete, not tidiness: the mirror's category list has
+      to be generated from the taxonomy, and a generator cannot depend on
+      `xi-core` without pulling in the world.
+- [ ] 5.2 Create `flake-mirror`. It owns the consumer-flake text, the
+      `flake/` override rewrite that `transform_override_inputs` performs
+      today, the argv contract (the attribute is `#default`, the input is
+      named `flake`), the taxonomy-to-Nix generation, and where the
+      expression lives. Interface:
+      `Mirror::prepare(cache_root) -> MirrorRef` plus
+      `MirrorRef::invocation(target, overrides)`.
+      The embedded-asset pattern already exists in this workspace:
+      `xi-search` does `include_str!` over a plain text file at its crate
+      root, which cargo packages by default, and a `.nix` already ships
+      inside `xi-repl`'s test fixtures.
+- [ ] 5.3 Materialisation is a **private module inside** `flake-mirror`, not
+      a crate. Measured on Lix 2.95.2, the packaged path needs none of it: no
+      lock is written, the mirror builds from a read-only store path, and the
+      store path is content-addressed so staleness is not representable. The
+      module exists only for the non-packaged path (`cargo run`,
+      `cargo install`), keyed by content hash. Reuse
+      `xi_core::dirs::xdg_cache_dir` and the existing `write_atomic`; two
+      generated-cache precedents already exist in `xi-flake`'s locate module
+      and `xi-develop`'s offline hook.
+      Do NOT split it into its own crate: that leaves `flake-mirror` a string
+      plus argv and hands the caller the ordering obligation "materialise
+      first, then build argv".
+- [ ] 5.4 Create `xi-build-plan`: request plus flake output tree to a
+      submission plan and its argv. No IO. Fixture-tested against a committed
+      JSON tree. It must NOT depend on `flake-mirror`: `Plan::Aggregate` is
+      data, and the composition root hands it over, so the two new crates stay
+      siblings with no edge between them.
+- [ ] 5.5 Filter the lock warning. Nix prints
+      `warning: not writing modified lock file of flake 'path:/nix/store/...'`
+      on every invocation from a read-only path, and `--no-write-lock-file`
+      does not suppress it, tested directly. Filter it the way
+      `should_filter_check_line` already filters two `nix flake check` noise
+      lines. One function.
+- [ ] 5.6 Assert the inversion rather than trusting it: each new crate's own
+      manifest test pins its dependency list and refuses any `xi-*` entry, in
+      the shape `nix-facts`'s `bdd_manifest_discipline.rs` already uses, with
+      a prose reason per entry.

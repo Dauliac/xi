@@ -84,8 +84,8 @@ Straight find-and-replace:
 
 | File                                     | Change                                                              |
 | ---------------------------------------- | ------------------------------------------------------------------- |
-| `docs/guides/nix-proxy.md:21`            | `nix.wrapAlias = true;` → `wrapNix = true;`                         |
-| `docs/guides/module-setup.md:61`         | `programs.xi.nix.wrapAlias = true;` → `programs.xi.wrapNix = true;` |
+| `docs/guides/explore/nix-proxy.md:21`            | `nix.wrapAlias = true;` → `wrapNix = true;`                         |
+| `docs/guides/install/module-setup.md:61`         | `programs.xi.nix.wrapAlias = true;` → `programs.xi.wrapNix = true;` |
 | `docs/reference/module-options.md:28,30` | `nix.wrapAlias` → `wrapNix`, update path in prose                   |
 
 Plus a new `docs/migrating-from-nh.md` — one short page. Because the option now

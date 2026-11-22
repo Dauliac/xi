@@ -1,0 +1,186 @@
+# Capability: xi-flake-build
+
+## ADDED Requirements
+
+### Requirement: [BB-001] Building every output is one command with no backend choice
+
+Building all outputs of a flake MUST be a single code path. No flag,
+environment variable, or configuration key may select between build
+strategies.
+
+A choice is only worth exposing when a caller can make it better than the
+tool can. Nothing a caller knows about their flake tells them which strategy
+to pick, which is why the selection machinery produced two defects and no
+benefit.
+
+#### Scenario: No interface exposes a build strategy
+
+- **GIVEN** the full command-line surface, environment variables, project
+  configuration and user configuration
+- **WHEN** a caller looks for a way to select a build strategy
+- **THEN** none exists
+- **AND** the help output names no strategy
+
+#### Scenario: Removing the choice removes the failure mode
+
+- **GIVEN** a machine where an optional external build tool is absent
+- **WHEN** every output of a flake is built
+- **THEN** it succeeds
+- **AND** no configuration value can put it into a state that fails for want
+  of a tool
+
+### Requirement: [BB-002] Nix is the only external program required
+
+The build path MUST require no executable other than `nix` itself, and MUST
+NOT fetch anything over the network in order to begin building.
+
+An external tool fetched at build time cannot be audited from the lockfile,
+cannot be refreshed by update tooling, and makes an offline mode untrue.
+
+#### Scenario: An offline build does not reach the network to start
+
+- **GIVEN** a flake whose inputs are already in the store, and an offline
+  request
+- **WHEN** every output is built
+- **THEN** no network fetch is attempted on xi's behalf before building
+- **AND** the build proceeds
+
+#### Scenario: Every dependency of the build path is visible to Nix
+
+- **GIVEN** the build path's dependencies
+- **WHEN** a reader asks what revision of each is used
+- **THEN** every answer is recorded where Nix can report it
+- **AND** no revision is pinned in program source
+
+### Requirement: [BB-003] Nix schedules the work; xi decides only what to submit
+
+Realisation MUST be submitted to Nix as a single invocation carrying every
+selected installable. xi MUST NOT implement its own pool of concurrent build
+processes.
+
+Nix already schedules against its configured job limits, substitution limits,
+daemon build slots and remote builders. Independent invocations contend for
+those limits without knowledge of each other, and each pays a separate
+evaluation of the flake's common ancestry.
+
+#### Scenario: One invocation carries the whole set
+
+- **GIVEN** a flake with many buildable outputs
+- **WHEN** they are built
+- **THEN** they are submitted together
+- **AND** the number of build processes xi starts does not grow with the
+  number of outputs
+
+#### Scenario: The caller's job limits are the ones that apply
+
+- **GIVEN** a configured limit on concurrent jobs
+- **WHEN** many outputs are built
+- **THEN** the limit observed is the one Nix was given
+- **AND** xi does not impose a second, independent limit of its own
+
+### Requirement: [BB-004] Which outputs are buildable comes from the shared taxonomy
+
+The set of outputs to build MUST be derived from the workspace's single
+source of truth for output categories. The build path MUST NOT re-derive
+which categories are buildable.
+
+#### Scenario: A newly recognised category needs no change here
+
+- **GIVEN** a new output category added to the shared taxonomy and marked
+  buildable
+- **WHEN** every output of a flake is built
+- **THEN** outputs in that category are included
+- **AND** no edit to the build path was required
+
+#### Scenario: A non-buildable category is not submitted
+
+- **GIVEN** a flake declaring outputs the taxonomy marks as not derivations
+- **WHEN** every output is built
+- **THEN** those outputs are not submitted for realisation
+- **AND** their presence does not fail the run
+
+### Requirement: [BB-005] An outcome is attributed per derivation, from structured events
+
+Progress and outcomes MUST be read from Nix's structured event stream and
+attributed to individual derivations. They MUST NOT be recovered by parsing
+rendered human output.
+
+A single invocation only gives the same reporting granularity as
+one-process-per-derivation if each failure can be traced to its derivation
+from the stream. Without that, consolidating into one invocation trades
+reporting quality for scheduling quality, and the whole approach fails.
+
+#### Scenario: One failure among many is named
+
+- **GIVEN** a set of outputs in which exactly one fails to build
+- **WHEN** the run completes
+- **THEN** the report names the derivation that failed
+- **AND** it reports the others as having succeeded
+- **AND** one failure does not abort the remaining work
+
+#### Scenario: Several failures are each named
+
+- **GIVEN** a set in which more than one output fails
+- **WHEN** the run completes
+- **THEN** every failure is named with its derivation
+- **AND** the count reported equals the number that failed
+
+#### Scenario: Attribution is proven without a store
+
+- **GIVEN** a committed recording of a real structured event stream that
+  contains a build failure
+- **WHEN** the reporting logic reads it
+- **THEN** the failure is attributed to the correct derivation
+- **AND** the assertion runs with no store, no flake and no network
+
+### Requirement: [BB-006] The build path accepts its Nix invoker
+
+The module that submits work to Nix MUST receive its invoker rather than
+constructing one, so that its behaviour is assertable without a store, a
+flake, or a network.
+
+The predecessor of this module did not, and the consequence is on record: its
+strategy-resolution function had an unreachable branch that no test could
+reach, and the branch's absence was discovered by an operator rather than by
+the suite.
+
+#### Scenario: The selection logic is assertable in isolation
+
+- **GIVEN** a test with no Nix available
+- **WHEN** it exercises which installables would be submitted for a given
+  flake description
+- **THEN** the assertion runs and can fail
+- **AND** no real evaluation occurs
+
+#### Scenario: No branch is unreachable from a test
+
+- **GIVEN** the decision logic of the build path
+- **WHEN** its branches are enumerated
+- **THEN** each one is reachable from a test through the accepted invoker
+
+### Requirement: [BB-007] A removed selection key warns and is ignored
+
+A configuration key or command-line flag removed by this capability MUST be
+accepted and ignored, with a warning naming it, rather than rejected.
+
+Configuration validation in this project rejects unrecognised keys with an
+error, so deleting a key outright converts a stale setting into a hard
+failure before any work begins. An operator whose setting no longer does
+anything has no decision left to make, so there is nothing to stop their
+build for.
+
+#### Scenario: An existing config carrying the removed key still runs
+
+- **GIVEN** a user configuration that sets a build-strategy key
+- **WHEN** any command that reads that configuration runs
+- **THEN** it does not fail validation
+- **AND** a warning names the key and states that the choice no longer exists
+- **AND** the command proceeds
+
+#### Scenario: A script passing the removed flag still runs
+
+- **GIVEN** an invocation passing the removed strategy flag
+- **WHEN** it runs
+- **THEN** the argument is accepted and ignored
+- **AND** a warning names it
+- **AND** the flag is absent from help output
