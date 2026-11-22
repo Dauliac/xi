@@ -131,7 +131,8 @@ pub fn view(flakeref: &str, declared: &Declared) -> View {
     Declared::None => {
       report = report.noting(Note::new(
         Outcome::Info,
-        "this flake declares no VMs; see `xi.vm.<name>` in docs/guides/vm.md",
+        "this flake declares no VMs; see `xi.vm.<name>` in \
+         docs/guides/develop/vm.md",
       ));
     },
     Declared::Some(vms) if vms.is_empty() => {

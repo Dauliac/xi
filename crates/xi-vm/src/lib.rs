@@ -2,7 +2,7 @@
 //!
 //! "Vagrant / docker-compose, but for NixOS machines, inside xi." See
 //! `openspec/changes/xi-vm-lifecycle/{proposal,design}.md` for the full
-//! design, and `docs/guides/vm.md` for the operator-facing workflow.
+//! design, and `docs/guides/develop/vm.md` for the operator-facing workflow.
 //!
 //! Module map:
 //! - [`args`][]: the `xi vm` CLI surface.

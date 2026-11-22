@@ -124,7 +124,7 @@ fn declared_or_bail(declared: Option<Manifest>) -> Result<Manifest> {
   declared.ok_or_else(|| {
     color_eyre::eyre::eyre!(
       "this flake declares no VMs, so there is nothing to act on; see \
-       `xi.vm.<name>` in docs/guides/vm.md"
+       `xi.vm.<name>` in docs/guides/develop/vm.md"
     )
   })
 }
