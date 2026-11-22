@@ -143,8 +143,8 @@ apply again on the next build.
 
 ## See also
 
-- [Why flake input overrides work this way](../explanation/flake-input-overrides.md)
+- [Why flake input overrides work this way](../../explanation/flake-input-overrides.md)
   for the Nix behaviour behind these rules, and the trade-offs taken
-- [Configuration](../reference/configuration.md) for the full
+- [Configuration](../../reference/configuration.md) for the full
   `build.override_input` reference
-- [Nix Proxy](nix-proxy.md) for using `xi nix` as a drop-in `nix`
+- [Nix Proxy](../explore/nix-proxy.md) for using `xi nix` as a drop-in `nix`

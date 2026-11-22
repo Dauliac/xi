@@ -43,6 +43,10 @@ nix shell github:Dauliac/xi  # try it now
 This documentation follows the [Diataxis](https://diataxis.fr/) framework. Pick
 the section that matches what you need right now.
 
+If you would rather start from a feature than from what you are doing, see
+[Documentation by Feature](by-feature.md). It lists every xi feature with the
+page that covers it, and says plainly which ones have no page yet.
+
 ### Tutorials — learn by doing
 
 Start here if you are new to xi.
@@ -52,29 +56,54 @@ Start here if you are new to xi.
 | [Getting Started](tutorials/getting-started.md)   | Install xi and switch your first NixOS generation |
 | [Develop Workflow](tutorials/develop-workflow.md) | Set up daemon-driven devshells with live reload   |
 
-### How-to Guides — achieve a specific goal
+### How-to Guides
 
-Jump to the guide that matches your task.
+Jump to the guide that matches your task. Grouped by what you are trying to
+do; see [Documentation by Feature](by-feature.md) for the same pages indexed
+against xi's feature list.
 
-| Guide                                                                      | Goal                                                                        |
-| -------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| [Bootstrap Directly from the OS](guides/bootstrap-direct.md)               | Adopt a config repo and switch on a laptop or workstation you're sitting at |
-| [Push to a Server and Hand Off to GitOps](guides/bootstrap-push-gitops.md) | Push once to a lab or server, then let its own daemon keep it in sync       |
-| [Iterate Without a Push Round-Trip](guides/local-iteration.md)             | Point xi at a local checkout so switches pick up commits with no push       |
-| [NixOS](guides/nixos.md)                                                   | Switch, boot, test, build, rollback NixOS systems                           |
-| [Home Manager](guides/home-manager.md)                                     | Switch and build Home Manager configurations                                |
-| [Darwin](guides/darwin.md)                                                 | Switch and build nix-darwin configurations                                  |
-| [Run and locate](guides/run-and-locate.md)                                 | Run flake apps and locate nixpkgs commands (comma-style)                    |
-| [Deploy](guides/deploy.md)                                                 | Deploy configurations to remote machines (deploy-rs, colmena, builtin)      |
-| [Search](guides/search.md)                                                 | Search packages, options, PRs, and issues                                   |
-| [Clean](guides/clean.md)                                                   | Garbage-collect the Nix store with fine-grained control                     |
-| [Remote Build](guides/remote-build.md)                                     | Build on remote hosts and activate over SSH                                 |
-| [Module Setup](guides/module-setup.md)                                     | Configure NixOS, Home Manager, or flake-parts modules                       |
-| [Nix Proxy](guides/nix-proxy.md)                                           | Use xi as a transparent replacement for the nix CLI                         |
-| [Multi-flake Development](guides/multi-flake-development.md)               | Build against a local clone of a flake input                                |
-| [Binary Cache](guides/binary-cache.md)                                     | Push build results to S3, SSH, or Cachix                                    |
-| [CI and Materialization](guides/ci.md)                                     | Validate and build a flake in CI, with materialised outputs                 |
-| [Formatting, Testing, and Inspection](guides/formatting-and-testing.md)    | Format code, run tests, inspect outputs, evaluate libs                      |
+#### Install
+
+| Guide                                                                              | Goal                                                                        |
+| ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| [Bootstrap Directly from the OS](guides/install/bootstrap-direct.md)               | Adopt a config repo and switch on a laptop or workstation you're sitting at |
+| [Push to a Server and Hand Off to GitOps](guides/install/bootstrap-push-gitops.md) | Push once to a lab or server, then let its own daemon keep it in sync       |
+| [Module Setup](guides/install/module-setup.md)                                     | Configure NixOS, Home Manager, or flake-parts modules                      |
+
+#### Explore
+
+| Guide                                              | Goal                                                    |
+| -------------------------------------------------- | ------------------------------------------------------- |
+| [Search](guides/explore/search.md)                 | Search packages, options, PRs, and issues               |
+| [Run and locate](guides/explore/run-and-locate.md) | Run flake apps and locate nixpkgs commands (comma-style) |
+| [Nix Proxy](guides/explore/nix-proxy.md)           | Use xi as a transparent replacement for the nix CLI     |
+
+#### Deploy
+
+| Guide                                             | Goal                                                                   |
+| ------------------------------------------------- | ---------------------------------------------------------------------- |
+| [NixOS](guides/deploy/nixos.md)                   | Switch, boot, test, build, rollback NixOS systems                      |
+| [Home Manager](guides/deploy/home-manager.md)     | Switch and build Home Manager configurations                           |
+| [Darwin](guides/deploy/darwin.md)                 | Switch and build nix-darwin configurations                             |
+| [Deploy](guides/deploy/deploy.md)                 | Deploy configurations to remote machines (deploy-rs, colmena, builtin) |
+| [Remote Build](guides/deploy/remote-build.md)     | Build on remote hosts and activate over SSH                            |
+
+#### Repeat
+
+| Guide                                           | Goal                                            |
+| ----------------------------------------------- | ----------------------------------------------- |
+| [Binary Cache](guides/repeat/binary-cache.md)   | Push build results to S3, SSH, or Cachix        |
+| [Clean](guides/repeat/clean.md)                 | Garbage-collect the Nix store with fine-grained control |
+
+#### Develop
+
+| Guide                                                                           | Goal                                                                  |
+| ------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| [Iterate Without a Push Round-Trip](guides/develop/local-iteration.md)          | Point xi at a local checkout so switches pick up commits with no push |
+| [Multi-flake Development](guides/develop/multi-flake-development.md)            | Build against a local clone of a flake input                          |
+| [CI and Materialization](guides/develop/ci.md)                                  | Validate and build a flake in CI, with materialised outputs           |
+| [Formatting, Testing, and Inspection](guides/develop/formatting-and-testing.md) | Format code, run tests, inspect outputs, evaluate libs                |
+| [VM lifecycle](guides/develop/vm.md)                                            | Declare, build, start, connect to, and stop flake-declared VMs        |
 
 ### Reference — look up facts
 
@@ -99,3 +128,11 @@ Read these when you want to understand _why_ xi works the way it does.
 | [The Xi Specification](explanation/xi-spec.md)                | Conventions and guarantees: naming, cascades, elevation             |
 | [Flake Input Overrides](explanation/flake-input-overrides.md) | Why --override-input is the only mechanism, and the traps it leaves |
 | [The Develop Model](explanation/develop-model.md)             | Daemon, shell integration, trust, and live reload                   |
+
+### Decision Records
+
+Architectural decisions, with the measurement that settled them.
+
+| Document                                                                 | Decision                                                  |
+| ------------------------------------------------------------------------ | --------------------------------------------------------- |
+| [ADR 0001](adr/0001-three-crates-for-nix-state.md)                       | Nix state is three crates, not one                        |

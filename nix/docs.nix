@@ -17,7 +17,27 @@
         ];
       };
 
-      # mdBook input: assemble `src/` (markdown + SUMMARY) + `book.toml`.
+      # mdBook input: assemble `src/` (markdown + the committed SUMMARY) +
+      # `book.toml`.
+      #
+      # The navigation is NOT generated here. It used to be: this
+      # derivation enumerated four hardcoded section names
+      # (`tutorials guides reference explanation`) and ran `find | sort`
+      # over each. That is why `docs/adr/` was absent from the published
+      # book for as long as it existed, and why `guides/` was presented as
+      # eighteen unrelated tasks in filename order. A loop over four names
+      # cannot report the fifth it was never told about, so the omission
+      # had no way to surface.
+      #
+      # `docs/SUMMARY.md` is now authored and committed. The
+      # `docs-nav` check in `nix/checks.nix` fails the build when it and
+      # the tree disagree, in either direction. That check is NOT in this
+      # file on purpose: `nix/docs.nix` lives in the `docs` flake
+      # partition, and only `legacyPackages` is partitioned, so a check
+      # declared here would never be exposed and would never run.
+      #
+      # The cost of authoring is two edits per new page instead of one.
+      # See `openspec/changes/xi-docs-feature-index/design.md`.
       mdbookInput = pkgs.runCommand "xi-docs-mdbook-input" { } ''
         mkdir -p $out/src
         cp -r ${docsSrc}/docs/. $out/src/
@@ -25,37 +45,15 @@
           cp ${docsSrc}/README.md $out/src/README.md
         fi
 
-        # Minimal SUMMARY.md: enumerates every markdown file under src/
-        # Diataxis buckets so the TOC stays coherent even without curated
-        # ordering. Replace with a hand-written SUMMARY.md in docs/ if a
-        # specific order is wanted.
-        {
-          echo "# Summary"
-          echo
-          if [ -f $out/src/README.md ]; then
-            echo "- [Overview](./README.md)"
-          fi
-          for section in tutorials guides reference explanation; do
-            [ -d $out/src/$section ] || continue
-            # Capitalize the section title (POSIX way).
-            title=$(echo "$section" | awk '{ print toupper(substr($0,1,1)) substr($0,2) }')
-            echo
-            echo "# $title"
-            echo
-            find $out/src/$section -name '*.md' -type f | sort | while read -r f; do
-              rel=''${f#$out/src/}
-              # Derive the heading from the first H1 if present, else filename.
-              heading=$(grep -m1 '^# ' "$f" 2>/dev/null | sed 's/^# //' || true)
-              [ -z "$heading" ] && heading=$(basename "$f" .md)
-              echo "- [$heading](./$rel)"
-            done
-          done
-        } > $out/src/SUMMARY.md
+        if [ ! -f $out/src/SUMMARY.md ]; then
+          echo "docs/SUMMARY.md is missing; the navigation is authored, not generated" >&2
+          exit 1
+        fi
 
         cat > $out/book.toml <<'TOML'
         [book]
         title = "xi"
-        description = "Documentation for xi  -  a nix CLI helper"
+        description = "Documentation for xi, a nix CLI helper"
         authors = ["Dauliac"]
         language = "en"
         src = "src"

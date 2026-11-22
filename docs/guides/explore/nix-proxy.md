@@ -71,6 +71,6 @@ xi nix --unwrap build .#hello
 
 ## See also
 
-- [Explanation: Nix proxy](../explanation/architecture.md#nix-proxy) — why
+- [Explanation: Nix proxy](../../explanation/architecture.md#nix-proxy) — why
   `XI_NIX_BIN` exists and how the routing works
-- [CLI Reference: `xi nix`](../reference/cli.md#xi-nix--transparent-nix-proxy)
+- [CLI Reference: `xi nix`](../../reference/cli.md#xi-nix--transparent-nix-proxy)

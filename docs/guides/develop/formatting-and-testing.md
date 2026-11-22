@@ -247,5 +247,5 @@ In CI, `xi ci` runs this automatically. Disable with `--no-lib-eval`.
 
 ## See also
 
-- [CLI Reference: `xi fmt`, `xi test`, `xi show`, `xi lib`, `xi doctor`](../reference/cli.md)
-- [Configuration Reference: `[fmt]`, `[test]`, `[doctor]`](../reference/configuration.md)
+- [CLI Reference: `xi fmt`, `xi test`, `xi show`, `xi lib`, `xi doctor`](../../reference/cli.md)
+- [Configuration Reference: `[fmt]`, `[test]`, `[doctor]`](../../reference/configuration.md)

@@ -48,7 +48,7 @@ export XI_FLAKE="$HOME/nixos-config"
 ```
 
 You can make this permanent later by setting `programs.xi.flake` in your NixOS
-module (see [Module Setup](../guides/module-setup.md)).
+module (see [Module Setup](../guides/install/module-setup.md)).
 
 ## Switch your system
 
@@ -100,8 +100,8 @@ runs garbage collection.
 
 ## Next steps
 
-- Read the [NixOS guide](../guides/nixos.md) for advanced switch/boot/test
+- Read the [NixOS guide](../guides/deploy/nixos.md) for advanced switch/boot/test
   workflows
-- Set up xi permanently with the [Module Setup](../guides/module-setup.md) guide
+- Set up xi permanently with the [Module Setup](../guides/install/module-setup.md) guide
 - Explore [xi develop](./develop-workflow.md) for daemon-driven devshells
 - See the full [CLI Reference](../reference/cli.md) for every flag

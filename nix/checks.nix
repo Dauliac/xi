@@ -3,17 +3,107 @@
 }:
 {
   perSystem =
-    { config, ... }:
+    {
+      config,
+      pkgs,
+      lib,
+      ...
+    }:
     let
       inherit (config._xi)
         craneLib
         commonArgs
         cargoArtifactsCheck
         ;
+
+      # Just the documentation tree. Deliberately narrow: this check has
+      # no Rust and no mdBook dependency, so it must not pull the whole
+      # source into its closure and must not be rebuilt by a code change.
+      docsOnlySrc = lib.fileset.toSource {
+        root = ../.;
+        fileset = ../docs;
+      };
     in
     {
       checks = {
         xi = config.packages.xi;
+
+        # The navigation and the documentation tree must agree, in both
+        # directions.
+        #
+        # `docs/SUMMARY.md` is authored by hand. It used to be synthesised
+        # by `nix/docs.nix` from a hardcoded list of four section names,
+        # which is why `docs/adr/` sat in the repository, cited from nine
+        # places in `crates/nix-facts`, and absent from the published book:
+        # a loop over four names cannot report the fifth it was never told
+        # about.
+        #
+        # mdBook catches only one half of the replacement's failure mode.
+        # It errors on a nav entry pointing at a missing file, and
+        # SILENTLY DROPS a file that nothing links. The silent half is the
+        # one that cost this repository a page, so it is the half this
+        # check exists for. Both are asserted anyway, because an 18-file
+        # move's most likely residue is a nav entry nobody retargeted.
+        #
+        # This check lives here and not in `nix/docs.nix` because that
+        # file is inside the `docs` flake partition and only
+        # `legacyPackages` is partitioned there, so a check declared
+        # beside the book build is never exposed and never runs. Measured:
+        # `nix eval .#checks.x86_64-linux` did not list it.
+        #
+        # Scope is `docs/` and its navigation, nothing wider. This is NOT
+        # a general "every path mentioned anywhere exists" check:
+        # `openspec/changes/ci-nix-publish` legitimately cites
+        # `docs/guides/ci-publishing.md`, a page it plans to write, and a
+        # forward reference in a proposal is not a defect in the book.
+        #
+        # Task 1.3 of openspec/changes/xi-docs-feature-index.
+        docs-nav = pkgs.runCommandLocal "xi-docs-nav-complete" { } ''
+          cd ${docsOnlySrc}/docs
+
+          # `SUMMARY.md` is excluded from the on-disk set: it is the
+          # navigation itself, not a page, and mdBook does not render it
+          # as one.
+          find . -name '*.md' -type f \
+            | sed 's|^\./||' \
+            | grep -v '^SUMMARY\.md$' \
+            | LC_ALL=C sort > "$TMPDIR/on-disk"
+
+          grep -o ']([^)]*\.md[^)]*)' SUMMARY.md \
+            | sed -e 's|^](||' -e 's|)$||' -e 's|#.*$||' -e 's|^\./||' \
+            | LC_ALL=C sort -u > "$TMPDIR/in-nav"
+
+          missing=$(LC_ALL=C comm -23 "$TMPDIR/on-disk" "$TMPDIR/in-nav")
+          dangling=$(LC_ALL=C comm -13 "$TMPDIR/on-disk" "$TMPDIR/in-nav")
+          status=0
+
+          if [ -n "$missing" ]; then
+            echo "" >&2
+            echo "These pages exist under docs/ and are not linked from docs/SUMMARY.md." >&2
+            echo "mdBook would drop them from the book without reporting anything:" >&2
+            echo "$missing" | sed 's|^|    docs/|' >&2
+            status=1
+          fi
+
+          if [ -n "$dangling" ]; then
+            echo "" >&2
+            echo "These entries in docs/SUMMARY.md point at paths that do not exist." >&2
+            echo "A move or rename updated the tree and not the navigation:" >&2
+            echo "$dangling" | sed 's|^|    docs/|' >&2
+            status=1
+          fi
+
+          if [ "$status" -ne 0 ]; then
+            echo "" >&2
+            echo "docs/SUMMARY.md is authored by hand on purpose; see" >&2
+            echo "openspec/changes/xi-docs-feature-index/design.md for why." >&2
+            exit 1
+          fi
+
+          pages=$(wc -l < "$TMPDIR/on-disk")
+          echo "docs/SUMMARY.md links all $pages page(s) under docs/, and nothing else."
+          touch $out
+        '';
 
         xi-clippy = craneLib.cargoClippy (
           commonArgs

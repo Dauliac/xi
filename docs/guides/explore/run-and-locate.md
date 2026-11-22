@@ -103,6 +103,6 @@ remembered for next time.
 
 ## See also
 
-- [CLI Reference: `xi run`](../reference/cli.md#xi-run--run-a-flake-app-or-nixpkgs-package)
+- [CLI Reference: `xi run`](../../reference/cli.md#xi-run--run-a-flake-app-or-nixpkgs-package)
 - [comma](https://github.com/nix-community/comma) — the upstream tool that
   inspired locate mode

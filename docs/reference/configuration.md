@@ -89,7 +89,7 @@ its resolved absolute path. `flake.lock` is never written as a side effect.
 See
 [Why flake input overrides work this way](../explanation/flake-input-overrides.md)
 for the reasoning, and
-[How to build against a local clone](../guides/multi-flake-development.md) for
+[How to build against a local clone](../guides/develop/multi-flake-development.md) for
 the task.
 
 ### `[cache]` — top-level cache settings

@@ -147,6 +147,7 @@
                 ".vale.ini"
                 ".vale/**"
                 "nix/lint-vale.nix"
+                "nix/checks.nix"
                 ".github/workflows/lint-docs.yml"
               ];
             };
@@ -171,6 +172,21 @@
               {
                 name = "Lint prose (Vale)";
                 run = "nix build .#checks.x86_64-linux.lint-vale --print-build-logs";
+              }
+              # docs/SUMMARY.md is authored by hand, so nothing else
+              # notices when a page is added and never linked. mdBook
+              # drops such a page silently, which is how
+              # docs/adr/0001-three-crates-for-nix-state.md stayed out of
+              # the published book while nine sites in crates/nix-facts
+              # pointed at it.
+              #
+              # This runs here rather than relying on `nix flake check`
+              # because no workflow runs `nix flake check`: build.yaml
+              # runs `nix build`, check.yaml runs `just check`, test.yaml
+              # runs `cargo test`. A check nothing invokes is not a gate.
+              {
+                name = "Check docs navigation is complete";
+                run = "nix build .#checks.x86_64-linux.docs-nav --print-build-logs";
               }
             ];
           };

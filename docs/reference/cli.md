@@ -425,7 +425,7 @@ xi vm [--flake <REF>] <SUBCOMMAND>
 ```
 
 Operates on `xi.vm.<name>` entries declared by the flake at `--flake`
-(default `.`). See [`docs/guides/vm.md`](../guides/vm.md).
+(default `.`). See [`docs/guides/vm.md`](../guides/develop/vm.md).
 
 | Subcommand           | Description                                                  |
 | -------------------- | -------------------------------------------------------------- |
