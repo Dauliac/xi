@@ -31,11 +31,21 @@ pub enum Error {
   ///
   /// **TRANSITIONAL, and named so that a reader can delete it.** This
   /// crate performs no IO, so the bytes an answer is decoded from can
-  /// only arrive from the fact store, which does not exist yet
-  /// (design.md section 4). Until it does, every well-formed question
-  /// lands here - which is what makes the seam's dispatch observable
-  /// before any recipe is implemented, and is the only thing this
+  /// only arrive from the fact store - `crates/xi-fact-store`, which
+  /// exists as of bead `xi-c39m` and is where the `get` that returns
+  /// this now lives. What it does NOT yet have is a tier to read and a
+  /// decode to call (design.md section 4), so every well-formed
+  /// question still lands here, which is what makes the seam's dispatch
+  /// observable before any recipe is wired and is the only thing this
   /// variant is good for.
+  ///
+  /// It stays in THIS crate rather than moving with `get`, because an
+  /// error variant is a type and a type with no IO belongs on this side
+  /// of the seam; it is also what a consumer matches on, and a consumer
+  /// names this crate. When the store grows failures of its own - a
+  /// refused subprocess, an unreadable state dir - the honest split is
+  /// a store error that carries a decode error of this type, not a
+  /// second copy of this one.
   ///
   /// A caller can do nothing about it, and that is precisely why it
   /// must not survive: an error whose remedy is "wait for a later

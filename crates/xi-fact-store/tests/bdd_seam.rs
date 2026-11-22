@@ -40,7 +40,14 @@
 
 use std::path::Path;
 
-use nix_facts::{Env, Error, Facts, Question, Recipe};
+// The split this file now straddles, and the reason it moved with
+// `Facts` rather than staying in `crates/nix-facts/tests`: the question
+// VOCABULARY is in the representation and the entry point is in the
+// store. A test that exercises the seam has to name both, which is what
+// makes it the proof that the two halves still compose after bead
+// `xi-c39m` separated them.
+use nix_facts::{Env, Error, Question, Recipe};
+use xi_fact_store::Facts;
 
 /// The Lix binary the measurement found first on `PATH` in this tree.
 ///

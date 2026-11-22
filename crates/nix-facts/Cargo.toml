@@ -19,9 +19,21 @@ publish                = true
 # reverse (docs/adr/0001-three-crates-for-nix-state.md). That inversion is
 # a property of this manifest, so this manifest is what gets read.
 [dependencies]
-# How a `nix` invocation is spelled. A question's recipe names the
-# invocation whose output answers it; running one happens a crate out.
-nix-command.workspace = true
+# `nix-command` was here, and it was never used. Removed in bead xi-yrrm,
+# which is the rule this file's own comment above states being applied:
+# "an entry that is still unused when the types land should be deleted
+# rather than kept warm". MEASURED - `nix_command` appeared in this crate
+# in two doc comments only, `src/env.rs:68` and
+# `src/recipe/installation.rs:28`, and dropping the line left
+# `cargo check -p nix-facts --all-targets` at exit 0. The comment that
+# argued for it conceded the point already: "running one happens a crate
+# out", and that crate is `crates/xi-fact-store`, which now declares it
+# and now holds the architecture gate's only `FACT_HOMES` entry.
+#
+# A recipe still NAMES the invocation that answers a question. Naming it
+# in prose is what this crate does; spelling it in a type would be the
+# edge, and no type here has one.
+#
 # Nix's machine-readable output is JSON, and so is what the fact store's
 # disk tier writes back. One set of derives, on the types themselves.
 serde.workspace      = true

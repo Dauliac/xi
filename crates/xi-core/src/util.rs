@@ -56,17 +56,57 @@ impl NixVariant {
   /// # This is not `nix_facts::Variant`, and the gap is a decision
   ///
   /// `nix_facts::Variant` is `{CppNix, Lix, Unknown}` and has no
-  /// `Determinate`, so it cannot carry what four production sites
-  /// branch on: `crate::checks` at three places and
-  /// `crates/xi-remote/src/remote.rs:875`, which returns NO
+  /// `Determinate`. This variant reaches SIX branch points in two
+  /// crates, and FOUR of them name the `Determinate` path, so that
+  /// enum cannot express what those four decide. Four call sites ask -
+  /// `checks.rs:33`, `checks.rs:198`, `checks.rs:243` and
+  /// `crates/xi-remote/src/remote.rs:873` - and six places then
+  /// branch, because two of those calls feed two branches each:
+  /// `checks.rs:56` (Lix alone gets `MIN_LIX_VERSION`),
+  /// `checks.rs:76-78` (the exhaustive `binary_name` match),
+  /// `checks.rs:199`, `checks.rs:244`, `checks.rs:252`, and
+  /// `remote.rs:875`, which returns NO
   /// `--extra-experimental-features` flags for Determinate because
   /// Determinate does not treat those features as experimental.
-  /// Routing this decode at that enum as it stands would send
-  /// Determinate to `Unknown`, match none of those arms, and change
-  /// what xi sends to a remote host. The two also disagree about an
-  /// unmeasured fork, which this reads as mainline Nix and nix-facts
-  /// deliberately reads as `Unknown`. Both differences are pinned by
-  /// test, so whoever reconciles them does it on purpose.
+  ///
+  /// An earlier revision of this comment said four, counting call
+  /// sites and listing them as though they were branches. The omitted
+  /// branch was `checks.rs:76-78`, which is one of the sites any
+  /// reconciliation MUST visit, so the undercount understated the
+  /// work. Citations here name the BRANCH and not the call that feeds
+  /// it: `remote.rs:873` asks, `remote.rs:875` is the Determinate arm.
+  ///
+  /// ## Reconciling is LOUD, and an earlier revision said otherwise
+  ///
+  /// That revision said routing this decode at `nix_facts::Variant`
+  /// would change what xi sends to a remote host SILENTLY. It is the
+  /// one claim in this comment a reader would act on wrongly, so it is
+  /// corrected rather than softened. MEASURED on this machine: rename
+  /// this enum's `Determinate` to `Unknown`, run
+  /// `cargo check -p xi-core --all-targets`, and three `E0599`s come
+  /// back - `checks.rs:77`, `checks.rs:199`, `checks.rs:244`.
+  /// `remote.rs:875` names the same path inside a `match` with no
+  /// wildcard arm (`remote.rs:874-879`), so it is a fourth; that run
+  /// cannot show it because xi-core fails to compile first and
+  /// xi-remote is never reached. Separately, adding an `Unknown`
+  /// variant ALONGSIDE `Determinate` yields one `E0004` at
+  /// `checks.rs:75`, which is what proves the `binary_name` match
+  /// cannot absorb a new variant quietly.
+  ///
+  /// The only wildcard over this enum is `checks.rs:57`
+  /// (`_ => MIN_NIX_VERSION`), and `Unknown` would land there on
+  /// precisely the branch `Determinate` lands on today, so even the
+  /// one silent site is behaviour-preserving. The real hazard is
+  /// several compile errors forcing an explicit decision about
+  /// `Unknown`, which is the safe shape.
+  ///
+  /// What IS silent is the other disagreement: an unmeasured fork,
+  /// which this reads as mainline Nix and nix-facts deliberately reads
+  /// as `Unknown`. That one changes a value rather than deleting a
+  /// variant, so nothing stops compiling. It is pinned by
+  /// `an_unmeasured_fork_is_read_as_mainline_nix_today` in
+  /// `tests/bdd_nix_variant_decode.rs`, which is the only thing that
+  /// makes whoever reconciles them do it on purpose.
   #[must_use]
   pub fn of(version: &str) -> Self {
     let lowered = version.to_lowercase();
@@ -156,10 +196,17 @@ pub fn get_nix_variant() -> &'static NixVariant {
     // lowercase-and-three-branches inline in this closure, and the
     // extraction to `NixVariant::of` left that copy behind: for one
     // commit `tests/bdd_nix_variant_decode.rs` pinned a function with no
-    // production caller while the variant four sites branch on came from
-    // the copy, and every scenario in that file was green throughout.
+    // production caller while the variant six branch points act on came
+    // from the copy, and every scenario in that file was green
+    // throughout.
     // `the_decode_exists_once_and_production_reads_it` fails the build if
-    // the copy comes back.
+    // the copy comes back - and it reads only the half of this file above
+    // the `cfg(test)` module, because reading the file whole let a call
+    // in that module stand in for THIS line while production ignored the
+    // decode entirely. Do not spell that attribute in full anywhere above
+    // here: the scan cuts at its first occurrence, so a mention in prose
+    // cuts above this call and the scan goes red. Loud, but a waste of a
+    // test run.
     NixVariant::of(output_str)
   });
 

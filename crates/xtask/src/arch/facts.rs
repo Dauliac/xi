@@ -67,6 +67,17 @@
 //! `xi-core -> inquire` entry already has. Promoting an act site into
 //! [`FACT_HOMES`] is then a deliberate edit to a pinned list, and the
 //! argument for it has to be written down.
+//!
+//! WHICH one name, corrected in bead `xi-yrrm`. It was `nix-facts`, because
+//! that is the crate `design.md` named before the seam moved. The spec
+//! sentence grants the permission to "the fact store", and the fact store
+//! is `crates/xi-fact-store`: `Facts::get` must OBTAIN, `nix-facts`
+//! performs no IO, and section 3's own correction moved `facts.rs` and
+//! `memo.rs` out of it for exactly that reason. [`FACT_HOMES`] carries the
+//! measurement. Note what the stale designation looked like from here - it
+//! read PASS at 13 found / 13 known / 0 new, because the permission was
+//! granted to a crate that happened to declare the edge and use it in two
+//! doc comments. A permission on the wrong crate is invisible in a count.
 
 use serde::Serialize;
 
@@ -98,7 +109,26 @@ pub const BANNED: &[&str] = &["nix-command"];
 /// `the_home_list_cannot_shrink_or_grow_quietly` pins it: removing a needle
 /// lowers a count the ratchet can see, while granting a home removes
 /// findings and no ratchet anywhere can tell that from work completed.
-pub const FACT_HOMES: &[&str] = &["nix-facts"];
+///
+/// It was `["nix-facts"]` until bead `xi-yrrm`, and what moved it is that
+/// the permission was sitting on a crate that cannot use it. The seam
+/// moved to `crates/xi-fact-store` in bead `xi-c39m` because `Facts::get`
+/// must OBTAIN and `nix-facts` performs no IO (design.md section 3's
+/// correction), so the crate that will run `nix` is this one and the crate
+/// that may name the runner was the other. MEASURED at that point:
+/// `nix-facts` declared `nix-command` and used it in nothing but two doc
+/// comments, `env.rs:68` and `recipe/installation.rs:28`, and dropping the
+/// dependency left `cargo check -p nix-facts --all-targets` at exit 0. So
+/// the move is one edit, not two: the home follows the invocation, and the
+/// unused edge goes with it.
+///
+/// The finding set does not change, which is the point of saying the
+/// numbers out loud. Fourteen manifests declared `nix-command` and one was
+/// the home, so the class read 13; afterwards thirteen declare it and the
+/// home is the fourteenth, so it still reads 13. The same thirteen keys
+/// are already in `crates/xtask/arch-allowlist.json`, and no entry was
+/// added or removed for this change.
+pub const FACT_HOMES: &[&str] = &["xi-fact-store"];
 
 /// What a manifest cannot reveal about where a Nix fact comes from.
 ///
@@ -225,7 +255,10 @@ mod tests {
     // see it either - a count falling is what the ratchet is FOR.
     //
     // `nix-command` is the name the spec sentence's "the fact store" is
-    // defined against, and the one `crates/nix-facts/Cargo.toml` names.
+    // defined against, and the one `crates/xi-fact-store/Cargo.toml`
+    // names. That used to read `crates/nix-facts/Cargo.toml`, and bead
+    // xi-yrrm moved it: `nix-facts` declared the edge and used it in two
+    // doc comments, while the crate that obtains a fact is the store.
     assert_eq!(BANNED, ["nix-command"]);
   }
 
@@ -241,7 +274,15 @@ mod tests {
     // The module documentation argues the measurement behind the one
     // name. This is what makes promoting an act site cost an edit to a
     // test rather than a word in a list.
-    assert_eq!(FACT_HOMES, ["nix-facts"]);
+    //
+    // It read `["nix-facts"]` until bead xi-yrrm, and this line going red
+    // is what that edit was supposed to cost. The permission belongs on
+    // whichever crate RUNS the invocation, and that became
+    // `xi-fact-store` when the seam moved there in bead xi-c39m, because
+    // `Facts::get` obtains and `nix-facts` performs no IO. The class still
+    // reads 13 findings either way, which is exactly why this assertion
+    // has to be the thing that notices: nothing in the report would have.
+    assert_eq!(FACT_HOMES, ["xi-fact-store"]);
   }
 
   #[test]

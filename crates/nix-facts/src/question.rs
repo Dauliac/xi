@@ -6,9 +6,10 @@ use crate::Recipe;
 ///
 /// # Why this is a trait and not a variant
 ///
-/// [`crate::Facts::get`] is indexed by this trait's implementor rather
-/// than matching on an enum, and that exclusion is structural rather
-/// than a doc comment
+/// The store's `get` - `xi_fact_store::Facts::get`, one crate out and
+/// so not linkable from here - is indexed by this trait's implementor
+/// rather than matching on an enum, and that exclusion is structural
+/// rather than a doc comment
 /// (`openspec/changes/xi-nix-fact-repository/design.md` section 3). An
 /// enum of questions is one type that every family has to be added to,
 /// so "ask Nix anything" accumulates behind one entry point and the
@@ -26,9 +27,9 @@ use crate::Recipe;
 /// There is NO method here that produces an [`Self::Answer`]. The trait
 /// is quoted verbatim from design.md section 3, which fixes it at an
 /// associated type, two associated constants and
-/// [`Self::discriminant`], none of which can build an answer. So
-/// [`crate::Facts::get`] cannot return `Ok` for any question yet, and
-/// today it does not.
+/// [`Self::discriminant`], none of which can build an answer. So the
+/// store's `get` cannot return `Ok` for any question yet, and today it
+/// does not.
 ///
 /// This is left as the design wrote it rather than patched over,
 /// because the shape of the missing method is the next real decision

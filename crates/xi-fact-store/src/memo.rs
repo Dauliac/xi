@@ -1,4 +1,10 @@
 //! The first tier, and where the tier contract gets established.
+//!
+//! Was `crates/nix-facts/src/memo.rs` until bead `xi-c39m`. A tier is a
+//! lifetime concern and lifetime is this crate's job; it only looked like
+//! it belonged beside the fact types because it was the cheapest tier to
+//! write first, and because it performs no IO itself - which turns out to
+//! say where it MAY live, never where it SHOULD.
 
 use std::{
   any::Any,
@@ -47,13 +53,21 @@ use std::{
 /// stop being latency - which is the one thing the contract forbids and
 /// the thing nothing downstream could detect.
 ///
-/// # No IO, which is why it can live here
+/// # It performs no IO, which is now a property and not a permission
 ///
-/// This crate performs no IO and this type performs none either: it
-/// retains what it is handed and asks a closure for what it has not
-/// been handed. The expensive thing behind that closure - a subprocess,
-/// a read of the state dir, a round trip to the develop daemon - stays
-/// on the caller's side of the seam.
+/// This paragraph read "No IO, which is why it can live here" while this
+/// file sat in `crates/nix-facts`, and the reasoning was backwards: the
+/// crate it was in forbade IO, so "performs none" was the condition for
+/// being allowed to stay. The crate it is in now allows IO, and this
+/// type still performs none - it retains what it is handed and asks a
+/// closure for what it has not been handed. The expensive thing behind
+/// that closure - a subprocess, a read of the state dir, a round trip to
+/// the develop daemon - stays on the caller's side.
+///
+/// That is worth keeping deliberately rather than by inheritance. The
+/// disk and daemon tiers DO perform IO, and the invariant above says all
+/// three must answer identically; a tier that cannot fail on its own is
+/// the one the other two are read against.
 ///
 /// # Two limits, declared rather than discovered
 ///

@@ -1652,7 +1652,6 @@ dependencies = [
 name = "nix-facts"
 version = "0.1.0"
 dependencies = [
- "nix-command",
  "serde",
  "serde_json",
  "sha2",
@@ -3841,6 +3840,14 @@ dependencies = [
  "xi-core",
  "xi-remote",
  "xi-view",
+]
+
+[[package]]
+name = "xi-fact-store"
+version = "4.5.0"
+dependencies = [
+ "nix-command",
+ "nix-facts",
 ]
 
 [[package]]

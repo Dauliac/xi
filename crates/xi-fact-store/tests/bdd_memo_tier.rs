@@ -34,7 +34,7 @@
 
 use std::cell::Cell;
 
-use nix_facts::Memo;
+use xi_fact_store::Memo;
 
 /// What `nix --version` says on this machine, captured verbatim.
 ///

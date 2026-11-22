@@ -320,8 +320,16 @@ fn the_fact_store_may_name_the_nix_runner() {
   // GIVEN the fact store, which is the one crate the requirement names:
   // "Every piece of state xi learns from Nix MUST be obtained through the
   // fact store."
+  //
+  // That crate is `xi-fact-store`. This fixture said `nix-facts` until
+  // bead xi-yrrm, and the name was stale rather than wrong-by-choice: the
+  // seam moved in bead xi-c39m, because `Facts::get` must OBTAIN and
+  // `nix-facts` performs no IO. Moving `FACT_HOMES` turned this assertion
+  // red, which is what a pinned expectation is for - and this test is a
+  // SECOND pinning of the same designation, so the one named in
+  // `crates/xtask/src/arch/facts.rs` was not the only line to move.
   let fixture = Fixture::new("runner-in-facts");
-  fixture.krate("nix-facts", "[dependencies]\nnix-command = \"0.2\"\n");
+  fixture.krate("xi-fact-store", "[dependencies]\nnix-command = \"0.2\"\n");
 
   // WHEN the gate runs
   let (code, payload) = run_json(&fixture.root);
@@ -330,6 +338,31 @@ fn the_fact_store_may_name_the_nix_runner() {
   // fact store from obtaining a fact, which is its whole job.
   assert_eq!(found(&payload, FACTS), 0, "{payload:#}");
   assert_eq!(code, 0, "{payload:#}");
+}
+
+#[test]
+fn the_representation_is_not_a_home_for_the_nix_runner() {
+  // GIVEN `nix-facts`, which is the representation and not the store. It
+  // held the only `FACT_HOMES` entry until bead xi-yrrm, and this is the
+  // control that makes the scenario above mean something: without it, the
+  // positive passes for a list containing EITHER name, which is exactly
+  // the state the gate was in while it read 13 found / 13 known / 0 new
+  // and PASS.
+  //
+  // MEASURED on the real crate rather than argued: `nix_command` appeared
+  // in `crates/nix-facts` in two doc comments and nowhere else, and
+  // dropping the dependency left `cargo check -p nix-facts --all-targets`
+  // at exit 0. A permission granted to a crate that cannot use it is
+  // invisible in every count the report prints.
+  let fixture = Fixture::new("runner-in-representation");
+  fixture.krate("nix-facts", "[dependencies]\nnix-command = \"0.2\"\n");
+
+  // WHEN the gate runs
+  let (code, payload) = run_json(&fixture.root);
+
+  // THEN it is a finding like any other consumer's, and the build fails.
+  assert_eq!(broken(&payload, FACTS), 1, "{payload:#}");
+  assert_eq!(code, 1, "{payload:#}");
 }
 
 #[test]

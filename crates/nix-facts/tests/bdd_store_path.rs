@@ -8,7 +8,7 @@
   reason = "a test must be allowed to insist on the shape it set up"
 )]
 
-use std::path::Path;
+use std::{ffi::OsStr, io, os::unix::ffi::OsStrExt, path::Path};
 
 use nix_facts::{StorePath, Validity};
 
@@ -35,6 +35,21 @@ const COLLECTED: &str =
 /// GIVEN two different store paths
 /// WHEN each is keyed
 /// THEN the keys differ
+///
+/// SUBSUMED, and kept deliberately - bead `xi-3nfe` counted it among
+/// four scenarios that cannot fail alone, and this is the note that
+/// stops the count being read off `cargo nextest`. Any implementation
+/// that satisfies [`the_key_is_the_path_verbatim`] satisfies this, so
+/// no mutant reds here without redding that one first. It stays as the
+/// BDD statement of the headline property, in the voice of the sentence
+/// design.md section 2 uses, which is what a reader opening this file
+/// is looking for.
+///
+/// The one of the four that was NOT merely redundant has been removed:
+/// `a_build_result_symlink_is_not_a_store_path`, whose doc claimed to
+/// guard the store-directory rule and did not. A redundant scenario
+/// overstates a count; a misdescribed one sends the next reader to the
+/// wrong place.
 #[test]
 fn two_store_paths_are_two_keys() {
   // GIVEN
@@ -58,13 +73,22 @@ fn two_store_paths_are_two_keys() {
 /// time to invalidate - but the path itself can be collected out from
 /// under a stored answer, and an answer about a path that is gone has to
 /// be a cold MISS rather than a fast serve.
+///
+/// The observer is [`Path::try_exists`] and no longer `Path::exists`,
+/// which is bead `xi-w8yv`'s change: the two DISAGREE where it matters.
+/// On this machine a file inside a directory `chmod`'d `000` answers
+/// `exists() == false` while `try_exists()` answers
+/// `Err(PermissionDenied)`, so under the old observer this scenario's
+/// verdict was reachable by a path that was still there.
+/// `try_exists` answers `Ok(false)` here, because nothing denies a look
+/// at `/nix/store`.
 #[test]
 fn a_path_that_is_not_there_does_not_validate() {
   // GIVEN
   let collected = StorePath::parse(COLLECTED).unwrap();
 
   // WHEN
-  let validity = collected.validity(Path::exists);
+  let validity = collected.validity(Path::try_exists);
 
   // THEN
   assert_eq!(
@@ -74,55 +98,79 @@ fn a_path_that_is_not_there_does_not_validate() {
   );
 }
 
-/// GIVEN the symlink `nix build` leaves in a worktree, and its target
-/// WHEN each is read as a store path
-/// THEN the target is accepted and the symlink is refused
+/// GIVEN a store path whose existence cannot be observed
+/// WHEN its validity is read
+/// THEN the fact is not judged, so it is neither served nor dropped
 ///
-/// This is the failure this recipe has to be closed against, and it is
-/// not hypothetical: `./result` is lying around in every xi worktree,
-/// it is spelled as an absolute path by anything that resolves it, and
-/// it POINTS at a store path. Accepted here it would key a fact that
-/// never expires - this recipe's whole premise - about a name whose
-/// target moves on every `nix build`. The existence predicate could not
-/// save it either: the symlink still exists after it is repointed, so
-/// every read would validate and serve the previous build's answer
-/// forever.
+/// Bead `xi-w8yv`, and the reason the observer returns a `Result`. The
+/// defect this closes was not a wrong answer: `GarbageCollected` on an
+/// unreadable path is a cold MISS, which is safe. It was a wrong
+/// ACTION, because `GarbageCollected` instructs the store to DROP the
+/// fact and the disk tier of bead `xi-watm.3.1` prunes on write - so
+/// one transient `EACCES` or `ESTALE` on an unmounting volume, a daemon
+/// store, or a container whose Nix store was bind-mounted away would
+/// discard an IMMORTAL fact and then try to re-obtain it by running Nix
+/// against the store that had just refused a `stat`.
 ///
-/// WHAT THIS SCENARIO IS NOT, measured rather than assumed: it is not
-/// the guard on the store-directory rule, and it cannot be made into
-/// one. Mutation testing of this file could not get it to fail under
-/// ANY single-rule removal in `parse_in`, nor under the removal of the
-/// directory and subpath rules together. A path outside the store is
-/// over-determined - with the directory rules gone, the leading
-/// directory inflates the candidate hash past 32 characters and the
-/// hash rule refuses it instead. The scenario that DOES isolate the
-/// directory rule is `a_bare_basename_is_not_a_store_path`, which is
-/// the only one that goes red when that rule alone is deleted.
+/// The error is a LITERAL and the test does no `chmod`, deliberately.
+/// `docs/adr/0001-three-crates-for-nix-state.md` buys exactly this: an
+/// invalidation rule is asserted by CONSTRUCTING the state that ought
+/// to be stale, with no store to set up. A `chmod 000` test would also
+/// be weaker, not stronger - mode `000` does not stop root, so under a
+/// root CI runner it would pass by observing `Ok(true)` and asserting
+/// nothing. The errno in the literal is the one MEASURED by this bead's
+/// probe: `PermissionDenied`, errno 13, from `try_exists` on a file
+/// inside a directory at mode `000`, with `exists()` reading `false` on
+/// the same file and returning to `true` when the mode was restored.
 ///
-/// It is kept because the hazard is real and specific to this tree and
-/// a reader meeting `./result` should find it stated, and because the
-/// second assertion keeps the pair from being satisfiable by a `parse`
-/// that refuses everything. Its first assertion carries no guarding
-/// power of its own, and claiming otherwise is what the earlier
-/// revision did: it read "this is the failure this recipe has to be
-/// closed against" over the literal `/home/someone/xi/result`, which
-/// was refused for containing no `-` at all.
+/// WHERE ITS CONTROL IS. An implementation answering `Indeterminate`
+/// for everything would satisfy this scenario and destroy the tier, and
+/// the control against that is not asserted here on purpose: it is
+/// already two scenarios, [`a_path_that_is_there_validates`] for
+/// `Ok(true)` and [`a_path_that_is_not_there_does_not_validate`] for an
+/// absent path against the real filesystem. Repeating them here would
+/// make both of them subsumed, and a scenario that cannot fail alone is
+/// the thing this file is now careful not to grow. VERIFIED by
+/// mutation: `Err(_) => Validity::Indeterminate` replaced by either
+/// other verdict reds this scenario only, and `validity` returning
+/// `Indeterminate` unconditionally reds those two only.
 #[test]
-fn a_build_result_symlink_is_not_a_store_path() {
-  // GIVEN a worktree symlink whose own name is store-shaped, so that
-  // nothing but its directory distinguishes it from its target.
-  let link = format!("/home/someone/xi/{HASH}-hello-1.0");
+fn a_path_that_cannot_be_looked_at_is_not_judged() {
+  // GIVEN
+  let hello = StorePath::parse(HELLO).unwrap();
+
+  // WHEN the observer reports that it could not look, rather than
+  // reporting what it saw.
+  let validity =
+    hello.validity(|_| Err(io::Error::from(io::ErrorKind::PermissionDenied)));
 
   // THEN
-  assert!(
-    StorePath::parse(&link).is_err(),
-    "a mutable name must not take a key that never expires"
-  );
-  assert!(
-    StorePath::parse(HELLO).is_ok(),
-    "the target IS content-addressed, so it is the one that may be keyed"
+  assert_eq!(
+    validity,
+    Validity::Indeterminate,
+    "a fact must not be retired on a verdict the observer never gave"
   );
 }
+
+// REMOVED: `a_build_result_symlink_is_not_a_store_path`, by bead
+// `xi-3nfe`, and the hazard it narrated is NOT removed with it - it is
+// now stated on `StorePath`'s own type doc, which already carried half
+// of it.
+//
+// It was deleted because it was not a guard. Mutation testing could not
+// get its first assertion to fail under ANY single-rule removal in
+// `parse_in`, nor under the removal of the directory and subpath rules
+// together: a path outside the store is over-determined, because with
+// the directory rules gone the leading directories inflate the
+// candidate hash past 32 characters and the hash rule refuses it
+// instead. Its second assertion, `StorePath::parse(HELLO).is_ok()`,
+// dies alongside nine other scenarios. So `cargo nextest` counted a
+// guard that did not exist, which is the one failure this suite is not
+// allowed to report - this effort has shipped it five times.
+//
+// The rule it was reaching for is isolated by
+// `a_bare_basename_is_not_a_store_path`, the only scenario here that
+// reds when the store-directory rule alone is deleted.
 
 /// GIVEN a path to something inside a store path
 /// WHEN it is read as a store path
@@ -135,16 +183,30 @@ fn a_build_result_symlink_is_not_a_store_path() {
 /// collapse onto one key and answer each other's questions. A consumer
 /// that wants a fact about the store path says so by naming the store
 /// path.
+///
+/// The REASON is asserted as well as the refusal, which bead `xi-3nfe`
+/// added: a 32-mutant sweep blanked this refusal's wording to the empty
+/// string and the whole suite stayed green, so the only thing a
+/// mis-keying consumer had to go on was asserted by nothing. The
+/// expected wording is spelled here as a literal rather than imported
+/// from the implementation's constant, which would assert the code
+/// against itself - and the constant is private, so the compiler
+/// enforces that.
 #[test]
 fn a_path_inside_a_store_path_is_not_a_store_path() {
   // GIVEN
   let binary = format!("{HELLO}/bin/hello");
 
+  // WHEN
+  let refused = StorePath::parse(&binary).unwrap_err().to_string();
+
   // THEN
   assert!(
-    StorePath::parse(&binary).is_err(),
-    "a subpath is not the unit the Nix store collects, so it is not the unit \
-     this recipe keys"
+    refused.contains(
+      "it names something inside a store path rather than the store path"
+    ),
+    "a subpath is not the unit the Nix store collects, so the refusal must \
+     say so, got: {refused}"
   );
 }
 
@@ -165,6 +227,15 @@ fn a_path_inside_a_store_path_is_not_a_store_path() {
 /// relative name resolves against the process's working directory - so
 /// accepted, it would key a never-expiring fact to a path whose meaning
 /// depends on where xi happened to be invoked.
+///
+/// DO NOT make this input absolute, and do not let any rule be added in
+/// front of it. MEASURED, with a control, while bead `xi-ax51` was
+/// being written: a `path.is_absolute()` check added ahead of the
+/// store-directory rule intercepts this very input, and deleting the
+/// store-directory rule then reds only
+/// [`the_refusal_names_the_path_and_the_reason`]. With that check
+/// removed, the same deletion reds this scenario too. The check was
+/// dropped for that reason - see `StorePath::parse_in`.
 #[test]
 fn a_bare_basename_is_not_a_store_path() {
   // GIVEN
@@ -177,6 +248,107 @@ fn a_bare_basename_is_not_a_store_path() {
   );
 }
 
+/// GIVEN a store directory that is not absolute
+/// WHEN a path is read against it
+/// THEN it is refused, whatever the path looks like
+///
+/// Bead `xi-ax51`, which the auditor found by probe because 32 mutants
+/// did not surface it. Three inputs, each one a measured `Ok` before
+/// the rule landed, and each refused by this rule ALONE:
+///
+/// 1. `parse_in("nix/store", "nix/store/<hash>-hello-1.0")` keyed that exact
+///    relative string. The key of this family never expires, so it would have
+///    meant a different path forever, depending on where xi happened to be
+///    invoked.
+/// 2. The `../../nix/store` spelling did the same.
+/// 3. An EMPTY store directory is the one that is not merely relative but
+///    vacuous: `strip_prefix("")` succeeds on every input, so
+///    `/<hash>-hello-1.0` took a key while being under no store directory at
+///    all.
+///
+/// [`StorePath::parse`] was never exposed to any of it, because it
+/// passes the absolute `STORE_DIR`. `parse_in` is the entry point that
+/// was, and it exists precisely for the caller that - in
+/// [`a_store_directory_with_a_trailing_separator_names_the_same_store`]'s
+/// words - "assembled the directory from config rather than typing it".
+/// The two scenarios written for those two concerns never met.
+#[test]
+fn a_store_directory_that_is_not_absolute_keys_nothing() {
+  // GIVEN the three measured spellings
+  let relative = format!("nix/store/{HASH}-hello-1.0");
+  let upwards = format!("../../nix/store/{HASH}-hello-1.0");
+  let rooted = format!("/{HASH}-hello-1.0");
+
+  // THEN
+  assert!(
+    StorePath::parse_in("nix/store", &relative).is_err(),
+    "a relative store directory keys a path whose meaning depends on the \
+     working directory, and this family's key never expires"
+  );
+  assert!(
+    StorePath::parse_in("../../nix/store", &upwards).is_err(),
+    "walking up from the working directory is the same hazard spelled \
+     differently"
+  );
+  assert!(
+    StorePath::parse_in("", &rooted).is_err(),
+    "an empty store directory is a prefix of everything, so it is not a store \
+     directory"
+  );
+
+  // AND the control, so this cannot pass by refusing everything: the
+  // same shape with an absolute store directory still keys.
+  let absolute = format!("/data/nix/store/{HASH}-hello-1.0");
+  assert!(
+    StorePath::parse_in("/data/nix/store", &absolute).is_ok(),
+    "an absolute store directory must still key its own paths, or the recipe \
+     is closed by refusing to work"
+  );
+}
+
+/// GIVEN a store-shaped path whose bytes are not UTF-8
+/// WHEN it is read as a store path
+/// THEN it is refused, and the message says the bytes are the reason
+///
+/// Bead `xi-3nfe`'s first survivor: this branch is LIVE code with ZERO
+/// coverage, and a mutant replacing the refusal with lossy acceptance
+/// survived the whole 16-scenario suite. Lossy acceptance is the wrong
+/// repair rather than a lenient one - `to_string_lossy` substitutes
+/// U+FFFD for each bad byte, so two different store paths differing
+/// only in their invalid bytes would collapse onto ONE key and answer
+/// each other's questions, forever, since this family's key never
+/// expires.
+///
+/// A path that is not UTF-8 is reachable rather than theoretical: a
+/// unix path is bytes, and `OsStr` is where xi receives one from
+/// `read_dir`, from `argv` or from a daemon. Nix would not have made
+/// such a name, which is the point - a consumer handing one in has
+/// mis-keyed, and the message is what tells it so.
+///
+/// The bytes are built through [`std::os::unix::ffi::OsStrExt`] because
+/// no Rust string literal can hold them. The message is asserted
+/// against its own literal rather than the implementation's constant,
+/// which is private.
+#[test]
+fn a_path_whose_bytes_are_not_utf8_is_not_a_store_path() {
+  // GIVEN a path that is store-shaped up to one invalid byte in its
+  // derivation name.
+  let mut bytes = format!("/nix/store/{HASH}-hell").into_bytes();
+  bytes.push(0xFF);
+  bytes.push(b'o');
+  let path = OsStr::from_bytes(&bytes);
+
+  // WHEN
+  let refused = StorePath::parse(path).unwrap_err().to_string();
+
+  // THEN
+  assert!(
+    refused.contains("its bytes are not UTF-8"),
+    "a key is a string, so bytes that are not one cannot become a key, and \
+     the refusal must say that is why, got: {refused}"
+  );
+}
+
 /// GIVEN a store-shaped path whose hash is the wrong length
 /// WHEN it is read as a store path
 /// THEN it is refused
@@ -186,16 +358,25 @@ fn a_bare_basename_is_not_a_store_path() {
 /// characters was not produced by Nix's encoding, so the path it sits in
 /// is not content-addressed and the "immutable for all time" premise
 /// does not hold for it.
+///
+/// This is the scenario that pins the hash refusal's WORDING, added by
+/// bead `xi-3nfe` after a sweep blanked it to the empty string with the
+/// suite still green. The alphabet half, below, asserts the refusal
+/// only, because one wording serves both halves and asserting it twice
+/// would make the second assertion unkillable on its own.
 #[test]
 fn a_hash_of_the_wrong_length_is_not_a_store_path() {
   // GIVEN
   let truncated = "/nix/store/wlpcwrjl-lix-2.95.2";
 
+  // WHEN
+  let refused = StorePath::parse(truncated).unwrap_err().to_string();
+
   // THEN
   assert!(
-    StorePath::parse(truncated).is_err(),
-    "32 characters is the length of a Nix hash, so a shorter one is not a Nix \
-     hash"
+    refused.contains("its hash is not 32 characters of Nix's base-32 alphabet"),
+    "32 characters is the length of a Nix hash, so the refusal must name the \
+     length it wanted, got: {refused}"
   );
 }
 
@@ -228,6 +409,20 @@ fn a_hash_outside_nix_base32_is_not_a_store_path() {
 /// split whose second half is empty. A store path always carries a
 /// derivation name, and a key built without one would be a key for the
 /// hash rather than for the path.
+///
+/// The REASON is asserted on the `dangling` spelling, by bead
+/// `xi-3nfe`, after a sweep blanked this wording to the empty string
+/// with the suite still green.
+///
+/// It is asserted on `dangling` and not on `bare` for a reason worth
+/// knowing before anyone "improves" it: the two spellings reach the
+/// refusal through two rules, and the FIRST of them is a known
+/// EQUIVALENT mutant. Replacing `split_once('-')`'s refusal with
+/// `unwrap_or((rest, ""))` lets `bare` fall through to the empty-name
+/// rule, which refuses it with the identical message - so a mutant
+/// there survives correctly and no scenario should be written to kill
+/// it. `dangling` only ever reaches the empty-name rule, so an
+/// assertion there pins a wording that one rule alone produces.
 #[test]
 fn a_store_path_with_no_name_is_not_a_store_path() {
   // GIVEN
@@ -239,9 +434,11 @@ fn a_store_path_with_no_name_is_not_a_store_path() {
     StorePath::parse(bare).is_err(),
     "a hash on its own is not a store path"
   );
+  let refused = StorePath::parse(dangling).unwrap_err().to_string();
   assert!(
-    StorePath::parse(dangling).is_err(),
-    "an empty name is not a name"
+    refused.contains("it carries no derivation name after its hash"),
+    "an empty name is not a name, and the refusal must say which part is \
+     missing, got: {refused}"
   );
 }
 
@@ -281,6 +478,11 @@ fn the_refusal_names_the_path_and_the_reason() {
 /// recipe worth having rather than merely safe: a key that moved when
 /// nothing moved would leave every tier cold forever and the fact store
 /// would be pure cost.
+///
+/// SUBSUMED, and kept for [`two_store_paths_are_two_keys`]'s reason -
+/// see its note. A key equal to the path verbatim is determinate, so
+/// [`the_key_is_the_path_verbatim`] already kills every mutant this
+/// would.
 #[test]
 fn one_store_path_is_one_key() {
   // GIVEN
@@ -354,13 +556,22 @@ fn the_name_reaches_the_key_and_not_only_the_hash() {
 /// The observation is handed in rather than taken from the filesystem,
 /// for the reason [`COLLECTED`] records: no literal that really exists
 /// is portable off this machine.
+///
+/// IT IS NO LONGER SUBSUMED, which bead `xi-3nfe` had it as.
+/// [`the_recipe_chooses_the_path_that_is_looked_for`] used to repeat
+/// this scenario's assertion as a sanity check on its own closure, so
+/// this one could not fail alone. That assertion was removed from it
+/// rather than this scenario being deleted, because the property -
+/// `Ok(true)` means SERVE - is the one that keeps the tier from being
+/// pure cost, and it deserves a scenario of its own rather than a line
+/// inside one about something else.
 #[test]
 fn a_path_that_is_there_validates() {
   // GIVEN
   let hello = StorePath::parse(HELLO).unwrap();
 
   // WHEN
-  let validity = hello.validity(|_| true);
+  let validity = hello.validity(|_| Ok(true));
 
   // THEN
   assert_eq!(
@@ -375,13 +586,27 @@ fn a_path_that_is_there_validates() {
 /// THEN the recipe, not the caller, decides which path is looked for
 ///
 /// The content of the predicate, and the reason it takes a closure
-/// rather than a `bool`. A caller handed the choice of what to look for
-/// gets it wrong in a way nothing downstream can see - and
+/// rather than a verdict. A caller handed the choice of what to look
+/// for gets it wrong in a way nothing downstream can see - and
 /// `Recipe::Derivation` is where that becomes concrete, since its
 /// predicate is the existence of the OUTPUT path while the thing the
 /// caller holds is the `.drv`. Here the two coincide, which is exactly
 /// why the rule has to be asserted here: this is the recipe where
 /// getting it wrong is invisible.
+///
+/// The path handed in is ABSOLUTE, and that is a property of
+/// `parse_in` rather than of this literal: a relative store is refused,
+/// so an accepted path always begins with an absolute store directory
+/// and a separator. Bead `xi-ax51` is why that sentence exists - before
+/// it, an observer could be handed a name that resolved against
+/// whatever directory xi happened to be invoked in.
+///
+/// WHAT WAS REMOVED HERE, so that the next reader does not add it back:
+/// a closing `assert_eq!(validity, Validity::Valid)`. It restated
+/// [`a_path_that_is_there_validates`] and made that scenario unable to
+/// fail alone, which is the subsumption bead `xi-3nfe` counted. This
+/// scenario is about WHICH path is looked at, so the verdict is not its
+/// business.
 #[test]
 fn the_recipe_chooses_the_path_that_is_looked_for() {
   // GIVEN
@@ -389,9 +614,9 @@ fn the_recipe_chooses_the_path_that_is_looked_for() {
   let mut looked_for = None;
 
   // WHEN
-  let validity = hello.validity(|path| {
+  let _ = hello.validity(|path| {
     looked_for = Some(path.to_path_buf());
-    true
+    Ok(true)
   });
 
   // THEN
@@ -400,7 +625,6 @@ fn the_recipe_chooses_the_path_that_is_looked_for() {
     Some(Path::new(HELLO)),
     "the observer must be handed the recipe's own path"
   );
-  assert_eq!(validity, Validity::Valid);
 }
 
 /// GIVEN a store that `NIX_STORE_DIR` has moved

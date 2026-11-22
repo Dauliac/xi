@@ -1,6 +1,11 @@
 //! The one entry point.
+//!
+//! Was `crates/nix-facts/src/facts.rs` until bead `xi-c39m`. It moved
+//! because [`Facts::get`] OBTAINS a fact and that crate performs no IO, so
+//! the `get` written there could only ever fail; the crate docs carry the
+//! full account.
 
-use crate::{Env, Error, Question};
+use nix_facts::{Env, Error, Question};
 
 /// The facts xi has learned from Nix, read by question type.
 ///
@@ -46,9 +51,13 @@ impl Facts {
   /// # Errors
   ///
   /// Today, always, and structurally rather than as a gap in this
-  /// function. This crate performs no IO and [`Question`] has no
-  /// method that can produce an answer, so there is nothing here that
-  /// could obtain one: every ask returns
+  /// function. The reason CHANGED with this file's home and the old one
+  /// is worth recording, because it is what made the move necessary: in
+  /// `crates/nix-facts` the reason was that the crate performs no IO,
+  /// which is a reason no code there could have removed. Here IO is
+  /// allowed, and what is missing instead is that [`Question`] has no
+  /// method that can produce an answer, so a cold miss has nothing to
+  /// call and no tier would have anything to retain. Every ask returns
   /// [`Error::NoAnswerObtained`], naming the question it came from.
   ///
   /// That is worth having before it works. A consumer compiled against
