@@ -54,6 +54,9 @@ one only when the operator has asked for orchestration in their own words, or
 has already set a `/goal` naming it. One well-scoped fan-out per phase beats one
 giant script: you stay in the loop between them.
 
+Launch a saved script by `scriptPath` (`.agents/workflows/<name>.js`) rather
+than by `name`: the registry resolves only its built-ins here.
+
 ## Phase hand-off contract
 
 A phase is done when its artifact exists and the next phase can start from the
