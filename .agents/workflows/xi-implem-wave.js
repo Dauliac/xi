@@ -18,10 +18,24 @@ export const meta = {
   ],
 };
 
-const slug = (args && args.slug) || "xi-package-verbs";
-const epic = (args && args.epic) || "";
-const foundation = (args && args.foundation) || null;
-const sections = (args && args.sections) || [];
+// The Workflow tool hands `args` through verbatim. A caller that passes a
+// JSON-encoded string instead of an object silently yields undefined for every
+// field, which once produced a wave that reported success having run nothing
+// (run wf_315c1bd5-6be). Coerce, then refuse to proceed with no work.
+const input = typeof args === "string" ? JSON.parse(args) : (args || {});
+
+const slug = input.slug || "xi-package-verbs";
+const epic = input.epic || "";
+const foundation = input.foundation || null;
+const sections = input.sections || [];
+
+if (!foundation && sections.length === 0) {
+  throw new Error(
+    "xi-implem-wave: no foundation and no sections. Pass args as a JSON object, " +
+      "not a JSON-encoded string. A wave with no work must fail loudly, because " +
+      "an empty report is indistinguishable from a wave that never started.",
+  );
+}
 
 const CHANGE_DIR = `openspec/changes/${slug}`;
 
