@@ -54,6 +54,54 @@ cp -rf source dest          # NOT: cp -r source dest
 - `apt-get` - use `-y` flag
 - `brew` - use `HOMEBREW_NO_AUTO_UPDATE=1` env var
 
+## Delivery pipeline
+
+Non-trivial work moves through four phases, each ending in an artifact the next
+phase reads. Skills under `.agents/skills/` carry the detail (`.claude/skills/`
+symlinks them); this section only says which one to reach for.
+
+| Phase  | Ends in                             | Skill            | `/color` |
+| ------ | ----------------------------------- | ---------------- | -------- |
+| design | published Artifact + committed spec | `xi-flow-design` | blue     |
+| plan   | bead DAG labelled `change:<slug>`   | `xi-flow-plan`   | magenta  |
+| implem | closed beads, gates green, commits  | `xi-flow-implem` | yellow   |
+| review | verified findings filed as beads    | `xi-flow-review` | green    |
+
+`xi-flow` is the router: reach for it when the phase is unclear, when a request
+crosses a phase boundary, or before setting a `/goal` or launching a
+`/workflows` fan-out.
+
+Skip the pipeline for single-file changes, bug fixes whose cause is known, and
+throwaway spikes. Say which you picked in your first reply.
+
+### `/goal` and `/workflows`
+
+Both are typed by the operator; no tool reaches either.
+
+- **`/goal <condition>`** pins the session until the condition holds. Offer one
+  whenever a phase will outlive a turn, and phrase it as a checkable state ("the
+  change is committed and the beads exist"), not an activity.
+- **`/workflows`** watches a `Workflow` fan-out you launched. Launch one only
+  when the operator asked for orchestration in their own words or a `/goal`
+  already names it. Saved scripts live in `.agents/workflows/`, symlinked into
+  `.claude/workflows/`: `xi-implem-wave` for a parallel implementation wave,
+  `xi-e2e-review` for the end-of-change review.
+
+### What crosses every phase boundary
+
+- **One slug** names the OpenSpec change, the bead label, and the branch. Chosen
+  in design, never renamed.
+- **Citations.** Claims about current behaviour carry `file.rs:line`, so the
+  next phase can check them without re-deriving anything.
+- **Withdrawals.** When a phase kills an idea, record what died and the test
+  that killed it, or a later phase rebuilds it.
+
+### Gates
+
+`just` is the runner. Before any commit that touches Rust, in order, stopping at
+the first failure: `just fix`, `just check`, `just test`. Docs-only changes run
+the markdown formatter alone. Read a formatter diff before applying it.
+
 <!-- BEGIN BEADS INTEGRATION v:1 profile:minimal hash:970c3bf2 -->
 
 ## Beads Issue Tracker
