@@ -28,6 +28,7 @@ const slug = input.slug || "xi-package-verbs";
 const epic = input.epic || "";
 const foundation = input.foundation || null;
 const sections = input.sections || [];
+const workdir = input.workdir || "the current checkout";
 
 if (!foundation && sections.length === 0) {
   throw new Error(
@@ -126,11 +127,14 @@ if (foundation) {
   log(
     `foundation section ${foundation.id} runs alone: it changes shared facade types`,
   );
-  const found = await agent(brief(foundation, "the current checkout"), {
-    label: `impl:${foundation.id}`,
-    phase: "Foundation",
-    schema: OUTCOME,
-  });
+  const found = await agent(
+    brief(foundation, `the git worktree at ${workdir}`),
+    {
+      label: `impl:${foundation.id}`,
+      phase: "Foundation",
+      schema: OUTCOME,
+    },
+  );
   log(
     found
       ? `foundation: ${found.beadsClosed.length} closed, ${found.beadsLeftOpen.length} open, gates: ${found.gates}`
@@ -145,7 +149,7 @@ log(`${sections.length} independent sections, one worktree each`);
 const done = await pipeline(
   sections,
   (s) =>
-    agent(brief(s, "an isolated git worktree of this repo"), {
+    agent(brief(s, "an isolated git worktree of this repo, created for you"), {
       label: `impl:${s.id}`,
       phase: "Sections",
       schema: OUTCOME,
