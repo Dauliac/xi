@@ -85,7 +85,8 @@ Both are typed by the operator; no tool reaches either.
   when the operator asked for orchestration in their own words or a `/goal`
   already names it. Saved scripts live in `.agents/workflows/`, symlinked into
   `.claude/workflows/`: `xi-implem-wave` for a parallel implementation wave,
-  `xi-e2e-review` for the end-of-change review.
+  `xi-e2e-review` for the end-of-change review. Launch them by `scriptPath`, not
+  by name: the registry resolves only its built-ins here.
 
 ### What crosses every phase boundary
 

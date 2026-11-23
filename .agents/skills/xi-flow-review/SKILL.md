@@ -25,8 +25,15 @@ git diff --stat $base..HEAD
 Launch the saved workflow, which the operator watches with `/workflows`:
 
 ```
-Workflow({ name: "xi-e2e-review", args: { slug, epic, base } })
+Workflow({
+  scriptPath: ".agents/workflows/xi-e2e-review.js",
+  args: { slug, epic, base },
+})
 ```
+
+Pass `scriptPath`, not `name`. The saved-workflow registry resolves only its
+built-ins here, so a bare name fails with "Workflow not found"; the path always
+works.
 
 Four lenses run concurrently, each blind to the others, because a single
 reviewer finds what a single reviewer looks for:
