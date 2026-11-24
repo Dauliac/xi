@@ -207,7 +207,7 @@ test for each are in `design.md` under "The crates, and where the seams are".
       the extraction's own blast radius is zero. Only
       `xi-flake/src/show.rs` changed, because its two call sites named the
       moved method directly.
-- [ ] 5.2 Create `flake-mirror`. It owns the consumer-flake text, the `flake/`
+- [x] 5.2 Create `flake-mirror`. It owns the consumer-flake text, the `flake/`
       override rewrite that `transform_override_inputs` performs today, the argv
       contract (the attribute is `#default`, the input is named `flake`), the
       taxonomy-to-Nix generation, and where the expression lives. Interface:
@@ -216,7 +216,7 @@ test for each are in `design.md` under "The crates, and where the seams are".
       already exists in this workspace: `xi-search` does `include_str!` over a
       plain text file at its crate root, which cargo packages by default, and a
       `.nix` already ships inside `xi-repl`'s test fixtures.
-- [ ] 5.3 Materialisation is a **private module inside** `flake-mirror`, not a
+- [x] 5.3 Materialisation is a **private module inside** `flake-mirror`, not a
       crate. Measured on Lix 2.95.2, the packaged path needs none of it: no lock
       is written, the mirror builds from a read-only store path, and the store
       path is content-addressed so staleness is not representable. The module
@@ -227,18 +227,18 @@ test for each are in `design.md` under "The crates, and where the seams are".
       it into its own crate: that leaves `flake-mirror` a string plus argv and
       hands the caller the ordering obligation "materialise first, then build
       argv".
-- [ ] 5.4 Create `xi-build-plan`: request plus flake output tree to a submission
+- [x] 5.4 Create `xi-build-plan`: request plus flake output tree to a submission
       plan and its argv. No IO. Fixture-tested against a committed JSON tree. It
       must NOT depend on `flake-mirror`: `Plan::Aggregate` is data, and the
       composition root hands it over, so the two new crates stay siblings with
       no edge between them.
-- [ ] 5.5 Filter the lock warning. Nix prints
+- [x] 5.5 Filter the lock warning. Nix prints
       `warning: not writing modified lock file of flake 'path:/nix/store/...'`
       on every invocation from a read-only path, and `--no-write-lock-file` does
       not suppress it, tested directly. Filter it the way
       `should_filter_check_line` already filters two `nix flake check` noise
       lines. One function.
-- [ ] 5.6 Assert the inversion rather than trusting it: each new crate's own
+- [x] 5.6 Assert the inversion rather than trusting it: each new crate's own
       manifest test pins its dependency list and refuses any `xi-*` entry, in
       the shape `nix-facts`'s `bdd_manifest_discipline.rs` already uses, with a
       prose reason per entry.
