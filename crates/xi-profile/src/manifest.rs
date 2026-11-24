@@ -26,8 +26,11 @@
 //! none".
 
 pub mod json;
+pub mod nix_env;
 
 use std::path::Path;
+
+use crate::{element::Element, error::Unreadable};
 
 /// Which manifest a profile directory carries.
 ///
@@ -75,6 +78,39 @@ impl ManifestKind {
       .into_iter()
       .find(|kind| present(*kind))
   }
+}
+
+/// Read whichever manifest `profile` carries.
+///
+/// The seam itself, in five lines: the kind is chosen once, the matching
+/// adapter runs, and what comes back is one element list whose provenance
+/// says which origin it came from. A caller never names an adapter, which
+/// is what makes the two of them a seam rather than two code paths.
+///
+/// The kind is returned beside the elements because it is a fact about
+/// the profile rather than about any element in it, and `xi doctor` needs
+/// it: "every element here has no provenance" is a different finding from
+/// "this element has none".
+///
+/// # Errors
+///
+/// [`Unreadable::NoManifest`] if the directory carries neither file,
+/// which is what a mistyped profile path looks like, and whatever the
+/// chosen adapter answers otherwise.
+pub fn read(
+  profile: &Path,
+) -> Result<(ManifestKind, Vec<Element>), Unreadable> {
+  let kind = ManifestKind::of(profile).ok_or_else(|| {
+    Unreadable::NoManifest {
+      profile: profile.to_path_buf(),
+    }
+  })?;
+  let path = profile.join(kind.file_name());
+  let elements = match kind {
+    ManifestKind::Json => json::read(&path)?,
+    ManifestKind::NixEnv => nix_env::read(&path)?,
+  };
+  Ok((kind, elements))
 }
 
 /// The package name of a store path, which is everything after the hash.

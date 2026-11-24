@@ -1,0 +1,1 @@
+[ { meta = { }; name = "home-manager-path"; out = { outPath = "/nix/store/7yl7m843cabknidrmz43sv2295wjn6xm-home-manager-path"; }; outPath = "/nix/store/7yl7m843cabknidrmz43sv2295wjn6xm-home-manager-path"; outputs = [ "out" ]; type = "derivation"; } ]
