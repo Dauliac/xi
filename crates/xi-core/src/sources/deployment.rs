@@ -456,26 +456,6 @@ pub struct ClosureStats {
   pub path_count:       usize,
 }
 
-impl ClosureStats {
-  /// Render the size as a human-scaled string, e.g. `"21.6 GiB"`.
-  #[must_use]
-  #[expect(
-    clippy::cast_precision_loss,
-    reason = "a store closure in the petabyte range, where this would \
-              actually lose a digit, is not a real scenario"
-  )]
-  pub fn human_size(self) -> String {
-    const UNITS: &[&str] = &["B", "KiB", "MiB", "GiB", "TiB"];
-    let mut size = self.total_size_bytes as f64;
-    let mut unit = 0;
-    while size >= 1024.0 && unit < UNITS.len() - 1 {
-      size /= 1024.0;
-      unit += 1;
-    }
-    format!("{size:.1} {}", UNITS[unit])
-  }
-}
-
 #[derive(Debug, Clone, clap::Args)]
 pub struct DeploymentStatusArgs {
   /// Emit the house JSON envelope instead of a human summary.
@@ -675,8 +655,8 @@ fn observe(args: PrintHumanArgs<'_>) -> status_view::Observed {
     let closure = generation.as_ref().and_then(|g| {
       closure_stats(&g.path).map(|stats| {
         status_view::Closure {
-          size:  stats.human_size(),
-          paths: stats.path_count as u64,
+          size_bytes: stats.total_size_bytes,
+          paths:      stats.path_count as u64,
         }
       })
     });

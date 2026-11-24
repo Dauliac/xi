@@ -158,15 +158,31 @@ pub struct Generation {
 /// The closure behind the active generation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Closure {
-  /// Its size, already spelled for a human.
-  pub size:  String,
+  /// Its size, in bytes.
+  ///
+  /// This was `size: String`, "already spelled for a human", and the
+  /// speller was `ClosureStats::human_size` one module over: a 1024
+  /// ladder in a consumer crate, one of three such ladders in three
+  /// crates. Bytes cross the seam now and
+  /// [`ByteSize::spelled`](xi_view::ByteSize::spelled) picks the rung,
+  /// so this scope's closure and a generation's closure cannot be
+  /// spelled two ways.
+  pub size_bytes: u64,
   /// How many store paths it spans.
-  pub paths: u64,
+  pub paths:      u64,
 }
 
 /// The reason attached to every row an adopted sources repo would have
 /// supplied.
 const NO_SOURCES: &str = "no sources repo is adopted for this scope";
+
+/// The reason attached to both closure rows when nothing has been
+/// switched to.
+///
+/// A constant because there are two rows now and a sentence typed twice
+/// is a sentence that gets corrected once.
+const CLOSURE_UNMEASURED: &str =
+  "nothing has been switched to yet, so no closure was measured";
 
 /// Build the `status.report` view for `observed`.
 ///
@@ -278,13 +294,38 @@ fn rows(observed: &Observed) -> KeyVal {
         NO_SOURCES,
       ),
     )
+    // Two rows and not one, which is what retiring the third byte
+    // formatter cost and is worth the cost. It was ONE row reading
+    // `21.6 GiB across 8431 paths`, composed here with `format!` out of
+    // a pre-spelled size and a count - so this file owned the word
+    // "across", and the module that handed it the size owned the rung.
+    // A size is `Value::Size` and a count is `Value::Count`, each of
+    // which has a row of its own that inks it, and neither fits in the
+    // other's.
+    //
+    // The absence reason repeats across the pair, which is the right
+    // answer rather than a compromise: both facts are missing, both for
+    // the same reason, and every other row here already states its own
+    // reason rather than sharing one.
     .with(
       "closure",
       optional(
         adopted
           .and_then(|a| a.closure.as_ref())
-          .map(|c| Value::text(format!("{} across {} paths", c.size, c.paths))),
-        "nothing has been switched to yet, so no closure was measured",
+          .map(|c| Value::Size(c.size_bytes)),
+        CLOSURE_UNMEASURED,
+      ),
+    )
+    .with(
+      "closure paths",
+      optional(
+        adopted.and_then(|a| a.closure.as_ref()).map(|c| {
+          Value::Count {
+            n:    c.paths,
+            unit: "paths".to_owned(),
+          }
+        }),
+        CLOSURE_UNMEASURED,
       ),
     )
     .with(
