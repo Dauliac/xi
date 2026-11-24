@@ -599,7 +599,7 @@ mod tests {
   fn derivation_shaped_value_at_the_top_level_also_uses_the_shared_renderer() {
     // Defensive: a `Scalar` whose JSON *is itself* derivation-shaped (not
     // nested) should not print as a raw attrset either, even though this
-    // path is normally pre-empted by the daemon's own `Derivation`
+    // path is normally pre-emptied by the daemon's own `Derivation`
     // classification for a genuine top-level derivation.
     let rendered = render(
       palette(),

@@ -137,18 +137,17 @@ xi ci --offline              # no network access
 
 ### Log capture
 
-There is no flag for plain output any more, and you no longer need one. The
-old `--no-nom` existed to stop `nix-output-monitor` from redrawing a live
-build tree into your captured log; xi no longer pipes through it, so there is
-nothing left to switch off. A captured `xi ci` log is append-only by
-construction.
+There is no flag for plain output any more, and you no longer need one. The old
+`--no-nom` existed to stop `nix-output-monitor` from redrawing a live build tree
+into your captured log; xi no longer pipes through it, so there is nothing left
+to switch off. A captured `xi ci` log is append-only by construction.
 
-If something downstream parses that output, do not parse the human text. It
-is written for a person to read and its bytes are not a contract. Read the
+If something downstream parses that output, do not parse the human text. It is
+written for a person to read and its bytes are not a contract. Read the
 `xi.agent/v1` envelope instead, which `xi agent` emits as one JSON object per
-line. See [The `xi.agent/v1` Envelope](../../reference/agent-envelope.md) for the
-contract and [CLI Reference: Agentic](../../reference/cli.md#agentic) for the
-subcommands.
+line. See [The `xi.agent/v1` Envelope](../../reference/agent-envelope.md) for
+the contract and [CLI Reference: Agentic](../../reference/cli.md#agentic) for
+the subcommands.
 
 ## See also
 

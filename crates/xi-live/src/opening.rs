@@ -97,7 +97,7 @@ use xi_design_semantic::Capabilities;
 use crate::{
   pending::Pending,
   pinned::Pinned,
-  region::{Region, Repaint},
+  region::{Bracket, Region, Repaint},
 };
 
 /// A region the capability cascade has granted, waiting for a plan.
@@ -117,30 +117,46 @@ impl Unopened {
   /// not a degraded region - it is a different renderer, and one that
   /// would be worse for having a half-disabled region in it.
   ///
-  /// # On the synchronised-update markers, which are not conditional
+  /// # On the synchronised-update markers, which the region carries
   ///
-  /// [`Region::commit`] emits `CSI ? 2026 h` and `CSI ? 2026 l` around
-  /// every frame without consulting the tier. That is sound and it is
-  /// not an assumption: the cascade returns
-  /// [`Redraw::Allowed`](xi_design_semantic::Redraw) only above
-  /// [`Tier::Synchronised`](xi_design_semantic::Tier), so a region that exists
-  /// at Tier 0 or 1 cannot be constructed - this method is the one gate and
-  /// it is this method's whole content.
-  /// `tests/bdd_commit_protocol.rs` pins that implication against the
-  /// whole environment space rather than citing it, because it belongs
-  /// to another crate and could be relaxed there without anyone here
-  /// noticing.
+  /// [`Region::commit`] brackets a frame in `CSI ? 2026 h` and
+  /// `CSI ? 2026 l` **when the tier advertises them**, and the region is
+  /// told which at construction rather than asking later. That is why
+  /// this method reads two axes out of one `Capabilities` instead of
+  /// one: [`redraw`](Capabilities::redraw) decides whether there is a
+  /// region at all, and
+  /// [`may_synchronise`](Capabilities::may_synchronise) decides whether
+  /// its frames are bracketed. Both are answered here because this is
+  /// where the one `Capabilities` arrives, and a `Region` that held a
+  /// `Capabilities` would be a renderer re-deciding downstream what the
+  /// cascade already decided.
+  ///
+  /// This used to be unconditional, and the argument for that was that
+  /// the cascade granted [`Redraw::Allowed`](xi_design_semantic::Redraw)
+  /// only above [`Tier::Synchronised`](xi_design_semantic::Tier), so a
+  /// region could not exist at Tier 0 or 1 and the question could not
+  /// arise. Bead xi-9o4y retired that argument: redraw now asks only
+  /// whether a cursor can be addressed, so `xterm-256color` gets a
+  /// region at Tier 1 and the implication is gone in one direction while
+  /// `XI_LIVE=0` on a `kitty` removes it in the other.
+  /// `tests/bdd_commit_protocol.rs` pins what replaced it - markers
+  /// present *if and only if* the tier advertises them - over the same
+  /// environment space, and still pins it here rather than citing the
+  /// cascade, because the rule it is about belongs to another crate and
+  /// could move there without anyone in this one noticing.
   ///
   /// The markers are a hint either way. A terminal on the list that
   /// ignores them - the list is a list and not a probe - loses nothing
   /// but the absence of flicker, because neither marker carries any
-  /// content.
+  /// content. That is also why withholding them from a Tier 1 terminal
+  /// costs it nothing but flicker: the frame it receives is otherwise
+  /// byte-identical to the bracketed one.
   #[must_use]
   pub fn new(capabilities: Capabilities) -> Option<Self> {
     capabilities
       .redraw()
       .is_allowed()
-      .then(|| Self(Region::fresh()))
+      .then(|| Self(Region::fresh(Bracket::of(capabilities.may_synchronise()))))
   }
 
   /// Write the complete queued lines and nothing else.

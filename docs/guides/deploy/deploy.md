@@ -120,5 +120,5 @@ Prints Nix evaluation tracebacks when a build or eval fails.
 - [CLI Reference: `xi deploy`](../../reference/cli.md#xi-deploy--deploy-configurations-to-remote-machines)
 - [Remote Build](remote-build.md) — building on one host and deploying from
   another
-- [Binary Cache](../repeat/binary-cache.md) — pushing built closures to a shared cache
-  before deploy
+- [Binary Cache](../repeat/binary-cache.md) — pushing built closures to a shared
+  cache before deploy

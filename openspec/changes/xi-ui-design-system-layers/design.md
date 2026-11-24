@@ -292,21 +292,21 @@ the crates exist.
 
 ## Amendment: the composition must be a block, not a function
 
-Section 7 was specified as a *closure argument*: build a surface nobody built
+Section 7 was specified as a _closure argument_: build a surface nobody built
 while the rows were being chosen, from rows alone, and see what is missing. It
 did that, and the row set held. But it put the view model in
 `xi-design-component` beside the drawing code, and that made the surface
-undrivable by anything except its own test, because `xi-design-component` is
-the top of the dependency stack and nothing below it may name the type.
+undrivable by anything except its own test, because `xi-design-component` is the
+top of the dependency stack and nothing below it may name the type.
 
 So the demonstration was real and the integration was not. The amendment:
 
 - `GraphNode`, `Transfers` and `DependencyGraph` live in `xi-view`, the facade,
   with everything else a renderer is handed.
-- `Block` gains a sixteenth variant. The point is the exhaustive matches: `Plain`
-  in the facade, `Line` in the component tier and the block census in the tests
-  all stop compiling until each answers for a graph. A composition that only one
-  renderer can draw is not a composition of the inventory.
+- `Block` gains a sixteenth variant. The point is the exhaustive matches:
+  `Plain` in the facade, `Line` in the component tier and the block census in
+  the tests all stop compiling until each answers for a graph. A composition
+  that only one renderer can draw is not a composition of the inventory.
 - `Drawable` gains a fourth arm beside `HostBoard`. Both stream, and
   `xi-output-components` says the component inventory "grows by exactly eight
   for the state and reference surfaces"; filing either as a component would
@@ -325,17 +325,17 @@ wrong:
 - **The durations are two `Duration` fields, not one `Timing`.** `Timing` says a
   row has one duration and names which kind. A graph node has both at once - a
   derivation still building shows time spent beside time predicted, and the
-  comparison is the whole point - so one `Timing` cannot hold it. The distinction
-  moves into the field names, where it is just as total.
+  comparison is the whole point - so one `Timing` cannot hold it. The
+  distinction moves into the field names, where it is just as total.
 - **The rows are a `Listing`, not a `Vec`.** A graph is the one block whose
-  length the *producer* chooses. A thousand-derivation closure drawn into a
+  length the _producer_ chooses. A thousand-derivation closure drawn into a
   pinned region pushes the whole log off the screen, and `Listing` is the
   facade's existing answer: its truncating constructors compute the omission
   themselves, so a caller cannot shorten a graph without the count becoming part
   of the value. `DependencyGraph::has_failure` therefore reads the summary as
-  well as the rows - a folded failing row would otherwise let a long graph report
-  itself as fine, which is a failing build exiting zero because the screen was
-  short.
+  well as the rows - a folded failing row would otherwise let a long graph
+  report itself as fine, which is a failing build exiting zero because the
+  screen was short.
 
 ### The producer the surface was missing
 
@@ -357,11 +357,11 @@ Three fields come back empty from every real nix stream, and that is a statement
 about the producer rather than a gap: `rev` and `dirty` are facts about the
 flake and nix never attaches them to an activity, and `elapsed`/`predicted` need
 a clock and a history that live above this layer. The model carries all five
-because the *view* must be able to draw them.
+because the _view_ must be able to draw them.
 
 ### What is still not bounded
 
-A graph with more than twelve derivations unsettled *at once* draws them all.
+A graph with more than twelve derivations unsettled _at once_ draws them all.
 `max-jobs` bounds the running ones; the `actBuildWaiting` queue behind it does
 not. Bounding it needs two omissions on one listing, which `Listing` cannot
 hold, so it is a stated limit rather than a silent cap. Bead xi-3dme.

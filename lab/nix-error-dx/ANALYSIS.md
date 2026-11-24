@@ -1,34 +1,34 @@
 # What is wrong with Nix error output, measured
 
 Evidence base: 43 captures, each in six renderings, by `harness/run.sh`. Nix
-2.34.8, sandbox on, `log-lines = 25`. Three groups, and every statistic below
-is over the first one:
+2.34.8, sandbox on, `log-lines = 25`. Three groups, and every statistic below is
+over the first one:
 
 - **39 failing cases** in `flake/cases/`. The failure corpus.
 - **1 control case** (`c01-success`), so a clean run can be told from a noisy
   one.
 - **2 cache cases** (`s01`, `s02`), which also succeed. These are not flake
-  expressions: substitution is a property of a store, not of an expression,
-  so they live in the harness rather than in `flake/cases/`. See F10.
-Every number below comes from `logs/_summary.json`; regenerate with
-`python3 harness/analyze.py`.
+  expressions: substitution is a property of a store, not of an expression, so
+  they live in the harness rather than in `flake/cases/`. See F10. Every number
+  below comes from `logs/_summary.json`; regenerate with
+  `python3 harness/analyze.py`.
 
 This is a study of the _presentation_ layer. Nix almost always knows the right
 answer. The complaint is about what it does with it.
 
 ## Headline numbers
 
-| measurement                                                         | value                         |
-| ------------------------------------------------------------------- | ----------------------------- |
+| measurement                                                         | value                                                                                           |
+| ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
 | failing cases that name a file you can open and edit                | **0 / 39** (but see F1: this is an artifact of the lab's `path:` flakerefs, not a general fact) |
-| median lines of output before the line that says what is wrong      | **8**                         |
-| worst case (module layer)                                           | **25**                        |
-| cases where the cause is the last thing on screen                   | 15 / 39                       |
-| `--show-trace` output amplification                                 | median **1.8x**, max **9.7x** |
-| cases offering any remedy                                           | 20 / 39                       |
-| cases where `internal-json` exposes file/line as data               | 8 / 39                        |
-| cases where `internal-json`'s `raw_msg` still contains ANSI escapes | 23 / 39                       |
-| xi's output volume vs stock nix, summed over failing cases          | **5.8x** (3452 vs 597 lines)  |
+| median lines of output before the line that says what is wrong      | **8**                                                                                           |
+| worst case (module layer)                                           | **25**                                                                                          |
+| cases where the cause is the last thing on screen                   | 15 / 39                                                                                         |
+| `--show-trace` output amplification                                 | median **1.8x**, max **9.7x**                                                                   |
+| cases offering any remedy                                           | 20 / 39                                                                                         |
+| cases where `internal-json` exposes file/line as data               | 8 / 39                                                                                          |
+| cases where `internal-json`'s `raw_msg` still contains ANSI escapes | 23 / 39                                                                                         |
+| xi's output volume vs stock nix, summed over failing cases          | **5.8x** (3452 vs 597 lines)                                                                    |
 
 Noise before the cause, by layer:
 
@@ -75,12 +75,12 @@ error was mine: the harness drives every case with a `path:` flakeref, and
 Re-measured directly against nix 2.34.8 on a scratch git repo, the path nix
 reports depends entirely on the flakeref:
 
-| Flakeref | Path nix reports | Openable |
-| --- | --- | --- |
-| `git+file:///repo` or `.` (no explicit rev) | `/repo/settings.nix:1:10` | **yes, already** |
-| `path:/repo` | `/nix/store/<hash>-source/settings.nix:1:10` | no |
-| `git+file:///repo?rev=<sha>` | `«git+file:///repo?ref=…&rev=<sha>»/settings.nix:1:10` | no |
-| `github:o/r`, tarball | `«https://…»/lib/modules.nix:401:9` | no, not on disk at all |
+| Flakeref                                    | Path nix reports                                       | Openable               |
+| ------------------------------------------- | ------------------------------------------------------ | ---------------------- |
+| `git+file:///repo` or `.` (no explicit rev) | `/repo/settings.nix:1:10`                              | **yes, already**       |
+| `path:/repo`                                | `/nix/store/<hash>-source/settings.nix:1:10`           | no                     |
+| `git+file:///repo?rev=<sha>`                | `«git+file:///repo?ref=…&rev=<sha>»/settings.nix:1:10` | no                     |
+| `github:o/r`, tarball                       | `«https://…»/lib/modules.nix:401:9`                    | no, not on disk at all |
 
 So for the ordinary case an operator hits most often, running `nix build .`
 inside a git repo, **nix already prints a real working-tree path**. The lab
@@ -88,14 +88,14 @@ never exercised that case.
 
 What survives, narrowed and still worth fixing:
 
-* `path:` flakerefs resolve to a store copy. xi can map
-  `<hash>-source/<rel>` back to the source directory exactly, because `path:`
-  copies the directory verbatim.
-* A pinned-rev flakeref resolves to a local repository **at a different
+- `path:` flakerefs resolve to a store copy. xi can map `<hash>-source/<rel>`
+  back to the source directory exactly, because `path:` copies the directory
+  verbatim.
+- A pinned-rev flakeref resolves to a local repository **at a different
   commit**. Rewriting it to the working tree would point at a line number that
   may have moved, so the honest action is `git show <rev>:<rel>`, not a silent
   rewrite.
-* A fetched input has no local path at all. The best available rendering is
+- A fetched input has no local path at all. The best available rendering is
   `nixpkgs/lib/modules.nix:401` plus, when the flakeref carries a rev, a web
   permalink.
 
@@ -340,11 +340,11 @@ the channel a cache-progress display would be built on. Three cases, all
 succeeding, all verified by `harness/subcheck.py` (3 cases, 0 not a real
 substitution):
 
-| case                    | substituter | copy-path | file-transfer | expectation       |
-| ----------------------- | ----------- | --------- | ------------- | ----------------- |
-| `s01-substitute-local`  | `file://`   | 1         | **0**         | 288 bytes         |
-| `s02-substitute-remote` | `https://`  | 1         | 1             | 1 189 320 bytes   |
-| `s03-substitute-many`   | `file://`   | **13**    | **0**         | **4 400 bytes**   |
+| case                    | substituter | copy-path | file-transfer | expectation     |
+| ----------------------- | ----------- | --------- | ------------- | --------------- |
+| `s01-substitute-local`  | `file://`   | 1         | **0**         | 288 bytes       |
+| `s02-substitute-remote` | `https://`  | 1         | 1             | 1 189 320 bytes |
+| `s03-substitute-many`   | `file://`   | **13**    | **0**         | **4 400 bytes** |
 
 `s03` was added by task 13.1 to close the threat to validity this finding
 originally ended on. Its payload is a closure of 13 tiny paths, 663 bytes:
@@ -358,19 +358,19 @@ substitution produces copy-path (kind 100) and **no file-transfer activity at
 all**. A progress display tested only against a local cache would never render
 its transfer lane, and would look correct the whole time.
 
-**One substitution reports three progress streams on three activity ids,
-in three different units, simultaneously.** From `s02`:
+**One substitution reports three progress streams on three activity ids, in
+three different units, simultaneously.** From `s02`:
 
-| activity id | kind | unit                             | reaches     |
-| ----------- | ---- | -------------------------------- | ----------- |
-| `…9351`     | 101  | bytes, compressed on the wire    | 1 189 356   |
-| `…9350`     | 100  | bytes, uncompressed in the store | 1 189 320   |
-| `…9349`     | 103  | paths                            | 1           |
+| activity id | kind | unit                             | reaches   |
+| ----------- | ---- | -------------------------------- | --------- |
+| `…9351`     | 101  | bytes, compressed on the wire    | 1 189 356 |
+| `…9350`     | 100  | bytes, uncompressed in the store | 1 189 320 |
+| `…9349`     | 103  | paths                            | 1         |
 
 Merging them is how a progress bar ends up with a ratio that belongs to no
 transfer. Keyed per id, `done` never exceeds `expected`; merged across ids, it
-appears to, because the compressed total is larger than the uncompressed one.
-My own first pass made exactly this mistake and reported a spurious overflow.
+appears to, because the compressed total is larger than the uncompressed one. My
+own first pass made exactly this mistake and reported a spurious overflow.
 
 **`resSetExpected` names a kind in its payload but arrives on the aggregate's
 id.** In both cases the expectation for kind 100 arrives on the kind-103
@@ -401,21 +401,23 @@ aggregate plus one per path. There is no single copy-path activity to anchor a
 bar to, which is why the per-id rule above is forced rather than advisable.
 
 **Ordering is constrained, not arbitrary, and not sorted.** The 13 copy-path
-activities start as `leaf-5 leaf-8 leaf-4 leaf-10 leaf-1 leaf-6 leaf-2 leaf-3
-leaf-12 leaf-9 leaf-7 leaf-11 many-paths`. The twelve leaves arrive in an order
-that is neither alphabetical nor numeric, so no stable sort may be assumed; the
-root arrives last, after every leaf it references, because nix copies
-dependencies before dependents. Siblings are unordered, dependents are not.
+activities start as
+`leaf-5 leaf-8 leaf-4 leaf-10 leaf-1 leaf-6 leaf-2 leaf-3
+leaf-12 leaf-9 leaf-7 leaf-11 many-paths`.
+The twelve leaves arrive in an order that is neither alphabetical nor numeric,
+so no stable sort may be assumed; the root arrives last, after every leaf it
+references, because nix copies dependencies before dependents. Siblings are
+unordered, dependents are not.
 
-**The local flavour still emits no transfer activity at 13 paths**, so the
-first finding above holds at scale rather than only for one path.
+**The local flavour still emits no transfer activity at 13 paths**, so the first
+finding above holds at scale rather than only for one path.
 
 **Threat to validity, reduced but not closed**: contention and ordering among
-many are now observed. A *stalled* transfer among many is not. Every path in
+many are now observed. A _stalled_ transfer among many is not. Every path in
 `s03` completes, and provoking a stall needs a substituter that can be
 interrupted mid-stream rather than a local directory; `s02` is the only remote
-case and it substitutes one path. A renderer built on this corpus has not seen
-a stall.
+case and it substitutes one path. A renderer built on this corpus has not seen a
+stall.
 
 ## Proposal
 

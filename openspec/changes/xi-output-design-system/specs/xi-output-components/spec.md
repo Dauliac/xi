@@ -4,14 +4,14 @@
 
 ### Requirement: Six layout primitives compose every surface
 
-The layout-primitive inventory is closed at six: Frame, Tree, StatusList,
-Bar, KeyVal, Summary. A new surface MUST be assembled from these rather than
+The layout-primitive inventory is closed at six: Frame, Tree, StatusList, Bar,
+KeyVal, Summary. A new surface MUST be assembled from these rather than
 introducing a part at a call site.
 
-It was stated as seven for three passes, with Elision among them. Elision
-owns no alignment, no wrapping and no tier fallback, so by the level test it
-is a molecule rather than a layout primitive. Every component still owns an
-Elision; that is a composition relationship, not peerage.
+It was stated as seven for three passes, with Elision among them. Elision owns
+no alignment, no wrapping and no tier fallback, so by the level test it is a
+molecule rather than a layout primitive. Every component still owns an Elision;
+that is a composition relationship, not peerage.
 
 #### Scenario: Every primitive is shown, not merely named
 
@@ -31,17 +31,17 @@ Elision; that is a composition relationship, not peerage.
 
 - **GIVEN** `status.report`, `inventory.list`, `doctor.report` and `plan.dry`
 - **WHEN** their component lists are read
-- **THEN** `status.report` is KeyVal, Absence and Remedies with nothing new,
-  and the other three add one component each, which is the evidence that the
-  primitive set was sized correctly rather than fitted to the streaming views
-  it was derived from
+- **THEN** `status.report` is KeyVal, Absence and Remedies with nothing new, and
+  the other three add one component each, which is the evidence that the
+  primitive set was sized correctly rather than fitted to the streaming views it
+  was derived from
 
 ### Requirement: Eight components carry the surfaces that do not stream
 
 The component inventory grows by exactly eight for the state and reference
-surfaces: HealthCheck, InventoryGroup, ResolvedPlan, ConfigLocation,
-StepBoard, UsageBlock, ReplTurn and Envelope. Each MUST justify itself by a
-property none of the existing seven primitives has.
+surfaces: HealthCheck, InventoryGroup, ResolvedPlan, ConfigLocation, StepBoard,
+UsageBlock, ReplTurn and Envelope. Each MUST justify itself by a property none
+of the existing seven primitives has.
 
 #### Scenario: Each new component names the property that earns it
 
@@ -51,8 +51,8 @@ property none of the existing seven primitives has.
   Elision and Summary cannot: HealthCheck folds instances under one finding,
   InventoryGroup counts a group, ResolvedPlan carries a provenance column,
   ConfigLocation carries a rung where a store path would be, StepBoard has a
-  membership known before the run, UsageBlock groups commands, ReplTurn pairs
-  an expression with a typed value, and Envelope ignores the tier entirely
+  membership known before the run, UsageBlock groups commands, ReplTurn pairs an
+  expression with a typed value, and Envelope ignores the tier entirely
 
 #### Scenario: A view made of one component is still a view
 
@@ -84,20 +84,20 @@ quantity MUST be rendered as a number, never as a fill.
 
 - **GIVEN** a determinate bar whose denominator is revised upward mid-transfer
 - **WHEN** the fill is recomputed
-- **THEN** the drawn fraction does not decrease, and the last cell is not
-  filled until the work is complete
+- **THEN** the drawn fraction does not decrease, and the last cell is not filled
+  until the work is complete
 
 #### Scenario: No total yet is indeterminate, not zero
 
 - **GIVEN** a transfer that has moved bytes but reported no total
 - **WHEN** its row is rendered
-- **THEN** an indeterminate sweep advances one cell per `spin.frame` and
-  carries no proportion at all
+- **THEN** an indeterminate sweep advances one cell per `spin.frame` and carries
+  no proportion at all
 
 ### Requirement: A StatusList row that did not run says why
 
-Every row carries a glyph, a name, and where applicable a duration and a
-note. A row in a non-run state MUST state its reason rather than a placeholder.
+Every row carries a glyph, a name, and where applicable a duration and a note. A
+row in a non-run state MUST state its reason rather than a placeholder.
 
 #### Scenario: A skipped phase names its cause
 
@@ -107,15 +107,15 @@ note. A row in a non-run state MUST state its reason rather than a placeholder.
 
 ### Requirement: A KeyVal block aligns within itself, never across blocks
 
-The key column is padded to a shared width inside one block. Alignment MUST
-NOT be shared across blocks.
+The key column is padded to a shared width inside one block. Alignment MUST NOT
+be shared across blocks.
 
 #### Scenario: Short keys stay near their values
 
 - **GIVEN** two KeyVal blocks in one report with very different key lengths
 - **WHEN** each is rendered
-- **THEN** each pads to its own widest key, so a short key in one block is
-  not pushed away from its value by a long key in another
+- **THEN** each pads to its own widest key, so a short key in one block is not
+  pushed away from its value by a long key in another
 
 ### Requirement: Every truncating component owns an Elision
 
@@ -126,8 +126,8 @@ silent cap is forbidden.
 
 - **GIVEN** any component that truncates
 - **WHEN** it renders
-- **THEN** the count of omitted items is printed, because an omission the
-  reader cannot see is a lie by volume
+- **THEN** the count of omitted items is printed, because an omission the reader
+  cannot see is a lie by volume
 
 #### Scenario: A collapsed subtree is a count, not five identical rows
 
@@ -145,9 +145,8 @@ matrix is permitted to have holes.
 
 - **GIVEN** the live build and fleet surfaces
 - **WHEN** the matrix is read
-- **THEN** Frame is absent, because a located diagnostic inside a region
-  redrawn every 100ms is a contradiction, and the frame is deferred to the
-  report
+- **THEN** Frame is absent, because a located diagnostic inside a region redrawn
+  every 100ms is a contradiction, and the frame is deferred to the report
 
 #### Scenario: Bar is absent wherever numbers have stopped
 
@@ -158,8 +157,8 @@ matrix is permitted to have holes.
 
 ### Requirement: A component owns its own alignment, elision and tier fallback
 
-A call site MUST NOT re-implement any of the three, because a threshold
-rounded differently at six call sites is six behaviours.
+A call site MUST NOT re-implement any of the three, because a threshold rounded
+differently at six call sites is six behaviours.
 
 #### Scenario: A collapse threshold lives in one place
 

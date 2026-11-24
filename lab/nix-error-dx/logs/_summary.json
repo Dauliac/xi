@@ -348,7 +348,7 @@
     "id": "e04-missing-attribute",
     "layer": "eval",
     "exit": 1,
-    "headline": "error: attribute 'bindAdress' missing",
+    "headline": "error: attribute 'bindAddress' missing",
     "lines_pipe": 15,
     "lines_trace": 43,
     "lines_human": 15,

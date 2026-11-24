@@ -106,9 +106,9 @@ All tool options follow the same pattern:
 
 ### Build tools
 
-| Option         | Default enable                          | Default package           | Description         |
-| -------------- | --------------------------------------- | ------------------------- | ------------------- |
-| `nixFastBuild` | `true` (NixOS/HM), varies (flake-parts) | `pkgs.nix-fast-build`     | Parallel CI builds  |
+| Option         | Default enable                          | Default package       | Description        |
+| -------------- | --------------------------------------- | --------------------- | ------------------ |
+| `nixFastBuild` | `true` (NixOS/HM), varies (flake-parts) | `pkgs.nix-fast-build` | Parallel CI builds |
 
 ### Formatter tools
 

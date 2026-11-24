@@ -18,7 +18,7 @@
 //!
 //! The spec asks for it - "the proof is recorded, so the guard is known
 //! to fire rather than assumed to" - and this effort has shipped three
-//! guards that did not guard, all three found exactly this way. Twelve
+//! guards that did not guard, all three found exactly this way. Fifteen
 //! deliberate breakages of `src/recipe/installation.rs`, each reverted
 //! after its run, each naming a scenario below that went red:
 //!
@@ -34,8 +34,56 @@
 //! | `NIX_USER_CONF_FILES` dropped | `clearing_nix_user_conf_files_is_a_different_installation` |
 //! | unset collapsed into empty | `an_unset_variable_is_not_the_same_as_an_empty_one` |
 //! | framing replaced by concatenation | `the_digest_cannot_be_fooled_by_moving_bytes_between_fields` |
+//! | lengths dropped, tags kept | `the_digest_cannot_be_fooled_by_moving_bytes_between_fields` |
+//! | tags dropped, lengths kept | `the_installation_digest_is_a_pinned_literal` |
+//! | the two variables' tags swapped | `the_installation_digest_is_a_pinned_literal` |
 //! | `Nix` matched before `Lix` | `the_variant_is_read_out_of_the_version_the_runtime_printed` |
 //! | an unknown vendor guessed as `CppNix` | `an_unmeasured_runtime_reads_as_unknown_rather_than_as_a_guess` |
+//!
+//! Rows thirteen and fifteen are the reason the table grew. Both of
+//! those breakages were 80/80 GREEN against the twelve rows above them,
+//! which is bead `xi-jaia`: the suite's only whole-key assertions built
+//! their expected value by calling `Installation::key`, so a digest
+//! that was wrong and STABLE satisfied every scenario in two crates.
+//! `the_installation_digest_is_a_pinned_literal` is the repair and
+//! `FULLY_STATED_DIGEST` records how its expected value was derived.
+//!
+//! # One guard here is a COMPILE ERROR, so it is measured and not listed
+//!
+//! The table above is scenarios, and the hazard bead `xi-0qif` closed has
+//! no scenario because its failure is a build that succeeds. Two
+//! `Option<String>` environment variables sit next to each other in this
+//! builder, and while both statements took `impl Into<String>` the chain
+//! with the two values EXCHANGED compiled at exit 0 with zero warnings,
+//! reported `Installation::unsampled` empty, and produced a 64-character
+//! key that was WRONG AND STABLE - the worst failure this recipe has,
+//! because every process computes the same wrong answer and nothing
+//! downstream disagrees.
+//!
+//! `Installation::nix_config_value` and
+//! `Installation::user_conf_files_value` hand out two different types, so
+//! the exchanged chain now answers `error[E0308]`. MEASURED before and
+//! after, by planting each shape in this file and reading the exit code
+//! on its own line:
+//!
+//! | planted here | before | after |
+//! | --- | --- | --- |
+//! | the two values exchanged between the statements | exit 0, 0 warnings | `error[E0308]` |
+//! | the same chain paired correctly (CONTROL) | exit 0 | exit 0, 0 warnings |
+//! | `Installation::new(LIX, 7u8)` (CONTROL, reds either way) | `error[E0277]` | `error[E0277]` |
+//! | a planted comment (DECOY, must not red) | exit 0 | exit 0 |
+//!
+//! A trybuild case would turn that table into a checked guard. It needs a
+//! dev-dependency, so it needs TWO files this partition did not have:
+//! `crates/nix-facts/Cargo.toml` and `tests/bdd_manifest_discipline.rs`,
+//! whose `ALLOWED` list pairs every edge with the table that argued for
+//! it and fails the build on a name that is not there. That is the
+//! manifest guard working as designed and not an obstacle; it is recorded
+//! so the next attempt budgets for it. design.md section 3 carries it,
+//! along with the one shape the types do NOT refuse - two RAW
+//! readings exchanged and each re-wrapped beside the method that takes
+//! it, which compiles, because the wrapper and the method then agree by
+//! construction.
 //!
 //! The first row is why the table exists at all. Dropping the binary
 //! path from the digest ENTIRELY left every scenario green on the first
@@ -94,6 +142,116 @@ const CONF_TWO_FEATURES: &[u8] =
 /// A body used where only the file's PATH or its order is meant to vary.
 const CONF_SUBSTITUTER: &[u8] = b"substituters = https://cache.example\n";
 
+/// The `CppNix` 2.34.7 that `measurement-invalidation-key.md` found on
+/// `PATH` in this devshell.
+///
+/// A const rather than a literal per scenario because
+/// `the_installation_digest_is_a_pinned_literal` derives a digest over
+/// these exact bytes by hand. A path edited in one scenario and not in
+/// the other would make that literal unexplainable.
+const CPPNIX: &str = "/nix/store/yr2bi0ih-nix-2.34.7/bin/nix";
+
+/// What that binary answers `--version` with.
+const CPPNIX_VERSION: &str = "nix (Nix) 2.34.7";
+
+/// The key of the installation `fully_stated` builds, DERIVED from the
+/// framing rather than read off a run.
+///
+/// Every other scenario in this file asserts that two keys differ or
+/// that two agree, and a digest that is WRONG but a stable function of
+/// its inputs satisfies all of them. Bead `xi-jaia` measured what that
+/// costs: feeding `NIX_CONFIG`'s value under the `NIX_USER_CONF_FILES`
+/// tag and the other way round left all 76 key scenarios green. A
+/// stable wrong key is the worst failure this recipe has, because every
+/// process computes the same wrong answer and nothing downstream
+/// disagrees with it.
+///
+/// HOW IT WAS OBTAINED, because printing what the code produces and
+/// pasting it back is the tautology wearing a constant. The byte stream
+/// was rebuilt in a second language from the PROSE of `tagged`,
+/// `tagged_option` and `Installation::key`: one record per input, each
+/// `be_u64(tag.len())`, the tag, `be_u64(value.len())`, the value; an
+/// absent option framed as the single byte `0` and a set one as `1`
+/// followed by its bytes. The stream's length was then checked by hand
+/// record by record - 60 + 39 + 42 + 47 + 49 + 101 + 27 + 36 = 401 -
+/// and its first forty bytes read out as `be_u64(6)`, `binary`,
+/// `be_u64(38)` and the opening of the store path. The implementation
+/// was run afterwards, to AGREE with the derivation rather than to
+/// supply it.
+const FULLY_STATED_DIGEST: &str =
+  "64a3296df0ac9215a4036a58f4086c04de908ea9df3f0ff70beeda5e55004b54";
+
+/// A `NIX_USER_CONF_FILES` value opening with the TAG of its own field.
+///
+/// Contrived in its content and not in its shape. The leading
+/// `NIX_USER_CONF_FILES` stands in for the tag the digest writes before
+/// this value and the `1` for `tagged_option`'s "the variable is set"
+/// marker, so with the length prefixes gone the record boundary can
+/// move across the tag and the stream reads identically either way
+/// round. It is the only attack that distinguishes the two halves of
+/// the framing from each other.
+const ABSORBED_TAG: &str = "NIX_USER_CONF_FILES1y";
+
+/// The same bytes with the boundary one field earlier.
+const ABSORBING_TAG: &str = "xNIX_USER_CONF_FILES1";
+
+/// The installation `FULLY_STATED_DIGEST` was derived over: all six
+/// inputs stated, as a composition root that sampled every one of them
+/// would have handed it in.
+///
+/// FULLY stated is a constraint here and not a tidiness.
+/// `Installation::key` digests a never-sampled input exactly as it
+/// digests one that was sampled and found empty - deliberately, and
+/// pinned by `never_sampled_and_sampled_as_absent_digest_identically`
+/// in `crates/xi-fact-store/tests/bdd_seam.rs`. A literal taken from a
+/// partial value would pin THAT equivalence as a side effect, and a
+/// later reader could not tell which of the two properties the constant
+/// was there for.
+///
+/// The features go in UNSORTED, so the sort is part of what the literal
+/// holds shut: the derivation sorted them before framing them.
+fn fully_stated() -> Installation {
+  Installation::new(CPPNIX, CPPNIX_VERSION)
+    .experimental_features(["nix-command", "flakes"])
+    .config_files([ConfigFile::present(ETC_NIX_CONF, CONF_ONE_FEATURE)])
+    .nix_config_unset()
+    .without_user_conf_files()
+}
+
+/// GIVEN an installation with all six of its inputs stated
+/// WHEN it is keyed
+/// THEN the key equals a digest derived by hand from the documented
+///   framing
+///
+/// The one scenario in this file whose expected value does not come
+/// from `Installation::key`, and the reason it had to be written is
+/// recorded on bead `xi-jaia`: the two scenarios that looked like the
+/// strongest guards over a composed key built their expected value with
+/// `expected.push_str(installation.key().as_str())`, recomputing the
+/// component the way the code does.
+///
+/// What this holds shut, each proven by breaking
+/// `src/recipe/installation.rs` and watching this scenario go red: the
+/// two environment variables' tags swapped, the LENGTHS dropped from
+/// the framing while the tags stay, the TAGS dropped while the lengths
+/// stay, and the experimental features left unsorted. The reverse is
+/// worth saying too, because it is why nothing above is now redundant:
+/// a red here cannot say WHICH of those happened.
+#[test]
+fn the_installation_digest_is_a_pinned_literal() {
+  // GIVEN
+  let installation = fully_stated();
+
+  // THEN
+  assert_eq!(
+    installation.key().as_str(),
+    FULLY_STATED_DIGEST,
+    "the installation digest moved. If that was deliberate, every stored fact \
+     in every family has just gone cold and the literal is rewritten in the \
+     same edit; if it was not, two installations that differ now share one key"
+  );
+}
+
 /// GIVEN two installations alike in every input but `NIX_CONFIG`
 /// WHEN each is keyed
 /// THEN the keys differ
@@ -106,8 +264,11 @@ const CONF_SUBSTITUTER: &[u8] = b"substituters = https://cache.example\n";
 fn the_key_moves_when_nix_config_moves() {
   // GIVEN
   let unset = Installation::new(LIX, LIX_VERSION);
-  let overridden = Installation::new(LIX, LIX_VERSION)
-    .nix_config("experimental-features = nix-command flakes");
+  let overridden = Installation::new(LIX, LIX_VERSION).nix_config(
+    Installation::nix_config_value(
+      "experimental-features = nix-command flakes",
+    ),
+  );
 
   // THEN
   assert_ne!(
@@ -127,10 +288,11 @@ fn the_key_moves_when_nix_config_moves() {
 #[test]
 fn two_installations_with_identical_inputs_share_one_key() {
   // GIVEN
-  let once =
-    Installation::new(LIX, LIX_VERSION).nix_config("warn-dirty = false");
-  let again =
-    Installation::new(LIX, LIX_VERSION).nix_config("warn-dirty = false");
+  let setting = "warn-dirty = false";
+  let once = Installation::new(LIX, LIX_VERSION)
+    .nix_config(Installation::nix_config_value(setting));
+  let again = Installation::new(LIX, LIX_VERSION)
+    .nix_config(Installation::nix_config_value(setting));
 
   // THEN
   assert_eq!(
@@ -194,12 +356,14 @@ fn an_unset_variable_is_not_the_same_as_an_empty_one() {
   for (unset, empty, variable) in [
     (
       Installation::new(LIX, LIX_VERSION),
-      Installation::new(LIX, LIX_VERSION).nix_config(""),
+      Installation::new(LIX, LIX_VERSION)
+        .nix_config(Installation::nix_config_value("")),
       "NIX_CONFIG",
     ),
     (
       Installation::new(LIX, LIX_VERSION),
-      Installation::new(LIX, LIX_VERSION).user_conf_files(""),
+      Installation::new(LIX, LIX_VERSION)
+        .user_conf_files(Installation::user_conf_files_value("")),
       "NIX_USER_CONF_FILES",
     ),
   ] {
@@ -298,7 +462,7 @@ fn the_key_moves_when_the_feature_set_moves() {
 fn no_two_runtimes_on_this_machine_share_a_key() {
   // GIVEN
   let runtimes = [
-    ("/nix/store/yr2bi0ih-nix-2.34.7/bin/nix", "nix (Nix) 2.34.7"),
+    (CPPNIX, CPPNIX_VERSION),
     ("/nix/store/z268ylzv-nix-2.34.8/bin/nix", "nix (Nix) 2.34.8"),
     (LIX, LIX_VERSION),
   ];
@@ -343,11 +507,9 @@ fn no_two_runtimes_on_this_machine_share_a_key() {
 #[test]
 fn two_builds_of_one_version_at_two_store_paths_key_differently() {
   // GIVEN
-  let version = "nix (Nix) 2.34.7";
-  let on_path =
-    Installation::new("/nix/store/yr2bi0ih-nix-2.34.7/bin/nix", version);
+  let on_path = Installation::new(CPPNIX, CPPNIX_VERSION);
   let from_xi_nix_bin =
-    Installation::new("/nix/store/2gkq62yz-nix-2.34.7/bin/nix", version);
+    Installation::new("/nix/store/2gkq62yz-nix-2.34.7/bin/nix", CPPNIX_VERSION);
 
   // THEN
   assert_ne!(
@@ -511,17 +673,33 @@ fn an_absent_nix_conf_is_not_an_empty_one() {
 /// The same hazard reaches the sequence-valued fields: one feature
 /// `ab` and two features `a`, `b` are one string either way once the
 /// separators are gone.
+///
+/// # The two halves of the framing fail separately
+///
+/// This doc read as though the three cases above proved both halves,
+/// and bead `xi-jaia` MEASURED that they do not. With the tags AND the
+/// lengths removed from `tagged` this scenario reds. With only the
+/// LENGTHS removed and the tags left in place it was 80/80 green: a tag
+/// standing between two values is itself a separator, so every attack
+/// that merely moves a byte from one value to its neighbour is defeated
+/// by the tag rather than by the length.
+///
+/// The fourth case closes that direction, and it is the only one where
+/// a value absorbs the TAG that follows it instead of a neighbouring
+/// value. It also does NOT collide once both halves are gone, so it is
+/// complementary to the first three rather than a stronger version of
+/// them.
 #[test]
 fn the_digest_cannot_be_fooled_by_moving_bytes_between_fields() {
   // GIVEN
   for (left, right, how) in [
     (
       Installation::new(LIX, LIX_VERSION)
-        .nix_config("a")
-        .user_conf_files("b"),
+        .nix_config(Installation::nix_config_value("a"))
+        .user_conf_files(Installation::user_conf_files_value("b")),
       Installation::new(LIX, LIX_VERSION)
-        .nix_config("ab")
-        .user_conf_files(""),
+        .nix_config(Installation::nix_config_value("ab"))
+        .user_conf_files(Installation::user_conf_files_value("")),
       "a byte moved from one environment variable to the one beside it",
     ),
     (
@@ -532,9 +710,19 @@ fn the_digest_cannot_be_fooled_by_moving_bytes_between_fields() {
     (
       Installation::new(LIX, LIX_VERSION)
         .config_files([ConfigFile::present(ETC_NIX_CONF, b"")])
-        .nix_config(""),
-      Installation::new(LIX, LIX_VERSION).nix_config(ETC_NIX_CONF),
+        .nix_config(Installation::nix_config_value("")),
+      Installation::new(LIX, LIX_VERSION)
+        .nix_config(Installation::nix_config_value(ETC_NIX_CONF)),
       "a config path reappearing as the value of `NIX_CONFIG`",
+    ),
+    (
+      Installation::new(LIX, LIX_VERSION)
+        .nix_config(Installation::nix_config_value("x"))
+        .user_conf_files(Installation::user_conf_files_value(ABSORBED_TAG)),
+      Installation::new(LIX, LIX_VERSION)
+        .nix_config(Installation::nix_config_value(ABSORBING_TAG))
+        .user_conf_files(Installation::user_conf_files_value("y")),
+      "a value swallowing the TAG of the field after it",
     ),
   ] {
     assert_ne!(

@@ -2,8 +2,7 @@
 
 # Summary
 
-[Overview](./README.md)
-[Documentation by Feature](./by-feature.md)
+[Overview](./README.md) [Documentation by Feature](./by-feature.md)
 
 # Tutorials
 

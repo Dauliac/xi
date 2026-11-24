@@ -418,27 +418,27 @@ If no mode is given, uses `--default-search` (or `XI_DEFAULT_SEARCH`, or
 `xi search prs` reads a GitHub token from, in order: `GH_TOKEN`,
 `$XDG_STATE_HOME/xi/github-token`, `~/.local/state/xi/github-token`.
 
-### xi vm  -  declarative multi-VM dev-space lifecycle
+### xi vm - declarative multi-VM dev-space lifecycle
 
 ```
 xi vm [--flake <REF>] <SUBCOMMAND>
 ```
 
-Operates on `xi.vm.<name>` entries declared by the flake at `--flake`
-(default `.`). See [`docs/guides/vm.md`](../guides/develop/vm.md).
+Operates on `xi.vm.<name>` entries declared by the flake at `--flake` (default
+`.`). See [`docs/guides/vm.md`](../guides/develop/vm.md).
 
-| Subcommand           | Description                                                  |
-| -------------------- | -------------------------------------------------------------- |
-| `list`               | Every declared VM with its status                            |
-| `build [NAME\|--all]` | `--dev` (default)/`--test`, `-B/--with-bootloader`            |
-| `check [NAME\|--all]` | `--json`, `--build-only` (boot-free pre-check)                |
-| `start [NAME\|--all]` | `--graphical`/`--headless`, `--background`, `--allow-port-fallback`, `-B` |
-| `stop [NAME\|--all]`  | Terminate a backgrounded instance                             |
-| `connect NAME`        | SSH in with the xi-managed keypair; `--console` is unimplemented (see `docs/guides/vm.md`) |
-| `status [NAME\|--all]` | `--json`                                                      |
+| Subcommand             | Description                                                                                |
+| ---------------------- | ------------------------------------------------------------------------------------------ |
+| `list`                 | Every declared VM with its status                                                          |
+| `build [NAME\|--all]`  | `--dev` (default)/`--test`, `-B/--with-bootloader`                                         |
+| `check [NAME\|--all]`  | `--json`, `--build-only` (boot-free pre-check)                                             |
+| `start [NAME\|--all]`  | `--graphical`/`--headless`, `--background`, `--allow-port-fallback`, `-B`                  |
+| `stop [NAME\|--all]`   | Terminate a backgrounded instance                                                          |
+| `connect NAME`         | SSH in with the xi-managed keypair; `--console` is unimplemented (see `docs/guides/vm.md`) |
+| `status [NAME\|--all]` | `--json`                                                                                   |
 
-`kind = "nixos"` only for `start`/`stop`/`connect`; `kind = "distro"`
-supports `list`/`build`/`check`/`start` (foreground only).
+`kind = "nixos"` only for `start`/`stop`/`connect`; `kind = "distro"` supports
+`list`/`build`/`check`/`start` (foreground only).
 
 ## Agentic
 
@@ -452,36 +452,36 @@ Every subcommand writes one or more `xi.agent/v1` JSON envelopes to stdout and
 human-readable progress to stderr. The envelope is specified in
 [The `xi.agent/v1` Envelope](agent-envelope.md).
 
-| Subcommand | Description                                                    |
-| ---------- | -------------------------------------------------------------- |
-| `context`  | One-shot context: outputs, devshell, git, and validation plan  |
-| `outputs`  | Enumerate flake outputs classified by kind                     |
-| `devshell` | Report the xi-develop daemon's view of the current devshell    |
-| `stage`    | List files that would not be visible to a Nix build            |
-| `manifest` | List files reachable from `flake.nix`                          |
-| `validate` | Emit or execute the validation plan for this project           |
-| `install`  | Install embedded skills into agent runtimes                    |
+| Subcommand | Description                                                   |
+| ---------- | ------------------------------------------------------------- |
+| `context`  | One-shot context: outputs, devshell, git, and validation plan |
+| `outputs`  | Enumerate flake outputs classified by kind                    |
+| `devshell` | Report the xi-develop daemon's view of the current devshell   |
+| `stage`    | List files that would not be visible to a Nix build           |
+| `manifest` | List files reachable from `flake.nix`                         |
+| `validate` | Emit or execute the validation plan for this project          |
+| `install`  | Install embedded skills into agent runtimes                   |
 
 #### xi agent context
 
-| Option              | Description                                               |
-| ------------------- | --------------------------------------------------------- |
-| `--system <SYSTEM>` | Override the current system (defaults to running system)  |
+| Option              | Description                                                      |
+| ------------------- | ---------------------------------------------------------------- |
+| `--system <SYSTEM>` | Override the current system (defaults to running system)         |
 | `--no-daemon`       | Do not open the daemon socket; `devshell.state` is `not-running` |
 
 #### xi agent outputs
 
-| Option             | Description                                           |
-| ------------------ | ----------------------------------------------------- |
-| `--all-systems`    | Enumerate outputs for every system the flake declares |
-| `--system <SYSTEM>`| Restrict enumeration to this system                   |
-| `--include-hidden` | Include categories normally hidden from `xi show`     |
+| Option              | Description                                           |
+| ------------------- | ----------------------------------------------------- |
+| `--all-systems`     | Enumerate outputs for every system the flake declares |
+| `--system <SYSTEM>` | Restrict enumeration to this system                   |
+| `--include-hidden`  | Include categories normally hidden from `xi show`     |
 
 #### xi agent devshell
 
-| Option               | Description                                                      |
-| -------------------- | ---------------------------------------------------------------- |
-| `--timeout-ms <MS>`  | Milliseconds to wait for the daemon before degrading the response (default: `500`) |
+| Option              | Description                                                                        |
+| ------------------- | ---------------------------------------------------------------------------------- |
+| `--timeout-ms <MS>` | Milliseconds to wait for the daemon before degrading the response (default: `500`) |
 
 #### xi agent stage
 
@@ -493,22 +493,22 @@ No options.
 
 #### xi agent validate
 
-| Option        | Description                                            |
-| ------------- | ------------------------------------------------------ |
-| `--run`       | Execute the plan instead of emitting it                |
-| `--fail-fast` | Stop at the first blocking failure when running        |
+| Option        | Description                                     |
+| ------------- | ----------------------------------------------- |
+| `--run`       | Execute the plan instead of emitting it         |
+| `--fail-fast` | Stop at the first blocking failure when running |
 
 With `--run`, this command emits a stream of envelopes rather than one. See
 [the `validate --run` stream](agent-envelope.md#the-validate---run-stream).
 
 #### xi agent install
 
-| Option              | Description                                                |
-| ------------------- | ---------------------------------------------------------- |
+| Option              | Description                                                                              |
+| ------------------- | ---------------------------------------------------------------------------------------- |
 | `--scope <SCOPE>`   | `user` (`~/.claude`, `~/.codex`) or `project` (`./.claude`, `./.codex`). Default: `user` |
-| `--target <TARGET>` | `all`, `claude-code`, or `codex`. Default: `all`           |
-| `--force`           | Rewrite files even when their SHA-256 already matches      |
-| `--dry-run`         | Print the plan without writing anything                    |
+| `--target <TARGET>` | `all`, `claude-code`, or `codex`. Default: `all`                                         |
+| `--force`           | Rewrite files even when their SHA-256 already matches                                    |
+| `--dry-run`         | Print the plan without writing anything                                                  |
 
 ### xi auth: Nix access tokens
 
@@ -526,8 +526,8 @@ and gets out of the way.
 | `status`   | Show configured tokens and their validity                     |
 | `logout`   | Remove a stored token                                         |
 
-Requires no flake. `xi auth` is one of the few commands that declares no
-flake features, so it works from any directory.
+Requires no flake. `xi auth` is one of the few commands that declares no flake
+features, so it works from any directory.
 
 #### Arguments are forwarded verbatim
 
@@ -544,10 +544,10 @@ subcommand. xi adds no flags of its own and renames none of its.
 
 #### What xi does and does not do
 
-`stdin`, `stdout` and `stderr` are inherited by the child process, so the
-OAuth device flow is interactive and the output you see is `nix-auth`'s,
-not styled by xi. The exit status is passed through: when `nix-auth` exits
-non-zero, xi exits with that same code.
+`stdin`, `stdout` and `stderr` are inherited by the child process, so the OAuth
+device flow is interactive and the output you see is `nix-auth`'s, not styled by
+xi. The exit status is passed through: when `nix-auth` exits non-zero, xi exits
+with that same code.
 
 Writing the token is `nix-auth`'s job, not xi's. It stores tokens in
 `~/.config/nix/access-tokens.conf` with mode 0600, which `nix.conf` picks up

@@ -1,3 +1,18 @@
+# The per-member crane build graph.
+#
+# The one invariant to keep: a workspace member is identified by its
+# `package.name`, read from its own `Cargo.toml`, and its path is carried
+# BESIDE that name in `memberPaths`. The two strings are different
+# identities. They coincide under `crates/*` by convention and do not
+# under `design-system/*`, where `design-system/primitive` holds the
+# package `xi-design-primitive`.
+#
+# Keying this module on the directory basename - as it did until
+# openspec/changes/nix-workspace-member-roots - makes `cargoExtraArgs`
+# emit `-p primitive`, which is not a package, and makes the member set a
+# function of one hardcoded directory rather than of
+# `workspace.members`. `nix/checks.nix`'s `member-roots` check is the
+# tripwire for the second half.
 {
   inputs,
   self,
@@ -19,17 +34,85 @@ in
       version = "${cargoToml.workspace.package.version}-${rev}";
 
       # ── Auto-discovery from Cargo.toml ─────────────────────────────
-      cratesDir = builtins.dirOf cfg.workspace.root + "/crates";
-      crateDirEntries = builtins.readDir cratesDir;
-      allMemberNames = builtins.attrNames (
-        lib.filterAttrs (_: type: type == "directory") crateDirEntries
+      #
+      # A member has TWO identities and they are not the same string:
+      # its `package.name` (what `cargo -p` wants) and its directory
+      # basename (what the fileset wants). They coincide under `crates/*`
+      # by convention and do not under `design-system/*`, where
+      # `design-system/primitive` holds the package `xi-design-primitive`.
+      # So the name is read out of each member's own manifest and the
+      # path is carried beside it, in `memberPaths : name -> path`.
+      # Keying anything here on the basename reintroduces
+      # `cargo build -p primitive`, which is not a package.
+      rootDir = builtins.dirOf cfg.workspace.root;
+
+      # `workspace.members` is the only declaration of which directories
+      # are members. A `<dir>/*` entry contributes `<dir>` as a root to
+      # expand; any other entry is a member path in its own right.
+      declaredMembers = cargoToml.workspace.members or [ ];
+      memberRootNames = lib.unique (
+        map (lib.removeSuffix "/*") (builtins.filter (lib.hasSuffix "/*") declaredMembers)
       );
+      literalMemberEntries = builtins.filter (e: !(lib.hasSuffix "/*" e)) declaredMembers;
+      memberRoots = map (r: rootDir + "/${r}") memberRootNames;
+
+      # Cargo's `exclude` is prefix-based: excluding a parent excludes
+      # everything under it. Honour it here so a directory dropped from
+      # the build on the Cargo side does not have to be dropped again in
+      # Nix.
+      declaredExcludes = cargoToml.workspace.exclude or [ ];
+      isExcluded =
+        relPath: builtins.any (ex: relPath == ex || lib.hasPrefix "${ex}/" relPath) declaredExcludes;
+
+      expandRoot =
+        rootName:
+        let
+          entries = builtins.readDir (rootDir + "/${rootName}");
+          dirs = builtins.attrNames (lib.filterAttrs (_: type: type == "directory") entries);
+        in
+        map (d: "${rootName}/${d}") dirs;
+
+      # A grouping directory that holds no `Cargo.toml` is not a member.
+      # `crates/` gets away with assuming otherwise only because it
+      # happens to contain nothing but crates.
+      memberRelPaths = builtins.filter (
+        relPath: !(isExcluded relPath) && builtins.pathExists (rootDir + "/${relPath}/Cargo.toml")
+      ) (lib.concatMap expandRoot memberRootNames ++ literalMemberEntries);
+
+      memberEntries = map (
+        relPath:
+        let
+          parsed = builtins.fromTOML (builtins.readFile (rootDir + "/${relPath}/Cargo.toml"));
+        in
+        {
+          name =
+            parsed.package.name
+              or (throw "xi/crane: workspace member ${relPath} has a Cargo.toml with no [package].name");
+          path = rootDir + "/${relPath}";
+        }
+      ) memberRelPaths;
+
+      # Two members resolving to one `package.name` would silently let one
+      # win the attrset below and build the other's source under the
+      # loser's name. Cargo rejects it too; say so here rather than
+      # discovering it as a mystery in the build log.
+      duplicateMemberNames = builtins.attrNames (
+        lib.filterAttrs (_: group: builtins.length group > 1) (lib.groupBy (e: e.name) memberEntries)
+      );
+
+      memberPaths =
+        if duplicateMemberNames != [ ] then
+          throw "xi/crane: duplicate workspace member package name(s): ${builtins.concatStringsSep ", " duplicateMemberNames}"
+        else
+          builtins.listToAttrs (map (e: lib.nameValuePair e.name e.path) memberEntries);
+
+      allMemberNames = builtins.attrNames memberPaths;
 
       discoveredDeps = builtins.listToAttrs (
         map (
           name:
           let
-            manifest = cratesDir + "/${name}/Cargo.toml";
+            manifest = memberPaths.${name} + "/Cargo.toml";
             parsed =
               if builtins.pathExists manifest then builtins.fromTOML (builtins.readFile manifest) else { };
             allDeps =
@@ -49,7 +132,30 @@ in
       ) allMemberNames;
 
       # ── Topological sort (Kahn's) ──────────────────────────────────
-      libMemberDeps = lib.filterAttrs (name: _: builtins.elem name libMemberNames) discoveredDeps;
+      #
+      # BOTH SIDES have to be narrowed to `libMemberNames`, not just the
+      # keys. `discoveredDeps` keeps every dependency that is any
+      # workspace member (crane.nix:125), and that set includes
+      # `binaryCrate` and `excludeCrates` - which are exactly the names
+      # `libMemberNames` drops, so they never become keys here and can
+      # never land in `resolved`. Filtering the keys alone leaves a lib
+      # member that (dev-)depends on `xi` or `xtask` permanently
+      # unready: `ready` is empty, `rest == remaining`, and `go` recurses
+      # on an unchanged argument until `error: stack overflow;
+      # max-call-depth exceeded`. Reproduced on a synthetic member set
+      # (`bin` as `binaryCrate`, `lib-a` carrying `[dev-dependencies]
+      # bin`); see the scenario "A lib member that dev-depends on the
+      # binary crate still sorts" in
+      # openspec/changes/nix-workspace-member-roots/specs/nix-workspace-member-roots/spec.md.
+      #
+      # This is latent in the workspace as it stands and reachable from
+      # one `Cargo.toml` edit, which is precisely what
+      # `workspace.members`-derived discovery promises costs nothing. A
+      # dev-dependency on the binary crate is the ordinary way to write
+      # an integration test against it.
+      libMemberDeps = builtins.mapAttrs (
+        _: deps: builtins.filter (d: builtins.elem d libMemberNames) deps
+      ) (lib.filterAttrs (name: _: builtins.elem name libMemberNames) discoveredDeps);
 
       topoSort =
         let
@@ -63,7 +169,17 @@ in
                 readyNames = builtins.attrNames ready;
                 rest = builtins.removeAttrs remaining readyNames;
               in
-              readyNames ++ (go rest (resolved ++ readyNames));
+              # With the dependency values narrowed above, an empty
+              # `ready` over a non-empty `remaining` can only mean a real
+              # cycle among lib members. Cargo rejects those, so this
+              # should be unreachable - but the failure mode it replaces
+              # is an unattributable `max-call-depth exceeded` deep
+              # inside `builtins.attrNames`, which cost this change a
+              # review cycle. Name the members instead.
+              if readyNames == [ ] then
+                throw "xi/crane: dependency cycle among workspace lib members: ${builtins.concatStringsSep ", " (builtins.attrNames remaining)}"
+              else
+                readyNames ++ (go rest (resolved ++ readyNames));
         in
         go libMemberDeps [ ];
 
@@ -92,7 +208,7 @@ in
         memberName:
         let
           fullSourceMembers = [ memberName ] ++ (transitiveDeps memberName);
-          memberFilesets = map (name: cratesDir + "/${name}") fullSourceMembers;
+          memberFilesets = map (name: memberPaths.${name}) fullSourceMembers;
 
           stubMembers = builtins.filter (
             name:
@@ -106,12 +222,13 @@ in
             lib.concatMap (
               name:
               let
-                toml = cratesDir + "/${name}/Cargo.toml";
-                libRs = cratesDir + "/${name}/src/lib.rs";
-                mainRs = cratesDir + "/${name}/src/main.rs";
-                testsDir = cratesDir + "/${name}/tests";
-                benchesDir = cratesDir + "/${name}/benches";
-                examplesDir = cratesDir + "/${name}/examples";
+                memberDir = memberPaths.${name};
+                toml = memberDir + "/Cargo.toml";
+                libRs = memberDir + "/src/lib.rs";
+                mainRs = memberDir + "/src/main.rs";
+                testsDir = memberDir + "/tests";
+                benchesDir = memberDir + "/benches";
+                examplesDir = memberDir + "/examples";
               in
               [ toml ]
               ++ lib.optional (builtins.pathExists libRs) libRs
@@ -124,7 +241,6 @@ in
               ++ lib.optional (builtins.pathExists examplesDir) examplesDir
             ) names;
 
-          rootDir = builtins.dirOf cfg.workspace.root;
         in
         lib.fileset.toSource {
           root = rootDir;
@@ -142,20 +258,24 @@ in
         };
 
       # ── Common build args ──────────────────────────────────────────
+      # Every member root `Cargo.toml` declares, so the set Nix stages
+      # cannot disagree with the set Cargo parses. `nix/checks.nix`'s
+      # `member-roots` check asserts that agreement; see its comment for
+      # the failure it exists to catch.
       fullSrc = lib.fileset.toSource {
-        root = builtins.dirOf cfg.workspace.root;
-        fileset =
-          lib.fileset.intersection
-            (lib.fileset.fromSource (lib.sources.cleanSource (builtins.dirOf cfg.workspace.root)))
-            (
-              lib.fileset.unions [
-                (builtins.dirOf cfg.workspace.root + "/.cargo")
-                (builtins.dirOf cfg.workspace.root + "/.config")
-                cratesDir
-                cfg.workspace.root
-                (builtins.dirOf cfg.workspace.root + "/Cargo.lock")
-              ]
-            );
+        root = rootDir;
+        fileset = lib.fileset.intersection (lib.fileset.fromSource (lib.sources.cleanSource rootDir)) (
+          lib.fileset.unions (
+            [
+              (rootDir + "/.cargo")
+              (rootDir + "/.config")
+              cfg.workspace.root
+              (rootDir + "/Cargo.lock")
+            ]
+            ++ memberRoots
+            ++ map (e: rootDir + "/${e}") literalMemberEntries
+          )
+        );
       };
 
       # ── Nix CLI schema (for nix-command build.rs) ──────────────────
@@ -335,6 +455,19 @@ in
           type = types.listOf types.str;
           readOnly = true;
         };
+        # `package.name -> absolute path`. Exported so a check can compare
+        # the members Cargo declares against the members Nix stages
+        # without either side writing the list down by hand.
+        memberPaths = mkOption {
+          type = types.raw;
+          readOnly = true;
+        };
+        # The same members as workspace-relative paths, in declaration
+        # order of `Cargo.toml`'s `workspace.members`.
+        memberRelPaths = mkOption {
+          type = types.listOf types.str;
+          readOnly = true;
+        };
         nextestFilterExpr = mkOption {
           type = types.str;
           readOnly = true;
@@ -356,6 +489,8 @@ in
           memberTests
           nextestFilterExpr
           mkMemberSrc
+          memberPaths
+          memberRelPaths
           ;
         xiBinaryArtifacts = builtMembers.${lastMember};
         libMembers = topoSort;

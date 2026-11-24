@@ -201,7 +201,7 @@ impl Default for ProjectConsumerConfig {
 //      ./.config/xi/.
 //   3. repo-local:   ./.xi.local.toml (personal, meant to be gitignored).
 //
-// This loader is deliberately lenient end to end (unparseable or missing
+// This loader is deliberately lenient end to end (unparsable or missing
 // files are skipped with a warning, matching this function's existing
 // posture for every section) -- it is NOT used for the stricter `[sources]`
 // path below, which keeps reading a single repo-shared file only.
@@ -286,7 +286,7 @@ fn repo_local_config_source(dir: &Path) -> Option<PathBuf> {
 /// global `~/.config/xi` fragments first, then the repo-shared
 /// `xi.toml`/`.xi.toml` and `.config/xi/*.toml` fragments, then the
 /// gitignored `.xi.local.toml` -- later files win. Unreadable or
-/// unparseable files are skipped with a warning, not a hard failure --
+/// unparsable files are skipped with a warning, not a hard failure --
 /// consistent with this module's existing leniency.
 pub fn load_project_config(flake_dir: Option<&Path>) -> ProjectConfig {
   let dir = flake_dir.unwrap_or_else(|| Path::new("."));

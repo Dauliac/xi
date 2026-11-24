@@ -12,8 +12,8 @@ The design serves three goals:
    develop, and CI.
 2. **Safety** — strict error handling, configuration validation, privilege
    elevation done correctly.
-3. **Polish** — xi's own rendered output, fast diffs (dix), shell
-   integration that feels invisible.
+3. **Polish** — xi's own rendered output, fast diffs (dix), shell integration
+   that feels invisible.
 
 ## How xi runs commands
 

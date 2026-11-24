@@ -35,8 +35,8 @@ universal and are not repeated per row:
 Where a path's primary surface is itself help, because the path only dispatches
 to subcommands, the row reads `help.usage` as the primary rather than as an
 alternate. There are 26 such parent nodes, 24 of which do nothing but dispatch
-(`xi develop` and `xi search` both take arguments of their own and so are
-mapped to the work they do).
+(`xi develop` and `xi search` both take arguments of their own and so are mapped
+to the work they do).
 
 ## Reading the tables
 
@@ -51,79 +51,79 @@ The block lists are the `xi-view` `Block` variants from
 primitives (`Frame`, `Tree`, `StatusList`, `Bar`, `KeyVal`, `Summary`) and the
 eight components (`HealthCheck`, `Inventory`, `ResolvedPlan`, `ConfigLocation`,
 `StepBoard`, `Usage`, `ReplTurn`, `Envelope`). Notes and remedies are fields on
-`Report` rather than blocks, so they appear on every settled row by
-construction and are not listed. `Frame` appears on no row below because every
-row is a success path: `Frame` belongs to `report.failure`, which is a universal
+`Report` rather than blocks, so they appear on every settled row by construction
+and are not listed. `Frame` appears on no row below because every row is a
+success path: `Frame` belongs to `report.failure`, which is a universal
 alternate.
 
 ### Per-scope operations (64 invocations)
 
-| invocation | mutates | today | after | blocks | holes |
-| --- | --- | --- | --- | --- | --- |
-| `xi os` | - | help.usage | = | Usage | - |
-| `xi os boot` | switch | deploy.tty / deploy.ci | = | Tree, StatusList, Bar, Summary | F, D |
-| `xi os test` | switch | deploy.tty / deploy.ci | = | Tree, StatusList, Bar, Summary | F, D |
-| `xi os build` | - | build.tty / build.ci | = | Tree, Bar, StatusList, Summary | F, D |
-| `xi os repl` | - | none | session.repl | ReplTurn | A |
-| `xi os info` | - | inventory.list | = | Inventory, Summary | - |
-| `xi os rollback` | switch | deploy.tty / deploy.ci | = | StatusList, Summary | F, D |
-| `xi os build-vm` | - | build.tty / build.ci | = | Tree, Bar, Summary | F, D |
-| `xi os build-image` | - | build.tty / build.ci | = | Tree, Bar, Summary | F, D |
-| `xi os sources` | - | help.usage | = | Usage | - |
-| `xi os sources status` | - | machine.json | status.report (+ machine.json under `--json`) | KeyVal, ConfigLocation, Summary | B |
-| `xi os sources diff` | - | none | status.report | KeyVal, StatusList, Summary | C |
-| `xi os sources sync` | writes the working dir | status.report | = | KeyVal, StatusList, Summary | - |
-| `xi os sources cache` | - | help.usage | = | Usage | - |
-| `xi os sources cache prestage` | writes `nix.conf` | status.report | = | ConfigLocation, KeyVal, Summary | - |
-| `xi os sources cache unstage` | writes `nix.conf` | status.report | = | ConfigLocation, KeyVal, Summary | - |
-| `xi os sources cache status` | - | status.report | = | ConfigLocation, KeyVal | - |
-| `xi os sources log` | - | help.usage | = | Usage | - |
-| `xi os sources log tail` | - | none | exempt (handoff) | - | A |
-| `xi os sources events` | - | inventory.list | = | Inventory, Summary | - |
-| `xi home` | - | help.usage | = | Usage | - |
-| `xi home build` | - | build.tty / build.ci | = | Tree, Bar, StatusList, Summary | F, D |
-| `xi home repl` | - | none | session.repl | ReplTurn | A |
-| `xi home sources` | - | help.usage | = | Usage | - |
-| `xi home sources status` | - | machine.json | status.report (+ machine.json under `--json`) | KeyVal, ConfigLocation, Summary | B |
-| `xi home sources diff` | - | none | status.report | KeyVal, StatusList, Summary | C |
-| `xi home sources sync` | writes the working dir | status.report | = | KeyVal, StatusList, Summary | - |
-| `xi home sources cache` | - | help.usage | = | Usage | - |
-| `xi home sources cache prestage` | writes `nix.conf` | status.report | = | ConfigLocation, KeyVal, Summary | - |
-| `xi home sources cache unstage` | writes `nix.conf` | status.report | = | ConfigLocation, KeyVal, Summary | - |
-| `xi home sources cache status` | - | status.report | = | ConfigLocation, KeyVal | - |
-| `xi home sources log` | - | help.usage | = | Usage | - |
-| `xi home sources log tail` | - | none | exempt (handoff) | - | A |
-| `xi home sources events` | - | inventory.list | = | Inventory, Summary | - |
-| `xi home status` | - | status.report | = | KeyVal, Summary | - |
-| `xi darwin` | - | help.usage | = | Usage | - |
-| `xi darwin build` | - | build.tty / build.ci | = | Tree, Bar, StatusList, Summary | F, D |
-| `xi darwin repl` | - | none | session.repl | ReplTurn | A |
-| `xi darwin sources` | - | help.usage | = | Usage | - |
-| `xi darwin sources status` | - | machine.json | status.report (+ machine.json under `--json`) | KeyVal, ConfigLocation, Summary | B |
-| `xi darwin sources diff` | - | none | status.report | KeyVal, StatusList, Summary | C |
-| `xi darwin sources sync` | writes the working dir | status.report | = | KeyVal, StatusList, Summary | - |
-| `xi darwin sources cache` | - | help.usage | = | Usage | - |
-| `xi darwin sources cache prestage` | writes `nix.conf` | status.report | = | ConfigLocation, KeyVal, Summary | - |
-| `xi darwin sources cache unstage` | writes `nix.conf` | status.report | = | ConfigLocation, KeyVal, Summary | - |
-| `xi darwin sources cache status` | - | status.report | = | ConfigLocation, KeyVal | - |
-| `xi darwin sources log` | - | help.usage | = | Usage | - |
-| `xi darwin sources log tail` | - | none | exempt (handoff) | - | A |
-| `xi darwin sources events` | - | inventory.list | = | Inventory, Summary | - |
-| `xi system` | - | help.usage | = | Usage | - |
-| `xi system build` | - | build.tty / build.ci | = | Tree, Bar, StatusList, Summary | F, D |
-| `xi system sources` | - | help.usage | = | Usage | - |
-| `xi system sources status` | - | machine.json | status.report (+ machine.json under `--json`) | KeyVal, ConfigLocation, Summary | B |
-| `xi system sources diff` | - | none | status.report | KeyVal, StatusList, Summary | C |
-| `xi system sources sync` | writes the working dir | status.report | = | KeyVal, StatusList, Summary | - |
-| `xi system sources cache` | - | help.usage | = | Usage | - |
-| `xi system sources cache prestage` | writes `nix.conf` | status.report | = | ConfigLocation, KeyVal, Summary | - |
-| `xi system sources cache unstage` | writes `nix.conf` | status.report | = | ConfigLocation, KeyVal, Summary | - |
-| `xi system sources cache status` | - | status.report | = | ConfigLocation, KeyVal | - |
-| `xi system sources log` | - | help.usage | = | Usage | - |
-| `xi system sources log tail` | - | none | exempt (handoff) | - | A |
-| `xi system sources events` | - | inventory.list | = | Inventory, Summary | - |
-| `xi system status` | - | status.report | = | KeyVal, Summary | - |
-| `xi system uninstall` | removes a bootstrap | none | pipeline.tty / pipeline.ci | StepBoard, Summary | E |
+| invocation                         | mutates                | today                  | after                                         | blocks                          | holes |
+| ---------------------------------- | ---------------------- | ---------------------- | --------------------------------------------- | ------------------------------- | ----- |
+| `xi os`                            | -                      | help.usage             | =                                             | Usage                           | -     |
+| `xi os boot`                       | switch                 | deploy.tty / deploy.ci | =                                             | Tree, StatusList, Bar, Summary  | F, D  |
+| `xi os test`                       | switch                 | deploy.tty / deploy.ci | =                                             | Tree, StatusList, Bar, Summary  | F, D  |
+| `xi os build`                      | -                      | build.tty / build.ci   | =                                             | Tree, Bar, StatusList, Summary  | F, D  |
+| `xi os repl`                       | -                      | none                   | session.repl                                  | ReplTurn                        | A     |
+| `xi os info`                       | -                      | inventory.list         | =                                             | Inventory, Summary              | -     |
+| `xi os rollback`                   | switch                 | deploy.tty / deploy.ci | =                                             | StatusList, Summary             | F, D  |
+| `xi os build-vm`                   | -                      | build.tty / build.ci   | =                                             | Tree, Bar, Summary              | F, D  |
+| `xi os build-image`                | -                      | build.tty / build.ci   | =                                             | Tree, Bar, Summary              | F, D  |
+| `xi os sources`                    | -                      | help.usage             | =                                             | Usage                           | -     |
+| `xi os sources status`             | -                      | machine.json           | status.report (+ machine.json under `--json`) | KeyVal, ConfigLocation, Summary | B     |
+| `xi os sources diff`               | -                      | none                   | status.report                                 | KeyVal, StatusList, Summary     | C     |
+| `xi os sources sync`               | writes the working dir | status.report          | =                                             | KeyVal, StatusList, Summary     | -     |
+| `xi os sources cache`              | -                      | help.usage             | =                                             | Usage                           | -     |
+| `xi os sources cache prestage`     | writes `nix.conf`      | status.report          | =                                             | ConfigLocation, KeyVal, Summary | -     |
+| `xi os sources cache unstage`      | writes `nix.conf`      | status.report          | =                                             | ConfigLocation, KeyVal, Summary | -     |
+| `xi os sources cache status`       | -                      | status.report          | =                                             | ConfigLocation, KeyVal          | -     |
+| `xi os sources log`                | -                      | help.usage             | =                                             | Usage                           | -     |
+| `xi os sources log tail`           | -                      | none                   | exempt (handoff)                              | -                               | A     |
+| `xi os sources events`             | -                      | inventory.list         | =                                             | Inventory, Summary              | -     |
+| `xi home`                          | -                      | help.usage             | =                                             | Usage                           | -     |
+| `xi home build`                    | -                      | build.tty / build.ci   | =                                             | Tree, Bar, StatusList, Summary  | F, D  |
+| `xi home repl`                     | -                      | none                   | session.repl                                  | ReplTurn                        | A     |
+| `xi home sources`                  | -                      | help.usage             | =                                             | Usage                           | -     |
+| `xi home sources status`           | -                      | machine.json           | status.report (+ machine.json under `--json`) | KeyVal, ConfigLocation, Summary | B     |
+| `xi home sources diff`             | -                      | none                   | status.report                                 | KeyVal, StatusList, Summary     | C     |
+| `xi home sources sync`             | writes the working dir | status.report          | =                                             | KeyVal, StatusList, Summary     | -     |
+| `xi home sources cache`            | -                      | help.usage             | =                                             | Usage                           | -     |
+| `xi home sources cache prestage`   | writes `nix.conf`      | status.report          | =                                             | ConfigLocation, KeyVal, Summary | -     |
+| `xi home sources cache unstage`    | writes `nix.conf`      | status.report          | =                                             | ConfigLocation, KeyVal, Summary | -     |
+| `xi home sources cache status`     | -                      | status.report          | =                                             | ConfigLocation, KeyVal          | -     |
+| `xi home sources log`              | -                      | help.usage             | =                                             | Usage                           | -     |
+| `xi home sources log tail`         | -                      | none                   | exempt (handoff)                              | -                               | A     |
+| `xi home sources events`           | -                      | inventory.list         | =                                             | Inventory, Summary              | -     |
+| `xi home status`                   | -                      | status.report          | =                                             | KeyVal, Summary                 | -     |
+| `xi darwin`                        | -                      | help.usage             | =                                             | Usage                           | -     |
+| `xi darwin build`                  | -                      | build.tty / build.ci   | =                                             | Tree, Bar, StatusList, Summary  | F, D  |
+| `xi darwin repl`                   | -                      | none                   | session.repl                                  | ReplTurn                        | A     |
+| `xi darwin sources`                | -                      | help.usage             | =                                             | Usage                           | -     |
+| `xi darwin sources status`         | -                      | machine.json           | status.report (+ machine.json under `--json`) | KeyVal, ConfigLocation, Summary | B     |
+| `xi darwin sources diff`           | -                      | none                   | status.report                                 | KeyVal, StatusList, Summary     | C     |
+| `xi darwin sources sync`           | writes the working dir | status.report          | =                                             | KeyVal, StatusList, Summary     | -     |
+| `xi darwin sources cache`          | -                      | help.usage             | =                                             | Usage                           | -     |
+| `xi darwin sources cache prestage` | writes `nix.conf`      | status.report          | =                                             | ConfigLocation, KeyVal, Summary | -     |
+| `xi darwin sources cache unstage`  | writes `nix.conf`      | status.report          | =                                             | ConfigLocation, KeyVal, Summary | -     |
+| `xi darwin sources cache status`   | -                      | status.report          | =                                             | ConfigLocation, KeyVal          | -     |
+| `xi darwin sources log`            | -                      | help.usage             | =                                             | Usage                           | -     |
+| `xi darwin sources log tail`       | -                      | none                   | exempt (handoff)                              | -                               | A     |
+| `xi darwin sources events`         | -                      | inventory.list         | =                                             | Inventory, Summary              | -     |
+| `xi system`                        | -                      | help.usage             | =                                             | Usage                           | -     |
+| `xi system build`                  | -                      | build.tty / build.ci   | =                                             | Tree, Bar, StatusList, Summary  | F, D  |
+| `xi system sources`                | -                      | help.usage             | =                                             | Usage                           | -     |
+| `xi system sources status`         | -                      | machine.json           | status.report (+ machine.json under `--json`) | KeyVal, ConfigLocation, Summary | B     |
+| `xi system sources diff`           | -                      | none                   | status.report                                 | KeyVal, StatusList, Summary     | C     |
+| `xi system sources sync`           | writes the working dir | status.report          | =                                             | KeyVal, StatusList, Summary     | -     |
+| `xi system sources cache`          | -                      | help.usage             | =                                             | Usage                           | -     |
+| `xi system sources cache prestage` | writes `nix.conf`      | status.report          | =                                             | ConfigLocation, KeyVal, Summary | -     |
+| `xi system sources cache unstage`  | writes `nix.conf`      | status.report          | =                                             | ConfigLocation, KeyVal, Summary | -     |
+| `xi system sources cache status`   | -                      | status.report          | =                                             | ConfigLocation, KeyVal          | -     |
+| `xi system sources log`            | -                      | help.usage             | =                                             | Usage                           | -     |
+| `xi system sources log tail`       | -                      | none                   | exempt (handoff)                              | -                               | A     |
+| `xi system sources events`         | -                      | inventory.list         | =                                             | Inventory, Summary              | -     |
+| `xi system status`                 | -                      | status.report          | =                                             | KeyVal, Summary                 | -     |
+| `xi system uninstall`              | removes a bootstrap    | none                   | pipeline.tty / pipeline.ci                    | StepBoard, Summary              | E     |
 
 The four scopes are not symmetric, and the map is where that becomes visible:
 `home` and `system` have a `status`, `os` and `darwin` do not (`os info` reports
@@ -135,53 +135,53 @@ from a scope list.
 
 ### Flake operations and deployment (12 invocations)
 
-| invocation | mutates | today | after | blocks | holes |
-| --- | --- | --- | --- | --- | --- |
-| `xi build` | - | build.tty / build.ci | = | Tree, Bar, StatusList, Summary | - |
-| `xi check` | - | build.tty / build.ci | = | Tree, Bar, StatusList, Summary | - |
-| `xi run` | - | none | build.tty, then exempt (handoff) | Tree, Bar | A |
-| `xi fmt` | rewrites source files | none | build.tty / build.ci | Tree, StatusList, Summary | E, A |
-| `xi show` | - | inventory.list | = | Inventory, Summary | - |
-| `xi init` | writes `flake.nix` | none | build.tty / build.ci | Tree, KeyVal, Summary | E |
-| `xi update` | rewrites `flake.lock` | none | build.tty / build.ci | Tree, StatusList, KeyVal, Summary | E |
-| `xi ci` | - | pipeline.tty / pipeline.ci | = | StepBoard, Tree, Summary | - |
-| `xi lib` | - | inventory.list | = | Inventory, Summary | - |
-| `xi test` | - | pipeline.tty / pipeline.ci | = | StepBoard, Tree, Summary | G |
-| `xi doctor` | - | doctor.report | = | HealthCheck, Summary | - |
-| `xi deploy` | switch | deploy.tty / deploy.ci | = | Tree, StatusList, Bar, Summary | F, D |
+| invocation  | mutates               | today                      | after                            | blocks                            | holes |
+| ----------- | --------------------- | -------------------------- | -------------------------------- | --------------------------------- | ----- |
+| `xi build`  | -                     | build.tty / build.ci       | =                                | Tree, Bar, StatusList, Summary    | -     |
+| `xi check`  | -                     | build.tty / build.ci       | =                                | Tree, Bar, StatusList, Summary    | -     |
+| `xi run`    | -                     | none                       | build.tty, then exempt (handoff) | Tree, Bar                         | A     |
+| `xi fmt`    | rewrites source files | none                       | build.tty / build.ci             | Tree, StatusList, Summary         | E, A  |
+| `xi show`   | -                     | inventory.list             | =                                | Inventory, Summary                | -     |
+| `xi init`   | writes `flake.nix`    | none                       | build.tty / build.ci             | Tree, KeyVal, Summary             | E     |
+| `xi update` | rewrites `flake.lock` | none                       | build.tty / build.ci             | Tree, StatusList, KeyVal, Summary | E     |
+| `xi ci`     | -                     | pipeline.tty / pipeline.ci | =                                | StepBoard, Tree, Summary          | -     |
+| `xi lib`    | -                     | inventory.list             | =                                | Inventory, Summary                | -     |
+| `xi test`   | -                     | pipeline.tty / pipeline.ci | =                                | StepBoard, Tree, Summary          | G     |
+| `xi doctor` | -                     | doctor.report              | =                                | HealthCheck, Summary              | -     |
+| `xi deploy` | switch                | deploy.tty / deploy.ci     | =                                | Tree, StatusList, Bar, Summary    | F, D  |
 
 ### Development (28 invocations)
 
-| invocation | mutates | today | after | blocks | holes |
-| --- | --- | --- | --- | --- | --- |
-| `xi develop` | - | none | build.tty, then exempt (handoff) | Tree, Bar | A |
-| `xi develop trust` | writes the trust store | status.report | = | KeyVal | - |
-| `xi develop untrust` | writes the trust store | status.report | = | KeyVal | - |
-| `xi develop activate` | - | none | exempt (generated artifact) | - | A |
-| `xi develop switch` | writes the daemon target | status.report | = | KeyVal | - |
-| `xi develop clean` | removes cached state | status.report | = | KeyVal, Summary | - |
-| `xi develop daemon` | - | help.usage | = | Usage | - |
-| `xi develop daemon start` | spawns a daemon | none | exempt (log sink) | - | A |
-| `xi develop daemon stop` | stops a daemon | status.report | = | KeyVal | - |
-| `xi develop daemon status` | - | status.report | = | KeyVal | - |
-| `xi develop exec` | - | none | exempt (handoff) | - | A |
-| `xi develop list` | - | inventory.list | = | Inventory, Summary | - |
-| `xi develop status` | - | status.report | = | KeyVal, Summary | - |
-| `xi search` | - | inventory.list | = | Inventory, Summary | - |
-| `xi search packages` | - | inventory.list | = | Inventory, Summary | - |
-| `xi search options` | - | inventory.list | = | Inventory, Summary | - |
-| `xi search offline` | - | inventory.list | = | Inventory, Summary | - |
-| `xi search prs` | - | inventory.list | = | Inventory, Summary | - |
-| `xi search issues` | - | inventory.list | = | Inventory, Summary | - |
-| `xi repl` | - | session.repl | = | ReplTurn | - |
-| `xi vm` | - | help.usage | = | Usage | - |
-| `xi vm list` | - | inventory.list | = | Inventory, Summary | - |
-| `xi vm build` | - | build.tty / build.ci | = | Tree, Bar, Summary | - |
-| `xi vm check` | - | pipeline.tty / pipeline.ci | = | StepBoard, Tree, Summary | - |
-| `xi vm start` | boots a VM | none | build.tty, then exempt (handoff) | Tree, Bar | A |
-| `xi vm stop` | terminates a VM | status.report | = | KeyVal, Summary | - |
-| `xi vm connect` | - | none | exempt (handoff) | - | A |
-| `xi vm status` | - | inventory.list | = | Inventory, Summary | G |
+| invocation                 | mutates                  | today                      | after                            | blocks                   | holes |
+| -------------------------- | ------------------------ | -------------------------- | -------------------------------- | ------------------------ | ----- |
+| `xi develop`               | -                        | none                       | build.tty, then exempt (handoff) | Tree, Bar                | A     |
+| `xi develop trust`         | writes the trust store   | status.report              | =                                | KeyVal                   | -     |
+| `xi develop untrust`       | writes the trust store   | status.report              | =                                | KeyVal                   | -     |
+| `xi develop activate`      | -                        | none                       | exempt (generated artifact)      | -                        | A     |
+| `xi develop switch`        | writes the daemon target | status.report              | =                                | KeyVal                   | -     |
+| `xi develop clean`         | removes cached state     | status.report              | =                                | KeyVal, Summary          | -     |
+| `xi develop daemon`        | -                        | help.usage                 | =                                | Usage                    | -     |
+| `xi develop daemon start`  | spawns a daemon          | none                       | exempt (log sink)                | -                        | A     |
+| `xi develop daemon stop`   | stops a daemon           | status.report              | =                                | KeyVal                   | -     |
+| `xi develop daemon status` | -                        | status.report              | =                                | KeyVal                   | -     |
+| `xi develop exec`          | -                        | none                       | exempt (handoff)                 | -                        | A     |
+| `xi develop list`          | -                        | inventory.list             | =                                | Inventory, Summary       | -     |
+| `xi develop status`        | -                        | status.report              | =                                | KeyVal, Summary          | -     |
+| `xi search`                | -                        | inventory.list             | =                                | Inventory, Summary       | -     |
+| `xi search packages`       | -                        | inventory.list             | =                                | Inventory, Summary       | -     |
+| `xi search options`        | -                        | inventory.list             | =                                | Inventory, Summary       | -     |
+| `xi search offline`        | -                        | inventory.list             | =                                | Inventory, Summary       | -     |
+| `xi search prs`            | -                        | inventory.list             | =                                | Inventory, Summary       | -     |
+| `xi search issues`         | -                        | inventory.list             | =                                | Inventory, Summary       | -     |
+| `xi repl`                  | -                        | session.repl               | =                                | ReplTurn                 | -     |
+| `xi vm`                    | -                        | help.usage                 | =                                | Usage                    | -     |
+| `xi vm list`               | -                        | inventory.list             | =                                | Inventory, Summary       | -     |
+| `xi vm build`              | -                        | build.tty / build.ci       | =                                | Tree, Bar, Summary       | -     |
+| `xi vm check`              | -                        | pipeline.tty / pipeline.ci | =                                | StepBoard, Tree, Summary | -     |
+| `xi vm start`              | boots a VM               | none                       | build.tty, then exempt (handoff) | Tree, Bar                | A     |
+| `xi vm stop`               | terminates a VM          | status.report              | =                                | KeyVal, Summary          | -     |
+| `xi vm connect`            | -                        | none                       | exempt (handoff)                 | -                        | A     |
+| `xi vm status`             | -                        | inventory.list             | =                                | Inventory, Summary       | G     |
 
 `xi vm status` is mapped to `inventory.list` rather than `status.report`
 deliberately, even for a single named VM, because `--all` otherwise turns a
@@ -191,20 +191,20 @@ inventory of one.
 
 ### Agentic (12 invocations)
 
-| invocation | mutates | today | after | blocks | holes |
-| --- | --- | --- | --- | --- | --- |
-| `xi agent` | - | help.usage | = | Usage | - |
-| `xi agent context` | - | machine.json | = | Envelope | - |
-| `xi agent outputs` | - | machine.json | = | Envelope | - |
-| `xi agent devshell` | - | machine.json | = | Envelope | - |
-| `xi agent stage` | - | machine.json | = | Envelope | - |
-| `xi agent manifest` | - | machine.json | = | Envelope | - |
-| `xi agent validate` | - | machine.json | = | Envelope | - |
-| `xi agent install` | writes agent runtimes | machine.json | = | Envelope | - |
-| `xi auth` | - | help.usage | = | Usage | - |
-| `xi auth login` | writes `access-tokens.conf` | none | exempt (delegated binary) | - | A, F |
-| `xi auth status` | - | none | exempt (delegated binary) | - | A |
-| `xi auth logout` | removes a token | none | exempt (delegated binary) | - | A |
+| invocation          | mutates                     | today        | after                     | blocks   | holes |
+| ------------------- | --------------------------- | ------------ | ------------------------- | -------- | ----- |
+| `xi agent`          | -                           | help.usage   | =                         | Usage    | -     |
+| `xi agent context`  | -                           | machine.json | =                         | Envelope | -     |
+| `xi agent outputs`  | -                           | machine.json | =                         | Envelope | -     |
+| `xi agent devshell` | -                           | machine.json | =                         | Envelope | -     |
+| `xi agent stage`    | -                           | machine.json | =                         | Envelope | -     |
+| `xi agent manifest` | -                           | machine.json | =                         | Envelope | -     |
+| `xi agent validate` | -                           | machine.json | =                         | Envelope | -     |
+| `xi agent install`  | writes agent runtimes       | machine.json | =                         | Envelope | -     |
+| `xi auth`           | -                           | help.usage   | =                         | Usage    | -     |
+| `xi auth login`     | writes `access-tokens.conf` | none         | exempt (delegated binary) | -        | A, F  |
+| `xi auth status`    | -                           | none         | exempt (delegated binary) | -        | A     |
+| `xi auth logout`    | removes a token             | none         | exempt (delegated binary) | -        | A     |
 
 The `xi agent` family is the one family already correct: its own help states
 that every subcommand emits one `xi.agent/v1` envelope on stdout and human
@@ -214,23 +214,23 @@ requirement is a description rather than a wish.
 
 ### Other (15 invocations)
 
-| invocation | mutates | today | after | blocks | holes |
-| --- | --- | --- | --- | --- | --- |
-| `xi` (root) | - | help.usage | = | Usage | - |
-| `xi cache` | - | help.usage | = | Usage | - |
-| `xi cache status` | - | status.report | = | StatusList, KeyVal, Summary | - |
-| `xi cache retry` | pushes to a cache | cache.push.tty / cache.push.ci | = | StatusList, Bar, Summary | - |
-| `xi cache clear` | drops the queue | status.report | = | KeyVal, Summary | - |
-| `xi cache doctor` | - | doctor.report | = | HealthCheck, Summary | - |
-| `xi cache posthook` | - | help.usage | = | Usage | - |
-| `xi cache posthook enable` | writes `nix.conf` | status.report | = | ConfigLocation, KeyVal | - |
-| `xi cache posthook disable` | writes `nix.conf` | status.report | = | ConfigLocation, KeyVal | - |
-| `xi clean` | - | help.usage | = | Usage | - |
-| `xi clean all` | deletes generations, runs gc | none | pipeline.tty / pipeline.ci | StepBoard, StatusList, Summary | E, F |
-| `xi clean user` | deletes generations, runs gc | none | pipeline.tty / pipeline.ci | StepBoard, StatusList, Summary | E, F |
-| `xi clean profile` | deletes generations, runs gc | none | pipeline.tty / pipeline.ci | StepBoard, StatusList, Summary | E, F |
-| `xi nix` | depends on the proxied command | none | exempt (proxy) | - | A |
-| `xi completions` | - | none | exempt (generated artifact) | - | A |
+| invocation                  | mutates                        | today                          | after                       | blocks                         | holes |
+| --------------------------- | ------------------------------ | ------------------------------ | --------------------------- | ------------------------------ | ----- |
+| `xi` (root)                 | -                              | help.usage                     | =                           | Usage                          | -     |
+| `xi cache`                  | -                              | help.usage                     | =                           | Usage                          | -     |
+| `xi cache status`           | -                              | status.report                  | =                           | StatusList, KeyVal, Summary    | -     |
+| `xi cache retry`            | pushes to a cache              | cache.push.tty / cache.push.ci | =                           | StatusList, Bar, Summary       | -     |
+| `xi cache clear`            | drops the queue                | status.report                  | =                           | KeyVal, Summary                | -     |
+| `xi cache doctor`           | -                              | doctor.report                  | =                           | HealthCheck, Summary           | -     |
+| `xi cache posthook`         | -                              | help.usage                     | =                           | Usage                          | -     |
+| `xi cache posthook enable`  | writes `nix.conf`              | status.report                  | =                           | ConfigLocation, KeyVal         | -     |
+| `xi cache posthook disable` | writes `nix.conf`              | status.report                  | =                           | ConfigLocation, KeyVal         | -     |
+| `xi clean`                  | -                              | help.usage                     | =                           | Usage                          | -     |
+| `xi clean all`              | deletes generations, runs gc   | none                           | pipeline.tty / pipeline.ci  | StepBoard, StatusList, Summary | E, F  |
+| `xi clean user`             | deletes generations, runs gc   | none                           | pipeline.tty / pipeline.ci  | StepBoard, StatusList, Summary | E, F  |
+| `xi clean profile`          | deletes generations, runs gc   | none                           | pipeline.tty / pipeline.ci  | StepBoard, StatusList, Summary | E, F  |
+| `xi nix`                    | depends on the proxied command | none                           | exempt (proxy)              | -                              | A     |
+| `xi completions`            | -                              | none                           | exempt (generated artifact) | -                              | A     |
 
 ## The holes
 
@@ -258,7 +258,8 @@ an ssh session; `xi vm start` builds, then with `--console` or `--graphical`
 hands over the VM's console. The four `sources log tail` invocations stream the
 resolved sink's log with `--follow`. `xi develop daemon start` is a foreground
 daemon whose output is its own structured log. `xi completions` and
-`xi develop activate` write a shell script to stdout which is only ever `eval`ed.
+`xi develop activate` write a shell script to stdout which is only ever
+`eval`ed.
 
 **What the specification is missing.** Not a layout. SC-ODS-020 as written
 ("every one of the 131 invocations maps to exactly one of the seventeen views")
@@ -270,8 +271,8 @@ control codes"). What is missing is the **exemption**, stated once and
 enumerated so that it is closed rather than open-ended, plus the statement of
 what xi still owns on these paths: everything printed before the handoff and
 every failure after it. `xi run`, `xi develop` and `xi vm start` build first, so
-their build half is `build.tty` and only the tail is exempt; the other
-seventeen print nothing of xi's own on the success path.
+their build half is `build.tty` and only the tail is exempt; the other seventeen
+print nothing of xi's own on the success path.
 
 **Proposed resolution.** Add one requirement to `specs/xi-output-views/spec.md`
 along the lines of "An invocation that yields stdout to another program is
@@ -291,7 +292,8 @@ as "Report the sources model for this scope as a JSON envelope". It has no
 `--json` flag because JSON is all it has, and `--explain` adds a `provenance`
 map naming the rung that answered for each key. The probe captured
 `os sources status --explain`: it exits 1, prints nothing on stdout, and prints
-`Permission denied (os error 13)` with `Location: crates/xi-core/src/sources/args.rs:730`.
+`Permission denied (os error 13)` with
+`Location: crates/xi-core/src/sources/args.rs:730`.
 
 **What the specification is missing.** The `plan.dry` requirement already leans
 on this command ("using the same provenance that `xi sources status --explain`
@@ -338,7 +340,7 @@ entry for a closure comparison, and this is a sub-surface of ten invocations
 that otherwise map cleanly, so it is a component hole rather than a view hole.
 Second, `dix` is a presentation dependency that the `xi-output-architecture`
 delta's banned set does not list (`yansi`, `owo-colors`, `colored`, `console`,
-`crossterm`, `ratatui`, `indicatif`, `comfy-table`, `tabled`, `textwrap`,
+`crossterm`, `ratatouille`, `indicatif`, `comfy-table`, `tabled`, `textwrap`,
 `unicode-width`, `terminal_size`, `dialoguer`, `inquire`), so the gate that is
 supposed to make the boundary real would pass with this surface outside it.
 
@@ -445,39 +447,39 @@ board with no run behind it or an inventory that streams.
 
 As the specification stands, by primary view:
 
-| view | invocations | share |
-| --- | --- | --- |
-| none (holes A, C, E) | 30 | 22.9% |
-| status.report | 30 | 22.9% |
-| help.usage | 24 | 18.3% |
-| inventory.list | 16 | 12.2% |
-| machine.json | 11 | 8.4% |
-| build.tty / build.ci | 9 | 6.9% |
-| deploy.tty / deploy.ci | 4 | 3.1% |
-| pipeline.tty / pipeline.ci | 3 | 2.3% |
-| doctor.report | 2 | 1.5% |
-| session.repl | 1 | 0.8% |
-| cache.push.tty / cache.push.ci | 1 | 0.8% |
-| plan.dry | 0 | 0% |
-| **total** | **131** | **100%** |
+| view                           | invocations | share    |
+| ------------------------------ | ----------- | -------- |
+| none (holes A, C, E)           | 30          | 22.9%    |
+| status.report                  | 30          | 22.9%    |
+| help.usage                     | 24          | 18.3%    |
+| inventory.list                 | 16          | 12.2%    |
+| machine.json                   | 11          | 8.4%     |
+| build.tty / build.ci           | 9           | 6.9%     |
+| deploy.tty / deploy.ci         | 4           | 3.1%     |
+| pipeline.tty / pipeline.ci     | 3           | 2.3%     |
+| doctor.report                  | 2           | 1.5%     |
+| session.repl                   | 1           | 0.8%     |
+| cache.push.tty / cache.push.ci | 1           | 0.8%     |
+| plan.dry                       | 0           | 0%       |
+| **total**                      | **131**     | **100%** |
 
 After the absorptions above:
 
-| view | invocations | share |
-| --- | --- | --- |
-| status.report | 38 | 29.0% |
-| help.usage | 24 | 18.3% |
-| inventory.list | 16 | 12.2% |
-| build.tty / build.ci | 12, plus 3 partial | 9.2% |
-| exempt (handoff, hole A) | 13 pure, 3 partial | 9.9% |
-| pipeline.tty / pipeline.ci | 7 | 5.3% |
-| machine.json | 7 | 5.3% |
-| deploy.tty / deploy.ci | 4 | 3.1% |
-| session.repl | 4 | 3.1% |
-| doctor.report | 2 | 1.5% |
-| cache.push.tty / cache.push.ci | 1 | 0.8% |
-| plan.dry | 0 primary, 16 by flag | - |
-| **total** | **131** | **100%** |
+| view                           | invocations           | share    |
+| ------------------------------ | --------------------- | -------- |
+| status.report                  | 38                    | 29.0%    |
+| help.usage                     | 24                    | 18.3%    |
+| inventory.list                 | 16                    | 12.2%    |
+| build.tty / build.ci           | 12, plus 3 partial    | 9.2%     |
+| exempt (handoff, hole A)       | 13 pure, 3 partial    | 9.9%     |
+| pipeline.tty / pipeline.ci     | 7                     | 5.3%     |
+| machine.json                   | 7                     | 5.3%     |
+| deploy.tty / deploy.ci         | 4                     | 3.1%     |
+| session.repl                   | 4                     | 3.1%     |
+| doctor.report                  | 2                     | 1.5%     |
+| cache.push.tty / cache.push.ci | 1                     | 0.8%     |
+| plan.dry                       | 0 primary, 16 by flag | -        |
+| **total**                      | **131**               | **100%** |
 
 118 of the 131 then map to one of the seventeen views and 13 are exempt, with
 three of those thirteen holding a `build.tty` for their pre-handoff half.
@@ -527,54 +529,54 @@ from recorded fixtures or from view models constructed in-process, which is what
 the architecture delta's "a test renders without a terminal" scenario already
 requires.
 
-| invocation | what it changes | view |
-| --- | --- | --- |
-| `xi os boot` | switches the boot default | deploy.tty / deploy.ci |
-| `xi os test` | activates without making it the default | deploy.tty / deploy.ci |
-| `xi os rollback` | switches to an earlier generation | deploy.tty / deploy.ci |
-| `xi deploy` | builds and activates, here or on a fleet | deploy.tty / deploy.ci |
-| `xi os sources sync` | copies the sources dir over the working dir | status.report |
-| `xi home sources sync` | copies the sources dir over the working dir | status.report |
-| `xi darwin sources sync` | copies the sources dir over the working dir | status.report |
-| `xi system sources sync` | copies the sources dir over the working dir | status.report |
-| `xi os sources cache prestage` | writes `nix.conf` | status.report |
-| `xi os sources cache unstage` | restores `nix.conf` | status.report |
-| `xi home sources cache prestage` | writes `nix.conf` | status.report |
-| `xi home sources cache unstage` | restores `nix.conf` | status.report |
-| `xi darwin sources cache prestage` | writes `nix.conf` | status.report |
-| `xi darwin sources cache unstage` | restores `nix.conf` | status.report |
-| `xi system sources cache prestage` | writes `nix.conf` | status.report |
-| `xi system sources cache unstage` | restores `nix.conf` | status.report |
-| `xi system uninstall` | undoes a bootstrap, Nix install included | pipeline.tty / pipeline.ci |
-| `xi fmt` | rewrites source files in place | build.tty / build.ci |
-| `xi init` | writes `flake.nix` | build.tty / build.ci |
-| `xi update` | rewrites `flake.lock` | build.tty / build.ci |
-| `xi develop trust` | writes the trust store | status.report |
-| `xi develop untrust` | writes the trust store | status.report |
-| `xi develop switch` | writes the async devshell target | status.report |
-| `xi develop clean` | removes env files, meta and GC roots | status.report |
-| `xi develop daemon start` | spawns a daemon | exempt (log sink) |
-| `xi develop daemon stop` | stops a daemon | status.report |
-| `xi vm start` | boots a VM | build.tty, then exempt |
-| `xi vm stop` | terminates a backgrounded VM | status.report |
-| `xi agent install` | writes skills into agent runtimes | machine.json |
-| `xi auth login` | writes `access-tokens.conf` | exempt (delegated binary) |
-| `xi auth logout` | removes a stored token | exempt (delegated binary) |
-| `xi cache retry` | pushes store paths to a cache | cache.push.tty / cache.push.ci |
-| `xi cache clear` | drops the push queue | status.report |
-| `xi cache posthook enable` | writes `nix.conf`'s `post-build-hook` | status.report |
-| `xi cache posthook disable` | removes `nix.conf`'s `post-build-hook` | status.report |
-| `xi clean all` | deletes generations and gcroots, runs gc | pipeline.tty / pipeline.ci |
-| `xi clean user` | deletes the user's generations, runs gc | pipeline.tty / pipeline.ci |
-| `xi clean profile` | deletes one profile's generations, runs gc | pipeline.tty / pipeline.ci |
-| `xi nix` | whatever the proxied nix command changes | exempt (proxy) |
+| invocation                         | what it changes                             | view                           |
+| ---------------------------------- | ------------------------------------------- | ------------------------------ |
+| `xi os boot`                       | switches the boot default                   | deploy.tty / deploy.ci         |
+| `xi os test`                       | activates without making it the default     | deploy.tty / deploy.ci         |
+| `xi os rollback`                   | switches to an earlier generation           | deploy.tty / deploy.ci         |
+| `xi deploy`                        | builds and activates, here or on a fleet    | deploy.tty / deploy.ci         |
+| `xi os sources sync`               | copies the sources dir over the working dir | status.report                  |
+| `xi home sources sync`             | copies the sources dir over the working dir | status.report                  |
+| `xi darwin sources sync`           | copies the sources dir over the working dir | status.report                  |
+| `xi system sources sync`           | copies the sources dir over the working dir | status.report                  |
+| `xi os sources cache prestage`     | writes `nix.conf`                           | status.report                  |
+| `xi os sources cache unstage`      | restores `nix.conf`                         | status.report                  |
+| `xi home sources cache prestage`   | writes `nix.conf`                           | status.report                  |
+| `xi home sources cache unstage`    | restores `nix.conf`                         | status.report                  |
+| `xi darwin sources cache prestage` | writes `nix.conf`                           | status.report                  |
+| `xi darwin sources cache unstage`  | restores `nix.conf`                         | status.report                  |
+| `xi system sources cache prestage` | writes `nix.conf`                           | status.report                  |
+| `xi system sources cache unstage`  | restores `nix.conf`                         | status.report                  |
+| `xi system uninstall`              | undoes a bootstrap, Nix install included    | pipeline.tty / pipeline.ci     |
+| `xi fmt`                           | rewrites source files in place              | build.tty / build.ci           |
+| `xi init`                          | writes `flake.nix`                          | build.tty / build.ci           |
+| `xi update`                        | rewrites `flake.lock`                       | build.tty / build.ci           |
+| `xi develop trust`                 | writes the trust store                      | status.report                  |
+| `xi develop untrust`               | writes the trust store                      | status.report                  |
+| `xi develop switch`                | writes the async devshell target            | status.report                  |
+| `xi develop clean`                 | removes env files, meta and GC roots        | status.report                  |
+| `xi develop daemon start`          | spawns a daemon                             | exempt (log sink)              |
+| `xi develop daemon stop`           | stops a daemon                              | status.report                  |
+| `xi vm start`                      | boots a VM                                  | build.tty, then exempt         |
+| `xi vm stop`                       | terminates a backgrounded VM                | status.report                  |
+| `xi agent install`                 | writes skills into agent runtimes           | machine.json                   |
+| `xi auth login`                    | writes `access-tokens.conf`                 | exempt (delegated binary)      |
+| `xi auth logout`                   | removes a stored token                      | exempt (delegated binary)      |
+| `xi cache retry`                   | pushes store paths to a cache               | cache.push.tty / cache.push.ci |
+| `xi cache clear`                   | drops the push queue                        | status.report                  |
+| `xi cache posthook enable`         | writes `nix.conf`'s `post-build-hook`       | status.report                  |
+| `xi cache posthook disable`        | removes `nix.conf`'s `post-build-hook`      | status.report                  |
+| `xi clean all`                     | deletes generations and gcroots, runs gc    | pipeline.tty / pipeline.ci     |
+| `xi clean user`                    | deletes the user's generations, runs gc     | pipeline.tty / pipeline.ci     |
+| `xi clean profile`                 | deletes one profile's generations, runs gc  | pipeline.tty / pipeline.ci     |
+| `xi nix`                           | whatever the proxied nix command changes    | exempt (proxy)                 |
 
 Two asymmetries in that list are worth recording even though they are not output
 defects. Sixteen of the thirty-nine destructive invocations have a `-n` dry flag
 and thirteen have `-a, --ask`, but `xi system uninstall` has neither, despite
 undoing a bootstrap including a delegated Nix install; and the four
-`sources sync` invocations have neither, despite overwriting the working dir
-one way (they have `--force-dirty`, which is a safety override rather than a
+`sources sync` invocations have neither, despite overwriting the working dir one
+way (they have `--force-dirty`, which is a safety override rather than a
 preview). SC-ODS-022 makes a refusing `plan.dry` exit non-zero, which is the
 right rule, but it only binds invocations that have a dry run to begin with.
 
@@ -585,15 +587,15 @@ component:
 
 1. `specs/xi-output-views/spec.md`: one new requirement naming the handoff
    exemption and enumerating its twenty invocations, with the rule that xi's
-   pre-handoff output and its failure path still use the existing views (hole A).
+   pre-handoff output and its failure path still use the existing views (hole
+   A).
 2. `proposal.md`, SC-ODS-020: amend to "maps to exactly one of the seventeen
    views, or appears in the enumerated handoff exemption", because as written it
    cannot pass (hole A).
 3. `specs/xi-output-views/spec.md`: one new scenario stating that the four
    streaming views are not restricted to the four commands they are named for,
-   naming `build.tty` for `xi update`, `xi init` and `xi fmt` and
-   `pipeline.tty` for the three `xi clean` paths and `xi system uninstall`
-   (hole E).
+   naming `build.tty` for `xi update`, `xi init` and `xi fmt` and `pipeline.tty`
+   for the three `xi clean` paths and `xi system uninstall` (hole E).
 4. `specs/xi-output-state/spec.md`: `xi <scope> sources status` gains a
    `status.report` with its envelope behind `--json` (hole B), and
    `xi <scope> sources diff` renders as a `status.report` (hole C).

@@ -6,14 +6,14 @@ Resolves open question 5 of `proposal.md`. Gates task 9.2. Task 1.4.
 
 From `proposal.md`, "Open Questions", item 5:
 
-> `xi.agent/v1` is today the schema of seven `xi agent` subcommands. The
-> `Json` renderer widens it to every command that accepts `--json`, which
-> adds `command` values without changing the envelope's shape. Decide whether
-> that is a `v1` extension or needs `v2`. Leaning toward `v1`, because a
-> consumer keying on `command` already has to tolerate values it does not
-> know, but anything that parses `data` positionally per command would
-> disagree, and that should be checked against `xi agent install`'s
-> consumers before the first release that widens it.
+> `xi.agent/v1` is today the schema of seven `xi agent` subcommands. The `Json`
+> renderer widens it to every command that accepts `--json`, which adds
+> `command` values without changing the envelope's shape. Decide whether that is
+> a `v1` extension or needs `v2`. Leaning toward `v1`, because a consumer keying
+> on `command` already has to tolerate values it does not know, but anything
+> that parses `data` positionally per command would disagree, and that should be
+> checked against `xi agent install`'s consumers before the first release that
+> widens it.
 
 `design.md` records the same pointer under the rejected alternative "A second
 machine schema for the `Json` renderer": "The renderer adopts the existing
@@ -28,8 +28,8 @@ members, and may add values to a field whose domain was published as open, and
 MUST NOT change the meaning, the requiredness or the type of a member for a
 `command` value that already exists. Widening adds `command` values and adds
 `data` shapes reachable only through those new values. It touches none of the
-seven that exist, so no v1 consumer can observe a changed field. The bump is
-not merely unnecessary, it would be counterproductive: a `v2` carrying the same
+seven that exist, so no v1 consumer can observe a changed field. The bump is not
+merely unnecessary, it would be counterproductive: a `v2` carrying the same
 shape forces every consumer to hold two parsers that differ in nothing.
 
 The decision is conditional on the obligations on task 9.2 listed at the end.
@@ -47,23 +47,23 @@ read its envelope: each names the five skills in a Nix list and copies the
 `SKILL.md` out of the flake source tree via `home.file` or `environment.etc`.
 `openspec/specs/xi-agent/spec.md` states the same ordering in its assumptions,
 that Home Manager is the primary path and `xi agent install` "is a required
-alternative but not the primary path". The one command whose payload is the
-most structural (`InstallPayload`, with a per-file `sha256` and a tagged
-`InstallAction`) is therefore read by nobody but a human glancing at one line
-of stdout.
+alternative but not the primary path". The one command whose payload is the most
+structural (`InstallPayload`, with a per-file `sha256` and a tagged
+`InstallAction`) is therefore read by nobody but a human glancing at one line of
+stdout.
 
 Across the whole repository, including `modules/`, `nix/`, `scripts/`,
 `.github/workflows/` and `docs/`, the consumers of the envelope are:
 
 - **The five installed skill documents**, which are prose read by a language
   model rather than code read by a parser. Every one of them dispatches on the
-  subcommand *it* chose to invoke and then reads `data` by member name:
+  subcommand _it_ chose to invoke and then reads `data` by member name:
   `data.workspace.root`, `data.devshell.state`, `data.validation.steps[]`,
   `data.outputs[].category`, `data.clean`, `data.entries[].git-status`,
   `data.root`. Not one of the five reads `schema`, and not one reads `command`.
   There is no positional read of `data` anywhere in them, which is exactly the
-  disagreement the open question flagged as the thing that would force `v2`,
-  and it does not exist.
+  disagreement the open question flagged as the thing that would force `v2`, and
+  it does not exist.
 - **Three in-repo tests** that assert the literal string:
   `crates/xi-agent/tests/bdd_devshell.rs:50` and
   `crates/xi-agent/tests/bdd_context.rs:98` assert the schema member appears in
@@ -77,8 +77,8 @@ Across the whole repository, including `modules/`, `nix/`, `scripts/`,
   parse the envelope programmatically does not exist yet.
 
 The practical reading: there is no external contract to break, and the only
-machine readers are three assertions inside this repository that stay true
-under a widening. The frozen requirement that governs the question is
+machine readers are three assertions inside this repository that stay true under
+a widening. The frozen requirement that governs the question is
 "Backwards-compatible schema evolution" in `openspec/specs/xi-agent/spec.md`,
 whose scenario is an agent that understands an older minor version parsing a
 newer response of the same major, and whose rule is "additive changes only
@@ -92,13 +92,49 @@ against the two captured agent invocations in the corpus. `xi agent stage`,
 abridged to one entry:
 
 ```json
-{"schema":"xi.agent/v1","command":"stage","generated":"2026-11-13T08:44:40.585599381Z","duration_ms":20,"data":{"entries":[{"path":"lab/nix-error-dx/.gitignore","git-status":"untracked","staged":false}]}}
+{
+  "schema": "xi.agent/v1",
+  "command": "stage",
+  "generated": "2026-11-13T08:44:40.585599381Z",
+  "duration_ms": 20,
+  "data": {
+    "entries": [
+      {
+        "path": "lab/nix-error-dx/.gitignore",
+        "git-status": "untracked",
+        "staged": false
+      }
+    ]
+  }
+}
 ```
 
 `xi agent validate`, abridged to two steps:
 
 ```json
-{"schema":"xi.agent/v1","command":"validate","generated":"2026-11-13T08:44:40.648536889Z","duration_ms":0,"data":{"steps":[{"id":"fmt-check","command":["xi","fmt","--check"],"purpose":"verify formatting is stable","blocking":true},{"id":"flake-check","command":["xi","check"],"purpose":"evaluate nix flake check outputs","blocking":true,"depends-on":["doctor"]}]}}
+{
+  "schema": "xi.agent/v1",
+  "command": "validate",
+  "generated": "2026-11-13T08:44:40.648536889Z",
+  "duration_ms": 0,
+  "data": {
+    "steps": [
+      {
+        "id": "fmt-check",
+        "command": ["xi", "fmt", "--check"],
+        "purpose": "verify formatting is stable",
+        "blocking": true
+      },
+      {
+        "id": "flake-check",
+        "command": ["xi", "check"],
+        "purpose": "evaluate nix flake check outputs",
+        "blocking": true,
+        "depends-on": ["doctor"]
+      }
+    ]
+  }
+}
 ```
 
 Both captures have an empty stderr file, which is the measured half of the
@@ -109,24 +145,23 @@ Both captures have an empty stderr file, which is the measured half of the
 - `schema`, a string, `SCHEMA_V1`. The published rule in
   `specs/001-xi-agent/data-model.md` is that it "MUST start with `xi.agent/v`
   followed by an integer major".
-- `command`, a string, whose domain is published **open**: the data model
-  spells it `"context" | "outputs" | "devshell" | ...`, with the ellipsis in
-  the source document. Today it takes exactly seven values, one `pub const CMD`
-  per module: `context`, `outputs`, `devshell`, `stage`, `manifest`,
-  `validate`, `install`.
+- `command`, a string, whose domain is published **open**: the data model spells
+  it `"context" | "outputs" | "devshell" | ...`, with the ellipsis in the source
+  document. Today it takes exactly seven values, one `pub const CMD` per module:
+  `context`, `outputs`, `devshell`, `stage`, `manifest`, `validate`, `install`.
 - `generated`, an RFC3339 timestamp string.
 - `duration_ms`, an unsigned integer. The key is snake_case, because
   `Envelope<T>` carries no `rename_all` while every payload struct does.
 - `data`, the command-specific payload, **nullable but never absent**. It
-  serialises as a literal null on a hard error, which
-  `bdd_schema_stability.rs` asserts directly.
+  serialises as a literal null on a hard error, which `bdd_schema_stability.rs`
+  asserts directly.
 
 **Optional members, absent when empty:** `errors` and `warnings`, both
-`Vec<Diagnostic>` under `skip_serializing_if = "Vec::is_empty"`. Neither
-appears in either capture, so a v1 consumer already has to tolerate their
-absence. A `Diagnostic` has `code` and `message` required, `source` and `hint`
-optional. A response may carry both `data` and a non-empty `errors`, which is
-the published partial-success case.
+`Vec<Diagnostic>` under `skip_serializing_if = "Vec::is_empty"`. Neither appears
+in either capture, so a v1 consumer already has to tolerate their absence. A
+`Diagnostic` has `code` and `message` required, `source` and `hint` optional. A
+response may carry both `data` and a non-empty `errors`, which is the published
+partial-success case.
 
 `data` is keyed by `command` and is a union of seven payload types:
 `AgentContext`, `OutputsPayload`, `DevshellPayload`, `StagePayload`,
@@ -135,9 +170,9 @@ the published partial-success case.
 
 ## Would widening change an existing field's meaning
 
-Not by accident, and the reason is structural rather than lucky: **no
-`xi agent` subcommand accepts `--json`**. The agent surface is JSON by default,
-and `crates/xi-agent/src/args.rs` contains the string `json` zero times. The 46
+Not by accident, and the reason is structural rather than lucky: **no `xi agent`
+subcommand accepts `--json`**. The agent surface is JSON by default, and
+`crates/xi-agent/src/args.rs` contains the string `json` zero times. The 46
 `--json` sites measured across the 131 invocations in `logs/_help-tree.txt` are
 therefore disjoint from the seven agent subcommands as sets of invocations, so a
 widening cannot silently reinterpret an existing `command` value by accident.
@@ -164,14 +199,15 @@ closed seven-value enum assumed something the document does not say.
 The 46 `--json` invocations do not share one convention today. They split three
 ways, and the widening is a different kind of event for each.
 
-- **Twelve invocations carry their own version member.** `xi <scope> sources
-  diff`, `sync` and `events`, across the four scopes, emit a struct whose first
-  member is `schema_version: u32`, set from `SOURCES_SCHEMA_VERSION = 1` at
-  `crates/xi-core/src/sources.rs:758`. This is a second envelope, independently
-  versioned, and it is **frozen by a merged spec**:
-  `openspec/specs/xi-sources-observability/spec.md` requires that "the output is
-  a two-row envelope: a schema version header followed by body rows, sorted
-  descending by time". Wrapping these in `xi.agent/v1` must preserve
+- **Twelve invocations carry their own version member.**
+  `xi <scope> sources
+  diff`, `sync` and `events`, across the four scopes, emit
+  a struct whose first member is `schema_version: u32`, set from
+  `SOURCES_SCHEMA_VERSION = 1` at `crates/xi-core/src/sources.rs:758`. This is a
+  second envelope, independently versioned, and it is **frozen by a merged
+  spec**: `openspec/specs/xi-sources-observability/spec.md` requires that "the
+  output is a two-row envelope: a schema version header followed by body rows,
+  sorted descending by time". Wrapping these in `xi.agent/v1` must preserve
   `schema_version` inside `data` rather than replacing it, because dropping it
   would violate a merged requirement this change does not amend.
 - **Thirty-four invocations carry nothing.** Everything else, including
@@ -195,11 +231,11 @@ question about `SOURCES_SCHEMA_VERSION`, not about `xi.agent/v`.
 Whatever 9.2 emits has to come out of `crates/xi-view/src/json.rs`, which is
 already committed. Two findings, one clean and one that needs a call in 9.2.
 
-**The `Json` value type is sufficient.** Every member of `xi.agent/v1` maps to
-a committed variant: `generated` to `Str` (RFC3339 is a string, so the absent
+**The `Json` value type is sufficient.** Every member of `xi.agent/v1` maps to a
+committed variant: `generated` to `Str` (RFC3339 is a string, so the absent
 float variant costs nothing here), `duration_ms` to `Uint`, a null `data` to
-`Null`, `ahead_behind: Option<(u32, u32)>` to an `Arr` of two `Uint`, every
-enum to `Str` through its kebab-case serde name, every boolean to `Bool`. No v1
+`Null`, `ahead_behind: Option<(u32, u32)>` to an `Arr` of two `Uint`, every enum
+to `Str` through its kebab-case serde name, every boolean to `Bool`. No v1
 payload contains a floating-point number anywhere, so the writer's deliberate
 omission of a float variant does not block the schema. `Obj` being a `Vec` of
 pairs in insertion order is what makes the byte-identical requirement
@@ -213,26 +249,25 @@ payload structs all do. Both captures above show the mix inside one line. The
 ordered-pair writer reproduces it exactly, but only if 9.2 spells each key as a
 literal rather than deriving keys from one convention. A renderer that
 normalised the envelope to kebab-case would rename a required member, and a
-rename *is* a `v2` trigger under the published rule. This is the one way task
+rename _is_ a `v2` trigger under the published rule. This is the one way task
 9.2 could accidentally need `v2`.
 
 **The `Envelope` component is under-specified for this job, and that is a
 finding.** `crates/xi-view/src/components.rs` ships
 `Envelope { schema: String, payload: Json }`, two members, and the `Plain`
 reference renderer writes it as two lines, the schema on the first and the
-payload on the second. The component therefore has no named home for
-`command`, `generated`, `duration_ms`, `data`, `errors` or `warnings`, five of
-which `specs/xi-output-reference/spec.md` requires the envelope to carry: "both
-carry `schema`, `command`, `generated`, `duration_ms` and `data`, with `schema`
-reading `xi.agent/v1`". Task 9.2 must resolve this one way and say which:
-either `payload` is the complete v1 object including its own `schema` member,
-in which case the component's `schema` is a projection for the human renderers
-and `Plain`'s two-line form prints the schema twice, or the component grows the
-four remaining required members and `payload` comes to mean `data` alone. The
-second is the honest shape and matches the spec's wording, but it edits a
-committed file, so it belongs to 9.2 rather than to this decision. Either way
-the facade needs no new dependency: this is a shape question, not a
-serialisation one.
+payload on the second. The component therefore has no named home for `command`,
+`generated`, `duration_ms`, `data`, `errors` or `warnings`, five of which
+`specs/xi-output-reference/spec.md` requires the envelope to carry: "both carry
+`schema`, `command`, `generated`, `duration_ms` and `data`, with `schema`
+reading `xi.agent/v1`". Task 9.2 must resolve this one way and say which: either
+`payload` is the complete v1 object including its own `schema` member, in which
+case the component's `schema` is a projection for the human renderers and
+`Plain`'s two-line form prints the schema twice, or the component grows the four
+remaining required members and `payload` comes to mean `data` alone. The second
+is the honest shape and matches the spec's wording, but it edits a committed
+file, so it belongs to 9.2 rather than to this decision. Either way the facade
+needs no new dependency: this is a shape question, not a serialisation one.
 
 ## What task 9.2 must therefore do
 
@@ -276,8 +311,8 @@ serialisation one.
 Three things, none of them in scope here: reusing one of the seven `command`
 values for a different payload (obligation 1 exists to prevent it); renaming or
 re-typing any of `schema`, `command`, `generated`, `duration_ms` or `data`
-(obligation 2); or making `errors` or `warnings` required, which would break
-the absent-when-empty shape both captures rely on. A fourth, later candidate:
-if MCP lands and parses the envelope positionally, the contract it wants should
-be negotiated then, against a document that will by then have carried the
-widened `command` domain for a release.
+(obligation 2); or making `errors` or `warnings` required, which would break the
+absent-when-empty shape both captures rely on. A fourth, later candidate: if MCP
+lands and parses the envelope positionally, the contract it wants should be
+negotiated then, against a document that will by then have carried the widened
+`command` domain for a release.

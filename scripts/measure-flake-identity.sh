@@ -91,9 +91,9 @@ probe() {
   "$1" --extra-experimental-features 'nix-command flakes' \
     flake metadata --json "$2" --no-write-lock-file 2>"$ERRLOG" |
     python3 -c "$PY_EXTRACT" || {
-      echo "  <probe failed>"
-      head -3 "$ERRLOG" | sed 's/^/    /'
-    }
+    echo "  <probe failed>"
+    head -3 "$ERRLOG" | sed 's/^/    /'
+  }
 }
 
 # A fresh git flake, committed once. Hooks are disabled because this repo's
@@ -109,9 +109,9 @@ make_flake() {
     git config commit.gpgsign false
     git config user.email a@b
     git config user.name a
-    printf '{ outputs = _: { x = "one"; }; }\n' > flake.nix
+    printf '{ outputs = _: { x = "one"; }; }\n' >flake.nix
     mkdir -p modules
-    printf '{ y = 1; }\n' > modules/dev.nix
+    printf '{ y = 1; }\n' >modules/dev.nix
     git add -A
     git commit -qm init >/dev/null 2>&1
   ) || return 1
@@ -123,12 +123,18 @@ make_flake() {
 # variable between the two tables is which fetcher reads them.
 suite() {
   local nix=$1 fetcher=$2 label=$3 d url
-  d=$(make_flake) || { echo "cannot create flake"; return 1; }
+  d=$(make_flake) || {
+    echo "cannot create flake"
+    return 1
+  }
   if [ "$fetcher" = path ]; then url="path:$d"; else url="$d"; fi
   printf '\n### SUITE %s  fetcher=%s\n' "$label" "$fetcher"
   printf '# url %s\n' "$url"
 
-  step() { printf '\n== %s\n' "$1"; probe "$nix" "$url"; }
+  step() {
+    printf '\n== %s\n' "$1"
+    probe "$nix" "$url"
+  }
 
   step "A clean baseline"
   sleep 1
@@ -142,14 +148,14 @@ suite() {
   git -C "$d" add flake.nix
   step "D same content as C, now STAGED"
 
-  printf '{ z = 1; }\n' > "$d/extra.nix"
+  printf '{ z = 1; }\n' >"$d/extra.nix"
   step "E new .nix file, UNTRACKED and not in index"
 
   git -C "$d" add extra.nix
   step "F same new file, now IN THE INDEX"
 
   mkdir -p "$d/crates/newcrate"
-  printf 'x\n' > "$d/crates/newcrate/Cargo.toml"
+  printf 'x\n' >"$d/crates/newcrate/Cargo.toml"
   step "G new DIRECTORY with a NON-nix file, untracked"
 
   git -C "$d" add crates/newcrate/Cargo.toml
@@ -167,7 +173,7 @@ suite() {
 prove_path_copies_dotgit() {
   local nix=$1 d
   d=$(mktemp -d)
-  printf '{ outputs = _: { x = "one"; }; }\n' > "$d/flake.nix"
+  printf '{ outputs = _: { x = "one"; }; }\n' >"$d/flake.nix"
   printf '\n### DOES THE path: FETCHER COPY .git?\n'
   printf '\n== P1 no .git at all\n'
   probe "$nix" "path:$d"
@@ -215,10 +221,13 @@ prove_narhash_blind_to_rev() {
     git config user.email a@b
     git config user.name a
     printf '{ outputs = { self, ... }: { x = self.shortRev or "none"; }; }\n' \
-      > flake.nix
+      >flake.nix
     git add -A
     git commit -qm one >/dev/null 2>&1
-  ) || { echo "cannot create flake"; return 1; }
+  ) || {
+    echo "cannot create flake"
+    return 1
+  }
 
   evaluated() {
     "$nix" --extra-experimental-features 'nix-command flakes' \
@@ -272,23 +281,29 @@ compare_runtimes_on_one_tree() {
     git config commit.gpgsign false
     git config user.email a@b
     git config user.name a
-    printf '{ outputs = _: { x = "one"; }; }\n' > flake.nix
+    printf '{ outputs = _: { x = "one"; }; }\n' >flake.nix
     git add -A
     GIT_COMMITTER_DATE='2030-01-01T00:00:00 +0000' \
       git commit -qm init --date='2030-01-01T00:00:00 +0000' >/dev/null 2>&1
-  ) || { echo "cannot create flake"; return 1; }
+  ) || {
+    echo "cannot create flake"
+    return 1
+  }
   printf '\n### DO THE RUNTIMES AGREE ABOUT ONE IDENTICAL TREE?\n'
   while IFS= read -r r; do
     [ -n "$r" ] || continue
     printf '\n== %s\n' "$("$r" --version 2>&1 | head -1)"
     probe "$r" "$d"
-  done <<< "$(candidate_runtimes)"
+  done <<<"$(candidate_runtimes)"
   rm -rf "$d"
 }
 
 # ---------------------------------------------------------------- runtimes
 
-PATH_NIX=$(find_real_nix) || { echo "no real nix found on PATH"; exit 1; }
+PATH_NIX=$(find_real_nix) || {
+  echo "no real nix found on PATH"
+  exit 1
+}
 echo "PATH runtime (what round 1 measured):"
 echo "  $PATH_NIX"
 echo "  $("$PATH_NIX" --version 2>&1 | head -1)"
@@ -315,7 +330,7 @@ while IFS= read -r r; do
   suite "$r" path "R$i $ver"
   prove_path_copies_dotgit "$r"
   prove_narhash_blind_to_rev "$r"
-done <<< "$RUNTIMES"
+done <<<"$RUNTIMES"
 
 compare_runtimes_on_one_tree
 

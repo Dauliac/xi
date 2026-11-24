@@ -77,27 +77,43 @@ re-export is closed.
       half is what fires. Both guards changed, and the inherited-rename reader
       now takes the root manifest's TEXT so the spellings are fixtures rather
       than hand attacks. bd:xi-c9xu, bd:xi-watm.2.1.
-- [ ] 1.2 `Question`, `Recipe`, `Facts::open(Env)`, `Facts::get<Q>`. `open`
+- [x] 1.2 `Question`, `Recipe`, `Facts::open(Env)`, `Facts::get<Q>`. `open`
       TAKES an `Env` and never samples the process, because a consumer's BDD
       test is a reader too and would otherwise pollute `$XDG_STATE_HOME`. No
       `trait FactStore`: a swappable store hands every consumer the power to
       inject a lying one, which destroys the property the module exists for.
-      PARTIAL, and the gap is structural rather than sloppy. `Question`,
-      `Recipe` and `Env` landed. `Facts::open`/`Facts::get` landed in the WRONG
-      CRATE: `get` must OBTAIN and `nix-facts` performs no IO, so it returns
-      `Error::NoAnswerObtained` unconditionally. The seam moves in 1b.1.
-      bd:xi-watm.2.2 is closed for the parts that landed.
+      This read PARTIAL, with the gap recorded as "`Facts::open`/`Facts::get`
+      landed in the WRONG CRATE: `get` must OBTAIN and `nix-facts` performs no
+      IO, so it returns `Error::NoAnswerObtained` unconditionally. The seam
+      moves in 1b.1." 1b.1 moved it and bd:xi-lyxl made it OBTAIN: `Question`
+      gained `ask` (states an `Invocation`, runs nothing) and `decode` (reads
+      the reply), `Facts::get` runs what was stated through `nix-command` and
+      files the answer under the composed key in the memo tier, and
+      `Error::NoAnswerObtained` is deleted. No `trait FactStore` was added: the
+      runner is a parameter of a `pub(crate)` `Facts::obtain`, so what a test
+      substitutes is BYTES rather than an answer, and it still goes through the
+      question's own decode and the composed key. bd:xi-watm.2.2, bd:xi-c39m,
+      bd:xi-lyxl.
 - [ ] 1.3 The `Installation` recipe, memoised once per process, mixed into every
       other key so a Nix upgrade invalidates everything. Resolve the binary the
       way `find_real_nix_binary_uncached` does - walk `PATH`, skip anything
       whose first two bytes are `#!` - because the `nix` on PATH in this repo is
       xi's dev shim and two separate measurements were wrong about the runtime
-      for exactly that reason. PARTIAL. The recipe landed; the second half of
-      its own title did not. "Mixed into every other key" is asserted at
-      `installation.rs:382` ("by design") and wired nowhere: `store_path.rs`
+      for exactly that reason. PARTIAL, and the remaining half is now the FIRST
+      half of the title rather than the second. This note read "the second half
+      of its own title did not [land]. 'Mixed into every other key' is asserted
+      at `installation.rs:382` ('by design') and wired nowhere: `store_path.rs`
       never names the installation, and `Facts::get` is a stub so nothing
-      composes a key. bd:xi-watm.2.3 REOPENED for the mixing, which cannot land
-      before 1b.1 anyway.
+      composes a key." The mixing landed with `Facts::key_of`, which carries an
+      `InstallationKey` into every key it composes and which `Facts::open`
+      refuses to hand out without a fully sampled installation; and `Facts::get`
+      is no longer a stub (bd:xi-lyxl). What is still open is "MEMOISED ONCE PER
+      PROCESS" as a thing a CONSUMER gets: the installation is digested once in
+      `Facts::open` and the value is dropped, so a consumer that wants the
+      version or the variant still has nowhere to read it from but `xi-core`'s
+      three `OnceLock`s. That is bd:xi-watm.2.6's reshape, and bd:xi-watm.2.6's
+      own notes measured why it cannot be served through `get`: this family's
+      key contains its own answer, so these are key MATERIAL. bd:xi-watm.2.3.
 - [x] 1.4 The `StorePath` recipe: the path string is the key, free and
       content-addressed by construction, with an existence predicate on read.
       DONE, and the claim I ticked here last round was WRONG in the way that
@@ -193,6 +209,42 @@ update the plan in the same breath rather than diverge silently.
       RESIDUE: `bdd_seam.rs` now imports from BOTH crates, so "one access path"
       means one function reached across two manifests. Worth knowing before the
       migrations write their `use` lines.
+- [x] 1b.2 Give `Question` a way to produce an answer and make `Facts::get`
+      OBTAIN. bd:xi-lyxl, added because 1b.1 moved a STUB and nothing in this
+      list described the half that makes it answer - which was the real blocker
+      under 1.6, 1.7 and 1.8 and under all of section 4. THE SPLIT THE NO-IO
+      RULE FORCES: `Question::ask` states an `Invocation` and `Question::decode`
+      reads the reply, and neither runs anything; the store runs what was
+      stated, against the binary its `Env` names, through `nix-command`.
+      `Invocation` carries NO binary, because a question that could choose its
+      own runtime could be answered by a runtime the installation key does not
+      describe. `type Answer` is bounded `Any + Clone + Send + Sync` so a tier
+      can hold it; MEASURED, removing the bound answers `error[E0277]`.
+      `Error::NoAnswerObtained` deleted, replaced by `Error::NotAnswered` and
+      `Error::Unreadable`, which are the two different things a caller can do
+      about. THE TENSION RESOLVED, which is this task's whole content: a test
+      must not need a Nix store and no consumer may inject an answer.
+      `Facts::get` is one line over a `pub(crate)` `Facts::obtain` that takes
+      the RUNNER as a parameter, and `crates/xi-fact-store/src/obtaining.rs` is
+      a `#[cfg(test)]` SIBLING of `mod facts`, so it reaches `obtain` and cannot
+      read `Facts`' fields. What it substitutes is BYTES, which still go through
+      the question's own decode and the composed key; an injected `Q::Answer`
+      would skip both. Honest narrowing: a consumer can already choose the bytes
+      by handing `Env` any path. ONE CHEAP FAMILY END TO END:
+      `nix_facts::ClosureSize`, on `Recipe::StorePath`,
+      `nix path-info --json --closure-size`. MEASURED, and it is task 0.2's
+      `fingerprint` finding one layer down: that reply is a JSON OBJECT keyed by
+      store path on `CppNix` 2.34.7 and a JSON ARRAY of records on Lix 2.95.2,
+      and `--json-format 1` is unusable because Lix answers
+      `error: unrecognised flag` and exits 1. Both replies committed verbatim
+      under `crates/nix-facts/tests/fixtures`, which is the first thing in this
+      change to satisfy the spec's "decode is verified against real output"
+      scenario. 20 mutations, each applied alone with both crates' suites as the
+      control at 110 green, every restore verified by digest: 16 kills and 4
+      decoys green. Tables in `src/obtaining.rs`, `tests/bdd_closure_size.rs`
+      and `tests/bdd_seam.rs`. The sweep found that reading `narSize` instead of
+      `closureSize` leaves BOTH fixture scenarios green, because both runtimes
+      report the two as the same 6840 for that path.
 
 ## 2. The disk tier, on the one recipe that cannot go stale (P1)
 

@@ -3,8 +3,7 @@
 
   # Pinned to the exact nixpkgs the parent xi repo already has realised, so
   # the lab costs no extra fetch. See flake.lock.
-  inputs.nixpkgs.url =
-    "https://releases.nixos.org/nixos/unstable/nixos-26.11pre1027867.d407951447dc/nixexprs.tar.xz";
+  inputs.nixpkgs.url = "https://releases.nixos.org/nixos/unstable/nixos-26.11pre1027867.d407951447dc/nixexprs.tar.xz";
 
   # Deliberately empty. The parent repo sets log-lines = 50 and
   # warn-dirty = false in its own nixConfig; the lab wants nix's STOCK
@@ -22,7 +21,15 @@
       };
 
       # Context handed to every case file.
-      ctx = { inherit pkgs lib system nixpkgs self; };
+      ctx = {
+        inherit
+          pkgs
+          lib
+          system
+          nixpkgs
+          self
+          ;
+      };
 
       # Auto-discover cases: one file per failure mode, imported lazily so a
       # parse error in one case cannot poison the others. Adding a case is

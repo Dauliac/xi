@@ -155,6 +155,61 @@ impl StorePath {
   /// absolute store directory and a separator. So the observer is never
   /// handed a name that resolves against the working directory.
   ///
+  /// # A symlinked store directory is two keys
+  ///
+  /// PROBED on bead `xi-m38q` and now held by
+  /// `a_symlinked_store_directory_is_two_keys_for_one_path`: with a
+  /// symlink `link -> real`, `parse_in(real, real/<entry>)` and
+  /// `parse_in(link, link/<entry>)` both succeed, their keys DIFFER,
+  /// and BOTH validate. One store path, two identities, chosen by how
+  /// the caller spelled the directory above it.
+  ///
+  /// It is not a wrong ANSWER - both keys name the same
+  /// content-addressed path, so a fact filed under either is true - and
+  /// that is why the bead is P2 rather than P1. The cost is duplicate
+  /// storage and a cold miss, and the disk tier of bead `xi-watm.3.1`
+  /// is where it stops being free: two keys are two files, two prunes,
+  /// and a growth bound computed over a set that can double.
+  ///
+  /// THE DECISION: canonicalize the store directory ONCE, at the
+  /// composition root where [`crate::Env`] is built, and never in this
+  /// crate. Resolving a symlink is a filesystem read, and this crate
+  /// performs none (`docs/adr/0001-three-crates-for-nix-state.md`), so
+  /// canonicalizing here would buy one hazard with a worse one. It is
+  /// the same shape as the installation sampling of bead
+  /// `xi-watm.2.3`: sample the impure thing once at the root, hand the
+  /// result in as a value. One syscall at startup, not one per parse.
+  ///
+  /// THAT HALF IS NOT WRITTEN. Bead `xi-m38q` decided it and holds the
+  /// escalation; nothing in this crate can land it, and until it lands
+  /// two spellings of one store directory still produce two keys. What
+  /// IS landed here is the decision, the scenario that reproduces the
+  /// duplication, and a guard that reds if the fix is attempted in this
+  /// crate instead.
+  ///
+  /// WHAT THE DECISION LEAVES, written down because it is a behaviour
+  /// change and not a pure win: with the store directory canonical, a
+  /// caller that spells a PATH through the symlink is REFUSED, because
+  /// `link/<entry>` is not under `real/`. That is the safe direction -
+  /// a loud cold miss whose message names the directory it wanted,
+  /// rather than a second never-expiring key - and it is the rare one,
+  /// because nearly every path xi holds came from Nix itself and Nix
+  /// emits paths under the real store directory. If it ever bites, the
+  /// composition root may canonicalize an incoming path's PARENT too.
+  /// It must NOT canonicalize the path itself: that resolves `./result`
+  /// into a store path and hands a never-expiring key to a name that
+  /// moves on the next build, which is exactly what the
+  /// store-directory rule exists to refuse - see this type's own doc.
+  ///
+  /// WHAT WAS NOT CHOSEN: accepting the duplication and saying so. It
+  /// is not wrong, and it loses at the disk tier, where the growth
+  /// bound is computed over a set that this would let double for a
+  /// reason no operator could see.
+  ///
+  /// Note where the line falls, because it IS the no-IO rule: the
+  /// trailing separator below is trimmed, so that spelling difference
+  /// is normalised here. Trimming is string work. Resolution is not.
+  ///
   /// # Errors
   ///
   /// [`MalformedStorePath`] when `path` is not a store path in `store`,
@@ -172,6 +227,18 @@ impl StorePath {
     // trims to. The store is quoted in the message because the empty
     // store is a real input and a bare interpolation renders it
     // invisibly.
+    //
+    // THE ORDER IS GUARDED, by the store-spelled-as-the-root scenario
+    // in `tests/bdd_store_path.rs`. It was not until bead `xi-b86z`:
+    // swapping these two statements left the whole suite green, which
+    // is this effort's recurring shape of a stated reason with no
+    // scenario. MEASURED with them swapped:
+    // `parse_in("/", "/<hash>-hello-1.0")` returns `the store
+    // directory "" is not absolute`. What the order buys is that `""`
+    // and `/` stay told apart - `""` is the vacuous prefix that must
+    // key nothing, `/` is a real directory that must key the entries
+    // directly under it, and the trim collapses the second into the
+    // first.
     if !Path::new(store).is_absolute() {
       return Err(MalformedStorePath::new(
         path,
@@ -195,6 +262,28 @@ impl StorePath {
         format!("it is not under {store}/"),
       ));
     };
+    // The whole of what is left must be ONE component. The `/` is
+    // looked for in `rest` and not in a trimmed copy of it, so a
+    // leading separator - which only a doubled separator can leave
+    // here - is refused rather than absorbed.
+    //
+    // DO NOT relax this to `rest.trim_start_matches('/').contains('/')`
+    // and DO NOT write a scenario for that mutant either. Bead
+    // `xi-b86z` measured both halves. The mutant cannot change an
+    // ANSWER: `/nix/store//<hash>-hello-1.0` then reaches
+    // `split_once('-')` with its leading separator still on, so the
+    // candidate hash is 33 characters beginning with `/` and the hash
+    // rule refuses it on both counts. MEASURED, both spellings refused,
+    // only the sentence differs - `its hash is not 32 characters of
+    // Nix's base-32 alphabet` instead of [`INSIDE_A_STORE_PATH`]. So
+    // the only assertion that would kill it pins which of two refusals
+    // speaks, which is the order of two rules rather than either rule.
+    //
+    // The mutant on the `strip_prefix('/')` above is a different
+    // matter and IS guarded, by the doubled-separator scenario in
+    // `tests/bdd_store_path.rs`: relaxing that one to
+    // `trim_start_matches('/')` makes the same input PARSE, and a
+    // second spelling of one path is a second never-expiring key.
     if rest.contains('/') {
       return Err(MalformedStorePath::new(
         path,
@@ -203,11 +292,28 @@ impl StorePath {
     }
     // DO NOT write a test for this refusal's own mutant, and do not
     // "fix" its absence. Bead `xi-3nfe`'s sweep replaced this arm with
-    // `unwrap_or((rest, ""))` and the mutant SURVIVED, correctly: an
-    // input with no `-` then reaches the empty-name rule below and is
-    // refused there, with a message that says the same thing. It is a
-    // genuine equivalent mutant, so a scenario written to kill it would
-    // assert the order of two rules rather than either rule.
+    // `unwrap_or((rest, ""))` and the mutant SURVIVED. It is a genuine
+    // equivalent mutant on the ANSWER: with no `-`, `name` is `""` and
+    // the empty-name rule below refuses the input, so nothing the arm
+    // used to refuse gets through.
+    //
+    // ITS STATED REASON USED TO BE WRONG, and bead `xi-b86z` measured
+    // it. The reason read "refused there, with a message that says the
+    // same thing", which holds for ONE input and was generalised from
+    // it: `/nix/store/<32 chars>` gets [`NO_NAME`] either way, because
+    // the whole remainder passes the hash rule. `/nix/store/hello` does
+    // NOT - MEASURED, shipped says [`NO_NAME`] and the mutant says
+    // [`HASH`].
+    //
+    // The conclusion survives the correction, for a better reason.
+    // `hello` is genuinely ambiguous - a hash with no name, or a name
+    // with no hash - and both sentences are defensible readings of it,
+    // so there is no fact of the matter for a scenario to assert. What
+    // a scenario would pin is which of two rules claims an ambiguous
+    // input, which is rule ORDER. Contrast the doubled separator above,
+    // where the mutant's sentence is false about the input rather than
+    // merely a different reading of it, and which is still not asserted
+    // for the same reason.
     let Some((hash, name)) = rest.split_once('-') else {
       return Err(MalformedStorePath::new(path, NO_NAME.to_owned()));
     };
@@ -224,7 +330,69 @@ impl StorePath {
     })
   }
 
+  /// The path, for handing to Nix or to the filesystem.
+  ///
+  /// THE VALUE AND NOT THE KEY, which is bead `xi-3gwk` and the whole
+  /// reason this exists. Until it landed the only way out of this type
+  /// was [`Self::key`] followed by [`StorePathKey::as_str`], so a
+  /// consumer that parsed a path in order to pass it to an invocation
+  /// reached through the KEY accessor to obtain the VALUE. That
+  /// conflates the two roles the rest of this design separates: a key
+  /// is what a fact is FILED under, a path is what you HAND to Nix.
+  /// design.md section 2 makes a key a TUPLE - recipe output, question
+  /// discriminant, installation and the rest - of which
+  /// [`StorePathKey`] is only the recipe-output component, mixed with
+  /// the others at composition time. A consumer reading an argument out
+  /// of that component works only while the two are spelled alike.
+  ///
+  /// The verified property on [`StorePathKey`] is UNTOUCHED by this:
+  /// its field stays private, it gains no public constructor, no
+  /// `From<String>` and no serde derive, so [`Self::key`] remains the
+  /// only way to mint one. This hands back a `&str`, and a `&str` is
+  /// not a key - feeding it back through [`Self::parse`] is the same
+  /// round trip that was already available and produces no key that
+  /// [`Self::key`] would not have produced.
+  #[must_use]
+  pub fn as_str(&self) -> &str {
+    &self.path
+  }
+
+  /// The path as a [`Path`], for filesystem work.
+  ///
+  /// [`Self::as_str`]'s second spelling rather than a second idea, and
+  /// it is here so that a consumer doing filesystem work does not
+  /// re-derive what this type already holds: [`Self::validity`] needs
+  /// exactly this spelling internally, and it is the observer's
+  /// argument.
+  ///
+  /// Both spellings are offered because the consumer shapes differ:
+  /// `nix_command`'s `arg` takes `AsRef<OsStr>` and
+  /// `xi_view::PathRef::store` takes `Into<String>`, so a `&str` is
+  /// what an invocation wants, while a `&Path` is what a `try_exists`
+  /// or a `join` wants.
+  #[must_use]
+  pub fn as_path(&self) -> &Path {
+    Path::new(&self.path)
+  }
+
   /// This path's key, which is the path itself.
+  ///
+  /// It is the RECIPE-OUTPUT component of the key and not the whole
+  /// key: design.md section 2 makes a key a tuple of format, family,
+  /// schema, recipe output, question discriminant and installation, and
+  /// the rest is mixed in at composition time.
+  ///
+  /// For the path as a VALUE - an argument to an invocation, or a name
+  /// to look at - use [`Self::as_str`] or [`Self::as_path`]. Reaching
+  /// through this accessor for that is what bead `xi-3gwk` closed.
+  ///
+  /// THE SPELLING THE CALLER GAVE reaches this, including which of
+  /// several names for one store directory they used. That is bead
+  /// `xi-m38q`, and [`Self::parse_in`] carries the decision: the store
+  /// directory is to be canonicalized once at the composition root,
+  /// because resolving it is IO and this crate performs none. That half
+  /// is OWED and not yet written, so today two spellings of one store
+  /// directory still give two keys.
   #[must_use]
   pub fn key(&self) -> StorePathKey {
     StorePathKey(self.path.clone())
@@ -392,6 +560,26 @@ impl MalformedStorePath {
 /// A newtype rather than a `String` for [`crate::InstallationKey`]'s
 /// reason: a key composed elsewhere has to be handed this value rather
 /// than any string that happens to look like one.
+///
+/// # The one way in, and what holds it
+///
+/// The field is private, there is no public constructor, no
+/// `From<String>` and no serde derive, so a value of this type can only
+/// have come from [`StorePath::key`] - which is to say from a string
+/// that [`StorePath::parse_in`] accepted. Bead `xi-3gwk` added
+/// [`StorePath::as_str`] and [`StorePath::as_path`] and PRESERVED that:
+/// both hand back a borrow of the path, and a `&str` is not a key.
+///
+/// NOTHING RUNNABLE GUARDS IT, and that is said here rather than left
+/// for someone to assume. The spelling that would - a `compile_fail`
+/// doctest, as `xi_debug::Unresolved` carries - is not run by this
+/// repository's gate: `just test` is `cargo nextest run`, and nextest
+/// runs no doctests, so such a test would report nothing either way.
+/// This effort has shipped five guards that were green while guarding
+/// nothing, so a sixth in that shape is worse than the honest gap. The
+/// runnable spelling is a source scan of this file, in the shape
+/// `tests/bdd_manifest_discipline.rs` uses for the manifest, and it is
+/// not written.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct StorePathKey(String);
 

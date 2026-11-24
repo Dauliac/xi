@@ -371,7 +371,7 @@ fn every_block() -> Vec<Block> {
       RowState::Settled(Outcome::Ok),
     )])),
     Block::Bar(Bar::reported(Unit::Paths, 3, Some(9))),
-    Block::KeyVal(KeyVal::new().with("rev", Value::text("7551caf"))),
+    Block::KeyVal(KeyVal::new().with("rev", Value::text("7551calf"))),
     Block::Summary(Summary::new(vec![Tally::new(Outcome::Ok, 1, "passing")])),
     Block::HealthCheck(HealthCheck::folded([Observation::new(
       "check",
@@ -434,7 +434,7 @@ fn every_block() -> Vec<Block> {
     Block::DependencyGraph(DependencyGraph {
       nodes:     Listing::all(vec![GraphNode {
         name:      "myapp".to_owned(),
-        rev:       Some("7551caf".to_owned()),
+        rev:       Some("7551calf".to_owned()),
         dirty:     false,
         state:     RowState::Running,
         elapsed:   Some(core::time::Duration::from_secs(12)),

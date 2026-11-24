@@ -41,7 +41,6 @@ in
       '';
     };
 
-
     nixFastBuild = lib.mkOption {
       type = config._xi.types.tool;
       default = {

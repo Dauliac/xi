@@ -45,9 +45,19 @@ use xi_core::{
   steps::StepBoard,
 };
 use xi_design_component::{Line, Surface};
-use xi_design_semantic::{Capabilities, Environment, Measure};
+use xi_design_semantic::{
+  AppendOnly,
+  Capabilities,
+  Colour,
+  ColourSuppressed,
+  Environment,
+  Measure,
+  Redraw,
+  Tier,
+};
 use xi_live::{Composer, Pending, Pinned, Region, Stall, Terminal, Unopened};
 use xi_view::{
+  Absence,
   Band,
   Block,
   Board,
@@ -55,6 +65,10 @@ use xi_view::{
   KeyVal,
   Listing,
   Outcome,
+  Remedy,
+  Report,
+  Subject,
+  SubjectKind,
   Summary,
   Transfers,
   Value,
@@ -62,10 +76,18 @@ use xi_view::{
   ViewName,
 };
 
-/// Read this process and answer the five questions the cascade asks.
+/// Read this process and answer the six questions the cascade asks.
 ///
 /// Separated from [`read`] so the part that touches the host is one line
 /// and the part with rules in it is testable without one.
+///
+/// The sixth is `XI_LIVE`, added by bead xi-9o4y. It is read here and
+/// applied in the cascade rather than consulted at
+/// [`Driver::open`](Driver::open), which is the whole of task 4.2: one
+/// rule decides whether a region may exist, `Driver::open` stays the
+/// single gate, and `xi ci` and `xi test` get the override for free
+/// because they go through the same cascade rather than through a copy
+/// of its conditions.
 #[must_use]
 pub fn environment() -> Environment {
   read(std::io::stderr().is_terminal(), |name| env::var(name).ok())
@@ -92,6 +114,20 @@ fn read(
     // out as meaning "no".
     clicolor_force: var("CLICOLOR_FORCE")
       .is_some_and(|value| !value.is_empty() && value != "0"),
+    // The one tri-state, and the one that reads its value. `NO_COLOR`
+    // and `CLICOLOR_FORCE` each say one thing, so presence is their
+    // whole message; `XI_LIVE` says two opposite things, so presence
+    // alone would say nothing. An unrecognised value falls through to
+    // `None` rather than erroring, because there is no channel to
+    // report an error on here and guessing which direction `XI_LIVE=yes`
+    // meant would be worse than letting the cascade's own rule decide.
+    live: var("XI_LIVE").and_then(|value| {
+      match value.as_str() {
+        "1" => Some(true),
+        "0" => Some(false),
+        _ => None,
+      }
+    }),
   }
 }
 
@@ -127,6 +163,141 @@ fn sized(raw: Option<(u16, u16)>) -> Terminal {
     || Terminal::of(Measure::FALLBACK, 24),
     |(columns, rows)| Terminal::of(Measure::columns(columns), rows),
   )
+}
+
+/// The resolved capability axes, their reasons, and the inputs that
+/// produced them, as a settled report.
+///
+/// # Why this exists at all
+///
+/// [`Driver::open`] returning `None` is indistinguishable from a region
+/// that opened and drew nothing, and until this existed the only way to
+/// answer "why is there no tree" was to read five files across three
+/// crates - which is literally what bead xi-9o4y's investigation had to
+/// do. [`ColourSuppressed`](xi_design_semantic::ColourSuppressed) and
+/// [`AppendOnly`](xi_design_semantic::AppendOnly) already carry their
+/// reasons as enum variants precisely so that an operator can be told
+/// which one applied; nothing told them.
+///
+/// # Why the inputs are rows and not a footnote
+///
+/// The question an operator actually asks is not "what did xi decide",
+/// it is "which input made it decide that", and the two have different
+/// answers: `Tier::Sgr` on a `kitty` means `TERM` and `TERM_PROGRAM`
+/// between them failed to say "kitty", which is a fact about the
+/// terminal's configuration and not about xi. So `TERM`, `TERM_PROGRAM`,
+/// `XI_LIVE` and `isatty` are reported beside the answers, each exactly
+/// as it was read.
+///
+/// An unset variable is [`Value::Absent`] and not an empty string.
+/// `xi-view`'s own rule: "a dropped row and an unsupported one are
+/// indistinguishable to a reader who does not know the schema", and
+/// `TERM=` and no `TERM` at all are two different diagnoses.
+///
+/// # Why it takes an `Environment` rather than reading one
+///
+/// Pure, so the scenarios below are unit tests with no environment to
+/// restore - the same reason `Capabilities::detect` takes a value, and
+/// the reason it is this crate that reads the host and hands the value
+/// down.
+#[must_use]
+pub fn capability_report(env: &Environment) -> View {
+  let caps = Capabilities::detect(env);
+  let named = |value: Option<&String>, absent: &str| {
+    value.map_or_else(
+      || Value::Absent(Absence::new(absent.to_owned())),
+      |text| Value::Text(text.clone()),
+    )
+  };
+  let record = KeyVal::new()
+    .with("TERM", named(env.term.as_ref(), "unset"))
+    .with("TERM_PROGRAM", named(env.term_program.as_ref(), "unset"))
+    .with("XI_LIVE", match env.live {
+      Some(true) => Value::Text("1, forcing a region".to_owned()),
+      Some(false) => Value::Text("0, forcing append-only".to_owned()),
+      None => Value::Absent(Absence::new("unset, so the cascade decides")),
+    })
+    .with(
+      "stderr",
+      Value::Text(
+        if env.stderr_is_tty {
+          "a terminal"
+        } else {
+          "not a terminal"
+        }
+        .to_owned(),
+      ),
+    )
+    .with("tier", Value::Text(tier_said(caps.tier()).to_owned()))
+    .with("colour", colour_said(caps.colour()))
+    .with("redraw", redraw_said(caps.redraw()));
+
+  let report = Report::new()
+    .about(Subject::new(SubjectKind::Command, "xi"))
+    .with(Block::KeyVal(record));
+  // One remedy, and only where it would change the answer. `XI_LIVE=1`
+  // on a pipe is refused by the cascade on purpose, so suggesting it
+  // there would be advice xi does not stand behind.
+  let report = if caps.redraw().is_allowed() || !env.stderr_is_tty {
+    report
+  } else {
+    report.remedying(Remedy::when(
+      "XI_LIVE=1 xi build",
+      "force the live region on anyway",
+      "the terminal can address its cursor despite what TERM says",
+    ))
+  };
+  View::report(ViewName::StatusReport, report)
+}
+
+/// The tier, named the way the specification numbers it.
+const fn tier_said(tier: Tier) -> &'static str {
+  match tier {
+    Tier::Bytes => "0, bytes only",
+    Tier::Sgr => "1, SGR colour and weight",
+    Tier::Synchronised => "2, styled underlines and synchronised output",
+    Tier::Hyperlinks => "3, OSC 8 hyperlinks",
+  }
+}
+
+/// The colour answer with its reason variant spelled out.
+///
+/// The reason and not a paraphrase of it: "for each suppression it names
+/// the specific reason variant that applied" is the scenario, and a
+/// renderer that printed "no colour" would be the state this report
+/// exists to replace.
+fn colour_said(colour: Colour) -> Value {
+  match colour {
+    Colour::Allowed => Value::Text("allowed".to_owned()),
+    Colour::Suppressed(ColourSuppressed::NoColorRequested) => {
+      Value::Absent(Absence::new("NoColorRequested: NO_COLOR is set"))
+    },
+    Colour::Suppressed(ColourSuppressed::TerminalIsDumb) => {
+      Value::Absent(Absence::new(
+        "TerminalIsDumb: TERM=dumb describes no SGR at all",
+      ))
+    },
+  }
+}
+
+/// The redraw answer, likewise.
+fn redraw_said(redraw: Redraw) -> Value {
+  match redraw {
+    Redraw::Allowed => Value::Text("allowed, so a region may open".to_owned()),
+    Redraw::AppendOnly(AppendOnly::NotATerminal) => {
+      Value::Absent(Absence::new(
+        "NotATerminal: stderr is a pipe, a file or a CI log",
+      ))
+    },
+    Redraw::AppendOnly(AppendOnly::TerminalCannotAddressCursor) => {
+      Value::Absent(Absence::new(
+        "TerminalCannotAddressCursor: TERM=dumb, so there is no cursor to move",
+      ))
+    },
+    Redraw::AppendOnly(AppendOnly::Requested) => {
+      Value::Absent(Absence::new("Requested: XI_LIVE=0 asked for append-only"))
+    },
+  }
 }
 
 /// The renderer for a settled surface, built from this process.
@@ -722,7 +893,7 @@ mod tests {
   // only by these conformance assertions, and a non-test build that
   // imported it would carry an unused import that the Justfile's
   // clippy recipe denies.
-  use xi_design_semantic::{AppendOnly, Redraw};
+  use xi_design_semantic::{AppendOnly, Redraw, Tier};
   use xi_view::Plain;
 
   use super::*;
@@ -767,6 +938,157 @@ mod tests {
     assert!(!with(&[("CLICOLOR_FORCE", "0")], false).clicolor_force);
     assert!(!with(&[("CLICOLOR_FORCE", "")], false).clicolor_force);
     assert!(!with(&[], false).clicolor_force);
+  }
+
+  #[test]
+  fn xi_live_is_about_truth_not_presence() {
+    // The exception to the convention the two tests above pin, and the
+    // reason it is an exception: `NO_COLOR` and `CLICOLOR_FORCE` each
+    // say one thing, so presence is the whole message. `XI_LIVE` says
+    // two opposite things, so presence alone would say nothing and the
+    // value has to be read.
+    assert_eq!(with(&[("XI_LIVE", "1")], true).live, Some(true));
+    assert_eq!(with(&[("XI_LIVE", "0")], true).live, Some(false));
+
+    // Unset, empty and unrecognised are all "no instruction", which is
+    // the one thing this shares with the presence convention: an empty
+    // variable is not an instruction. `0` is, which is exactly the case
+    // `NO_COLOR` resolves the other way, and that asymmetry is why both
+    // rules are written down rather than inferred from each other.
+    assert_eq!(with(&[], true).live, None);
+    assert_eq!(with(&[("XI_LIVE", "")], true).live, None);
+    assert_eq!(with(&[("XI_LIVE", "yes")], true).live, None);
+    assert_eq!(with(&[("XI_LIVE", "true")], true).live, None);
+  }
+
+  /// The report, rendered, so the assertions are about what an operator
+  /// reads rather than about the view model's shape.
+  ///
+  /// `Plain::bare()` and not the real renderer: this is a test about
+  /// which words reach the page, and the conformance renderer is the one
+  /// that puts them there byte-identically on every machine.
+  fn reported(env: &Environment) -> String {
+    xi_view::Renderer::render_to_string(&Plain::bare(), &capability_report(env))
+  }
+
+  #[test]
+  fn an_operator_asks_why_there_is_no_live_view() {
+    // GIVEN a terminal where redraw is append-only. `TERM=dumb` is the
+    // one terminal that still gets refused after bead xi-9o4y, which
+    // makes it the only environment that can exercise this scenario
+    // through the terminal-describing branch at all.
+    let said = reported(&with(&[("TERM", "dumb")], true));
+
+    // THEN the three axes are named, each with the reason variant that
+    // applied - the variant and not a paraphrase of it, because
+    // "TerminalIsDumb" is a thing an operator can grep this source for
+    // and "no colour" is not.
+    for named in [
+      "tier",
+      "colour",
+      "redraw",
+      "TerminalIsDumb",
+      "TerminalCannotAddressCursor",
+    ] {
+      assert!(said.contains(named), "{named:?} is absent from {said:?}");
+    }
+
+    // AND the remedy is offered, because this terminal is a tty and
+    // `XI_LIVE=1` would in fact change the answer.
+    assert!(said.contains("XI_LIVE=1"), "{said:?}");
+  }
+
+  #[test]
+  fn the_remedy_is_withheld_where_it_would_not_work() {
+    // A pipe is also append-only, and `XI_LIVE=1` is refused there on
+    // purpose. Suggesting it anyway would be advice xi does not stand
+    // behind, which is the one thing `Remedy` exists to avoid.
+    let piped = reported(&with(&[], false));
+    assert!(piped.contains("NotATerminal"), "{piped:?}");
+    assert!(
+      !piped.contains("XI_LIVE=1"),
+      "a pipe was told to force a region: {piped:?}"
+    );
+
+    // And a terminal that already redraws is not told how to make it
+    // redraw.
+    let listed = reported(&with(&[("TERM", "xterm-ghostty")], true));
+    assert!(!listed.contains("XI_LIVE=1"), "{listed:?}");
+  }
+
+  #[test]
+  fn the_report_names_the_inputs_that_produced_the_answer() {
+    // The common question is which input produced the answer, not what
+    // the answer was: `Tier::Sgr` under TERM_PROGRAM=herdr is a fact
+    // about the terminal's configuration, and an operator cannot see
+    // that from the tier alone.
+    let said = reported(&with(
+      &[("TERM", "xterm-256color"), ("TERM_PROGRAM", "herdr")],
+      true,
+    ));
+    for named in ["TERM", "TERM_PROGRAM", "XI_LIVE", "xterm-256color", "herdr"]
+    {
+      assert!(said.contains(named), "{named:?} is absent from {said:?}");
+    }
+
+    // An unset variable is reported as absent and not as an empty
+    // string: `TERM=` and no `TERM` at all are two different diagnoses,
+    // and a row that renders as nothing is indistinguishable from a row
+    // that was dropped.
+    let bare = reported(&with(&[], true));
+    assert!(
+      bare.contains("TERM_PROGRAM"),
+      "the row was dropped: {bare:?}"
+    );
+    assert!(bare.contains("unset"), "{bare:?}");
+  }
+
+  #[test]
+  fn forcing_the_region_off_is_honoured_and_on_cannot_beat_a_pipe() {
+    // The override applied through the cascade, over environments the
+    // root actually builds, which is what distinguishes this from the
+    // cascade's own unit tests: those own the `Environment` value, this
+    // owns the variable table it was read from.
+    let listed = &[("TERM", "xterm-ghostty")];
+
+    // A terminal that would get a region, told not to.
+    let off = Capabilities::detect(&with(
+      &[("TERM", "xterm-ghostty"), ("XI_LIVE", "0")],
+      true,
+    ));
+    assert_eq!(off.redraw(), Redraw::AppendOnly(AppendOnly::Requested));
+    assert!(Unopened::new(off).is_none(), "XI_LIVE=0 left a region open");
+    // ...and the control, so the assertion above is about the variable.
+    assert!(
+      Capabilities::detect(&with(listed, true))
+        .redraw()
+        .is_allowed()
+    );
+
+    // A plain tty that would NOT have got a region before this change,
+    // and gets one now without any variable at all. This is the
+    // measured starting point of bead xi-9o4y stated as an assertion.
+    let plain = Capabilities::detect(&with(
+      &[("TERM", "xterm-256color"), ("TERM_PROGRAM", "herdr")],
+      true,
+    ));
+    assert_eq!(plain.tier(), Tier::Sgr);
+    assert!(plain.redraw().is_allowed(), "a plain tty got no region");
+    assert!(
+      !plain.may_synchronise(),
+      "a Tier 1 terminal was promised synchronised output"
+    );
+
+    // And the one override that is refused: a pipe has no cursor, so
+    // forcing a region there would write `CSI A` into a log somebody
+    // reads afterwards. Every other refusal in the cascade is cosmetic;
+    // this one is not.
+    let piped = Capabilities::detect(&with(&[("XI_LIVE", "1")], false));
+    assert_eq!(piped.redraw(), Redraw::AppendOnly(AppendOnly::NotATerminal));
+    assert!(
+      Unopened::new(piped).is_none(),
+      "XI_LIVE=1 forced a region onto a pipe"
+    );
   }
 
   #[test]

@@ -1,0 +1,12 @@
+[
+  {
+    "ca": "fixed:sha256:1ghdk0clwj0fclcmp4p86fwr2mkhf5zblxc54y55lcbkf8psqcq2",
+    "closureSize": 6840,
+    "narHash": "sha256-Zh1HpgyVFAlWE5c/tIq0yeN6HQcXJitLhpujV2RyOFU=",
+    "narSize": 6840,
+    "path": "/nix/store/56bqz3hy0lvzsqswbvgkbyj429l7sm00-source",
+    "references": [],
+    "registrationTime": 1795423183,
+    "valid": true
+  }
+]

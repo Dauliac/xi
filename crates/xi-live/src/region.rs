@@ -209,13 +209,82 @@ impl Repaint {
   }
 }
 
+/// The synchronised-update bracket a frame writes around itself, or the
+/// absence of one.
+///
+/// # Why this is a type and not an `if` at each of the four sites
+///
+/// `CSI ? 2026 h` and `CSI ? 2026 l` are written at four places - a
+/// frame, a retirement's erase, a successful close's erase, and nothing
+/// else - and the hazard they guard against is a transaction that opens
+/// and never closes. Four pairs of `if self.synchronised` is four
+/// chances to write the `h` behind a condition and the `l` outside it,
+/// and the symptom of getting it wrong is a terminal frozen mid-update
+/// on somebody else's machine.
+///
+/// So the condition is asked once, when the region is granted, and the
+/// answer is a value both ends read. [`begin`](Self::begin) and
+/// [`end`](Self::end) cannot disagree because there is nothing left for
+/// them to disagree about.
+///
+/// # Why a region holds one at all
+///
+/// It did not, until bead xi-9o4y. The markers were unconditional and
+/// that was sound while the cascade granted
+/// [`Redraw::Allowed`](xi_design_semantic::Redraw) only above
+/// [`Tier::Synchronised`](xi_design_semantic::Tier), so a region could
+/// not exist below Tier 2 and the question could not arise. Relaxing the
+/// redraw gate to "a tty that is not `dumb`" retires that argument:
+/// `xterm-256color` now gets a region at Tier 1 and must not be sent a
+/// private mode its tier says it does not advertise.
+///
+/// The markers carry no content either way - a terminal that ignores
+/// them loses the absence of flicker and nothing else - so this is not a
+/// fallback path. It is one hint, withheld from terminals that never
+/// claimed to read it.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Bracket(bool);
+
+impl Bracket {
+  /// A bracket that writes its markers, or one that writes nothing.
+  pub(crate) const fn of(synchronised: bool) -> Self {
+    Self(synchronised)
+  }
+
+  /// Open the transaction, when there is one to open.
+  ///
+  /// # Errors
+  ///
+  /// Propagates whatever `out` returns.
+  fn begin(self, out: &mut dyn fmt::Write) -> Result<(), fmt::Error> {
+    if self.0 {
+      out.write_str(csi::SYNC_BEGIN)?;
+    }
+    Ok(())
+  }
+
+  /// Close it, on exactly the condition [`begin`](Self::begin) opened
+  /// it.
+  ///
+  /// # Errors
+  ///
+  /// Propagates whatever `out` returns.
+  fn end(self, out: &mut dyn fmt::Write) -> Result<(), fmt::Error> {
+    if self.0 {
+      out.write_str(csi::SYNC_END)?;
+    }
+    Ok(())
+  }
+}
+
 /// A live region at the bottom of a terminal.
 ///
 /// Holds how many rows it has reserved, so it knows how many to erase
 /// and how far the block may shrink; when it last drew them, so it can
 /// refuse to draw again too soon; which half-written line it is timing,
-/// if any; and whether it has retired, which is the one piece of state
-/// here that never changes back.
+/// if any; whether the terminal advertised synchronised output, which
+/// decides whether a frame brackets itself; and whether it has retired,
+/// which is the one piece of state here that never changes back.
 ///
 /// Deliberately **not** `Clone`. Every one of those facts is a claim
 /// about a physical area of somebody's screen, and two copies of them
@@ -237,6 +306,7 @@ pub struct Region {
   quiet:    Option<(u64, Duration)>,
   spoken:   Option<LogLine>,
   retired:  Option<Retirement>,
+  bracket:  Bracket,
 }
 
 impl Region {
@@ -248,18 +318,25 @@ impl Region {
   /// the resolved plan draws. `src/opening.rs` carries the argument,
   /// and [`Unopened::new`](crate::Unopened::new) carries the capability
   /// gate that used to be here.
-  pub(crate) const fn fresh() -> Self {
+  ///
+  /// `bracket` comes from the same `Capabilities` as that gate, read
+  /// once there and carried here. It is an argument rather than a field
+  /// a caller sets afterwards for the reason the height is a block: a
+  /// region that could be told its bracket later is a region that has
+  /// committed a frame before being told.
+  pub(crate) const fn fresh(bracket: Bracket) -> Self {
     Self {
-      height:   0,
+      height: 0,
       reserved: 0,
       interval: Motion::FRAME_INTERVAL.get(),
-      grace:    Motion::PARTIAL_GRACE.get(),
-      hint:     Motion::STALL_HINT.get(),
-      last:     None,
-      partial:  None,
-      quiet:    None,
-      spoken:   None,
-      retired:  None,
+      grace: Motion::PARTIAL_GRACE.get(),
+      hint: Motion::STALL_HINT.get(),
+      last: None,
+      partial: None,
+      quiet: None,
+      spoken: None,
+      retired: None,
+      bracket,
     }
   }
 
@@ -518,6 +595,7 @@ impl Region {
     Ok(Closing {
       height: self.height,
       outcome,
+      bracket: self.bracket,
     })
   }
 
@@ -596,11 +674,11 @@ impl Region {
   ) -> Result<Repaint, fmt::Error> {
     self.retired = Some(why);
     if self.height > 0 {
-      out.write_str(csi::SYNC_BEGIN)?;
+      self.bracket.begin(out)?;
       out.write_str(csi::HIDE_CURSOR)?;
       csi::erase_upward(out, self.height)?;
       out.write_str(csi::SHOW_CURSOR)?;
-      out.write_str(csi::SYNC_END)?;
+      self.bracket.end(out)?;
       self.height = 0;
     }
     append(out, pending)
@@ -621,7 +699,7 @@ impl Region {
     // the block. See this module's documentation for the arithmetic.
     let padding = occupies.saturating_sub(block.height());
 
-    out.write_str(csi::SYNC_BEGIN)?;
+    self.bracket.begin(out)?;
     out.write_str(csi::HIDE_CURSOR)?;
     csi::erase_upward(out, self.height)?;
     for line in lines {
@@ -645,7 +723,7 @@ impl Region {
       out.write_str(row)?;
     }
     out.write_str(csi::SHOW_CURSOR)?;
-    out.write_str(csi::SYNC_END)?;
+    self.bracket.end(out)?;
 
     debug_assert_eq!(written, occupies, "the frame drew rows it did not claim");
     self.height = occupies;
@@ -828,6 +906,7 @@ impl Region {
 pub struct Closing {
   height:  u16,
   outcome: Outcome,
+  bracket: Bracket,
 }
 
 impl Closing {
@@ -893,11 +972,11 @@ impl Closing {
       if self.outcome.is_failure() {
         out.write_str("\n")?;
       } else {
-        out.write_str(csi::SYNC_BEGIN)?;
+        self.bracket.begin(out)?;
         out.write_str(csi::HIDE_CURSOR)?;
         csi::erase_upward(out, self.height)?;
         out.write_str(csi::SHOW_CURSOR)?;
-        out.write_str(csi::SYNC_END)?;
+        self.bracket.end(out)?;
       }
     }
     drain(out, pending)

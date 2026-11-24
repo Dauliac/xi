@@ -2,7 +2,7 @@
 # Probes one of nix's better-phrased errors ("a 'aarch64-darwin' with
 # features {} is required ... but I am a 'x86_64-linux'") and whether the
 # actionable remedy (remote builder / binfmt) is ever suggested.
-{ pkgs, ... }:
+{ ... }:
 derivation {
   name = "b11-wrong-system";
   system = "aarch64-darwin";

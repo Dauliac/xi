@@ -4,18 +4,18 @@
 
 ### Requirement: The pinned block is redrawn by erase-and-rewrite, not a scroll region
 
-Each frame, inside one synchronised-update transaction, the renderer erases
-the block upward line by line, writes the complete pending log lines so they
-scroll naturally, then redraws the block at the bottom. A DECSTBM scroll
-region MUST NOT be used.
+Each frame, inside one synchronised-update transaction, the renderer erases the
+block upward line by line, writes the complete pending log lines so they scroll
+naturally, then redraws the block at the bottom. A DECSTBM scroll region MUST
+NOT be used.
 
 #### Scenario: One transaction per frame
 
 - **GIVEN** a frame to commit
 - **WHEN** it is written
 - **THEN** the cursor is hidden, the block erased, the log lines written, the
-  block redrawn and the cursor shown, all between the synchronised-update
-  begin and end markers
+  block redrawn and the cursor shown, all between the synchronised-update begin
+  and end markers
 
 #### Scenario: A terminal without synchronised output still works
 
@@ -39,8 +39,8 @@ An unterminated line MUST NOT be written into a frame. If it outlives
 
 - **GIVEN** a producer that has emitted a line with no terminator
 - **WHEN** `partial.grace` elapses
-- **THEN** the region clears and reverts to append-only, because writing a
-  frame into a half-written line corrupts both
+- **THEN** the region clears and reverts to append-only, because writing a frame
+  into a half-written line corrupts both
 
 ### Requirement: A frame is composed, re-checked against the terminal size, and retried
 
@@ -51,13 +51,13 @@ renderer MUST re-check the size and retry, up to three times.
 
 - **GIVEN** a frame composed at one width
 - **WHEN** the terminal is resized before the write completes
-- **THEN** the frame is recomposed at the new width and rewritten, up to
-  three attempts
+- **THEN** the frame is recomposed at the new width and rewritten, up to three
+  attempts
 
 ### Requirement: The reserved height is held until freed rows are consumed
 
-Shrinking the block immediately lets it drift off the bottom of the screen.
-The height MUST be held until new log lines consume the freed rows.
+Shrinking the block immediately lets it drift off the bottom of the screen. The
+height MUST be held until new log lines consume the freed rows.
 
 #### Scenario: The block does not drift
 
@@ -68,8 +68,8 @@ The height MUST be held until new log lines consume the freed rows.
 
 ### Requirement: A region too large for the terminal retires permanently
 
-When the terminal is narrower than the block's minimum, the region MUST
-retire for the remainder of the run rather than wrap into nonsense.
+When the terminal is narrower than the block's minimum, the region MUST retire
+for the remainder of the run rather than wrap into nonsense.
 
 #### Scenario: Retirement is permanent, not per frame
 
@@ -87,9 +87,9 @@ retire for the remainder of the run rather than wrap into nonsense.
 
 ### Requirement: The region opens when the plan is known and freezes on failure
 
-The region MUST NOT open before the plan is known, MUST open at its final
-height so nothing below it jumps, and on failure MUST freeze its last frame
-into scrollback rather than erasing it.
+The region MUST NOT open before the plan is known, MUST open at its final height
+so nothing below it jumps, and on failure MUST freeze its last frame into
+scrollback rather than erasing it.
 
 #### Scenario: Nothing jumps on open
 
@@ -101,8 +101,8 @@ into scrollback rather than erasing it.
 
 - **GIVEN** a run that fails
 - **WHEN** the region closes
-- **THEN** its last frame is left in scrollback, because the state at the
-  moment of the crash is evidence an operator will scroll back to
+- **THEN** its last frame is left in scrollback, because the state at the moment
+  of the crash is evidence an operator will scroll back to
 
 ### Requirement: Repaint is floored so a fast build cannot thrash the terminal
 
@@ -130,19 +130,18 @@ thing seen. A stall is a warning and MUST NOT change the exit code.
 
 - **GIVEN** a run that stalled but eventually succeeded
 - **WHEN** it exits
-- **THEN** the exit code is success, because the build may simply have been
-  slow
+- **THEN** the exit code is success, because the build may simply have been slow
 
 ### Requirement: The cache band separates free from fetched
 
-Substituted paths MUST be grouped into one band distinguishing paths already
-in the local store, paths currently being fetched, and paths fetched during
-this run with their byte cost.
+Substituted paths MUST be grouped into one band distinguishing paths already in
+the local store, paths currently being fetched, and paths fetched during this
+run with their byte cost.
 
 #### Scenario: A high hit rate does not hide a long download
 
-- **GIVEN** a run where most of the closure was substituted but a gigabyte
-  was downloaded
+- **GIVEN** a run where most of the closure was substituted but a gigabyte was
+  downloaded
 - **WHEN** the band is rendered
 - **THEN** the free and fetched counts are separate and the fetched bytes are
   stated
@@ -155,8 +154,8 @@ this run with their byte cost.
 
 #### Scenario: The band degrades where there is no transfer channel
 
-- **GIVEN** substitution from a `file://` cache, which emits no
-  file-transfer activity
+- **GIVEN** substitution from a `file://` cache, which emits no file-transfer
+  activity
 - **WHEN** the band is rendered
-- **THEN** it shows the counts without a transfer row, rather than waiting
-  for a channel that will never report
+- **THEN** it shows the counts without a transfer row, rather than waiting for a
+  channel that will never report

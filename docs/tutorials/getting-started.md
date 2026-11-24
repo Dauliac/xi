@@ -100,8 +100,9 @@ runs garbage collection.
 
 ## Next steps
 
-- Read the [NixOS guide](../guides/deploy/nixos.md) for advanced switch/boot/test
-  workflows
-- Set up xi permanently with the [Module Setup](../guides/install/module-setup.md) guide
+- Read the [NixOS guide](../guides/deploy/nixos.md) for advanced
+  switch/boot/test workflows
+- Set up xi permanently with the
+  [Module Setup](../guides/install/module-setup.md) guide
 - Explore [xi develop](./develop-workflow.md) for daemon-driven devshells
 - See the full [CLI Reference](../reference/cli.md) for every flag

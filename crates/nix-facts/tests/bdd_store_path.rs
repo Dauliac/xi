@@ -1,4 +1,39 @@
 //! The `StorePath` recipe, keyed without running Nix.
+//!
+//! # What the scenario count here means, and what it does not
+//!
+//! 22 scenarios. MEASURED over a named 26-mutant sweep on bead
+//! `xi-b86z`: **13 red ALONE** under at least one of those mutants,
+//! **7 red only in company** with a sibling they do not subsume, and
+//! **2 were not killed by any mutant in the sweep** and carry a
+//! SUBSUMED note naming the stronger sibling
+//! ([`two_store_paths_are_two_keys`] and [`one_store_path_is_one_key`]).
+//!
+//! "Red alone" is a property of the pair (suite, mutant set) and NOT of
+//! the suite, which is why the number is given with the sweep rather
+//! than on its own. Three rounds have now reported three different
+//! tallies for this file - 18 / 11 / 5 / 2 from the porting agent,
+//! 13 / 3 / 2 from an adversarial sweep over the same 18 scenarios, and
+//! 13 / 7 / 2 here over 22 - and the numbers do not contradict each
+//! other, because no two of the three ran the same mutants. Anyone
+//! quoting one of them should say which sweep it came from.
+//!
+//! The 26 mutants: the two accessor mutants; `strip_prefix('/')`
+//! relaxed to `trim_start_matches('/')`; the same relaxation on the
+//! subpath check; `!= HASH_LEN` relaxed to `< HASH_LEN`; the
+//! absoluteness check moved after the trim; `split_once('-')` replaced
+//! by `unwrap_or((rest, ""))`; `canonicalize` added to the store
+//! directory and the path; the `NOT_UTF8` refusal replaced by lossy
+//! acceptance; `INSIDE_A_STORE_PATH`, `NO_NAME` and `HASH` each blanked
+//! to the empty string; each of the absoluteness, store-directory,
+//! subpath, empty-name, alphabet, length and trim rules deleted in
+//! turn; the store directory hardcoded to `STORE_DIR` in place of the
+//! parameter; each of the three `validity` arms rewritten to another
+//! verdict; the observer handed `STORE_DIR` instead of the recipe's
+//! path; and the key computed from the hash alone, and upper-cased.
+//! TWO SURVIVED, both deliberately - the subpath relaxation and the
+//! `split_once` replacement - and `StorePath::parse_in` carries the
+//! measurement and the reason beside each.
 
 #![allow(
   clippy::unwrap_used,
@@ -8,7 +43,14 @@
   reason = "a test must be allowed to insist on the shape it set up"
 )]
 
-use std::{ffi::OsStr, io, os::unix::ffi::OsStrExt, path::Path};
+use std::{
+  env,
+  ffi::OsStr,
+  fs,
+  io,
+  os::unix::{ffi::OsStrExt, fs::symlink},
+  path::Path,
+};
 
 use nix_facts::{StorePath, Validity};
 
@@ -210,6 +252,96 @@ fn a_path_inside_a_store_path_is_not_a_store_path() {
   );
 }
 
+/// GIVEN a store path written with a doubled separator
+/// WHEN it is read as a store path
+/// THEN it is refused, so one store path keeps one spelling
+///
+/// Bead `xi-b86z`'s first survivor, and the ANSWER half of it. MEASURED
+/// on the shipped code: `/nix/store//<hash>-hello-1.0` is refused.
+/// MEASURED under the mutant that relaxes
+/// `.and_then(|rest| rest.strip_prefix('/'))` to
+/// `.map(|rest| rest.trim_start_matches('/'))`: it is ACCEPTED, and
+/// keyed as `/nix/store//<hash>-hello-1.0`, which is a SECOND key for a
+/// path that already has one. That mutant survived all eighteen
+/// scenarios that existed before this one.
+///
+/// A second key is not a wrong answer - both keys name the same
+/// content-addressed path, so either would answer correctly - and it is
+/// still the hazard this family is least able to afford. The key never
+/// expires, so neither copy is ever retired, and the disk tier of bead
+/// `xi-watm.3.1` turns two keys into two files, two prunes and a growth
+/// bound computed over a set that can double. It is the same hazard
+/// class as bead `xi-m38q`'s symlinked store directory, with the
+/// difference that this one is pure string work and can therefore be
+/// refused inside a crate that performs no IO.
+///
+/// WHY THE REASON IS NOT ASSERTED HERE, measured rather than argued.
+/// The sibling mutant - `if rest.contains('/')` relaxed to
+/// `if rest.trim_start_matches('/').contains('/')` - also survived
+/// those eighteen, and it CANNOT change an answer: with the leading
+/// separator left on, `rest` reaches `split_once('-')` and yields a
+/// candidate hash of 33 characters beginning with `/`, which the hash
+/// rule refuses on both its length and its alphabet. MEASURED: this
+/// input is still refused, with "its hash is not 32 characters of Nix's
+/// base-32 alphabet" instead. So the only assertion that would kill it
+/// pins which of two refusals speaks, and `StorePath::parse_in` now
+/// carries that measurement beside the check.
+#[test]
+fn a_doubled_separator_is_not_a_second_spelling_of_a_store_path() {
+  // GIVEN
+  let doubled = format!("/nix/store//{HASH}-hello-1.0");
+
+  // THEN
+  assert!(
+    StorePath::parse(&doubled).is_err(),
+    "a doubled separator is a second spelling of one path, and this family's \
+     key never expires, so a second spelling would be a second immortal key"
+  );
+}
+
+/// GIVEN a store directory spelled as the filesystem root
+/// WHEN a path directly under it is read
+/// THEN it parses, and keys as the caller spelled it
+///
+/// Bead `xi-b86z`'s third survivor: a reason written down in
+/// `StorePath::parse_in` with nothing holding it. The reason is that the
+/// store-absoluteness check runs BEFORE the trailing separator is
+/// trimmed, "so a store spelled `/` reads as absolute rather than as
+/// the empty string it trims to". MEASURED with the two statements
+/// swapped: `parse_in("/", "/<hash>-hello-1.0")` returns
+/// `the store directory "" is not absolute`, and the whole suite stayed
+/// green.
+///
+/// What the order buys is that the two spellings stay TOLD APART. `""`
+/// is the vacuous prefix that `strip_prefix` succeeds on for every
+/// input, so it must key nothing - that is
+/// [`a_store_directory_that_is_not_absolute_keys_nothing`]'s third
+/// input. `/` is a real directory that happens to trim to `""`, so it
+/// must key the entries directly under it. Check first and the two are
+/// different inputs; trim first and they are one.
+///
+/// The control is not repeated here on purpose. "It cannot pass by
+/// accepting everything" is already held by
+/// [`a_store_directory_that_is_not_absolute_keys_nothing`] and by
+/// [`a_relocated_store_keys_its_own_paths`]'s own control, and
+/// repeating either would cost that scenario its ability to fail alone.
+#[test]
+fn a_store_spelled_as_the_root_keys_what_is_directly_under_it() {
+  // GIVEN
+  let under_root = format!("/{HASH}-hello-1.0");
+
+  // WHEN
+  let parsed = StorePath::parse_in("/", &under_root).unwrap();
+
+  // THEN
+  assert_eq!(
+    parsed.key().as_str(),
+    under_root,
+    "a store at the filesystem root still has entries, and the key is the \
+     path as the caller spelled it"
+  );
+}
+
 /// GIVEN a store path's basename on its own, with no directory
 /// WHEN it is read as a store path
 /// THEN it is refused
@@ -364,10 +496,29 @@ fn a_path_whose_bytes_are_not_utf8_is_not_a_store_path() {
 /// suite still green. The alphabet half, below, asserts the refusal
 /// only, because one wording serves both halves and asserting it twice
 /// would make the second assertion unkillable on its own.
+///
+/// BOTH SIDES OF THE BOUND, which is bead `xi-b86z`'s second survivor.
+/// Until it, this scenario used only the TRUNCATED spelling, so
+/// `hash.len() != HASH_LEN` relaxed to `< HASH_LEN` survived all
+/// eighteen scenarios. MEASURED under that mutant:
+/// `/nix/store/<32 chars>a-hello-1.0` is ACCEPTED and keyed. That is
+/// the direction worth having, because it is the one a real input
+/// reaches - a hash with a stray character appended, or two store paths
+/// concatenated by a loose split - and because an over-long hash was
+/// not produced by Nix's encoding, so the "immutable for all time"
+/// premise that licenses a never-expiring key does not hold for it.
+///
+/// The over-long spelling asserts the refusal only, for the same reason
+/// the alphabet scenario does: one wording serves the whole rule, and
+/// the truncated spelling above already pins it.
 #[test]
 fn a_hash_of_the_wrong_length_is_not_a_store_path() {
   // GIVEN
   let truncated = "/nix/store/wlpcwrjl-lix-2.95.2";
+  // One character longer than a Nix hash, and every character of it is
+  // in Nix's alphabet, so the length rule is the only thing that can
+  // refuse it.
+  let overlong = format!("/nix/store/{HASH}a-hello-1.0");
 
   // WHEN
   let refused = StorePath::parse(truncated).unwrap_err().to_string();
@@ -377,6 +528,11 @@ fn a_hash_of_the_wrong_length_is_not_a_store_path() {
     refused.contains("its hash is not 32 characters of Nix's base-32 alphabet"),
     "32 characters is the length of a Nix hash, so the refusal must name the \
      length it wanted, got: {refused}"
+  );
+  assert!(
+    StorePath::parse(&overlong).is_err(),
+    "32 is a length and not a minimum, so a longer hash is no more a Nix hash \
+     than a shorter one"
   );
 }
 
@@ -516,6 +672,51 @@ fn the_key_is_the_path_verbatim() {
     hello.key().as_str(),
     HELLO,
     "the store path IS the recipe output, so nothing may transform it"
+  );
+}
+
+/// GIVEN a store path
+/// WHEN the path itself is asked for, without asking for the key
+/// THEN it is the path verbatim, as a string and as a `Path`
+///
+/// Bead `xi-3gwk`. Before it, the only way out of a [`StorePath`] was
+/// `key().as_str()`, so a consumer that parsed a path in order to HAND
+/// it to Nix had to reach through the KEY accessor to get the VALUE.
+/// The two roles are not one role: a key is what a fact is FILED under,
+/// and the key of this family is a TUPLE whose other components are
+/// mixed in at composition time, while a path is an argument. A
+/// consumer spelling the second as the first keeps working right up
+/// until the key stops being spelled like the path.
+///
+/// Two spellings, because the two consumer shapes differ and neither
+/// should have to re-derive the other. `as_str` is what an invocation
+/// wants - `nix_command`'s `arg` takes `AsRef<OsStr>` and
+/// `xi_view::PathRef::store` takes `Into<String>` - and `as_path` is
+/// what filesystem work wants, which is this type already needing that
+/// spelling internally in [`StorePath::validity`].
+///
+/// ASSERTED AGAINST THE LITERAL, not against `key().as_str()`. Writing
+/// `assert_eq!(hello.as_str(), hello.key().as_str())` would state the
+/// very conflation this scenario exists to end, and it would pass for
+/// an `as_str` that merely returned the key - so it would guard nothing
+/// on the day the key stops being spelled like the path.
+#[test]
+fn the_path_is_reachable_without_the_key() {
+  // GIVEN
+  let hello = StorePath::parse(HELLO).unwrap();
+
+  // THEN
+  assert_eq!(
+    hello.as_str(),
+    HELLO,
+    "a consumer handing this path to Nix must get the path it parsed, not a \
+     key"
+  );
+  assert_eq!(
+    hello.as_path(),
+    Path::new(HELLO),
+    "the filesystem spelling must name the same path, or two consumers of one \
+     fact would look in two places"
   );
 }
 
@@ -667,6 +868,110 @@ fn a_relocated_store_keys_its_own_paths() {
     StorePath::parse(&relocated).is_err(),
     "a path from another store must not key as one from this store"
   );
+}
+
+/// GIVEN one store directory reachable by two spellings, one a symlink
+/// WHEN a path under each spelling is keyed and judged
+/// THEN the keys DIFFER and both validate
+///
+/// Bead `xi-m38q`, which was PROBED rather than argued, and this is the
+/// scenario that holds the probe. It pins what `parse_in` guarantees,
+/// which is less than a reader hopes: the store directory reaches the
+/// comparison as the caller SPELLED it, and nothing here resolves it.
+/// So one store path has two identities, chosen by how the caller
+/// spelled the directory above it.
+///
+/// IT IS NOT A WRONG ANSWER, which is why the bead is P2 and why this
+/// scenario asserts the duplication rather than refusing it. Both keys
+/// name the same content-addressed path, so a fact filed under either
+/// is true. What it costs is duplicate storage and a cold miss, and the
+/// disk tier of bead `xi-watm.3.1` is where that stops being free: two
+/// keys are two files, two prunes, and a growth bound computed over a
+/// set that can double.
+///
+/// THE FIX IS NOT HERE AND MUST NOT COME HERE. Resolving a symlink is a
+/// filesystem read, and this crate performs none, so canonicalizing
+/// inside `parse_in` would buy one hazard with a worse one. The
+/// decision - canonicalize the store directory once where
+/// `nix_facts::Env` is built - is written out on
+/// `StorePath::parse_in`, together with what it leaves behind. This
+/// scenario is the guard on the wrong repair: add canonicalization to
+/// the crate and the two keys become one, and this reds.
+///
+/// Note which spelling differences `parse_in` DOES normalize, because
+/// the line is exactly the no-IO rule:
+/// [`a_store_directory_with_a_trailing_separator_names_the_same_store`]
+/// is the same hazard in its PURE form, and a trailing separator is
+/// trimmed because trimming is string work. A symlink is not.
+///
+/// THE TEST performs IO although the crate does not, and the two facts
+/// are the same fact: the duplication is a property of the filesystem,
+/// so a scenario that constructed it as literals would be asserting
+/// that two unequal strings are unequal and proving nothing. The
+/// symlink is real and so is the entry behind it.
+///
+/// WHAT THIS SCENARIO DELIBERATELY DOES NOT ASSERT, measured during
+/// bead `xi-m38q`: that either reading answers [`Validity::Valid`]. The
+/// bead's probe reported both as `Valid`, and a first draft here
+/// asserted it twice - which MEASURED as costing
+/// [`a_path_that_is_there_validates`] its ability to fail alone.
+/// Under `Ok(true) => GarbageCollected` both scenarios went red, and
+/// bead `xi-3nfe` had just bought that independence back by removing
+/// the same kind of repetition from
+/// [`the_recipe_chooses_the_path_that_is_looked_for`]. The `Ok(true)`
+/// implies SERVE mapping belongs to that scenario; what belongs here is
+/// that the symlinked spelling reaches the same entry, which is
+/// asserted below against the filesystem directly. The duplication
+/// claim is the conjunction of the two, and no assertion carries it
+/// twice.
+#[test]
+fn a_symlinked_store_directory_is_two_keys_for_one_path() {
+  // GIVEN a real store directory, a symlink to it, and one entry.
+  let base =
+    env::temp_dir().join(format!("xi-nix-facts-m38q-{}", std::process::id()));
+  let real = base.join("real");
+  let link = base.join("link");
+  // A leftover from an interrupted run is removed rather than worked
+  // around, because `symlink` refuses an existing name.
+  let _ = fs::remove_dir_all(&base);
+  fs::create_dir_all(&real).expect("a temporary store directory is creatable");
+  symlink(&real, &link).expect("a symlink to a directory is creatable");
+  let entry = format!("{HASH}-hello-1.0");
+  fs::write(real.join(&entry), b"").expect("an entry in it is writable");
+
+  // WHEN each spelling keys its own path.
+  let through_real = StorePath::parse_in(
+    real.to_str().expect("the temporary directory is UTF-8"),
+    real.join(&entry),
+  )
+  .unwrap();
+  let through_link = StorePath::parse_in(
+    link.to_str().expect("the temporary directory is UTF-8"),
+    link.join(&entry),
+  )
+  .unwrap();
+
+  // THEN
+  assert_ne!(
+    through_real.key(),
+    through_link.key(),
+    "the key is the path as spelled, and resolving the spelling would be IO, \
+     so two spellings of one directory are two keys - the fix belongs at the \
+     composition root"
+  );
+  // AND the fixture really is ONE entry reachable two ways, or the two
+  // keys above would be two keys for two paths and there would be
+  // nothing to measure.
+  assert!(
+    link
+      .join(&entry)
+      .try_exists()
+      .expect("a look at a temporary directory is permitted"),
+    "the symlinked spelling must reach the same entry, or this scenario is \
+     about two unrelated directories"
+  );
+
+  let _ = fs::remove_dir_all(&base);
 }
 
 /// GIVEN a store directory written with a trailing separator

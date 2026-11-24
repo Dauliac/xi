@@ -1,11 +1,10 @@
 # Substitution evidence: three cache cases, and what one path could not show
 
 This closes task 13.2 and records the measured substitution channel, which is
-what any cache-progress surface is built on. It exists because `ANALYSIS.md`
-F10 ended by naming its own limit: both of its cases substitute exactly one
-path, so the counts were confirmed while contention and ordering among many
-were not observed at all. Task 13.1 added the third case. This is what it
-measured.
+what any cache-progress surface is built on. It exists because `ANALYSIS.md` F10
+ended by naming its own limit: both of its cases substitute exactly one path, so
+the counts were confirmed while contention and ordering among many were not
+observed at all. Task 13.1 added the third case. This is what it measured.
 
 `lab/` is untracked and excluded from the nix fileset, so the numbers are
 embedded here rather than referenced: nothing in this document may depend on
@@ -31,16 +30,16 @@ that tells them apart.
 
 `s03`'s payload is a closure of 13 tiny paths, 663 bytes on disk: twelve
 distinct leaves plus a root that references each one by writing its store path
-into a file, so the leaves are in the runtime closure rather than only the
-build closure. `nix copy` walks the runtime closure, which is what makes this
-many paths instead of one.
+into a file, so the leaves are in the runtime closure rather than only the build
+closure. `nix copy` walks the runtime closure, which is what makes this many
+paths instead of one.
 
 ## What `s03` settles that one path structurally could not
 
-**The aggregate's byte expectation is a SUM, not a per-path value.** This is
-the finding a single-path case cannot produce. In `s01` the aggregate
-expectation and the only path's own total are both 288, so the capture is
-consistent with either reading. In `s03` they are three different numbers:
+**The aggregate's byte expectation is a SUM, not a per-path value.** This is the
+finding a single-path case cannot produce. In `s01` the aggregate expectation
+and the only path's own total are both 288, so the capture is consistent with
+either reading. In `s03` they are three different numbers:
 
 ```
 12 leaves x 288 bytes  =  3 456
@@ -54,8 +53,8 @@ figures expecting to recover it from somewhere else, is wrong in a way the
 one-path corpus could not reveal.
 
 **The kind-103 aggregate counts paths, and now visibly so.** It reads
-`done 0..13 of 13` in `s03`, against `0..1 of 1` in both `s01` and `s02`. At
-one path a path counter is indistinguishable from a flag that flips once.
+`done 0..13 of 13` in `s03`, against `0..1 of 1` in both `s01` and `s02`. At one
+path a path counter is indistinguishable from a flag that flips once.
 
 **Every path is its own activity id.** 39 progress results across 14 activity
 ids: the aggregate plus one per path. There is no single copy-path activity to
@@ -73,21 +72,21 @@ leaf-3  leaf-12 leaf-9  leaf-7   leaf-11 many-paths
 Two separate facts, and a renderer needs both. The twelve leaves arrive in an
 order that is neither alphabetical by store path nor numeric by leaf index, so
 no stable sort may be assumed. The root arrives **last**, after every leaf it
-references, because nix copies a path's dependencies before the path itself.
-So dependents follow their dependencies, while siblings are unordered. A
-display that sorts rows for stability is re-ordering a stream whose only real
-guarantee is that partial one.
+references, because nix copies a path's dependencies before the path itself. So
+dependents follow their dependencies, while siblings are unordered. A display
+that sorts rows for stability is re-ordering a stream whose only real guarantee
+is that partial one.
 
 **The local flavour still emits no transfer activity at 13 paths.** 0
 file-transfer activities, confirming F10's first finding holds at scale rather
-than only for a single path. A progress display exercised solely against a
-local cache never renders its transfer lane and looks correct throughout.
+than only for a single path. A progress display exercised solely against a local
+cache never renders its transfer lane and looks correct throughout.
 
 ## Carried forward from F10, unchanged by the third case
 
-**A local and a remote cache do not emit the same events.** `file://`
-populates copy-path (kind 100) and nothing else. `https://` populates copy-path
-and file-transfer (kind 101).
+**A local and a remote cache do not emit the same events.** `file://` populates
+copy-path (kind 100) and nothing else. `https://` populates copy-path and
+file-transfer (kind 101).
 
 **One remote substitution reports three denominators in three units at once.**
 From `s02`, on three distinct activity ids:

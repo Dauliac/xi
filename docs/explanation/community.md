@@ -56,14 +56,14 @@ backend, auto-detected when installed.
 saw a live-updating view of which derivations were building, downloading, or
 waiting, and xi piped `nix build` straight into it.
 
-Xi no longer does. Xi now parses nix's log stream itself and draws the
-result through its own design system, and one stream cannot have two
-owners, so the pipe had to go. The credit stands: nom set the expectation that a Nix
-build should be legible while it runs, and that expectation is the standard
-xi's own renderer is held to.
+Xi no longer does. Xi now parses nix's log stream itself and draws the result
+through its own design system, and one stream cannot have two owners, so the
+pipe had to go. The credit stands: nom set the expectation that a Nix build
+should be legible while it runs, and that expectation is the standard xi's own
+renderer is held to.
 
-None of this reflects on nom, which is unchanged and still worth running. Xi
-no longer puts it on PATH, so install it yourself and invoke it directly with
+None of this reflects on nom, which is unchanged and still worth running. Xi no
+longer puts it on PATH, so install it yourself and invoke it directly with
 `nom build .#foo`, or pipe into it with
 `XI_UNWRAP=1 nix build .#foo |& nom --json` when your `nix` is xi's wrapper.
 

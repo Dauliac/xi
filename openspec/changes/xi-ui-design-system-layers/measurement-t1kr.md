@@ -34,9 +34,9 @@ write!(out, "\u{1b}[38;5;{}m", ink.ansi_256())?;
 `Ink::rgb` and `Ink::ansi_16` are never selected, and the comment above that
 line says why: no capability axis distinguishes a 16-colour terminal from a
 24-bit one, so a renderer choosing between them would be inventing an axis.
-Verified by reading the file, and by confirming `sgr.rs:58` is the only
-non-test caller of `Ink::rgb`, `Ink::ansi_256` or `Ink::ansi_16` across
-`design-system/` and `crates/`.
+Verified by reading the file, and by confirming `sgr.rs:58` is the only non-test
+caller of `Ink::rgb`, `Ink::ansi_256` or `Ink::ansi_16` across `design-system/`
+and `crates/`.
 
 ### The stronger claim, and why it was wrong
 
@@ -52,23 +52,23 @@ The counterexample is real and it meant the bug went on shipping.
 `crates/xi-repl/src/theme.rs` keeps a **second copy of the palette**, because
 reedline's `Highlighter` trait requires `nu_ansi_term::Style` for its
 `StyledText` buffer, and `Ink::style` there emits
-`nu_ansi_term::Color::Rgb(r, g, b)` at a live terminal. That copy kept
-`#5AD8FF` through the repaint, so the collision survived in `xi repl`'s input
-line, on the **24-bit** tier.
+`nu_ansi_term::Color::Rgb(r, g, b)` at a live terminal. That copy kept `#5AD8FF`
+through the repaint, so the collision survived in `xi repl`'s input line, on the
+**24-bit** tier.
 
 Nothing caught it. The vendored snapshot the join test compares against,
-`crates/xi-repl/tests/corpus/xi-design-semantic-palette.tsv`, held the old
-value too, so the two stale copies agreed with each other and the test stayed
-green - which that test predicted, in its own words: "a snapshot cannot notice
-the day `xi-design-semantic` changes."
+`crates/xi-repl/tests/corpus/xi-design-semantic-palette.tsv`, held the old value
+too, so the two stale copies agreed with each other and the test stayed green -
+which that test predicted, in its own words: "a snapshot cannot notice the day
+`xi-design-semantic` changes."
 
 Both copies are repainted now. Bead xi-1jrz is the drift detection, because a
 second copy with no comparison is the defect; the stale value was only its
 symptom.
 
-So what shipped was xterm **81** against xterm **79**, and those measure
-**0.0** apart. The same colour. Measuring only the 24-bit tier is how a
-collision that was total on the wire read as 0.7 in the bead.
+So what shipped was xterm **81** against xterm **79**, and those measure **0.0**
+apart. The same colour. Measuring only the 24-bit tier is how a collision that
+was total on the wire read as 0.7 in the bead.
 
 ## The premise, checked before it was accepted
 
@@ -78,11 +78,11 @@ of the whole palette, **it is unsatisfiable, and that was confirmed rather than
 assumed.** Three of the eight scheme-by-simulation cells already failed before
 this change touched anything:
 
-| scheme | simulation   | pair                     | ΔE2000 |
-| ------ | ------------ | ------------------------ | ------ |
-| dark   | tritanopia   | `success` vs `accent`    | 0.7    |
-| light  | deuteranopia | `danger` vs `in-flight`  | 6.3    |
-| light  | tritanopia   | `danger` vs `in-flight`  | 0.3    |
+| scheme | simulation   | pair                    | ΔE2000 |
+| ------ | ------------ | ----------------------- | ------ |
+| dark   | tritanopia   | `success` vs `accent`   | 0.7    |
+| light  | deuteranopia | `danger` vs `in-flight` | 6.3    |
+| light  | tritanopia   | `danger` vs `in-flight` | 0.3    |
 
 That count is **historical**, and a reader who runs the tool today will get a
 different one: `just measure-hues` now tallies the cells it measured, per tier
@@ -169,7 +169,7 @@ worth saying plainly because the opposite is the natural assumption.
 
 Confirmed by reading it: it pins the measurement's **inputs**, every channel at
 every tier for both entries, reached through `Intention::inventory` and then
-through `ComponentToken`/`GlyphRole` so that a *remapping* fails it as well as a
+through `ComponentToken`/`GlyphRole` so that a _remapping_ fails it as well as a
 repaint. It does not recompute a distance. The ΔE figures live in its doc
 comments as prose. That is still true, because the test's dependency closure did
 not change: a Rust test still cannot shell out to a Python script without a
@@ -192,9 +192,9 @@ reader could take.
 
 `design-system/primitive/src/palette.rs`:
 
-| entry      | before                 | after                  |
-| ---------- | ---------------------- | ---------------------- |
-| `p-cyan-d` | `#5AD8FF` / 81 / 14    | `#00B0B8` / 37 / 6     |
+| entry      | before              | after              |
+| ---------- | ------------------- | ------------------ |
+| `p-cyan-d` | `#5AD8FF` / 81 / 14 | `#00B0B8` / 37 / 6 |
 
 No intention was remapped. `accent` means "which thing" and `success` means "it
 went well"; an operator needs both in one frame, so the meanings were never the
@@ -211,8 +211,8 @@ thing that was wrong. The value was.
 The weakest tier after the fix is the 24-bit one, at 11.2. An earlier draft
 added "which is the tier nothing receives"; that is false. `xi repl`'s input
 line receives exactly the 24-bit tier, through `theme.rs`'s second copy of the
-palette and `nu-ansi-term`. So the number that matters least for `sgr.rs` is
-the number that matters most for the repl, and 11.2 is the one to hold.
+palette and `nu-ansi-term`. So the number that matters least for `sgr.rs` is the
+number that matters most for the repl, and 11.2 is the one to hold.
 
 Dark-scheme 24-bit cells below 10 go from
 `{green/cyan 0.7, danger/in-flight 5.5}` to `{danger/in-flight 5.5}`.
@@ -233,9 +233,9 @@ had to be tier-aware - `#00B0B8` is the one with the largest minimum separation
 against every other entry in the scheme. That minimum is 11.2, and it is the
 fixed pair itself.
 
-That is a statement about **this candidate's own pairs**, not about the
-palette. An earlier draft widened it to "nothing in the dark palette is tighter
-than the thing being fixed", which contradicts the table fifteen lines above:
+That is a statement about **this candidate's own pairs**, not about the palette.
+An earlier draft widened it to "nothing in the dark palette is tighter than the
+thing being fixed", which contradicts the table fifteen lines above:
 `danger`/`in-flight` sits at 5.5 and is untouched by moving cyan.
 `design-system/primitive/src/palette.rs` carries the same parenthetical and
 scopes it correctly; this document had widened it and is corrected here. The
@@ -261,13 +261,13 @@ measurement rather than a choice:
 | `ink-3`     | 57.2          |
 | `ink-4`     | 40.6          |
 
-`#00B0B8` lands near 58, which is where `ink-3` already sits. It survives
-there because chroma separates a teal from a grey: the four recession levels
-resolve the `p-ash-*` near-greys, so a hue sharing a lightness with one of them
-is still distinguishable, while a hue sharing a lightness with another **hue**
-is not. That argument has a visible limit: `danger` at 77.7 sits 1.0 from
-`ink-2` at 78.7, which bead xi-8k6m records as nearly colliding, so a hue
-leaning on chroma alone is thinner reassurance than one separated in both.
+`#00B0B8` lands near 58, which is where `ink-3` already sits. It survives there
+because chroma separates a teal from a grey: the four recession levels resolve
+the `p-ash-*` near-greys, so a hue sharing a lightness with one of them is still
+distinguishable, while a hue sharing a lightness with another **hue** is not.
+That argument has a visible limit: `danger` at 77.7 sits 1.0 from `ink-2` at
+78.7, which bead xi-8k6m records as nearly colliding, so a hue leaning on chroma
+alone is thinner reassurance than one separated in both.
 
 ## The price, stated rather than hidden
 
@@ -309,11 +309,11 @@ because it does not.
   `ink-2`. Bead **xi-8k6m**.
 - **The light scheme, which is worse.** `danger` against `in-flight` 0.3 under
   tritanopia and 6.3 under deuteranopia, and `success` against `accent` 7.1
-  under tritanopia, the same pair this change just fixed in the dark
-  scheme. Bead **xi-4xit**. The light `success`/`accent` pair is fixable the
-  same way, and a value was deliberately not copied across from the dark fix:
-  it wants its own measurement. `design-system/semantic/src/intention.rs`
-  carries a comment saying so rather than a guess.
+  under tritanopia, the same pair this change just fixed in the dark scheme.
+  Bead **xi-4xit**. The light `success`/`accent` pair is fixable the same way,
+  and a value was deliberately not copied across from the dark fix: it wants its
+  own measurement. `design-system/semantic/src/intention.rs` carries a comment
+  saying so rather than a guess.
 
 Both are named as a scenario in `bdd_hue_separation.rs`, pinned through the
 inventory, so remapping `danger` or `in-flight` fails the test and forces the
@@ -363,13 +363,12 @@ file it rather than reasons to dismiss it:
 
 What it does change is the argument for the fifth hue.
 `measurement-fifth-hue.md` admitted violet on 24 distances, all taken at the
-24-bit tier, which is the same scope error that let the bead's collision read
-as 0.7. Violet clears every bar at 24-bit and at `ansi_256`, and collides
-totally with `danger` at `ansi_16`.
-The candidate search was never tier-aware; this document's own fix was, and said
-so ("three brighter teals clear the first while failing the second"). The tool
-can now answer the question for any candidate, which it could not when violet
-was chosen.
+24-bit tier, which is the same scope error that let the bead's collision read as
+0.7. Violet clears every bar at 24-bit and at `ansi_256`, and collides totally
+with `danger` at `ansi_16`. The candidate search was never tier-aware; this
+document's own fix was, and said so ("three brighter teals clear the first while
+failing the second"). The tool can now answer the question for any candidate,
+which it could not when violet was chosen.
 
 Reproduce:
 
@@ -397,8 +396,8 @@ just measure-hues --scheme dark --tier ansi_16    # green vs cyan 28.8
 
 Before, for the 0.7 and the two 0.0s. These have to name the old values
 explicitly, because the old values are gone from the palette; `@81`, `@79`,
-`@14` and `@10` are xterm indices, which is how the index tiers are spelled.
-One command per row of the table above, in the same order:
+`@14` and `@10` are xterm indices, which is how the index tiers are spelled. One
+command per row of the table above, in the same order:
 
 ```
 python3 scripts/measure_hue_separation.py \

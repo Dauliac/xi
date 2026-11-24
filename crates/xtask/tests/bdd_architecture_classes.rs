@@ -423,6 +423,124 @@ fn an_inherited_rename_cannot_hide_the_nix_runner() {
   assert!(text.contains("nix-command"), "{text}");
 }
 
+#[test]
+fn a_local_package_field_cannot_override_an_inherited_rename() {
+  // GIVEN the TWELFTH spelling, and the first one whose defect was in the
+  // MODEL of cargo rather than in reading TOML. The member writes
+  // `workspace = true` AND a `package =` of its own, and cargo resolves
+  // the ROOT entry and discards the local value - the opposite of
+  // what `arch::graph::member_package_of` used to do, and of what its own
+  // doc stated as fact ("a local `package =` wins outright").
+  //
+  // MEASURED in a throwaway workspace of three path crates under
+  // `cargo 1.95.0`: a root `alias = { package = "aaa", path = "aaa" }`
+  // with a member `alias = { workspace = true, package = "bbb" }` puts
+  // `aaa` in `cargo tree -p mem --depth 1`. Not silently: `cargo check`
+  // prints `warning: <manifest>: unused manifest key:
+  // dependencies.alias.package`, which bd:xi-1hxb said did not exist. It
+  // is a warning and not an error, so it fails no build and no gate, and
+  // `cargo tree` and `cargo metadata` do not print it at all.
+  //
+  // And MEASURED end to end against THIS gate, which is why the bead was
+  // P1 rather than a guard defect. With
+  // `probe-door = { package = "nix-command", path = "crates/nix-command" }`
+  // planted in the real root's `[workspace.dependencies]` and
+  // `probe-door = { workspace = true, package = "serde" }` appended to
+  // `crates/nix-facts/Cargo.toml`, `cargo tree -p nix-facts --depth 1`
+  // listed `nix-command v0.2.3` as a direct edge of a crate that is not in
+  // `FACT_HOMES`, while the prebuilt `xtask arch --json` reported this
+  // class at 13 found / 13 known / 0 new and the gate PASSED at exit 0.
+  // Two controls make that a result: the same entry without the local
+  // `package =` took the gate to exit 1 with one violation, and with
+  // `package = "zzz-nothing-argues-for-this"` back to exit 0 - so the
+  // reader did read the entry, and did trust the value cargo throws away.
+  // Both probes restored the root manifest and verified it by sha256.
+  let fixture = Fixture::new("runner-rename-override");
+  fixture.workspace_dep(
+    "runner = { package = \"nix-command\", path = \"crates/nix-command\" }",
+  );
+  fixture.krate(
+    "xi-core",
+    "[dependencies]\nrunner = { workspace = true, package = \"serde\" }\n",
+  );
+
+  // WHEN the workspace manifests are read
+  let (code, payload) = run_json(&fixture.root);
+
+  // THEN the finding names `nix-command`, which is what cargo links, and
+  // not `serde`, which is the name the member manifest spells and cargo
+  // ignores.
+  assert_eq!(broken(&payload, FACTS), 1, "{payload:#}");
+  assert_eq!(code, 1, "{payload:#}");
+  let (_, text) = run(&fixture.root, &[]);
+  assert!(text.contains("crates/xi-core/Cargo.toml"), "{text}");
+  assert!(text.contains("nix-command"), "{text}");
+}
+
+#[test]
+fn a_members_own_rename_still_decides_when_nothing_is_inherited() {
+  // GIVEN a member-local rename with no `workspace = true` anywhere, which
+  // is the CONTROL for the scenario above: a reader that fixed the
+  // precedence by ignoring `package =` outright would pass that one and
+  // fail here, and the two together are what pin the order rather than
+  // either direction of it.
+  //
+  // It is also the one spelling of a rename this class had no scenario
+  // for. The inherited one has had two since the resolution landed; the
+  // member-local one was only ever covered by the two manifest guards,
+  // which are copies of this reader rather than checks on it.
+  let fixture = Fixture::new("runner-local-rename");
+  fixture.krate(
+    "xi-core",
+    "[dependencies]\nrunner = { package = \"nix-command\" }\n",
+  );
+
+  // WHEN the workspace manifests are read
+  let (code, payload) = run_json(&fixture.root);
+
+  // THEN the finding names `nix-command` and the build fails.
+  assert_eq!(broken(&payload, FACTS), 1, "{payload:#}");
+  assert_eq!(code, 1, "{payload:#}");
+  let (_, text) = run(&fixture.root, &[]);
+  assert!(text.contains("nix-command"), "{text}");
+}
+#[test]
+fn inheriting_an_identity_entry_resolves_to_the_key_and_not_the_local_name() {
+  // GIVEN a root entry that is NOT a rename and a member that inherits it
+  // while also writing a `package =` of its own. Cargo resolves the ROOT
+  // entry, which here is the identity, so the edge is on `probe` and
+  // `nix-command` is a name cargo never looks at - MEASURED: a root
+  // `aaa = { path = "aaa" }` with a member
+  // `aaa = { workspace = true, package = "bbb" }` resolves to `aaa`.
+  //
+  // THIS SCENARIO WAS DEMANDED BY A MUTATION, which is the only thing in
+  // this file that was. Replacing `member_package_of`'s body with
+  // `match inherited.get(key) { Some(renamed) if inherits => ..., _ =>
+  // package_of(key, item) }` - the naive swap of the two branches, and the
+  // obvious shape of the fix for bd:xi-1hxb - SURVIVED all 34 scenarios
+  // here, because the swap is only wrong when `workspace = true` meets a
+  // root entry with no rename to inherit and no scenario arranged that.
+  // The two manifest guards killed it on their identity-root row. With
+  // this scenario it reds, and the gate's own argument for being the
+  // stronger reader stops depending on a guard to hold.
+  let fixture = Fixture::new("runner-identity-inherit");
+  fixture
+    .workspace_dep("probe = { path = \"crates/probe\", version = \"0.1.0\" }");
+  fixture.krate(
+    "xi-core",
+    "[dependencies]\nprobe = { workspace = true, package = \"nix-command\" }\n",
+  );
+
+  // WHEN the workspace manifests are read
+  let (code, payload) = run_json(&fixture.root);
+
+  // THEN nothing is found: the edge is on `probe`. A reader that fell back
+  // to the local `package =` here would refuse a manifest cargo accepts,
+  // which is the direction that gets a gate deleted rather than fixed.
+  assert_eq!(found(&payload, FACTS), 0, "{payload:#}");
+  assert_eq!(code, 0, "{payload:#}");
+}
+
 // ---------------------------------------------------------------------------
 // A consumer cannot write to a stream
 // ---------------------------------------------------------------------------
@@ -795,7 +913,7 @@ fn a_new_violation_beside_an_allowlisted_one_fails_the_gate() {
 }
 
 #[test]
-fn a_rise_above_an_entrys_count_fails_the_gate() {
+fn a_rise_above_an_entries_count_fails_the_gate() {
   // GIVEN a file allowed two writes, holding three
   let fixture = Fixture::new("rise");
   fixture.krate("xi-core", "");

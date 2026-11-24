@@ -1656,6 +1656,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "thiserror 2.0.19",
+ "toml_edit",
 ]
 
 [[package]]
@@ -3754,6 +3755,7 @@ dependencies = [
 name = "xi-debug"
 version = "4.5.0"
 dependencies = [
+ "nix-facts",
  "toml_edit",
  "xi-view",
 ]
@@ -3848,6 +3850,7 @@ version = "4.5.0"
 dependencies = [
  "nix-command",
  "nix-facts",
+ "toml_edit",
 ]
 
 [[package]]

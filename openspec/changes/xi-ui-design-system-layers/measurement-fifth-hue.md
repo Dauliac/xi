@@ -185,9 +185,8 @@ the ones the repaint was aiming at.
 `p-cyan-d` was repainted `#5AD8FF` -> `#00B0B8` because dark `success` and
 `accent` measured 0.7 CIEDE2000 apart under tritanopia - and 0.0 at the tier
 `sgr.rs` emits, meaning the same colour to the operator. The binding pair this
-document identifies **improves**: deuteranopia 11.8 -> 13.2, protanopia
-19.3 -> 20.1. See `measurement-t1kr.md` for the full before/after at all three
-tiers.
+document identifies **improves**: deuteranopia 11.8 -> 13.2, protanopia 19.3 ->
+20.1. See `measurement-t1kr.md` for the full before/after at all three tiers.
 
 The dark "Admitted" row, re-run against the current palette, with the binding
 pair named because that is what changed:
@@ -212,9 +211,9 @@ was **unstable**, and no figure written here can settle it.
 
 What is stable is the dependency, so that is what gets recorded. Violet's
 binding pair in the light scheme is cyan in **all four** simulations, so the
-light "Admitted" row is a fact about `p-cyan-l` and nothing else. Measured
-cell by cell, `p-red-l`'s own repaint at 23810f7 moves none of the four, because
-red is never the binding pair.
+light "Admitted" row is a fact about `p-cyan-l` and nothing else. Measured cell
+by cell, `p-red-l`'s own repaint at 23810f7 moves none of the four, because red
+is never the binding pair.
 
 | `p-cyan-l` | normal | deuteranopia | protanopia | tritanopia |
 | ---------- | ------ | ------------ | ---------- | ---------- |

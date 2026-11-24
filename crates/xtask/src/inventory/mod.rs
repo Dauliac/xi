@@ -77,7 +77,7 @@ pub fn run(
     next.write(&path)?;
     // `--json` is honoured here too. A scripted demolition step blesses
     // and reads the new numbers back in one invocation; printing the
-    // human table at it would hand it something unparseable.
+    // human table at it would hand it something unparsable.
     if json {
       print_json(&inventory, Some(&next))?;
     } else {

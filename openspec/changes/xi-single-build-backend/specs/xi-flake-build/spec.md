@@ -4,14 +4,12 @@
 
 ### Requirement: [BB-001] Building every output is one command with no backend choice
 
-Building all outputs of a flake MUST be a single code path. No flag,
-environment variable, or configuration key may select between build
-strategies.
+Building all outputs of a flake MUST be a single code path. No flag, environment
+variable, or configuration key may select between build strategies.
 
-A choice is only worth exposing when a caller can make it better than the
-tool can. Nothing a caller knows about their flake tells them which strategy
-to pick, which is why the selection machinery produced two defects and no
-benefit.
+A choice is only worth exposing when a caller can make it better than the tool
+can. Nothing a caller knows about their flake tells them which strategy to pick,
+which is why the selection machinery produced two defects and no benefit.
 
 #### Scenario: No interface exposes a build strategy
 
@@ -26,13 +24,13 @@ benefit.
 - **GIVEN** a machine where an optional external build tool is absent
 - **WHEN** every output of a flake is built
 - **THEN** it succeeds
-- **AND** no configuration value can put it into a state that fails for want
-  of a tool
+- **AND** no configuration value can put it into a state that fails for want of
+  a tool
 
 ### Requirement: [BB-002] Nix is the only external program required
 
-The build path MUST require no executable other than `nix` itself, and MUST
-NOT fetch anything over the network in order to begin building.
+The build path MUST require no executable other than `nix` itself, and MUST NOT
+fetch anything over the network in order to begin building.
 
 An external tool fetched at build time cannot be audited from the lockfile,
 cannot be refreshed by update tooling, and makes an offline mode untrue.
@@ -68,8 +66,8 @@ evaluation of the flake's common ancestry.
 - **GIVEN** a flake with many buildable outputs
 - **WHEN** they are built
 - **THEN** they are submitted together
-- **AND** the number of build processes xi starts does not grow with the
-  number of outputs
+- **AND** the number of build processes xi starts does not grow with the number
+  of outputs
 
 #### Scenario: The caller's job limits are the ones that apply
 
@@ -80,9 +78,9 @@ evaluation of the flake's common ancestry.
 
 ### Requirement: [BB-004] Which outputs are buildable comes from the shared taxonomy
 
-The set of outputs to build MUST be derived from the workspace's single
-source of truth for output categories. The build path MUST NOT re-derive
-which categories are buildable.
+The set of outputs to build MUST be derived from the workspace's single source
+of truth for output categories. The build path MUST NOT re-derive which
+categories are buildable.
 
 #### Scenario: A newly recognised category needs no change here
 
@@ -106,9 +104,9 @@ attributed to individual derivations. They MUST NOT be recovered by parsing
 rendered human output.
 
 A single invocation only gives the same reporting granularity as
-one-process-per-derivation if each failure can be traced to its derivation
-from the stream. Without that, consolidating into one invocation trades
-reporting quality for scheduling quality, and the whole approach fails.
+one-process-per-derivation if each failure can be traced to its derivation from
+the stream. Without that, consolidating into one invocation trades reporting
+quality for scheduling quality, and the whole approach fails.
 
 #### Scenario: One failure among many is named
 
@@ -136,19 +134,18 @@ reporting quality for scheduling quality, and the whole approach fails.
 ### Requirement: [BB-006] The build path accepts its Nix invoker
 
 The module that submits work to Nix MUST receive its invoker rather than
-constructing one, so that its behaviour is assertable without a store, a
-flake, or a network.
+constructing one, so that its behaviour is assertable without a store, a flake,
+or a network.
 
 The predecessor of this module did not, and the consequence is on record: its
-strategy-resolution function had an unreachable branch that no test could
-reach, and the branch's absence was discovered by an operator rather than by
-the suite.
+strategy-resolution function had an unreachable branch that no test could reach,
+and the branch's absence was discovered by an operator rather than by the suite.
 
 #### Scenario: The selection logic is assertable in isolation
 
 - **GIVEN** a test with no Nix available
-- **WHEN** it exercises which installables would be submitted for a given
-  flake description
+- **WHEN** it exercises which installables would be submitted for a given flake
+  description
 - **THEN** the assertion runs and can fail
 - **AND** no real evaluation occurs
 
@@ -164,10 +161,9 @@ A configuration key or command-line flag removed by this capability MUST be
 accepted and ignored, with a warning naming it, rather than rejected.
 
 Configuration validation in this project rejects unrecognised keys with an
-error, so deleting a key outright converts a stale setting into a hard
-failure before any work begins. An operator whose setting no longer does
-anything has no decision left to make, so there is nothing to stop their
-build for.
+error, so deleting a key outright converts a stale setting into a hard failure
+before any work begins. An operator whose setting no longer does anything has no
+decision left to make, so there is nothing to stop their build for.
 
 #### Scenario: An existing config carrying the removed key still runs
 

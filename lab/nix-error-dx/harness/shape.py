@@ -29,7 +29,7 @@ SHAPES = [
                     r"expected flake output attribute|has 0 entries in its context"),
     ("absence", r"failed to produce output path|does not exist|not tracked"),
     ("timeout", r"timed out"),
-    ("policy", r"Refusing to evaluate|has an unfree|known vulnerabilit|is marked as broken"),
+    ("policy", r"Refusing to evaluate|has an unfree|known vulnerability|is marked as broken"),
     ("build-log", r"builder for .* failed with exit code"),
     ("assert", r"assertion .* failed|Failed assertions"),
     ("thrown", r"evaluation aborted|^error: [a-z].*scheme|bottom of the stack"),

@@ -11,8 +11,8 @@ comparing. The key MUST be `(pname, system, builder)`.
 
 - **GIVEN** a derivation rebuilt after an edit to one of its inputs
 - **WHEN** history is looked up by store path
-- **THEN** there is no hit, which is why the store path is not the key: its
-  hit rate equals the rate at which the comparison was not needed
+- **THEN** there is no hit, which is why the store path is not the key: its hit
+  rate equals the rate at which the comparison was not needed
 
 #### Scenario: The builder is part of the key
 
@@ -25,22 +25,21 @@ comparing. The key MUST be `(pname, system, builder)`.
 
 - **GIVEN** a build start activity
 - **WHEN** the builder component of the key is determined
-- **THEN** it is read from the activity's machine field, not inferred from
-  flags
+- **THEN** it is read from the activity's machine field, not inferred from flags
 
 ### Requirement: An invalid comparison is suppressed, not shown
 
-The concurrency a run was given MUST be recorded alongside each sample. When
-it differs from the current run's, the delta MUST be suppressed and the
-previous duration shown bare.
+The concurrency a run was given MUST be recorded alongside each sample. When it
+differs from the current run's, the delta MUST be suppressed and the previous
+duration shown bare.
 
 #### Scenario: Core contention invalidates the comparison
 
-- **GIVEN** a sample recorded at one job limit and a current run at a
-  different one
+- **GIVEN** a sample recorded at one job limit and a current run at a different
+  one
 - **WHEN** the delta would be computed
-- **THEN** no delta is printed and the previous duration is shown bare,
-  because a confident wrong delta is worse than an absent one
+- **THEN** no delta is printed and the previous duration is shown bare, because
+  a confident wrong delta is worse than an absent one
 
 ### Requirement: A delta clears two floors or is not printed
 
@@ -51,22 +50,22 @@ shown.
 
 - **GIVEN** a derivation whose duration moved by 20% of 200ms
 - **WHEN** the delta is considered
-- **THEN** nothing is printed, because it clears the relative floor but not
-  the absolute one
+- **THEN** nothing is printed, because it clears the relative floor but not the
+  absolute one
 
 #### Scenario: A small absolute change on a long build is noise
 
 - **GIVEN** a derivation whose duration moved by 2s out of eight hours
 - **WHEN** the delta is considered
-- **THEN** nothing is printed, because it clears the absolute floor but not
-  the relative one
+- **THEN** nothing is printed, because it clears the absolute floor but not the
+  relative one
 
 #### Scenario: A display that cries wolf is treated as a defect
 
 - **GIVEN** repeated runs with ordinary variation
 - **WHEN** they are rendered
-- **THEN** no delta appears on any of them, because a display that flags
-  every run is read as decoration within a week
+- **THEN** no delta appears on any of them, because a display that flags every
+  run is read as decoration within a week
 
 ### Requirement: The basis is a median over the last N samples
 
@@ -88,13 +87,13 @@ three MUST differ without colour.
 
 - **GIVEN** a measured duration, a predicted duration and a delta
 - **WHEN** all three are rendered at Tier 0
-- **THEN** the measured one is bare, the predicted one carries a tilde, and
-  the delta carries an arrow and a sign
+- **THEN** the measured one is bare, the predicted one carries a tilde, and the
+  delta carries an arrow and a sign
 
 ### Requirement: History lives outside the store and never blocks a build
 
-The history MUST be stored outside the nix store, which is immutable and
-garbage collected, and MUST be failure-tolerant.
+The history MUST be stored outside the nix store, which is immutable and garbage
+collected, and MUST be failure-tolerant.
 
 #### Scenario: A missing history degrades to silence
 
@@ -126,8 +125,8 @@ proportion.
 
 - **GIVEN** a running derivation whose elapsed time exceeds its expectation
 - **WHEN** its row is rendered
-- **THEN** the overrun is stated in the warning intention, and no proportion
-  is drawn beyond complete
+- **THEN** the overrun is stated in the warning intention, and no proportion is
+  drawn beyond complete
 
 ### Requirement: Cache hit rate is reported against the previous run
 

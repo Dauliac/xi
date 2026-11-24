@@ -25,7 +25,14 @@
 
 use core::{fmt, time::Duration};
 
-use xi_design_semantic::{Capabilities, Environment, Measure, Redraw, Tier};
+use xi_design_semantic::{
+  AppendOnly,
+  Capabilities,
+  Environment,
+  Measure,
+  Redraw,
+  Tier,
+};
 use xi_live::{
   Composer,
   Pending,
@@ -378,12 +385,20 @@ fn no_sequence_outside_the_protocol_is_emitted() {
 }
 
 #[test]
-fn a_live_region_implies_tier_two() {
-  // `Region::commit` emits the synchronised-update markers without
-  // consulting the tier, which is sound only because the cascade grants
-  // `Redraw::Allowed` above Tier 2 and nowhere else. That implication
-  // lives in another crate and could be relaxed there, so it is pinned
-  // here rather than cited.
+fn the_markers_are_present_exactly_at_tier_two() {
+  // This assertion used to read "a region implies tier >= Synchronised",
+  // because `Region::commit` emitted the synchronised-update markers
+  // without consulting the tier, and that was sound only while the
+  // cascade granted `Redraw::Allowed` above Tier 2 and nowhere else. It
+  // was pinned here rather than cited precisely so that relaxing the
+  // implication in the other crate could not go unnoticed. Bead xi-9o4y
+  // is that relaxation, so the premise is restated rather than deleted:
+  // over the same environment space, the markers are in a committed
+  // frame **if and only if** the tier advertises them.
+  //
+  // Both directions now have a witness, which the old form did not:
+  // `xterm-256color` on a tty is a region at Tier 1 (markers absent),
+  // and `XI_LIVE=0` on a kitty is Tier 2 with no region at all.
   let terminals = [
     "xterm-kitty",
     "wezterm",
@@ -397,40 +412,150 @@ fn a_live_region_implies_tier_two() {
     "dumb",
     "",
   ];
-  let mut granted = 0;
+  let mut bracketed = 0;
+  let mut bare = 0;
   for term in terminals {
     for tty in [true, false] {
       for no_color in [true, false] {
         for clicolor_force in [true, false] {
-          let env = Environment {
-            stderr_is_tty: tty,
-            term: Some(term.to_owned()),
-            term_program: None,
-            no_color,
-            clicolor_force,
-          };
-          let caps = Capabilities::detect(&env);
-          let region = Unopened::new(caps);
-          assert_eq!(
-            region.is_some(),
-            caps.redraw().is_allowed(),
-            "a region exists exactly when redraw is allowed: {env:?}"
-          );
-          if region.is_some() {
-            granted += 1;
+          for live in [None, Some(false), Some(true)] {
+            let env = Environment {
+              stderr_is_tty: tty,
+              term: Some(term.to_owned()),
+              term_program: None,
+              no_color,
+              clicolor_force,
+              live,
+            };
+            let caps = Capabilities::detect(&env);
+            let Some(waiting) = Unopened::new(caps) else {
+              assert!(
+                !caps.redraw().is_allowed(),
+                "redraw was allowed and no region came back: {env:?}"
+              );
+              continue;
+            };
             assert!(
-              caps.tier() >= Tier::Synchronised,
-              "a region was granted below Tier 2, so the unconditional \
-               synchronised-update markers are no longer sound: {env:?}"
+              caps.redraw().is_allowed(),
+              "a region exists exactly when redraw is allowed: {env:?}"
             );
+
+            // The frame itself is the evidence. Asserting on
+            // `may_synchronise` alone would pin the cascade's answer and
+            // not this crate's use of it, which is the whole thing that
+            // came apart.
+            let mut region = waiting.open(&block(""));
+            let mut pending = Pending::new();
+            pending.feed("a line\n");
+            let (painted, out) =
+              commit(&mut region, Duration::ZERO, &mut pending, &block("x\ny"));
+            assert_eq!(painted, Repaint::Written, "no frame to inspect");
+
+            let advertised = caps.tier() >= Tier::Synchronised;
+            assert_eq!(
+              out.contains(SYNC_BEGIN),
+              advertised,
+              "the opening marker disagrees with the tier: {env:?}"
+            );
+            assert_eq!(
+              out.contains(SYNC_END),
+              advertised,
+              "the closing marker disagrees with the tier: {env:?}"
+            );
+            if advertised {
+              bracketed += 1;
+            } else {
+              bare += 1;
+            }
           }
         }
       }
     }
   }
   assert!(
-    granted > 0,
-    "no environment granted a region, so nothing was tested"
+    bracketed > 0,
+    "no environment produced a bracketed frame, so the `if` half was never \
+     tested"
+  );
+  assert!(
+    bare > 0,
+    "no environment produced an unbracketed frame, so the `only if` half was \
+     never tested - which is the state this change left behind, not a passing \
+     test"
+  );
+}
+
+#[test]
+fn an_unbracketed_frame_is_otherwise_byte_identical() {
+  // The second half of "a plain tty gets a frame without markers": the
+  // frame's content is otherwise identical to the bracketed one. Two
+  // regions, same block, same log, same instant; the only difference
+  // between the streams is the two markers.
+  //
+  // Asserted by deleting the markers from the bracketed stream rather
+  // than by comparing lengths, so a marker written in the wrong place
+  // fails here too.
+  let tiered = |term: &str| {
+    Unopened::new(Capabilities::detect(&Environment::tty(term)))
+      .expect("a tty may redraw")
+      .open(&block(""))
+  };
+  let mut listed = tiered("xterm-kitty");
+  let mut plain = tiered("xterm-256color");
+
+  let three = block("a\nb\nc");
+  let queued = || {
+    let mut pending = Pending::new();
+    pending.feed("built foo\n");
+    pending
+  };
+  let (_, with) = commit(&mut listed, Duration::ZERO, &mut queued(), &three);
+  let (_, without) = commit(&mut plain, Duration::ZERO, &mut queued(), &three);
+
+  assert!(with.contains(SYNC_BEGIN), "{with:?}");
+  assert!(!without.contains(SYNC_BEGIN), "{without:?}");
+  assert_eq!(
+    with.replace(SYNC_BEGIN, "").replace(SYNC_END, ""),
+    without,
+    "the two frames differ by more than the markers"
+  );
+}
+
+#[test]
+fn forcing_the_region_on_cannot_override_a_pipe() {
+  // The one case where honouring `XI_LIVE=1` would corrupt something
+  // rather than merely look wrong: a pipe has no cursor, so `CSI A` and
+  // `CSI 2K` would go into the log as bytes and the log is what somebody
+  // reads afterwards. Every other refusal in the cascade is cosmetic and
+  // recoverable; this one is not, so it is not overridable.
+  //
+  // Pinned in this crate as well as in the cascade's own tests because
+  // this is where the consequence lands: `Unopened::new` is the gate
+  // that would hand back a region to write those bytes with.
+  let forced = Environment {
+    live: Some(true),
+    ..Environment::piped()
+  };
+  let caps = Capabilities::detect(&forced);
+  assert_eq!(
+    caps.redraw(),
+    Redraw::AppendOnly(AppendOnly::NotATerminal),
+    "XI_LIVE=1 reached past isatty"
+  );
+  assert!(
+    Unopened::new(caps).is_none(),
+    "a region was granted to a pipe"
+  );
+
+  // And the same variable on a tty does open one, so the assertion above
+  // is about the pipe and not about the override being ignored.
+  let on_a_tty = Environment {
+    live: Some(true),
+    ..Environment::tty("dumb")
+  };
+  assert!(
+    Unopened::new(Capabilities::detect(&on_a_tty)).is_some(),
+    "XI_LIVE=1 did nothing at all"
   );
 }
 
@@ -442,6 +567,65 @@ fn a_pipe_gets_no_region_at_all() {
   assert!(matches!(caps.redraw(), Redraw::AppendOnly(_)));
   assert!(Unopened::new(caps).is_none());
   assert!(Unopened::new(Capabilities::plain()).is_none());
+}
+
+/// Task 6.4: a piped build is unchanged, which is the claim "this change
+/// must be invisible to CI" written as something that can fail.
+///
+/// An exhaustive refusal and not a captured byte stream, because there
+/// is no pre-change binary left to capture one from: HEAD's
+/// `crates/xi/src/interface.rs:886` already calls
+/// `live::capability_report`, which only this change defines, so the
+/// commit before it does not build. What a capture would have shown is
+/// what this asserts instead - no input grants a pipe a region, so not
+/// one byte this crate writes can reach a log, and the append path that
+/// does write to one is untouched by this change.
+///
+/// The same product `the_markers_are_present_exactly_at_tier_two` walks,
+/// minus the tty. `XI_LIVE=1` is in it deliberately: an operator who
+/// exports it in a CI job must not thereby put `CSI A` in the log, and
+/// that is the one override the cascade refuses.
+#[test]
+fn nothing_this_crate_writes_can_reach_a_pipe() {
+  let mut refused = 0;
+  for term in [
+    None,
+    Some("xterm-kitty"),
+    Some("xterm-256color"),
+    Some("dumb"),
+    Some(""),
+  ] {
+    for no_color in [true, false] {
+      for clicolor_force in [true, false] {
+        for live in [None, Some(false), Some(true)] {
+          let env = Environment {
+            stderr_is_tty: false,
+            term: term.map(str::to_owned),
+            term_program: None,
+            no_color,
+            clicolor_force,
+            live,
+          };
+          let caps = Capabilities::detect(&env);
+          assert_eq!(
+            caps.redraw(),
+            Redraw::AppendOnly(AppendOnly::NotATerminal),
+            "a pipe was refused for some reason other than being a pipe: \
+             {env:?}"
+          );
+          assert!(
+            Unopened::new(caps).is_none(),
+            "a pipe was granted a region: {env:?}"
+          );
+          // And the markers go with it, so a caller that assembled a
+          // region by hand could still not bracket a log.
+          assert!(!caps.may_synchronise(), "{env:?}");
+          refused += 1;
+        }
+      }
+    }
+  }
+  assert_eq!(refused, 5 * 2 * 2 * 3, "the product shrank");
 }
 
 // ---------------------------------------------------------------------------

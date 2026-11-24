@@ -37,20 +37,20 @@ The failing output MUST be shown above the first prompt.
 
 - **GIVEN** a session entered after a failure
 - **WHEN** it starts
-- **THEN** the failing log lines are printed first, bounded by a configured
-  line count, with the full log one command away
+- **THEN** the failing log lines are printed first, bounded by a configured line
+  count, with the full log one command away
 
 ### Requirement: A degraded session says what it cannot do
 
-Entering without a kept build tree is the common case and MUST be stated
-plainly rather than papered over.
+Entering without a kept build tree is the common case and MUST be stated plainly
+rather than papered over.
 
 #### Scenario: No kept tree is named as such
 
 - **GIVEN** a failure that ran without failed-tree retention
 - **WHEN** the session starts
-- **THEN** it states that the working tree is gone, and the remedies offered
-  are the ones that change that for next time
+- **THEN** it states that the working tree is gone, and the remedies offered are
+  the ones that change that for next time
 
 #### Scenario: Retention must be set before the failure
 
@@ -61,22 +61,22 @@ plainly rather than papered over.
 
 ### Requirement: Everything injected is listed
 
-The session MUST list every tool, dev shell and path change it injected. A
-debug environment that cannot be characterised is not a debug environment.
+The session MUST list every tool, dev shell and path change it injected. A debug
+environment that cannot be characterised is not a debug environment.
 
 #### Scenario: Injected tools are enumerated
 
 - **GIVEN** a session with debug tools and optionally a dev shell merged in
 - **WHEN** it starts
-- **THEN** every injection is listed, so the operator knows how the
-  environment differs from the build's own
+- **THEN** every injection is listed, so the operator knows how the environment
+  differs from the build's own
 
 #### Scenario: Injection never changes the output hash
 
 - **GIVEN** debug tools added to a session
 - **WHEN** they are injected
-- **THEN** they enter the shell only, never the derivation, so the
-  derivation's output hash is unchanged
+- **THEN** they enter the shell only, never the derivation, so the derivation's
+  output hash is unchanged
 
 #### Scenario: Extra tools are appended, never prepended
 
@@ -87,15 +87,15 @@ debug environment that cannot be characterised is not a debug environment.
 
 ### Requirement: The session names the command that produced each step
 
-The session MUST print the command behind the step at the cursor, so an
-operator can reproduce or audit it outside the session.
+The session MUST print the command behind the step at the cursor, so an operator
+can reproduce or audit it outside the session.
 
 #### Scenario: A phase's own command is shown
 
 - **GIVEN** a cursor on a phase
 - **WHEN** the operator asks what runs
-- **THEN** the command for that phase is printed, so it can be run or audited
-  by hand
+- **THEN** the command for that phase is printed, so it can be run or audited by
+  hand
 
 ### Requirement: A non-idempotent phase warns before it is re-run
 
@@ -136,9 +136,9 @@ existing rule that every flag has a config key and every key has a flag.
 
 - **GIVEN** the debug configuration table
 - **WHEN** it is written
-- **THEN** scalar keys appear before any sub-table, because TOML forbids
-  adding a scalar to a table once a sub-table has been opened and a key
-  written below one would land in the wrong table
+- **THEN** scalar keys appear before any sub-table, because TOML forbids adding
+  a scalar to a table once a sub-table has been opened and a key written below
+  one would land in the wrong table
 
 #### Scenario: A mode with a plausible third value is not a boolean
 

@@ -18,9 +18,9 @@ wiring.
   `std::io::Write` sinks the caller owns. This crate never picks the
   destination, so the caller decides whether that is the terminal, a capture
   buffer in a test, or its own output sink.
-- Interactive commands (`develop`, `repl`, `run`, `shell`) inherit the
-  parent's stdio and relay nothing; `run_inherited()` is that path on its own,
-  for call sites that have no writers to offer.
+- Interactive commands (`develop`, `repl`, `run`, `shell`) inherit the parent's
+  stdio and relay nothing; `run_inherited()` is that path on its own, for call
+  sites that have no writers to offer.
 - Captured execution via `output()`; stdout and stderr are collected into
   buffers.
 

@@ -4,10 +4,9 @@ A lab for studying how Nix reports failure, and for designing something better
 on top of it.
 
 It is a flake engineered to break in 41 different ways, plus two store-level
-cases that succeed in order to capture what a binary cache emits, plus a
-harness that runs all 43 and records each in six renderings. The captured
-corpus lives in `logs/` and is committed: it is the research artifact, not a
-build product.
+cases that succeed in order to capture what a binary cache emits, plus a harness
+that runs all 43 and records each in six renderings. The captured corpus lives
+in `logs/` and is committed: it is the research artifact, not a build product.
 
 The findings are in [ANALYSIS.md](ANALYSIS.md).
 
@@ -43,8 +42,8 @@ python3 harness/analyze.py     # table on stdout, stats on stderr
 python3 harness/subcheck.py    # the cache layer's substitution events
 ```
 
-`run.sh` is intentionally not `set -e`: every case except `c01-success` and
-the `cache` layer is supposed to fail.
+`run.sh` is intentionally not `set -e`: every case except `c01-success` and the
+`cache` layer is supposed to fail.
 
 ### The cache layer
 
@@ -62,14 +61,14 @@ XI_LAB_SUBSTITUTER=https://cache.nixos.org \
 control output and substitutes it into a throwaway chroot store. `s02` is
 skipped unless `XI_LAB_SUBSTITUTER` is set, and **any** binary cache works
 there, including a private one. It is an environment variable rather than a
-config file on purpose: a committed corpus has to be reproducible by anyone,
-and a private URL or a credential in the manifest makes it reproducible by one
+config file on purpose: a committed corpus has to be reproducible by anyone, and
+a private URL or a credential in the manifest makes it reproducible by one
 person.
 
-Both flavours are captured because they do not emit the same events. A
-`file://` cache produces no file-transfer activity at all, so a transfer
-display tested only against a local cache is never exercised and looks correct
-the whole time. See `ANALYSIS.md` F10.
+Both flavours are captured because they do not emit the same events. A `file://`
+cache produces no file-transfer activity at all, so a transfer display tested
+only against a local cache is never exercised and looks correct the whole time.
+See `ANALYSIS.md` F10.
 
 Two traps this layer has that the others do not:
 
@@ -77,10 +76,10 @@ Two traps this layer has that the others do not:
   case, so each one wipes the chroot store first and then verifies it is empty,
   recording `store_reset_ok` in `meta.json`. A half-done reset is silent: nix
   finds the path present, substitutes nothing, and exits 0.
-- **`--from` is mandatory.** Without it nix finds the payload in the local
-  store and copies it from there, emitting a near-identical copy-path event.
-  The source-store field is the only thing that distinguishes a substitution
-  from a local copy, which is what `subcheck.py` asserts.
+- **`--from` is mandatory.** Without it nix finds the payload in the local store
+  and copies it from there, emitting a near-identical copy-path event. The
+  source-store field is the only thing that distinguishes a substitution from a
+  local copy, which is what `subcheck.py` asserts.
 
 ### A trap worth knowing about
 
@@ -136,19 +135,19 @@ Pipe-separated, `id|layer|opts|argv`. Not tab-separated: tab is IFS whitespace,
 so bash collapses runs of tabs and an empty `opts` column silently disappears
 into the next field.
 
-Tokens are replaced in **both** `opts` and `argv`. Longest first, because
-`SUB` is a prefix of `SUBCACHE` and `SUBSTORE` and expanding it first would
-corrupt them.
+Tokens are replaced in **both** `opts` and `argv`. Longest first, because `SUB`
+is a prefix of `SUBCACHE` and `SUBSTORE` and expanding it first would corrupt
+them.
 
-| token           | becomes                                                  |
-| --------------- | -------------------------------------------------------- |
-| `FLAKE`         | the lab's flakeref                                       |
-| `SUB`           | the subflakes directory                                  |
-| `SUBCACHE`      | the seeded `file://` cache (cache layer)                 |
-| `SUBSTORE`      | the throwaway chroot store (cache layer)                 |
-| `LOCALPAYLOAD`  | the store path seeded into `SUBCACHE`                    |
-| `REMOTEURL`     | `$XI_LAB_SUBSTITUTER`                                    |
-| `REMOTEPAYLOAD` | a zero-dependency path that cache holds                  |
+| token           | becomes                                  |
+| --------------- | ---------------------------------------- |
+| `FLAKE`         | the lab's flakeref                       |
+| `SUB`           | the subflakes directory                  |
+| `SUBCACHE`      | the seeded `file://` cache (cache layer) |
+| `SUBSTORE`      | the throwaway chroot store (cache layer) |
+| `LOCALPAYLOAD`  | the store path seeded into `SUBCACHE`    |
+| `REMOTEURL`     | `$XI_LAB_SUBSTITUTER`                    |
+| `REMOTEPAYLOAD` | a zero-dependency path that cache holds  |
 
 ## Reproducibility notes
 

@@ -412,7 +412,7 @@ fn json_carries_the_method_and_the_baseline() {
 ///
 /// A scripted demolition step blesses and reads the new numbers back in
 /// one invocation. Printing the human table at it instead would hand it
-/// something unparseable with no error, which is the opposite of task
+/// something unparsable with no error, which is the opposite of task
 /// 14.1's "ratcheting down never happens silently".
 #[test]
 fn blessing_in_json_emits_json_not_the_human_table() {

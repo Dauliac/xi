@@ -1,6 +1,6 @@
 [1mpackages[0m
   [34mnix-lib-docs[0m - [2m[0m
-  [34mxi[0m ([32m7551caf[0m) [33m[default][0m [31m[dirty][0m - [2mYet another nix cli helper[0m
+  [34mxi[0m ([32m7551calf[0m) [33m[default][0m [31m[dirty][0m - [2mYet another nix cli helper[0m
 
 [1mdevShells[0m
   [34mdefault[0m :: [32mnix-shell[0m - [2m[0m
@@ -8,9 +8,9 @@
 [1mchecks[0m
   [34mlint-vale[0m - [2m[0m
   [34mtreefmt[0m :: [32mtreefmt-check[0m - [2mCheck that the project tree is formatted[0m
-  [34mxi[0m ([32m7551caf[0m) [31m[dirty][0m - [2mYet another nix cli helper[0m
-  [34mxi-clippy[0m ([32m7551caf[0m) [31m[dirty][0m - [2m[0m
-  [34mxi-doc[0m ([32m7551caf[0m) [31m[dirty][0m - [2m[0m
+  [34mxi[0m ([32m7551calf[0m) [31m[dirty][0m - [2mYet another nix cli helper[0m
+  [34mxi-clippy[0m ([32m7551calf[0m) [31m[dirty][0m - [2m[0m
+  [34mxi-doc[0m ([32m7551calf[0m) [31m[dirty][0m - [2m[0m
   [34mxi-sources-home-manager-activation[0m - [2m[0m
   [34mxi-sources-module-fixtures[0m - [2m[0m
   [34mxi-sources-nixos[0m :: [32mvm-test-run-xi-sources-nixos[0m - [2m[0m

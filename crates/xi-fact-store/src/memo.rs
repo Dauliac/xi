@@ -6,6 +6,30 @@
 //! write first, and because it performs no IO itself - which turns out to
 //! say where it MAY live, never where it SHOULD.
 
+// THE BLANKET ALLOW THAT WAS HERE IS GONE, and the condition it named is
+// what removed it. It read `#![allow(dead_code, reason = "no in-crate
+// caller until a tier is consulted")]` and said "DELETE THIS with the
+// first in-crate consultation of a tier". Bead `xi-lyxl` is that
+// consultation: `Facts` holds a `Memo<String>` and `Facts::obtain` asks
+// it, so `Memo`, `enabled`, `answer`, `served` and `retain` all have a
+// production caller.
+//
+// Measured rather than predicted, which is how the blanket one was
+// argued too. `cargo check -p xi-fact-store` with the attribute deleted
+// reported FOUR diagnostics before that consultation existed and reports
+// exactly TWO now: `associated function disabled is never used` and
+// `method invalidate_all is never used`. Those two carry their own
+// `allow` at their own definitions, each with its own deletion
+// condition, so the attribute can no longer hide a defect anywhere else
+// in this file - which is the whole of what a blanket allow costs.
+//
+// `expect` rather than `allow` is still WRONG for the two that remain,
+// and that measurement has not moved: with `#![expect(dead_code)]` here,
+// `cargo check -p xi-fact-store --all-targets` reported `this lint
+// expectation is unfulfilled` for the `lib test` target, because the
+// `tier` scenarios one file over DO use every item. The attribute would
+// move the warning rather than remove it.
+
 use std::{
   any::Any,
   collections::HashMap,
@@ -26,10 +50,12 @@ use std::{
 ///
 /// That is the deliverable, not the map. It is what lets any step of the
 /// migration in section 6 be abandoned mid-flight: a half-landed tier
-/// can only cost time. `tests/bdd_memo_tier.rs` asserts THREE of the
-/// four states that clause names - cold, corrupt and disabled - and
-/// every one of its six scenarios was watched to fail against a
-/// deliberately broken memo rather than assumed to.
+/// can only cost time. The six `tier` scenarios in this crate's root
+/// module assert THREE of the four states that clause names - cold,
+/// corrupt and disabled - and every one of them was watched to fail
+/// against a deliberately broken memo rather than assumed to. They were
+/// `tests/bdd_memo_tier.rs` until bead `xi-0bci`, for the reason the
+/// visibility section below gives.
 ///
 /// ABSENT is the state it does NOT assert, and this sentence read
 /// "asserts each of the four states" until an adversarial verifier
@@ -40,10 +66,22 @@ use std::{
 ///
 /// # It does not assemble its key, deliberately
 ///
-/// A key is `(format, family, schema, recipe output, question
-/// discriminant, installation)` (design.md section 2) and none of that
-/// is composed here. The generic `K` is opaque to this type, which only
-/// hashes and compares it.
+/// A key is a tuple of six components and NONE of them is composed
+/// here. The generic `K` is opaque to this type, which only hashes and
+/// compares it.
+///
+/// The sequence is declared exactly once, on [`crate::Facts::key_of`]'s
+/// own doc comment, on the line it marks `CANONICAL ORDER:`. This
+/// paragraph used to restate it, with the second and third components
+/// transposed against what the code emits, and that copy is DELETED
+/// rather than corrected: bead `xi-voza` was filed, fixed and reopened
+/// three times because each pass corrected the copies it could reach and
+/// left the next reader a disagreement to rediscover. A sentence that
+/// exists once cannot disagree with itself. Deleting it is also what
+/// lets this file join the file list of
+/// `the_component_order_is_stated_once_in_the_prose_this_scan_can_read`
+/// in `tests/bdd_seam.rs`, which that scenario's own blind-spot note
+/// says it could not do while the copy was here.
 ///
 /// That is the invariant's own requirement and not a convenience. "Every
 /// tier answers the same question with the same key" is only provable if
@@ -69,6 +107,44 @@ use std::{
 /// three must answer identically; a tier that cannot fail on its own is
 /// the one the other two are read against.
 ///
+/// # It is `pub(crate)`, which is a capability decision and not tidying
+///
+/// Every item here was public and re-exported from the crate root until
+/// bead `xi-0bci`, which is how `tests/bdd_memo_tier.rs` - a separate
+/// crate - held six scenarios against it. That re-export was a SECOND
+/// ACCESS PATH TO A FACT rather than a wide surface: a consumer that
+/// named the tier could obtain an answer without the facade, which is
+/// the one thing `openspec/changes/xi-nix-fact-repository/design.md`
+/// section 3 forbids. It is deliberately NOT the answer
+/// [`crate::Facts::key_of`] got, and the distinction is SURFACE versus
+/// CAPABILITY (bead `xi-mp43`): a composed key is a `String` that
+/// obtains nothing, stores nothing and reaches no tier, so it may be
+/// public for the sake of a guard that cannot read private state.
+/// Answering IS the capability.
+///
+/// Two layers hold it shut and neither is a convention. The scan in
+/// this crate's `tier` module reds if any item here stops being
+/// crate-visible, which the compiler cannot do for us - a widened
+/// method on a crate-private type compiles silently, and that is the
+/// shape a regression would take. And while the struct is
+/// crate-visible, re-exporting it at the crate root is
+/// `error[E0365]: Memo is only public within the crate, and cannot be
+/// re-exported outside`, measured on this tree, so the hole cannot be
+/// reopened one file at a time the way it was opened.
+///
+/// The scenarios moved to the crate root module rather than into a
+/// `#[cfg(test)]` module in this file, and that placement is the whole
+/// of what the move buys. A module beside `mod memo` is not a
+/// descendant of it, so those scenarios reach [`Self::enabled`],
+/// [`Self::disabled`], [`Self::answer`] and [`Self::invalidate_all`]
+/// and CANNOT reach `entries`, [`Self::served`] or [`Self::retain`] -
+/// measured, `error[E0616]: field entries of struct Memo is private`.
+/// That is exactly what the integration test could see, so closing the
+/// access path cost no assertion and bought the scenarios no new way to
+/// agree with the implementation. A `#[cfg(test)]` module here would
+/// have handed them the private state, which is the one thing a guard
+/// against a wrong answer must not be able to read.
+///
 /// # Two limits, declared rather than discovered
 ///
 /// * **It is shared by `&` and is therefore locked, not owned.** The develop
@@ -85,7 +161,21 @@ use std::{
 ///   case where that stops being true, and its answer is
 ///   [`Self::invalidate_all`] driven by its watcher. The disk tier's growth is
 ///   a different problem with its own bead; this is not it.
-pub struct Memo<K> {
+// WHY THE LINT IS WRONG HERE, and it is the only `allow` in this file
+// that argues with a tool rather than with a build. `redundant_pub_crate`
+// reasons about reachability TODAY: `mod memo` is private, so making this
+// item fully visible would widen nothing, and the lint says to. Taking
+// its suggestion restores exactly the hole bead `xi-0bci` closed. The
+// crate-visible spelling is what makes re-exporting the tier at the
+// crate root `error[E0365]: Memo is only public within the crate, and
+// cannot be re-exported outside` - measured on this tree - so the hole
+// takes two files to reopen instead of the one line it was opened with.
+// What the lint calls redundant is the second of the two layers.
+#[allow(
+  clippy::redundant_pub_crate,
+  reason = "crate visibility is what makes a root re-export E0365"
+)]
+pub(crate) struct Memo<K> {
   /// `None` is a disabled tier.
   ///
   /// An `Option` rather than a `bool` beside a map, so that a disabled
@@ -102,7 +192,7 @@ impl<K> Memo<K> {
   /// both settings are correct - so neither may be the one a
   /// construction site gets by saying nothing.
   #[must_use]
-  pub fn enabled() -> Self {
+  pub(crate) fn enabled() -> Self {
     Self {
       entries: Some(RwLock::new(HashMap::new())),
     }
@@ -121,8 +211,16 @@ impl<K> Memo<K> {
   /// wrong answer, disabling the tier is the one-line experiment that
   /// decides whether the tier is implicated, and it is only a valid
   /// experiment because turning it off cannot change a correct answer.
+  // DELETE THIS when a composition root can choose the policy. The lever
+  // belongs with the disk tier of bead `xi-watm.3.1`, where there are two
+  // tiers to bisect BETWEEN and where `nix_facts::Env` is being extended
+  // anyway; `Facts::open` enables a memo unconditionally today and
+  // `crate::Facts`' own field doc argues why that is the cheaper trade.
+  // The scenarios in `crate::tier` use this, so it is dead only in a
+  // build that compiles no tests.
+  #[allow(dead_code, reason = "no composition root chooses a tier policy yet")]
   #[must_use]
-  pub const fn disabled() -> Self {
+  pub(crate) const fn disabled() -> Self {
     Self { entries: None }
   }
 }
@@ -146,7 +244,7 @@ impl<K: Eq + Hash> Memo<K> {
   ///
   /// Whatever `ask` returns, unchanged. Nothing here can fail on its
   /// own.
-  pub fn answer<A, E>(
+  pub(crate) fn answer<A, E>(
     &self,
     key: K,
     ask: impl FnOnce() -> Result<A, E>,
@@ -189,7 +287,13 @@ impl<K: Eq + Hash> Memo<K> {
   /// There is deliberately no expiry and no clock here. A time-based
   /// rule serves a stale answer for the length of its window by design,
   /// and no window is short enough to make that a latency question.
-  pub fn invalidate_all(&self) {
+  // DELETE THIS with the daemon tier, bead `xi-watm.6.1`. The caller this
+  // exists for is the develop daemon's file watcher, and the daemon
+  // cannot be named from here at all - it lives in `xi-develop`, a fact
+  // consumer - so the tier has to arrive by inversion and this method
+  // waits for the transport that brings it.
+  #[allow(dead_code, reason = "its caller is the daemon watcher")]
+  pub(crate) fn invalidate_all(&self) {
     let Some(entries) = self.entries.as_ref() else {
       return;
     };

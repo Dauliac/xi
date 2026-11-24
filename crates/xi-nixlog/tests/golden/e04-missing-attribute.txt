@@ -12,5 +12,5 @@ activities: 1
 progress: 0
 expectations: 0
 diagnostics: 1
-  level=error position=e04-missing-attribute.nix:14:1:14:1 raw-styled=true frames=2 raw="attribute 'bindAdress' missing"
+  level=error position=e04-missing-attribute.nix:14:1:14:1 raw-styled=true frames=2 raw="attribute 'bindAddress' missing"
 messages: 13

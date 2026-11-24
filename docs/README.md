@@ -58,9 +58,9 @@ Start here if you are new to xi.
 
 ### How-to Guides
 
-Jump to the guide that matches your task. Grouped by what you are trying to
-do; see [Documentation by Feature](by-feature.md) for the same pages indexed
-against xi's feature list.
+Jump to the guide that matches your task. Grouped by what you are trying to do;
+see [Documentation by Feature](by-feature.md) for the same pages indexed against
+xi's feature list.
 
 #### Install
 
@@ -68,32 +68,32 @@ against xi's feature list.
 | ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
 | [Bootstrap Directly from the OS](guides/install/bootstrap-direct.md)               | Adopt a config repo and switch on a laptop or workstation you're sitting at |
 | [Push to a Server and Hand Off to GitOps](guides/install/bootstrap-push-gitops.md) | Push once to a lab or server, then let its own daemon keep it in sync       |
-| [Module Setup](guides/install/module-setup.md)                                     | Configure NixOS, Home Manager, or flake-parts modules                      |
+| [Module Setup](guides/install/module-setup.md)                                     | Configure NixOS, Home Manager, or flake-parts modules                       |
 
 #### Explore
 
-| Guide                                              | Goal                                                    |
-| -------------------------------------------------- | ------------------------------------------------------- |
-| [Search](guides/explore/search.md)                 | Search packages, options, PRs, and issues               |
+| Guide                                              | Goal                                                     |
+| -------------------------------------------------- | -------------------------------------------------------- |
+| [Search](guides/explore/search.md)                 | Search packages, options, PRs, and issues                |
 | [Run and locate](guides/explore/run-and-locate.md) | Run flake apps and locate nixpkgs commands (comma-style) |
-| [Nix Proxy](guides/explore/nix-proxy.md)           | Use xi as a transparent replacement for the nix CLI     |
+| [Nix Proxy](guides/explore/nix-proxy.md)           | Use xi as a transparent replacement for the nix CLI      |
 
 #### Deploy
 
-| Guide                                             | Goal                                                                   |
-| ------------------------------------------------- | ---------------------------------------------------------------------- |
-| [NixOS](guides/deploy/nixos.md)                   | Switch, boot, test, build, rollback NixOS systems                      |
-| [Home Manager](guides/deploy/home-manager.md)     | Switch and build Home Manager configurations                           |
-| [Darwin](guides/deploy/darwin.md)                 | Switch and build nix-darwin configurations                             |
-| [Deploy](guides/deploy/deploy.md)                 | Deploy configurations to remote machines (deploy-rs, colmena, builtin) |
-| [Remote Build](guides/deploy/remote-build.md)     | Build on remote hosts and activate over SSH                            |
+| Guide                                         | Goal                                                                   |
+| --------------------------------------------- | ---------------------------------------------------------------------- |
+| [NixOS](guides/deploy/nixos.md)               | Switch, boot, test, build, rollback NixOS systems                      |
+| [Home Manager](guides/deploy/home-manager.md) | Switch and build Home Manager configurations                           |
+| [Darwin](guides/deploy/darwin.md)             | Switch and build nix-darwin configurations                             |
+| [Deploy](guides/deploy/deploy.md)             | Deploy configurations to remote machines (deploy-rs, colmena, builtin) |
+| [Remote Build](guides/deploy/remote-build.md) | Build on remote hosts and activate over SSH                            |
 
 #### Repeat
 
-| Guide                                           | Goal                                            |
-| ----------------------------------------------- | ----------------------------------------------- |
-| [Binary Cache](guides/repeat/binary-cache.md)   | Push build results to S3, SSH, or Cachix        |
-| [Clean](guides/repeat/clean.md)                 | Garbage-collect the Nix store with fine-grained control |
+| Guide                                         | Goal                                                    |
+| --------------------------------------------- | ------------------------------------------------------- |
+| [Binary Cache](guides/repeat/binary-cache.md) | Push build results to S3, SSH, or Cachix                |
+| [Clean](guides/repeat/clean.md)               | Garbage-collect the Nix store with fine-grained control |
 
 #### Develop
 
@@ -109,12 +109,12 @@ against xi's feature list.
 
 Precise, complete specifications for every knob xi exposes.
 
-| Document                                                    | Covers                                       |
-| ----------------------------------------------------------- | -------------------------------------------- |
-| [CLI Reference](reference/cli.md)                           | Every command, subcommand, and flag          |
-| [Environment Variables](reference/environment-variables.md) | All `XI_*` and forwarded `NIX_*` variables   |
-| [Configuration](reference/configuration.md)                 | `config.toml` and `.xi.toml` format          |
-| [Module Options](reference/module-options.md)               | NixOS, Home Manager, and flake-parts options |
+| Document                                                    | Covers                                             |
+| ----------------------------------------------------------- | -------------------------------------------------- |
+| [CLI Reference](reference/cli.md)                           | Every command, subcommand, and flag                |
+| [Environment Variables](reference/environment-variables.md) | All `XI_*` and forwarded `NIX_*` variables         |
+| [Configuration](reference/configuration.md)                 | `config.toml` and `.xi.toml` format                |
+| [Module Options](reference/module-options.md)               | NixOS, Home Manager, and flake-parts options       |
 | [Agent Envelope](reference/agent-envelope.md)               | The `xi.agent/v1` machine-readable output contract |
 
 ### Explanation — understand the design
@@ -133,6 +133,6 @@ Read these when you want to understand _why_ xi works the way it does.
 
 Architectural decisions, with the measurement that settled them.
 
-| Document                                                                 | Decision                                                  |
-| ------------------------------------------------------------------------ | --------------------------------------------------------- |
-| [ADR 0001](adr/0001-three-crates-for-nix-state.md)                       | Nix state is three crates, not one                        |
+| Document                                           | Decision                           |
+| -------------------------------------------------- | ---------------------------------- |
+| [ADR 0001](adr/0001-three-crates-for-nix-state.md) | Nix state is three crates, not one |

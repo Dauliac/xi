@@ -47,8 +47,8 @@ First, try entering the devshell directly:
 xi develop
 ```
 
-Xi evaluates the flake, builds the devshell, writes environment and hook
-files, and drops you into a subshell with `hello` and `jq` available.
+Xi evaluates the flake, builds the devshell, writes environment and hook files,
+and drops you into a subshell with `hello` and `jq` available.
 
 Verify:
 

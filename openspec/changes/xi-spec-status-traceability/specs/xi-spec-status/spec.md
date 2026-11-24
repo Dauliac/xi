@@ -8,10 +8,10 @@ A requirement MAY carry an identity in its heading, unique within its
 capability. An identity MUST NOT be derived from the requirement's title text
 nor from its position in the file.
 
-A derived identity costs nothing to adopt and breaks every reference to it
-the first time the requirement is retitled or reordered, silently in the
-reordering case. The identities in this tree are therefore typed by hand and
-reviewed like any other interface.
+A derived identity costs nothing to adopt and breaks every reference to it the
+first time the requirement is retitled or reordered, silently in the reordering
+case. The identities in this tree are therefore typed by hand and reviewed like
+any other interface.
 
 #### Scenario: Retitling a requirement does not move its identity
 
@@ -36,15 +36,15 @@ reviewed like any other interface.
 
 ### Requirement: [SS-002] A satisfying site names the requirement, keyed by file
 
-A file MAY declare that it satisfies a requirement by naming the capability
-and identity in a comment. The unit of reference MUST be the file, never a
-line number.
+A file MAY declare that it satisfies a requirement by naming the capability and
+identity in a comment. The unit of reference MUST be the file, never a line
+number.
 
-Keying by line number was tried in this workspace by the architecture gate
-and abandoned: an entry had to be re-pinned by hand when a doc comment grew
-and pushed an unchanged declaration thirty-three lines down the file. A
-reference that needs re-pinning whenever nearby prose is edited teaches a
-reader to update it without rereading what it asserts.
+Keying by line number was tried in this workspace by the architecture gate and
+abandoned: an entry had to be re-pinned by hand when a doc comment grew and
+pushed an unchanged declaration thirty-three lines down the file. A reference
+that needs re-pinning whenever nearby prose is edited teaches a reader to update
+it without rereading what it asserts.
 
 #### Scenario: Moving a declaration within its file changes nothing
 
@@ -58,19 +58,18 @@ reader to update it without rereading what it asserts.
   program source
 - **WHEN** the declaration is written as a comment in that definition
 - **THEN** the report resolves it
-- **AND** no requirement is unreportable merely because what satisfies it is
-  not program source
+- **AND** no requirement is unreportable merely because what satisfies it is not
+  program source
 
 ### Requirement: [SS-003] An author's assertion and a falsifiable one are different states
 
-The report MUST distinguish a requirement whose only declarations sit in
-files that no run can contradict from one with at least one declaration in a
-test.
+The report MUST distinguish a requirement whose only declarations sit in files
+that no run can contradict from one with at least one declaration in a test.
 
-A declaration in program source is worth the author's attention on the day
-they typed it. A declaration on a test means something fails when the
-requirement stops holding. Reporting both as satisfied makes the satisfied
-count an aggregate of two incomparable things.
+A declaration in program source is worth the author's attention on the day they
+typed it. A declaration on a test means something fails when the requirement
+stops holding. Reporting both as satisfied makes the satisfied count an
+aggregate of two incomparable things.
 
 #### Scenario: Declarations only in program source do not read as verified
 
@@ -87,8 +86,8 @@ count an aggregate of two incomparable things.
 
 ### Requirement: [SS-004] The report never claims the code satisfies the requirement
 
-The report MUST describe where a requirement is declared satisfied and MUST
-NOT state or imply that the declared code meets the requirement's prose.
+The report MUST describe where a requirement is declared satisfied and MUST NOT
+state or imply that the declared code meets the requirement's prose.
 
 Nothing in the mechanism reads a requirement and checks an implementation
 against it. A test declaration narrows the claim to "something fails if this
@@ -104,9 +103,8 @@ assert the wrong thing.
 
 ### Requirement: [SS-005] A reference to an undefined requirement fails the build
 
-A declaration naming a capability or identity that no specification defines
-MUST fail the build, and the failure MUST name the file and the unresolved
-reference.
+A declaration naming a capability or identity that no specification defines MUST
+fail the build, and the failure MUST name the file and the unresolved reference.
 
 This is the one unconditional failure. Every other number in the report is
 untrustworthy while a dangling reference exists, because a reference that
@@ -129,13 +127,13 @@ written.
 
 ### Requirement: [SS-006] An unmet requirement is reported and does not fail the build
 
-A requirement that nothing declares satisfied MUST be reported and MUST NOT
-fail the build on that basis alone.
+A requirement that nothing declares satisfied MUST be reported and MUST NOT fail
+the build on that basis alone.
 
-Most requirements in this repository describe work not started. A gate
-failing on them lands red across the tree, and a gate that lands red with
-mostly false positives is the gate that gets ignored. That outcome has been
-paid for once here already and the report is not worth re-buying it.
+Most requirements in this repository describe work not started. A gate failing
+on them lands red across the tree, and a gate that lands red with mostly false
+positives is the gate that gets ignored. That outcome has been paid for once
+here already and the report is not worth re-buying it.
 
 #### Scenario: A tree of unstarted proposals still passes
 
@@ -156,15 +154,15 @@ paid for once here already and the report is not worth re-buying it.
 The report MUST read requirements from both the merged specifications and the
 pending change deltas, and MUST label each with which tree it came from.
 
-An unmet merged requirement is a finding: nothing is pending and the
-capability is current. An unmet proposed requirement is the ordinary state of
-a proposal. Reporting them in one list buries the first in the second, and
-the second outnumbers the first by more than ten to one in this tree.
+An unmet merged requirement is a finding: nothing is pending and the capability
+is current. An unmet proposed requirement is the ordinary state of a proposal.
+Reporting them in one list buries the first in the second, and the second
+outnumbers the first by more than ten to one in this tree.
 
 #### Scenario: An unmet merged requirement is distinguishable
 
-- **GIVEN** one unmet requirement in a merged specification and three hundred
-  in pending deltas
+- **GIVEN** one unmet requirement in a merged specification and three hundred in
+  pending deltas
 - **WHEN** the report runs
 - **THEN** the merged one is identifiable without reading the other three
   hundred
@@ -182,5 +180,5 @@ the second outnumbers the first by more than ten to one in this tree.
   headings
 - **WHEN** the report runs
 - **THEN** it reports that the file yielded no requirements
-- **AND** that outcome is distinguishable from a capability whose
-  requirements are all satisfied
+- **AND** that outcome is distinguishable from a capability whose requirements
+  are all satisfied

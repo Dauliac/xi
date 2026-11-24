@@ -35,7 +35,31 @@ use std::{fs, path::PathBuf};
 /// cost is that adding one is a deliberate edit here, which is the
 /// point: `toml_edit` was added when the `[debug]` table landed, and it
 /// is a parser rather than a renderer.
-const ALLOWED: &[&str] = &[FACADE, "toml_edit"];
+const ALLOWED: &[&str] = &[FACADE, GRAMMAR, "toml_edit"];
+
+/// The one owner of the store-path grammar.
+///
+/// `nix-facts` holds `StorePath` and the five rules a complete store
+/// path has to satisfy. `src/resolve.rs` carried a second copy of all
+/// five, plus its own `NIX_BASE32`, `HASH_LEN` and `STORE_DIR`, until
+/// bead `xi-xf9e` deleted them in favour of this dependency. Two copies
+/// of one grammar drift, and the drift is silent: a reference this
+/// crate resolves and the fact store refuses to key, or the reverse.
+///
+/// WHY LISTING IT DOES NOT WEAKEN WHAT THIS FILE HOLDS. The rule is
+/// about the UI inversion - what a consumer may reach into - and
+/// `nix-facts` is not a route into anything. It performs no IO and it
+/// names zero xi crates, which
+/// `docs/adr/0001-three-crates-for-nix-state.md` makes a property of
+/// the manifests rather than a convention, so it cannot transitively
+/// reach a renderer and this edge cannot become a cycle.
+///
+/// WHAT IT IS NOT A LICENCE FOR: `nix-command`, which spawns. It is
+/// absent from [`ALLOWED`] and that absence is the whole of the
+/// enforcement, which is the allowlist's point - it refuses a name
+/// nobody thought to ban. `xtask arch`'s `nix-command-outside-facts`
+/// class is the workspace-wide half, and it permits exactly one home.
+const GRAMMAR: &str = "nix-facts";
 
 /// The renderer crates: the UI definition minus the facade. A consumer
 /// that named one of these could reach a renderer's internals from its

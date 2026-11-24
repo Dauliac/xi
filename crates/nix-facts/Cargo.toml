@@ -13,7 +13,8 @@ publish                = true
 # release becomes a breaking release of a crate nothing in it changed.
 #
 # Every edge below is argued for in `tests/bdd_manifest_discipline.rs`, and
-# a name that is not in that file's `ALLOWED` fails the build. The rule is
+# a name that is not in that file's `ALLOWED` - paired with the TABLE it is
+# declared in - fails the build. The rule is
 # not "few dependencies": it is that this crate may not name an `xi-*`
 # crate at all, because consumers name the representation and never the
 # reverse (docs/adr/0001-three-crates-for-nix-state.md). That inversion is
@@ -45,10 +46,32 @@ sha2.workspace = true
 # apart from an invocation failing.
 thiserror.workspace = true
 
-# Deliberately empty while it can be. A decode test needs output captured
-# from a real `nix` invocation and a literal to compare it against, and
-# neither of those is a crate.
+# One entry, and the argument for it is `tests/bdd_manifest_discipline.rs`'s
+# module docs. It was EMPTY, on the ground that a decode test needs output
+# captured from a real `nix` invocation and a literal to compare it against,
+# and neither of those is a crate. That is still true of decode.
+#
+# What changed is the manifest guard. It read these two manifests with `std`
+# alone, and ELEVEN TOML spellings got past it, each found by someone
+# attacking the previous fix and each measured at exit 0 with
+# `cargo tree -p nix-facts --depth 1` listing the forbidden crate. The gate
+# that guard is modelled on, `crates/xtask/src/arch/graph.rs`, already read
+# the same manifests with `toml_edit` and caught all eleven, so the guard was
+# strictly weaker than the thing it copied (beads xi-pjlg, xi-2xli).
+#
+# The claim this comment used to make for `std` was "a test that needs a
+# dependency in order to read a manifest can stop being runnable". MEASURED
+# FALSE as stated: this test binary already does not link unless the four
+# shipped edges above resolve. The honest claim was the narrower "no
+# dependency added FOR THE TEST", and that is what is traded away here.
+#
+# The entry is argued for in the DEV table specifically, and that pairing is
+# enforced: `ALLOWED` in the guard carries a table per name, so `toml_edit`
+# appearing in `[dependencies]` reds. Before that fix a flat list would have
+# argued for the shipped edge in the same breath, in the crate whose promise
+# is the shortness of that list.
 [dev-dependencies]
+toml_edit.workspace = true
 
 [lints]
 workspace = true

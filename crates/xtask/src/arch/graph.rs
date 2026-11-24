@@ -31,7 +31,14 @@
 //! `ui = { package = "xi-design-component" }` declares an edge to
 //! `xi-design-component` under the key `ui`. The key is what a reader sees; the
 //! `package` value is what cargo links. This module resolves to the `package`
-//! value when one is present, so a rename cannot hide an edge.
+//! value, so a rename cannot hide an edge.
+//!
+//! That sentence used to end "when one is present", which bd:xi-1hxb MEASURED
+//! as imprecise in the direction that bites. A `package =` written beside
+//! `workspace = true` is present and is NOT what cargo links: the root entry
+//! decides and the local value is discarded. So the precedence, not the
+//! presence, is what [`member_package_of`] reads, and that function's doc
+//! carries the measurement.
 //!
 //! A rename has a SECOND spelling, and it used to hide one. Cargo lets the
 //! `package =` live in the root `[workspace.dependencies]` while the member
@@ -594,35 +601,63 @@ fn package_of(key: &str, item: &toml_edit::Item) -> String {
 /// The package a MEMBER's dependency entry resolves to, inherited renames
 /// included.
 ///
-/// Three spellings, resolved in the order cargo itself resolves them:
+/// `workspace = true` decides FIRST, and it decides alone:
 ///
-/// 1. a local `package =` wins outright, which is [`package_of`];
-/// 2. `workspace = true` with no local `package =` takes the root's answer for
-///    this key, which is where an INHERITED rename lives;
-/// 3. otherwise the key is the package name.
+/// 1. with `workspace = true`, the answer is the root's for this key - the
+///    rename if it has one, otherwise the key. A `package =` written beside it
+///    is NOT consulted;
+/// 2. without it, the entry speaks for itself, which is [`package_of`].
 ///
-/// The `workspace = true` test is what keeps step 2 exact rather than a
-/// lookup on the key alone: a member declaring its own `runner = { path =
-/// ... }` beside a root that renames the key `runner` resolves to `runner`,
-/// because that member is not inheriting anything.
+/// THIS ORDER USED TO BE THE OTHER WAY ROUND, and the doc stated it as fact:
+/// "a local `package =` wins outright, which is [`package_of`]", with
+/// `workspace = true` reached only when no local `package =` was found. That
+/// is bd:xi-1hxb, and it was a gate BYPASS rather than a tidiness defect: a
+/// member writing both keys took its edge from the root entry while this
+/// module reported the name cargo discards, so [`super::facts`] saw an
+/// argued-for name over a real forbidden edge. The two manifest guards in
+/// `crates/nix-facts` and `crates/xi-fact-store` are copies of this reader
+/// and carried it character for character, which is also the one measured
+/// counterexample to their standing argument that this gate is "strictly
+/// stronger".
+///
+/// What moved it is measurement, since a sentence about cargo is what failed:
+/// under `cargo 1.95.0`, a root `alias = { package = "aaa", path = "aaa" }`
+/// with a member `alias = { workspace = true, package = "bbb" }` resolves to
+/// `aaa`. Not silently, which bd:xi-1hxb asserted and which is measured
+/// FALSE: `cargo check` prints `warning: <manifest>: unused manifest key:
+/// dependencies.alias.package`. It is a warning and not an error, so it
+/// fails no build and no gate, and `cargo tree` and `cargo metadata` do not
+/// print it at all. Written as the identity
+/// `aaa = { path = "aaa" }` in the root, the same member still resolves to
+/// `aaa` and not to `bbb` - which is why step 1 answers the KEY when there is
+/// no rename, instead of falling back to the local value. The two
+/// neighbouring cases are not manifests cargo accepts at all: no root entry
+/// for an inherited key is an error, and so is `workspace = false`.
+/// `a_local_package_field_cannot_override_an_inherited_rename` in
+/// `crates/xtask/tests/bdd_architecture_classes.rs` asserts this end to end,
+/// and `a_members_own_rename_still_decides_when_nothing_is_inherited` is its
+/// control: without that second scenario, ignoring `package =` outright would
+/// score as a fix.
+///
+/// Step 2 is what keeps step 1 from being a lookup on the key alone: a member
+/// declaring its own `runner = { path = ... }` beside a root that renames the
+/// key `runner` resolves to `runner`, because that member is not inheriting
+/// anything.
 fn member_package_of(
   key: &str,
   item: &toml_edit::Item,
   inherited: &BTreeMap<String, String>,
 ) -> String {
-  let table = item.as_table_like();
-  if let Some(local) = table
-    .and_then(|entry| entry.get("package"))
-    .and_then(toml_edit::Item::as_str)
-  {
-    return local.to_owned();
-  }
-  let inherits = table
+  let inherits = item
+    .as_table_like()
     .and_then(|entry| entry.get("workspace"))
     .and_then(toml_edit::Item::as_bool)
     .unwrap_or(false);
-  match inherited.get(key) {
-    Some(renamed) if inherits => renamed.clone(),
-    _ => key.to_owned(),
+  if inherits {
+    inherited
+      .get(key)
+      .map_or_else(|| key.to_owned(), String::clone)
+  } else {
+    package_of(key, item)
   }
 }

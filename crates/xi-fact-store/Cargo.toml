@@ -63,7 +63,8 @@ rust-version.workspace = true
 # than quietly implying this crate is independent.
 
 # Every edge below is argued for in `tests/bdd_manifest_discipline.rs`,
-# and a name that is not in that file's `ALLOWED` fails the build. The
+# and a name that is not in that file's `ALLOWED` - paired with the TABLE
+# it is declared in - fails the build. The
 # rule this crate has is NOT `nix-facts`' rule: it may name an `xi-*`
 # crate, but never a CONSUMER - a crate that asks for facts - because a
 # store that can reach its own caller is a store that caller cannot be
@@ -89,15 +90,33 @@ nix-command.workspace = true
 # names the representation, and the representation names nobody.
 nix-facts.workspace = true
 
-# Deliberately empty, and it can stay that way because a test target
-# reaches `[dependencies]` as well as this table: `tests/bdd_seam.rs`
-# names `nix-facts` for the question vocabulary without a line here. The
-# three test files construct every value from literals - no Nix store, no
-# flake, no subprocess - which is what
-# `docs/adr/0001-three-crates-for-nix-state.md` split three crates to
-# buy, and `tests/bdd_manifest_discipline.rs` reads manifests with `std`
-# alone so that it cannot stop being runnable.
+# One entry, and everything else here is still reached through
+# `[dependencies]`: `tests/bdd_seam.rs` names `nix-facts` for the question
+# vocabulary without a line in this table. The test files construct every
+# value from literals - no Nix store, no flake, no subprocess - which is
+# what `docs/adr/0001-three-crates-for-nix-state.md` split three crates to
+# buy.
+#
+# This table was EMPTY, and the sentence that kept it empty was
+# "`tests/bdd_manifest_discipline.rs` reads manifests with `std` alone so
+# that it cannot stop being runnable". Both halves of that have been
+# measured since (beads xi-pjlg, xi-2xli):
+#
+# * ELEVEN TOML spellings got past that `std` reader, each found by someone
+#   attacking the previous fix and each measured at exit 0 with
+#   `cargo tree -p xi-fact-store --depth 1` listing the forbidden crate. The
+#   gate the guard is modelled on, `crates/xtask/src/arch/graph.rs`, already
+#   read the same manifests with `toml_edit` and caught all eleven.
+# * the runnability claim is FALSE as stated: this test binary already does not
+#   link unless `nix-command` and `nix-facts` resolve. The honest claim was the
+#   narrower "no dependency added FOR THE TEST", and that is what is traded
+#   away here.
+#
+# The entry is argued for in the DEV table specifically, and that pairing is
+# enforced rather than promised: `ALLOWED` in the guard carries a table per
+# name, so `toml_edit` appearing in `[dependencies]` reds.
 [dev-dependencies]
+toml_edit.workspace = true
 
 [lints]
 workspace = true

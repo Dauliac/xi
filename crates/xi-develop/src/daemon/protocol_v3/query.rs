@@ -137,7 +137,7 @@ pub enum Query {
 /// own top-level output names" (`packages`, `nixosConfigurations`,
 /// `checks`, ...) - the same thing real `nix repl`'s `:lf .` loads into
 /// scope, requested explicitly rather than by evaluating an actual
-/// expression (which an empty or otherwise-unparseable string can't be).
+/// expression (which an empty or otherwise-unparsable string can't be).
 ///
 /// `v3_handlers::run_expr_eval` recognizes this exact string and binds the
 /// classifying wrapper's `v` directly to the already-`with`-bound flake

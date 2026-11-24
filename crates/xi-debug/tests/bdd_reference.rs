@@ -317,3 +317,350 @@ fn an_unknown_prefix_says_how_many_it_was_matched_against() {
     against: 1,
   });
 }
+
+// ---------------------------------------------------------------------
+// Bead xi-xf9e: one grammar, and the three classes of input the two
+// copies of it disagreed about
+//
+// `src/resolve.rs` held its own `NIX_BASE32`, `HASH_LEN`, `STORE_DIR`
+// and its own spelling of the five rules, and now consumes
+// `nix_facts::StorePath`. The bead and the audit that filed it both
+// said the collapse was a drift hazard rather than a bug, because no
+// input could be found that the two disagreed about. MEASURED FALSE: a
+// 168-row differential probe over eight spellings of the store
+// directory crossed with twenty-one references found 24 disagreements.
+// Every scenario below is one of those rows, and each was RED on the
+// committed code before the collapse.
+//
+// The probe found nothing wrong under `/nix/store` or `/data/nix/store`
+// - the two spellings every pre-existing scenario in this file uses -
+// which is why reading both implementations did not find it either. The
+// disagreements are all in how the two read the store DIRECTORY, and
+// the three classes are: a trailing separator, a relative name, and the
+// empty string.
+// ---------------------------------------------------------------------
+
+#[test]
+fn a_store_directory_spelled_with_a_trailing_separator_resolves_its_paths() {
+  // GIVEN a store directory spelled with a trailing separator, which is
+  // the ordinary shape of an environment variable rather than an
+  // exotic input
+  let catalogue = Catalogue::in_store("/data/nix/store/", Vec::new());
+
+  // THEN it is the same directory, because one directory spelled any
+  // number of ways is one store. Normalised once, where the value
+  // enters, so that the dispatch in `resolve` and the grammar in
+  // `parse_in` read the same thing.
+  //
+  // A TRIM AND NOT A SINGLE STRIP, which the doubled spelling is here
+  // to pin. MEASURED: with a single `strip_suffix`, `//` leaves one
+  // separator behind and this accessor reports it. That survives at
+  // two separators, because `parse_in` trims its own argument again
+  // and the dispatch still matches; it stops surviving at three, where
+  // the dispatch no longer recognises the canonical path and the
+  // reference is read as a hash prefix instead. Rather than write a
+  // three-separator scenario nobody will ever type, the property is
+  // asserted where it is stated.
+  assert_eq!(catalogue.store(), "/data/nix/store");
+  assert_eq!(
+    Catalogue::in_store("/data/nix/store//", Vec::new()).store(),
+    "/data/nix/store"
+  );
+
+  // AND the canonical spelling of a complete path in it resolves. This
+  // is the row that makes the bead a bug fix: MEASURED on the
+  // committed code, this reference was REFUSED, with `it starts with
+  // the store directory but names nothing in it`, because the store's
+  // trailing separator was stripped and then a second one was looked
+  // for. Nix prints this spelling, so a store directory with a
+  // trailing separator refused every complete path an operator could
+  // paste.
+  let complete = format!("/data/nix/store/{HASH_A}-hello-2.12.drv");
+  assert_eq!(
+    catalogue.resolve(&complete, minimum(8)),
+    Ok(PathRef::store(complete.clone()))
+  );
+
+  // AND the reference comes back as it was typed. The grammar hands
+  // back the path as a VALUE and this crate passes it on; it is not
+  // re-spelled, so a `PathRef` cannot name something the operator did
+  // not.
+  assert_eq!(
+    catalogue
+      .resolve(&complete, minimum(8))
+      .expect("it resolved above")
+      .path(),
+    complete
+  );
+}
+
+#[test]
+fn a_doubled_separator_is_not_a_second_spelling_of_a_complete_path() {
+  // The inverse of the row above, and the reason the fix is not "strip
+  // one separator here too". MEASURED on the committed code: with the
+  // store spelled `/data/nix/store/`, the DOUBLED spelling was
+  // ACCEPTED while the canonical one was refused. The rule was exactly
+  // inverted.
+  //
+  // A doubled separator names the same store object by a second name,
+  // which `nix_facts` refuses because the fact store would file a
+  // second never-expiring key under it.
+  let doubled = format!("/data/nix/store//{HASH_A}-hello-2.12.drv");
+  for store in ["/data/nix/store", "/data/nix/store/"] {
+    let refused = Catalogue::in_store(store, Vec::new())
+      .resolve(&doubled, minimum(8))
+      .expect_err("a doubled separator is not a store path");
+    assert!(
+      matches!(refused, Unresolved::NotAReference { .. }),
+      "store {store:?}: {refused:?}"
+    );
+    assert!(
+      refused.describe().contains("inside a store path"),
+      "store {store:?}: {refused}"
+    );
+  }
+
+  // The control, because both assertions above are refusals: the same
+  // store, spelled either way, resolves the single-separator form.
+  for store in ["/data/nix/store", "/data/nix/store/"] {
+    let complete = format!("/data/nix/store/{HASH_A}-hello-2.12.drv");
+    assert!(
+      Catalogue::in_store(store, Vec::new())
+        .resolve(&complete, minimum(8))
+        .is_ok(),
+      "store {store:?} refused the canonical spelling"
+    );
+  }
+}
+
+#[test]
+fn a_relative_store_directory_is_refused_rather_than_guessed_at() {
+  // GIVEN a relative store directory. `NIX_STORE_DIR` can hold one -
+  // `crates/xi-timings/src/home.rs:64` records `nix/store` as a value
+  // it has had to handle - and this is a behaviour CHANGE rather than
+  // a pure win, so it is written down.
+  //
+  // MEASURED on the committed code: `nix/store/<hash>-hello` under a
+  // store of `nix/store` RESOLVED, and handed back a `PathRef`
+  // naming a different file per working directory xi was invoked in.
+  let catalogue = Catalogue::in_store("nix/store", Vec::new());
+  let refused = catalogue
+    .resolve(&format!("nix/store/{HASH_A}-hello-2.12.drv"), minimum(8))
+    .expect_err("a relative store directory cannot name a path");
+
+  // THEN it is refused, and the refusal names the directory rather
+  // than the rule, because the directory is the thing the operator can
+  // change.
+  assert!(
+    matches!(refused, Unresolved::NotAReference { .. }),
+    "{refused:?}"
+  );
+  assert!(refused.describe().contains("is not absolute"), "{refused}");
+  assert!(refused.describe().contains("nix/store"), "{refused}");
+
+  // AND the control, which is what makes this a statement about the
+  // DIRECTORY and not about relative text: the same catalogue still
+  // reads a hash prefix, so an operator under a misconfigured store
+  // has not lost the other form of reference.
+  let catalogue = Catalogue::in_store("nix/store", vec![store_path(
+    HASH_C,
+    "goodbye-3.1.drv",
+  )]);
+  assert_eq!(
+    catalogue.resolve(&HASH_C[..8], minimum(8)),
+    Err(Unresolved::Unknown {
+      prefix:  HASH_C[..8].to_owned(),
+      against: 1,
+    }),
+    "a prefix is still read as a prefix"
+  );
+}
+
+#[test]
+fn an_empty_store_directory_resolves_nothing() {
+  // The third class. MEASURED on the committed code: with the store
+  // directory empty, `/<hash>-hello` RESOLVED, because every string
+  // starts with the empty string and so `strip_prefix` succeeded on
+  // any absolute path. A catalogue over no store directory at all
+  // claimed every absolute path as a store path.
+  let complete = format!("/{HASH_A}-hello-2.12.drv");
+  for nowhere in [Catalogue::in_store("", Vec::new()), Catalogue::default()] {
+    let refused = nowhere
+      .resolve(&complete, minimum(8))
+      .expect_err("there is no store directory to be under");
+    assert!(
+      refused.describe().contains("is not absolute"),
+      "{refused} (store {:?})",
+      nowhere.store()
+    );
+  }
+
+  // `Catalogue::default()` is in that list because it is a second way
+  // in: it is derived, so it never passes through `in_store` and no
+  // normalisation there can reach it. Its store is the empty string.
+  assert_eq!(Catalogue::default().store(), "");
+}
+
+#[test]
+fn the_root_is_a_store_directory_and_not_the_empty_prefix() {
+  // The two are one trim apart and must not be collapsed into each
+  // other: `""` is the vacuous prefix that must resolve nothing, and
+  // `/` is a real directory whose entries are the names directly under
+  // it. `nix_facts::StorePath::parse_in` keeps them apart by checking
+  // absoluteness before its own trim, and this crate's normalisation
+  // has to agree with it or the two disagree about `/` instead.
+  //
+  // MEASURED on the committed code: with a store of `/`, this crate
+  // refused `/<hash>-hello` and ACCEPTED `//<hash>-hello`, the same
+  // inversion as the trailing-separator row.
+  let root = Catalogue::in_store("/", Vec::new());
+  assert_eq!(root.store(), "/");
+
+  let complete = format!("/{HASH_A}-hello-2.12.drv");
+  assert_eq!(
+    root.resolve(&complete, minimum(8)),
+    Ok(PathRef::store(complete.clone()))
+  );
+
+  // AND a name one level deeper is a file inside a store object, which
+  // is the same rule the default store applies.
+  let deeper = format!("/{HASH_A}-hello-2.12.drv/bin/hello");
+  let refused = root
+    .resolve(&deeper, minimum(8))
+    .expect_err("that is a file inside a store object");
+  assert!(
+    matches!(refused, Unresolved::NotAReference { .. }),
+    "{refused:?}"
+  );
+
+  // AND the contrast that gives this scenario its name: the empty
+  // store refuses the very path the root resolves.
+  assert!(
+    Catalogue::in_store("", Vec::new())
+      .resolve(&complete, minimum(8))
+      .is_err()
+  );
+}
+
+#[test]
+fn a_prefix_does_not_resolve_to_an_entry_that_is_not_a_store_path() {
+  // One rule, one answer, whichever side of the catalogue the path is
+  // on. `resolve` refuses a REFERENCE that names a file inside a store
+  // object - "resolving it to the object around it would be the
+  // session answering a question nobody asked" - but the prefix match
+  // read its ENTRIES with a bare thirty-two-character slice and asked
+  // nothing else, so the same spelling was matched happily when it
+  // arrived in the catalogue instead.
+  //
+  // MEASURED: on the committed code this prefix resolved to the file,
+  // and the session would have stepped onto a path it refuses to be
+  // handed directly.
+  let inside =
+    PathRef::store(format!("/nix/store/{HASH_C}-goodbye-3.1.drv/bin/goodbye"));
+  let refused = Catalogue::of(vec![inside])
+    .resolve(&HASH_C[..8], minimum(8))
+    .expect_err("a file inside a store object is not a derivation");
+  assert_eq!(refused, Unresolved::Unknown {
+    prefix:  HASH_C[..8].to_owned(),
+    against: 1,
+  });
+
+  // AND the entry that pins WHICH half does the refusing. The one
+  // above is also refused by a lenient reading that just takes the
+  // last component and splits it on `-`, because `goodbye` carries no
+  // hash. This one is not: its last component is a perfectly
+  // well-formed `<hash>-<name>`, and only asking the grammar whether
+  // the WHOLE path is a store path in this store refuses it. Without
+  // that question a store object that happens to contain a store-path
+  // -shaped name would answer a prefix on behalf of the object it is
+  // inside.
+  let nested =
+    PathRef::store(format!("/nix/store/{HASH_A}-src/{HASH_C}-goodbye"));
+  let refused = Catalogue::of(vec![nested])
+    .resolve(&HASH_C[..8], minimum(8))
+    .expect_err("a name inside a store object is not a store path");
+  assert_eq!(refused, Unresolved::Unknown {
+    prefix:  HASH_C[..8].to_owned(),
+    against: 1,
+  });
+
+  // The control: the store object the file lives in is matched by the
+  // same prefix, so this is a statement about the entry and not about
+  // the prefix.
+  let object = store_path(HASH_C, "goodbye-3.1.drv");
+  assert_eq!(
+    Catalogue::of(vec![object.clone()]).resolve(&HASH_C[..8], minimum(8)),
+    Ok(object)
+  );
+}
+
+#[test]
+fn a_refusal_names_the_reference_once() {
+  // `Unresolved::describe` already names the offending reference, and
+  // the grammar's own sentence names the path too, so the refusal is
+  // carried through by its REASON rather than whole. The expected text
+  // is spelled here as a literal taken from `nix_facts`'s observed
+  // output, not assembled the way `resolve.rs` assembles it.
+  let refused = catalogue()
+    .resolve("/nix/store/abc-hello", minimum(8))
+    .expect_err("three characters is not a hash");
+  let text = refused.describe();
+  assert_eq!(
+    text,
+    "`/nix/store/abc-hello` is not a reference: its hash is not 32 characters \
+     of Nix's base-32 alphabet"
+  );
+  assert_eq!(
+    text.matches("/nix/store/abc-hello").count(),
+    1,
+    "the reference is named twice: {text}"
+  );
+}
+
+#[test]
+fn the_prefix_alphabet_is_the_grammars_alphabet() {
+  // The one piece of vocabulary the two halves still share. A hash
+  // PREFIX is something an operator typed, so this crate owns the rule
+  // about it, but it has to use the same alphabet that
+  // `nix_facts::StorePath` checks a complete hash against - and that
+  // crate's copy is private, so the only honest way to hold the two
+  // together is to ask the grammar what it accepts rather than to
+  // compare two literals.
+  //
+  // This is what makes the remaining duplication a guarded invariant:
+  // change either alphabet and this goes red. Bead `xi-xf9e` escalates
+  // the accessor that would remove the duplication outright.
+  let store = "/nix/store";
+  let mut accepted = 0_usize;
+  let candidates = (0x20_u8..0x7F)
+    .map(char::from)
+    .chain(['\u{e9}', '\u{3b1}', '\u{2022}']);
+  for candidate in candidates {
+    let hash: String = core::iter::repeat_n(candidate, 32).collect();
+
+    // This crate's answer: a reference it reads as a hash prefix at
+    // all is one it did not refuse outright.
+    let typed = catalogue().resolve(&hash, minimum(8));
+    let read_as_a_prefix =
+      !matches!(typed, Err(Unresolved::NotAReference { .. }));
+
+    // The grammar's answer, on a complete path whose hash is the same
+    // thirty-two characters.
+    let path = format!("{store}/{hash}-hello");
+    let is_a_hash = nix_facts::StorePath::parse_in(store, &path).is_ok();
+
+    assert_eq!(
+      read_as_a_prefix, is_a_hash,
+      "{candidate:?}: this crate says {read_as_a_prefix}, the grammar says \
+       {is_a_hash}"
+    );
+    if is_a_hash {
+      accepted += 1;
+    }
+  }
+
+  // The control, and it is the whole reason this is not vacuous: two
+  // implementations that refused every character would agree on every
+  // assertion above. Nix's base-32 alphabet has thirty-two characters.
+  assert_eq!(accepted, 32, "the two agreed only on refusals");
+}

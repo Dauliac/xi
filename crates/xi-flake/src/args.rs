@@ -524,6 +524,15 @@ pub struct InitArgs {
 pub struct DoctorArgs {
   /// Flake reference (defaults to current directory)
   pub flake_ref: Option<String>,
+
+  /// Report the terminal capability cascade instead of flake health
+  ///
+  /// Prints the tier, the colour decision and the redraw decision, each
+  /// with the reason it resolved as it did, and the inputs (`TERM`,
+  /// `TERM_PROGRAM`, `XI_LIVE`, whether stderr is a terminal) that
+  /// produced them. The answer to "why is there no live build tree".
+  #[arg(long)]
+  pub capabilities: bool,
 }
 
 #[derive(Debug, Args)]

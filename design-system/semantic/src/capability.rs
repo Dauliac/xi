@@ -21,6 +21,39 @@
 //! fine: independent axes may share an input, they may not share an
 //! answer.
 //!
+//! # What the redraw axis actually asks, which is not what it used to
+//!
+//! The quoted rule says "`isatty(stderr)` and the tier" and it is still
+//! the rule; the worked example under it used to be *"the tier must be
+//! at least [`Tier::Synchronised`], because a frame brackets itself in
+//! `CSI ? 2026`"*, and that is the part bead xi-9o4y removed. Two
+//! capabilities were being conflated:
+//!
+//! * **Redrawing a pinned region** needs a cursor to address - `CSI A` to go up
+//!   and `CSI 2K` to clear a line. Those are ANSI X3.64 and universal in
+//!   anything that is not `TERM=dumb`.
+//! * **Synchronised output** (`CSI ? 2026 h` / `l`) is an anti-flicker hint. It
+//!   carries no content, so a terminal that ignores it loses nothing but the
+//!   absence of flicker.
+//!
+//! Gating the first on the second meant the seven terminals of the
+//! `SYNCHRONISED` list below were the only ones that ever got a live
+//! region: every `xterm`, every `gnome-terminal`, every `tmux` and
+//! `screen` session,
+//! every `konsole` and Terminal.app got raw append-only text while the
+//! animated build tree sat fully implemented and unreachable. The
+//! allowlist keeps the job it is good at - gating Tier 2 and Tier 3,
+//! which are styled underlines and OSC 8 hyperlinks, features that
+//! genuinely are not universal - and stops deciding whether a cursor
+//! exists.
+//!
+//! The consequence is in `crates/xi-live/src/region.rs`: the
+//! synchronised-update markers had been emitted unconditionally, which
+//! was sound only while a region could not exist below Tier 2. They are
+//! now conditional on the tier, and `xi-live`'s
+//! `tests/bdd_commit_protocol.rs` pins that as an *if and only if* over
+//! the whole environment space.
+//!
 //! # Where this gets called
 //!
 //! Once, at the composition root (`crates/xi/src/lib.rs`, task 15.3),
@@ -105,13 +138,30 @@ impl Redraw {
 }
 
 /// Why output is append-only.
+///
+/// Three reachable states and no fourth. `TerminalCannotSynchronise`
+/// used to be the second one and is gone rather than renamed: after bead
+/// xi-9o4y the cascade never produces it, and a reason enum that can
+/// report a state the cascade never reaches is worse than no reason,
+/// because an operator shown it would go looking for a synchronisation
+/// problem that was never the question.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum AppendOnly {
   /// There is no terminal on the error stream: a pipe, a file, a CI log.
   NotATerminal,
-  /// There is a terminal, but it cannot synchronise an update, so a
-  /// redraw would tear.
-  TerminalCannotSynchronise,
+  /// There is a terminal, but nothing can be asked to move its cursor,
+  /// which is what `TERM=dumb` names. `CSI A` and `CSI 2K` are the whole
+  /// of what a region needs and `dumb` is the entry that says a terminal
+  /// has neither.
+  TerminalCannotAddressCursor,
+  /// The operator asked for append-only output with `XI_LIVE=0`.
+  ///
+  /// The escape hatch for a terminal that is a tty, is not `dumb`, and
+  /// still redraws badly. The honest position stated in the proposal is
+  /// that such a terminal is hypothetical - cursor addressing is what
+  /// `TERM` entries exist to describe - so this is a mitigation held in
+  /// reserve rather than one anybody is expected to need.
+  Requested,
 }
 
 /// Everything the cascade reads, as a value.
@@ -156,6 +206,25 @@ pub struct Environment {
   ///
   /// [`no_color`]: Self::no_color
   pub clicolor_force: bool,
+  /// `XI_LIVE`, as an instruction and not as a flag: `Some(true)` for
+  /// `1`, `Some(false)` for `0`, `None` for unset, empty or anything
+  /// else.
+  ///
+  /// The one tri-state field here, and the exception to the
+  /// presence-not-truth convention [`no_color`] documents. That
+  /// convention exists because `NO_COLOR` and `CLICOLOR_FORCE` each say
+  /// one thing, so presence is the whole message. `XI_LIVE` says two
+  /// opposite things, so its value is the message and presence alone
+  /// would be meaningless - `XI_LIVE=` is therefore not an instruction
+  /// and reads as `None`, exactly as an empty `NO_COLOR` is not one.
+  ///
+  /// An unrecognised value is `None` rather than an error. The cascade
+  /// has no channel to report one on and guessing which direction
+  /// `XI_LIVE=yes` meant would be worse than falling through to the
+  /// rule that was going to decide anyway.
+  ///
+  /// [`no_color`]: Self::no_color
+  pub live:           Option<bool>,
 }
 
 impl Environment {
@@ -343,16 +412,74 @@ impl Capabilities {
 
   /// The redraw axis.
   ///
-  /// `isatty(stderr)` and the tier, and nothing else. `NO_COLOR` is
-  /// deliberately absent.
+  /// `isatty(stderr)`, `XI_LIVE` and the tier, and nothing else.
+  /// `NO_COLOR` is deliberately absent.
+  ///
+  /// # The order of the four tests, which is the whole rule
+  ///
+  /// **`!stderr_is_tty` is first and `XI_LIVE` cannot reach past it.**
+  /// This is the one case where honouring the override would corrupt
+  /// something: a pipe has no cursor, so `CSI A` and `CSI 2K` go into
+  /// the log as bytes and the log is what somebody reads afterwards.
+  /// Every other refusal here is cosmetic and recoverable; this one is
+  /// not, so it is not overridable. `xi-live`'s
+  /// `tests/bdd_commit_protocol.rs` pins it.
+  ///
+  /// **`XI_LIVE=0` is second**, above the tier, so the escape hatch
+  /// works on every terminal rather than only on the ones that would
+  /// have been refused anyway.
+  ///
+  /// **`XI_LIVE=1` is third**, above the tier, so it also overrides
+  /// `TERM=dumb`. That is deliberate and it is the same shape
+  /// [`colour_of`](Self::colour_of) already has: `CLICOLOR_FORCE`
+  /// restores colour a `dumb` terminal removed, because an operator who
+  /// names a variable has said something the `TERM` entry cannot. The
+  /// markers stay off there regardless - the tier is untouched by the
+  /// override, exactly as forcing colour does not raise it.
+  ///
+  /// **The tier decides the rest**, and it asks only whether a cursor
+  /// can be addressed at all. [`Tier::Bytes`] is the one tier that
+  /// cannot, and `TERM=dumb` is the one input that produces it, so
+  /// `tier_of(env) == Tier::Bytes` and "the terminal is dumb" are the
+  /// same test written through the axis that already answers it. Writing
+  /// it against the tier rather than against
+  /// `Environment::terminal_is_dumb` keeps the redraw axis a function of
+  /// the tier, which is what the module's quoted rule says it is.
   fn redraw_of(env: &Environment) -> Redraw {
     if !env.stderr_is_tty {
       return Redraw::AppendOnly(AppendOnly::NotATerminal);
     }
-    if Self::tier_of(env) < Tier::Synchronised {
-      return Redraw::AppendOnly(AppendOnly::TerminalCannotSynchronise);
+    match env.live {
+      Some(false) => return Redraw::AppendOnly(AppendOnly::Requested),
+      Some(true) => return Redraw::Allowed,
+      None => {},
+    }
+    if Self::tier_of(env) == Tier::Bytes {
+      return Redraw::AppendOnly(AppendOnly::TerminalCannotAddressCursor);
     }
     Redraw::Allowed
+  }
+
+  /// Whether a frame may bracket itself in `CSI ? 2026 h` / `l`.
+  ///
+  /// The synchronised-update markers, as one question, for the same
+  /// reason [`may_emit_sgr`](Self::may_emit_sgr) is one question: two
+  /// axes meet here and a renderer that reconciled them itself would be
+  /// taking the per-call-site decision this crate exists to abolish.
+  ///
+  /// Both halves are needed and neither implies the other any more.
+  /// [`redraw`](Self::redraw) being allowed no longer implies Tier 2 -
+  /// that implication is exactly what bead xi-9o4y removed - and a tier
+  /// of 2 does not imply a region exists, because `XI_LIVE=0` and a pipe
+  /// both refuse one on a `kitty`.
+  ///
+  /// `>=` and not `==`: [`Tier::Hyperlinks`] is Tier 2 plus OSC 8, so
+  /// every terminal that advertises hyperlinks advertises synchronised
+  /// output too.
+  #[must_use]
+  pub const fn may_synchronise(self) -> bool {
+    self.redraw.is_allowed()
+      && self.tier.number() >= Tier::Synchronised.number()
   }
 }
 

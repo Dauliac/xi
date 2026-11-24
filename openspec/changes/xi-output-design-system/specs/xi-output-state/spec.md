@@ -14,8 +14,8 @@ that none of them is a style preference.
 - **GIVEN** any requirement in this capability
 - **WHEN** it states what today's output does
 - **THEN** `lab/nix-error-dx/harness/cli_probe.sh` reproduces it, and
-  `lab/nix-error-dx/harness/cli_harvest.py` reproduces the invocation list it
-  is measured over
+  `lab/nix-error-dx/harness/cli_harvest.py` reproduces the invocation list it is
+  measured over
 
 #### Scenario: A prohibition without a measurement is not landed
 
@@ -26,8 +26,8 @@ that none of them is a style preference.
 
 ### Requirement: A user-facing failure never names xi's own source
 
-An error reaching an operator MUST NOT contain a path into xi's own crates or
-a line number within them. The operator cannot act on it, and it displaces the
+An error reaching an operator MUST NOT contain a path into xi's own crates or a
+line number within them. The operator cannot act on it, and it displaces the
 location they can act on.
 
 #### Scenario: A missing system profile says what is missing
@@ -50,13 +50,13 @@ location they can act on.
 
 - **GIVEN** an unexpected internal error rather than a handled failure
 - **WHEN** it is reported
-- **THEN** it is labelled as a bug in xi, carries a report URL, and is the
-  only case permitted to print internal detail
+- **THEN** it is labelled as a bug in xi, carries a report URL, and is the only
+  case permitted to print internal detail
 
 ### Requirement: Absence is an empty result, not a failure
 
-A question about things that do not exist MUST be answered with an empty
-result and a zero exit code. Absence is an answer.
+A question about things that do not exist MUST be answered with an empty result
+and a zero exit code. Absence is an answer.
 
 #### Scenario: No VMs declared is an empty inventory
 
@@ -64,8 +64,8 @@ result and a zero exit code. Absence is an answer.
 - **WHEN** it runs
 - **THEN** it prints an empty inventory stating that this flake declares none,
   and exits 0
-- **AND** today it exits 1 with nix's `does not provide attribute` error
-  naming the internal `xi-vm-manifest` output
+- **AND** today it exits 1 with nix's `does not provide attribute` error naming
+  the internal `xi-vm-manifest` output
 
 #### Scenario: An empty group is stated, not dropped
 
@@ -84,8 +84,8 @@ result and a zero exit code. Absence is an answer.
 
 ### Requirement: A remedy belongs to the finding, not to the row
 
-A remedy MUST be printed once per distinct finding, however many instances
-that finding has.
+A remedy MUST be printed once per distinct finding, however many instances that
+finding has.
 
 #### Scenario: Seven stale inputs produce one remedy
 
@@ -131,8 +131,8 @@ be spelled the way the flag, the config key or the documentation spells it.
 
 ### Requirement: A status report is a record of one subject
 
-`status.report` MUST render attributes of a single subject as aligned keys in
-a fixed order, with findings and remedies below them rather than interleaved.
+`status.report` MUST render attributes of a single subject as aligned keys in a
+fixed order, with findings and remedies below them rather than interleaved.
 
 #### Scenario: Labels share one column
 
@@ -202,4 +202,4 @@ reveals it.
 - **WHEN** its row is rendered
 - **THEN** the description cell is explicitly empty rather than a trailing
   separator with nothing after it
-- **AND** today `xi show` renders `nix-lib-docs - ` with nothing following
+- **AND** today `xi show` renders `nix-lib-docs -` with nothing following

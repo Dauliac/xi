@@ -21,18 +21,16 @@ functionality, under the "Removed" section.
 ### Changed
 
 - **Breaking (library consumers only):** the `*_to` delegate pairs that task
-  14.4 introduced are gone. Every surface that writes output now takes a
-  single `sink: &xi_core::sink::Sink` parameter instead of offering a
-  no-argument spelling beside a `*_to` sibling, and the one
-  `Sink::stdio()` in the workspace lives in `xi`'s `main`. Affected public
-  items in the published crates are, in `xi-core`,
-  `cli_help::print_styled`, `suggest::print_suggestions_on_failure`,
-  `SourcesLock::acquire`, `SourcesLock::try_acquire`,
-  `BootstrapPlan::confirm`, `BootstrapPlan::execute`,
-  `DeploymentStatusArgs::run`, `cache_prestage::Prestage::run`,
-  `sources::switch::prepare` and the `*Args::run` surfaces in
-  `sources::args`; and in `xi-diff`, `print_dix_diff` and
-  `handle_nixos_diff`. Out-of-tree callers pass the sink they already own,
+  14.4 introduced are gone. Every surface that writes output now takes a single
+  `sink: &xi_core::sink::Sink` parameter instead of offering a no-argument
+  spelling beside a `*_to` sibling, and the one `Sink::stdio()` in the workspace
+  lives in `xi`'s `main`. Affected public items in the published crates are, in
+  `xi-core`, `cli_help::print_styled`, `suggest::print_suggestions_on_failure`,
+  `SourcesLock::acquire`, `SourcesLock::try_acquire`, `BootstrapPlan::confirm`,
+  `BootstrapPlan::execute`, `DeploymentStatusArgs::run`,
+  `cache_prestage::Prestage::run`, `sources::switch::prepare` and the
+  `*Args::run` surfaces in `sources::args`; and in `xi-diff`, `print_dix_diff`
+  and `handle_nixos_diff`. Out-of-tree callers pass the sink they already own,
   or `Sink::stdio()` to keep the previous behaviour. No printed byte and no
   stream assignment changed.
 
@@ -44,56 +42,57 @@ functionality, under the "Removed" section.
   `xi-view` and `xi-tokens`. Human output is written for a person to read and
   its exact bytes are not a contract, so anything scraping stdout breaks here.
   The replacement is the `xi.agent/v1` envelope, which the new `Json` renderer
-  in `xi-ui` writes and which every `xi agent` subcommand (`context`,
-  `outputs`, `devshell`, `stage`, `manifest`, `validate`, `install`) has
-  emitted since it shipped. It is the schema that already existed, widened
-  rather than replaced, so a consumer never has to detect which xi envelope
-  it got. Each envelope is one line terminated by a newline, so a command
-  that emits several is valid JSONL; most emit exactly one, and
-  `xi agent validate --run` emits one per validation event. The members, in
-  wire order, are `schema` (always the literal `xi.agent/v1`), `command`
-  (for the seven subcommands above, the bare subcommand name such as
-  `manifest`; other surfaces adopting the envelope use their dotted argv
-  path, such as `develop.status`), `generated` (RFC 3339), `duration_ms`
-  and `data` (shaped by `command`, a literal `null` on a hard error);
-  `errors` and `warnings` are present only when non-empty. The full contract
-  is documented in `docs/reference/agent-envelope.md`. To migrate,
-  stop matching on human lines and read the envelope: parse one JSON object
-  per line, switch on `command`, and take your values out of `data`. An
-  operator who simply prefers nom's rendering can still have it, but the
-  break is harder than that sounds: xi no longer puts `nix-output-monitor`
-  on PATH at all. The `programs.xi.nom.enable` and `xi.nom.enable` module
-  options are deleted, so setting either is now an evaluation error rather
-  than a no-op, and anyone who wants nom installs it themselves through
-  their own `environment.systemPackages`, `home.packages` or devshell. Once
-  it is on PATH it works exactly as before, because nom itself is unchanged
-  and xi is simply not in the pipeline: run `nom build .#foo` directly, or
+  in `xi-ui` writes and which every `xi agent` subcommand (`context`, `outputs`,
+  `devshell`, `stage`, `manifest`, `validate`, `install`) has emitted since it
+  shipped. It is the schema that already existed, widened rather than replaced,
+  so a consumer never has to detect which xi envelope it got. Each envelope is
+  one line terminated by a newline, so a command that emits several is valid
+  JSONL; most emit exactly one, and `xi agent validate --run` emits one per
+  validation event. The members, in wire order, are `schema` (always the literal
+  `xi.agent/v1`), `command` (for the seven subcommands above, the bare
+  subcommand name such as `manifest`; other surfaces adopting the envelope use
+  their dotted argv path, such as `develop.status`), `generated` (RFC 3339),
+  `duration_ms` and `data` (shaped by `command`, a literal `null` on a hard
+  error); `errors` and `warnings` are present only when non-empty. The full
+  contract is documented in `docs/reference/agent-envelope.md`. To migrate, stop
+  matching on human lines and read the envelope: parse one JSON object per line,
+  switch on `command`, and take your values out of `data`. An operator who
+  simply prefers nom's rendering can still have it, but the break is harder than
+  that sounds: xi no longer puts `nix-output-monitor` on PATH at all. The
+  `programs.xi.nom.enable` and `xi.nom.enable` module options are deleted, so
+  setting either is now an evaluation error rather than a no-op, and anyone who
+  wants nom installs it themselves through their own
+  `environment.systemPackages`, `home.packages` or devshell. Once it is on PATH
+  it works exactly as before, because nom itself is unchanged and xi is simply
+  not in the pipeline: run `nom build .#foo` directly, or
   `XI_UNWRAP=1 nix build .#foo |& nom --json` to use the bypass that already
   exists. There is no double rendering in that mode.
 
 ### Fixed
 
-- `tag.yaml` never declared `permissions:`, so `GITHUB_TOKEN` fell back to
-  this repo's read-only default and `gh release create` failed with `HTTP
-  403: Resource not accessible by integration`. Added `permissions:
+- `tag.yaml` never declared `permissions:`, so `GITHUB_TOKEN` fell back to this
+  repo's read-only default and `gh release create` failed with
+  `HTTP
+  403: Resource not accessible by integration`. Added
+  `permissions:
   contents: write` at the workflow level.
-- `tag.yaml`'s `aarch64-darwin` release build used the `macos-14` runner
-  label, which GitHub no longer supports ("configuration
-  'macos-14-arm64-us-default' is not supported"). Switched to `macos-latest`,
-  matching `build.yaml`/`test.yaml`.
+- `tag.yaml`'s `aarch64-darwin` release build used the `macos-14` runner label,
+  which GitHub no longer supports ("configuration 'macos-14-arm64-us-default' is
+  not supported"). Switched to `macos-latest`, matching
+  `build.yaml`/`test.yaml`.
 - `tag.yaml`'s `build` and `release` jobs still skipped on a direct tag push
-  even after the `test`-job fix below, because a job `if` that does not call
-  a status-check function gets an implicit `success()` ANDed in, and
-  `success()` considers the whole transitive `needs` chain, not just the
-  job's direct `needs` - `build` (via `test`) and `release` (via `build`)
-  both transitively depend on the deliberately-skipped `tag` job. Both now
-  check `needs.<job>.result == 'success'` explicitly under `always()`.
+  even after the `test`-job fix below, because a job `if` that does not call a
+  status-check function gets an implicit `success()` ANDead in, and `success()`
+  considers the whole transitive `needs` chain, not just the job's direct
+  `needs` - `build` (via `test`) and `release` (via `build`) both transitively
+  depend on the deliberately-skipped `tag` job. Both now check
+  `needs.<job>.result == 'success'` explicitly under `always()`.
 - `tag.yaml`'s `test` job declared `needs: tag`, so a direct `push: tags:
-  v*` event (the `tag` job's own `if` only matches `main` pushes or
-  `workflow_dispatch`) skipped `tag`, which cascade-skipped `test`, `build`,
-  and `release` even though `test`'s own `if` would have matched. Added
-  `always()` to `test`'s `if` so a skipped (not failed) `tag` no longer
-  blocks it.
+  v*`
+  event (the `tag` job's own `if` only matches `main` pushes or
+  `workflow_dispatch`) skipped `tag`, which cascade-skipped `test`, `build`, and
+  `release` even though `test`'s own `if` would have matched. Added `always()`
+  to `test`'s `if` so a skipped (not failed) `tag` no longer blocks it.
 - Two public doc comments (`xi-flake::project_config::load_sources_config`,
   `xi::sources` module docs) linked to module-private items via intra-doc link
   syntax, which `cargo doc -D warnings` rejects. This was never caught before
@@ -106,16 +105,15 @@ functionality, under the "Removed" section.
   accepted and ignored. A flag that names a feature xi no longer has is worse
   than one that errors, because it tells an operator the knob still does
   something. An invocation carrying `--no-nom` now fails with an unknown
-  argument error, and a config file that still carries `nom` under `[build]`
-  is rejected with `unknown key(s) in [build]: nom`, which fails the whole
-  config rather than ignoring the line. To migrate: delete the `nom` key from
-  `[build]` in your `.xi.toml`, drop `--no-nom` from any script or alias, and
-  unset `XI_NO_NOM`. Nothing replaces them, because nothing is left to
-  suppress. This is a clean break rather than a one-release deprecation, and
-  the reasoning is recorded in
-  `openspec/changes/xi-output-design-system/decision-nom.md`: nom owns the
-  stream exclusively and has no flag that makes it render less, so every
-  arrangement that kept both renderers alive would reinstate the double
+  argument error, and a config file that still carries `nom` under `[build]` is
+  rejected with `unknown key(s) in [build]: nom`, which fails the whole config
+  rather than ignoring the line. To migrate: delete the `nom` key from `[build]`
+  in your `.xi.toml`, drop `--no-nom` from any script or alias, and unset
+  `XI_NO_NOM`. Nothing replaces them, because nothing is left to suppress. This
+  is a clean break rather than a one-release deprecation, and the reasoning is
+  recorded in `openspec/changes/xi-output-design-system/decision-nom.md`: nom
+  owns the stream exclusively and has no flag that makes it render less, so
+  every arrangement that kept both renderers alive would reinstate the double
   printing this change exists to remove. The softening is the retention above,
   nom on PATH as a tool the operator invokes. Note that one `--no-nom` does
   survive and it is not xi's own: xi still passes it to `nix-fast-build`,

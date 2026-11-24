@@ -5,6 +5,20 @@
   "exit_pipe": 1,
   "exit_xi": 1,
   "duration_ms": 162,
-  "lines": { "human": 9, "pipe": 9, "trace": 51, "raw": 9, "json": 15, "xi": 9 },
-  "bytes": { "human": 419, "pipe": 419, "trace": 2194, "raw": 419, "json": 3670, "xi": 419 }
+  "lines": {
+    "human": 9,
+    "pipe": 9,
+    "trace": 51,
+    "raw": 9,
+    "json": 15,
+    "xi": 9
+  },
+  "bytes": {
+    "human": 419,
+    "pipe": 419,
+    "trace": 2194,
+    "raw": 419,
+    "json": 3670,
+    "xi": 419
+  }
 }

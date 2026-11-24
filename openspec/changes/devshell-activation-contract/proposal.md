@@ -188,12 +188,12 @@ Re-read against `activate.rs`, `subshell.rs`, `env_file.rs`, `enter.rs`,
   automatically on `cd` back in.
 - **SC-A-005**: A user typing `exit` inside a **top-level** devshell (spawned
   directly off the real terminal shell by the `xi develop trust`-gated prompt
-  hook) propagates that exit to the real shell, closing the terminal  -  it does
+  hook) propagates that exit to the real shell, closing the terminal - it does
   not pop back to a bare prompt. A user typing `exit` inside a **nested**
   child-flake devshell causes the parent flake's shell to set
-  `__XI_SUPPRESS=<child_flake_root>` and resume instead; the next prompt tick
-  in the same location does NOT re-enter the child devshell until the user
-  `cd`s out then back in.
+  `__XI_SUPPRESS=<child_flake_root>` and resume instead; the next prompt tick in
+  the same location does NOT re-enter the child devshell until the user `cd`s
+  out then back in.
 - **SC-A-006**: `HOME`, `USER`, `SHELL`, `TERM`, `SSH_AUTH_SOCK`,
   `WAYLAND_DISPLAY`, `XDG_RUNTIME_DIR`, and every other member of the full
   28-entry session-identity SKIP list are preserved from the parent env even

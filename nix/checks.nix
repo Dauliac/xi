@@ -23,6 +23,146 @@
         root = ../.;
         fileset = ../docs;
       };
+
+      # The comparison the `member-roots` check below runs. It is a
+      # `writeText` rather than a heredoc inside the derivation's script
+      # because Nix's indented-string stripping is relative to the least
+      # indented line, which would carry leading whitespace into the
+      # Python module body and make it a syntax error.
+      memberRootsParityScript = pkgs.writeText "xi-member-roots-parity.py" ''
+        """Compare the workspace members Cargo declares with the ones Nix staged.
+
+        argv[1]  the staged build source (a store path)
+        argv[2]  a file of workspace-relative member paths, one per line,
+                 as `nix/crane.nix` derived them from `workspace.members`
+        """
+
+        import pathlib
+        import sys
+        import tomllib
+
+        src = pathlib.Path(sys.argv[1])
+        staged = {line for line in pathlib.Path(sys.argv[2]).read_text().split("\n") if line}
+
+        manifest = src / "Cargo.toml"
+        if not manifest.is_file():
+            sys.exit("the staged source has no Cargo.toml at its root")
+
+        workspace = tomllib.loads(manifest.read_text()).get("workspace", {})
+        excludes = workspace.get("exclude", [])
+
+
+        def excluded(rel: str) -> bool:
+            """Cargo's `exclude` is prefix-based: a parent excludes its children."""
+            return any(rel == ex or rel.startswith(ex + "/") for ex in excludes)
+
+
+        declared: set[str] = set()
+        unstaged_roots: list[str] = []
+        glob_roots: set[str] = set()
+
+        for entry in workspace.get("members", []):
+            if entry.endswith("/*"):
+                root = entry[: -len("/*")]
+                if not (src / root).is_dir():
+                    unstaged_roots.append(root)
+                    continue
+                glob_roots.add(root)
+                candidates = [f"{root}/{d.name}" for d in (src / root).iterdir() if d.is_dir()]
+            else:
+                candidates = [entry]
+            declared.update(
+                c for c in candidates if not excluded(c) and (src / c / "Cargo.toml").is_file()
+            )
+
+        # What the build source ACTUALLY holds, read off the staged tree
+        # rather than off the manifest. This is the only set here that is
+        # not a function of `workspace.members`, and it is what makes the
+        # reverse direction below assertable at all: `declared` and
+        # `staged` both descend from the manifest under the same `exclude`
+        # predicate, so `declared - staged` can never name a directory the
+        # manifest does not mention.
+        #
+        # Scope is the immediate children of each GLOB root, because those
+        # are exactly what `<root>/*` matches and exactly what
+        # `nix/crane.nix`'s `fullSrc` unions - whole, not member by member.
+        # Deeper manifests (a `[[example]]` crate, a fixture workspace) are
+        # not members and not candidates, so recursing would manufacture
+        # false positives. A literal (non-glob) `members` entry is staged
+        # by itself, so it cannot be dead weight.
+        staged_on_disk: set[str] = set()
+        for root in sorted(glob_roots):
+            for child in sorted((src / root).iterdir()):
+                if child.is_dir() and (child / "Cargo.toml").is_file():
+                    staged_on_disk.add(f"{root}/{child.name}")
+
+        missing = sorted(staged - declared)
+        undiscovered = sorted(declared - staged)
+        dead_weight = sorted(staged_on_disk - declared)
+        status = 0
+
+        if unstaged_roots:
+            print(
+                "\nThese member roots are declared in Cargo.toml's workspace.members and are"
+                "\nabsent from the staged build source. Cargo fails to load the workspace"
+                "\nmanifest inside the sandbox, before compiling anything:",
+                file=sys.stderr,
+            )
+            for root in sorted(unstaged_roots):
+                print(f"    {root}/", file=sys.stderr)
+            status = 1
+
+        if missing:
+            print(
+                "\nThese workspace members are declared in Cargo.toml and their manifests"
+                "\nare not in the staged build source:",
+                file=sys.stderr,
+            )
+            for rel in missing:
+                print(f"    {rel}", file=sys.stderr)
+            status = 1
+
+        if undiscovered:
+            print(
+                "\nThe staged Cargo.toml claims these workspace members and nix/crane.nix's"
+                "\nmember set does not list them. The two sides read the same manifest, so"
+                "\nthey disagree only when evaluation saw a different tree than the sandbox:",
+                file=sys.stderr,
+            )
+            for rel in undiscovered:
+                print(f"    {rel}", file=sys.stderr)
+            status = 1
+
+        if dead_weight:
+            print(
+                "\nThese directories are staged under a member root, hold a Cargo.toml, and"
+                "\nare not claimed by Cargo's workspace.members - workspace.exclude drops"
+                "\nthem and the fileset stages their root whole anyway. Cargo will not build"
+                "\nthem and every derivation carries them in its source closure:",
+                file=sys.stderr,
+            )
+            for rel in dead_weight:
+                print(f"    {rel}", file=sys.stderr)
+            status = 1
+
+        if status:
+            print(
+                "\nnix/crane.nix derives its member set from workspace.members on purpose;"
+                "\nsee openspec/changes/nix-workspace-member-roots/proposal.md. Fix the"
+                "\nderivation, not this check: a literal list of directory names here is"
+                "\nthe defect this check exists to catch, wearing a check's name.",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+
+        roots = sorted({rel.rsplit("/", 1)[0] for rel in declared})
+        print(
+            f"Cargo.toml declares {len(declared)} workspace member(s) under "
+            f"{', '.join(roots)}; the build source stages all of them, and the "
+            f"{len(staged_on_disk)} manifest-bearing director(ies) it holds under those "
+            f"roots are all claimed."
+        )
+      '';
     in
     {
       checks = {
@@ -104,6 +244,82 @@
           echo "docs/SUMMARY.md links all $pages page(s) under docs/, and nothing else."
           touch $out
         '';
+
+        # The member roots Cargo declares and the member roots the build
+        # source stages must be the same set.
+        #
+        # The failure this exists to catch is the one that made every
+        # commit after `18196fc` fail to build: `Cargo.toml` gained a
+        # second member root (`design-system/*` beside `crates/*`) and
+        # `nix/crane.nix`'s fileset was never told. Cargo then failed at
+        # MANIFEST-LOAD time inside the sandbox - "failed to read
+        # `design-system/primitive/Cargo.toml`" - before a single crate
+        # compiled, so every derivation downstream of `xi-deps` failed
+        # with a message about a file the developer could see sitting in
+        # their working tree.
+        #
+        # Following `docs-nav`'s precedent of naming the half that
+        # actually cost something: that half is a DECLARED-BUT-UNSTAGED
+        # root.
+        #
+        # NEITHER OF THE MANIFEST-DERIVED SIDES IS A LITERAL LIST, and
+        # introducing one defeats the check entirely - a hand-maintained
+        # list of directory names is precisely the defect under audit,
+        # wearing a check's name:
+        #
+        #   declared  `workspace.members` of the STAGED `Cargo.toml`,
+        #             parsed with a real TOML parser, globs expanded
+        #             against the staged tree, `workspace.exclude`
+        #             honoured by prefix the way Cargo honours it.
+        #   staged    `_xi.memberRelPaths`, which `nix/crane.nix` derives
+        #             by `readDir`-ing the roots of the same manifest in
+        #             the working tree at evaluation time.
+        #
+        # The two sides read one declaration through two different
+        # machines - one the Nix fileset, one a parse of what actually
+        # landed in the sandbox - and disagree exactly when the fileset
+        # stops following the manifest.
+        #
+        # THE REVERSE DIRECTION NEEDS A THIRD SET, and the first cut of
+        # this check did not have one. It reported `declared - staged`
+        # under a message about "directories staged that
+        # `workspace.members` does not claim", which that difference
+        # cannot name: both sides descend from the same manifest under the
+        # same `exclude` predicate, so `declared` is a subset of `staged`
+        # by construction and the branch was unreachable. A comment that
+        # overclaims is worse than an absent feature, so the set is now
+        # real - `staged_on_disk`, the immediate children of each glob
+        # root in the STAGED TREE that hold a `Cargo.toml`, walked rather
+        # than derived. `declared - staged` is kept and described for what
+        # it is: the two manifest readings disagreeing.
+        #
+        # The dead weight it catches is reachable today. `fullSrc`
+        # (`nix/crane.nix`) unions each member root WHOLE, while
+        # `memberRelPaths` honours `workspace.exclude` member by member,
+        # so an `exclude` entry drops a crate from the build and leaves it
+        # in every derivation's source closure. `Cargo.toml` has no
+        # `exclude` as this lands, which is why the branch is quiet and
+        # not why it is unreachable.
+        #
+        # The comparison is per MEMBER PATH, not per root, because a glob
+        # that expands to fewer members than the manifest's root contains
+        # is silent: cargo does not complain that `crates/*` matched 25
+        # directories where the tree has 26. That silent half is
+        # unreachable from a roots-only comparison, and it is the half
+        # `docs-nav` taught this repository to assert.
+        #
+        # Task 5.1 of openspec/changes/nix-workspace-member-roots.
+        member-roots =
+          pkgs.runCommandLocal "xi-workspace-member-roots-staged"
+            {
+              nativeBuildInputs = [ pkgs.python3 ];
+              stagedMembers = lib.concatStringsSep "\n" config._xi.memberRelPaths;
+              passAsFile = [ "stagedMembers" ];
+            }
+            ''
+              python3 ${memberRootsParityScript} "${commonArgs.src}" "$stagedMembersPath"
+              touch $out
+            '';
 
         xi-clippy = craneLib.cargoClippy (
           commonArgs
