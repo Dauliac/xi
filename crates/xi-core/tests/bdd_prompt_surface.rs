@@ -59,6 +59,16 @@ const DEFINITION_MODULE: &str = "src/prompt.rs";
 /// `xi-timings` joined in task 7.1, and is the first entry that is neither
 /// the inventory gate nor part of the UI definition. It is a consumer, and
 /// the exemption is from this source scan and from nothing else.
+///
+/// `xi-profile` joined in task 5.1 of `xi-package-verbs`, on the same
+/// argument. It is a consumer that carries the banned list in its own
+/// discipline test, written in the commit that created the crate, and the
+/// only way to keep the name out of this list would be to spell `inquire`
+/// in fragments - which is the string-matched guard this workspace has
+/// already repaired three times. Note what the exemption does NOT relax:
+/// the manifest half of this file, `inquire_is_declared_by_exactly_one_crate`,
+/// reads every member manifest with no exemption at all, so a prompt
+/// dependency arriving in `xi-profile` still fails here.
 const EXEMPT_CRATES: &[&str] = &[
   "xtask",
   "xi-view",
@@ -67,6 +77,7 @@ const EXEMPT_CRATES: &[&str] = &[
   "xi-design-semantic",
   "xi-live",
   "xi-timings",
+  "xi-profile",
 ];
 
 /// `inquire`'s public surface. A source line naming any of these is a

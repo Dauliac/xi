@@ -3928,6 +3928,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "xi-profile"
+version = "4.5.0"
+dependencies = [
+ "xi-view",
+]
+
+[[package]]
 name = "xi-remote"
 version = "4.5.0"
 dependencies = [
