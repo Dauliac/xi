@@ -751,7 +751,21 @@ mod tests {
 
   #[test]
   fn a_rev_is_word_shaped_or_it_is_not_a_rev() {
-    assert!(Rev::new("7551calf").is_ok());
+    // `7551caf`, which is what the reference design actually prints.
+    // The fixture read `7551calf`, with an l inserted, and l is not a hex
+    // digit, so it asserted that a string no git rev can contain is a
+    // valid rev.
+    //
+    // Established by reading the source rather than by guessing a
+    // correction: lab/nix-error-dx/design/xi-design-system.html, which
+    // tests/corpus/README.md names as where atom-spans.tsv is extracted
+    // from, prints exactly two at-rev spans, `7551caf` and `d1187f8`,
+    // and zero occurrences of the eight-character form. The vendored
+    // snapshot had drifted from its own stated source.
+    //
+    // `Rev::new`'s contract, 7 to 40 lowercase hex digits, is the half
+    // that was right and is not widened here.
+    assert!(Rev::new("7551caf").is_ok());
     assert!(Rev::new("0rw4gdh428adakpd9lj18b7jcpx7cq3n").is_err());
     assert!(Rev::new("7551ca").is_err());
   }

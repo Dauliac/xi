@@ -72,10 +72,10 @@ fn two_keyval_blocks_align_independently() {
   // lengths
   let narrow = KeyVal::new()
     .with("id", Value::text("b2a8fbd3"))
-    .with("rev", Value::text("7551calf"));
+    .with("rev", Value::text("7551caf"));
   let wide = KeyVal::new()
     .with("deployment mechanism", Value::text("system-manager"))
-    .with("rev", Value::text("7551calf"));
+    .with("rev", Value::text("7551caf"));
 
   // WHEN each is rendered
   let bytes = render(
@@ -84,14 +84,14 @@ fn two_keyval_blocks_align_independently() {
       .with(Block::KeyVal(wide)),
   );
   let lines: Vec<&str> =
-    bytes.lines().filter(|l| l.contains("7551calf")).collect();
+    bytes.lines().filter(|l| l.contains("7551caf")).collect();
   assert_eq!(lines.len(), 2, "both blocks carry a `rev` row: {bytes}");
 
   // THEN the short block's `rev` sits near its value and the wide
   // block's is pushed out by its own longest key, never by its
   // neighbour's
-  let narrow_column = lines[0].find("7551calf").expect("a value column");
-  let wide_column = lines[1].find("7551calf").expect("a value column");
+  let narrow_column = lines[0].find("7551caf").expect("a value column");
+  let wide_column = lines[1].find("7551caf").expect("a value column");
   assert!(
     narrow_column < wide_column,
     "alignment leaked across blocks: {narrow_column} vs {wide_column}\n{bytes}"
@@ -307,16 +307,16 @@ fn alignment_is_counted_in_display_columns() {
 
   let block = KeyVal::new()
     .with("e\u{301}tat", Value::text("ok"))
-    .with("rev", Value::text("7551calf"));
+    .with("rev", Value::text("7551caf"));
   let bytes = render(Report::new().with(Block::KeyVal(block)));
   let drawn: Vec<&str> = bytes
     .lines()
-    .filter(|line| line.contains("ok") || line.contains("7551calf"))
+    .filter(|line| line.contains("ok") || line.contains("7551caf"))
     .collect();
   assert_eq!(drawn.len(), 2, "both rows drew a value: {bytes}");
   for line in drawn {
     assert!(
-      line.find("ok").or_else(|| line.find("7551calf")).is_some(),
+      line.find("ok").or_else(|| line.find("7551caf")).is_some(),
       "{line:?} has a value column"
     );
   }
