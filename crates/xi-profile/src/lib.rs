@@ -64,11 +64,13 @@
 pub mod element;
 pub mod error;
 pub mod manifest;
+pub mod profile;
 pub mod provides;
 
 pub use crate::{
   element::{Element, Priority, Provenance, Unrecorded},
   error::Unreadable,
   manifest::ManifestKind,
+  profile::{Answering, Profile, Provision},
   provides::{Executable, OnDisk, Provided, Store, expand},
 };
