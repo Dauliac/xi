@@ -6,7 +6,7 @@ use xi_core::{
   nix_value::{self, VersionInfo},
   sink::{Sink, Stream},
 };
-use xi_view::{InventoryItem, Renderer};
+use xi_view::{InventoryItem, OutputKind, Renderer};
 
 use crate::show_view;
 
@@ -37,7 +37,7 @@ impl OutputEntry {
 /// string where no renderer could tell it from the derivation's own prose,
 /// which is how the kind came to be drawn in the same ink as the sentence
 /// beside it. The kind is a typed field now, and
-/// `FlakeOutputKind::into_view` is the one place it becomes something a
+/// `output_kind_of` is the one place it becomes something a
 /// reader sees.
 ///
 /// Three sources of evidence, in order of how much they are worth:
@@ -46,6 +46,39 @@ impl OutputEntry {
 /// | -------- | ------ |
 /// | nix named the type | that type, through `FlakeOutputKind::from_nix_type` |
 /// | nix said `unknown` or said nothing | inferred from the category name |
+/// Read a flake-output category as the kind a reader is shown.
+///
+/// Lives in this crate, which is the only caller, because neither side can
+/// hold it. `nix-flake-output` is publishable and must name no `xi-*`
+/// consumer, so the method cannot sit on the taxonomy, which is where it
+/// used to be as `FlakeOutputKind::into_view` importing `xi_view`.
+/// `xi-view` is a facade that declares ZERO dependencies, asserted by
+/// `the_facade_declares_no_dependency_at_all` in its own manifest tests,
+/// so it cannot hold the mapping either. A mapping between a library and a
+/// facade belongs to whoever depends on both, and that is here.
+///
+/// `None` is the honest answer twice. A plain derivation needs no word,
+/// the name being the whole answer, and `Unknown` is the absence of a kind
+/// rather than a kind of its own.
+///
+/// Not a `From` impl: the mapping is partial, and the orphan rule forbids
+/// it here anyway, since both types are foreign to this crate.
+const fn output_kind_of(kind: FlakeOutputKind) -> Option<OutputKind> {
+  match kind {
+    FlakeOutputKind::App => Some(OutputKind::App),
+    FlakeOutputKind::NixosConfiguration | FlakeOutputKind::Configuration => {
+      Some(OutputKind::Configuration)
+    },
+    FlakeOutputKind::Overlay => Some(OutputKind::Overlay),
+    FlakeOutputKind::Module => Some(OutputKind::Module),
+    FlakeOutputKind::Lib => Some(OutputKind::Lib),
+    FlakeOutputKind::Template => Some(OutputKind::Template),
+    FlakeOutputKind::Function => Some(OutputKind::Function),
+    FlakeOutputKind::Test => Some(OutputKind::Check),
+    FlakeOutputKind::Derivation | FlakeOutputKind::Unknown => None,
+  }
+}
+
 /// | neither, and the category is unrecognised | `Function` |
 /// | the category is per-system | `None`, handled by `render_per_system_category` |
 ///
@@ -485,7 +518,7 @@ fn leaf_item(
   kind: Option<FlakeOutputKind>,
 ) -> InventoryItem {
   let mut item = InventoryItem::bare(qualified);
-  if let Some(of) = kind.and_then(FlakeOutputKind::into_view) {
+  if let Some(of) = kind.and_then(output_kind_of) {
     item = item.of_kind(of);
   }
   if name == "default" {
@@ -607,7 +640,7 @@ fn flat_members(
       .as_deref()
       .map(FlakeOutputKind::from_nix_type)
       .or(kind)
-      .and_then(FlakeOutputKind::into_view)
+      .and_then(output_kind_of)
     {
       item = item.of_kind(of);
     }

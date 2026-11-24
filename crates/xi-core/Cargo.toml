@@ -21,6 +21,7 @@ humantime.workspace           = true
 inquire.workspace             = true
 nix.workspace                 = true
 nix-command.workspace         = true
+nix-flake-output.workspace    = true
 regex.workspace               = true
 reqwest.workspace             = true
 rusqlite.workspace            = true

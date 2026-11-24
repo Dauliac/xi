@@ -53,7 +53,59 @@ pub mod complete;
 pub mod config_view;
 pub mod dirs;
 pub mod failure;
-pub mod flake_output;
+/// The flake-output taxonomy, now its own publishable crate.
+///
+/// Re-exported under its old path rather than migrating ten crates'
+/// imports in the same change. The extraction and the import churn are
+/// separable, and `tasks.md` 5.1 asks for this one to land alone
+/// "before anything depends on it" precisely because it reaches ten
+/// crates. A re-export makes the blast radius of the extraction itself
+/// zero, so a bisect that lands here is testing the move and nothing
+/// else. See `openspec/changes/xi-single-build-backend`.
+pub use nix_flake_output as flake_output;
+
+/// Read a flake-output category as the kind a reader is shown.
+///
+/// Lives in `xi-core` because it is the only crate that may see both
+/// sides. Two invariants pin it here, and both are asserted by tests
+/// rather than merely documented:
+///
+/// - `nix-flake-output` is publishable and must name no `xi-*`
+///   consumer, so the mapping cannot sit on `FlakeOutputKind` where it
+///   used to. That is what the extraction was for.
+/// - `xi-view` is a zero-dependency facade, asserted by
+///   `the_facade_declares_no_dependency_at_all`, so it cannot name
+///   `nix-flake-output` either. Putting the mapping there was tried and
+///   that gate refused it.
+///
+/// `xi-core` already depends on both, so the function moves rather than
+/// the dependency edges.
+///
+/// `None` is the honest answer twice. A plain derivation needs no word,
+/// the name being the whole answer, and `Unknown` is the absence of a
+/// kind rather than a kind of its own. Not `From`: the mapping is
+/// partial, and a total conversion would have to invent a word for the
+/// two cases that have none.
+#[must_use]
+pub const fn output_kind_of(
+  kind: nix_flake_output::FlakeOutputKind,
+) -> Option<xi_view::OutputKind> {
+  use nix_flake_output::FlakeOutputKind as Category;
+  use xi_view::OutputKind as Shown;
+  match kind {
+    Category::App => Some(Shown::App),
+    Category::NixosConfiguration | Category::Configuration => {
+      Some(Shown::Configuration)
+    },
+    Category::Overlay => Some(Shown::Overlay),
+    Category::Module => Some(Shown::Module),
+    Category::Lib => Some(Shown::Lib),
+    Category::Template => Some(Shown::Template),
+    Category::Function => Some(Shown::Function),
+    Category::Test => Some(Shown::Check),
+    Category::Derivation | Category::Unknown => None,
+  }
+}
 pub mod glyph;
 pub mod installable;
 pub mod nix_trust;

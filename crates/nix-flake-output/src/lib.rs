@@ -243,38 +243,6 @@ pub enum FlakeOutputKind {
 }
 
 impl FlakeOutputKind {
-  /// What a reader needs to see beside the name, where that is
-  /// anything.
-  ///
-  /// The one mapping between this crate's domain enum and the facade's
-  /// reader-facing set, which is why it lives here rather than at a call
-  /// site: `xi flake show` had the mapping spread across a `match` on a
-  /// `&str` and a pair of `if`s, and the words it produced went into a
-  /// description string where no renderer could tell them from prose.
-  ///
-  /// `None` is the honest answer twice. A plain derivation needs no word -
-  /// the name is the whole answer - and `Unknown` is the absence of a kind
-  /// rather than a kind of its own. See
-  /// [`OutputKind`](xi_view::OutputKind) for the whole table and for why
-  /// `App` and `Function` do get a word.
-  #[must_use]
-  pub const fn into_view(self) -> Option<xi_view::OutputKind> {
-    use xi_view::OutputKind as View;
-    match self {
-      Self::App => Some(View::App),
-      Self::NixosConfiguration | Self::Configuration => {
-        Some(View::Configuration)
-      },
-      Self::Overlay => Some(View::Overlay),
-      Self::Module => Some(View::Module),
-      Self::Lib => Some(View::Lib),
-      Self::Template => Some(View::Template),
-      Self::Function => Some(View::Function),
-      Self::Test => Some(View::Check),
-      Self::Derivation | Self::Unknown => None,
-    }
-  }
-
   /// Human-readable display label.
   #[must_use]
   pub const fn as_str(self) -> &'static str {

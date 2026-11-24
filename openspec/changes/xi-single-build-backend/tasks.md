@@ -180,13 +180,33 @@ Three new crates, all `publish = true`, all naming no `xi-*` consumer, copying
 `nix-command`, which already proves the property. Rationale and the deletion
 test for each are in `design.md` under "The crates, and where the seams are".
 
-- [ ] 5.1 Extract the output taxonomy from `xi-core` into `nix-flake-output`.
+- [x] 5.1 Extract the output taxonomy from `xi-core` into `nix-flake-output`.
       Blast radius measured: 10 crates name `FlakeOutput`, across 527 lines.
-      This is an import-path change rather than a semantic one, but it is 10
-      crates, so land it on its own before anything depends on it. Justification
-      is concrete, not tidiness: the mirror's category list has to be generated
+      Land it on its own before anything depends on it. Justification is
+      concrete, not tidiness: the mirror's category list has to be generated
       from the taxonomy, and a generator cannot depend on `xi-core` without
       pulling in the world.
+
+      CORRECTED while implementing. This task said "an import-path change
+      rather than a semantic one". It is not, disproved twice:
+
+      1. `FlakeOutputKind::into_view` imported `xi_view`, so the taxonomy
+         named an `xi-*` consumer. The extraction failed to compile on
+         that one method and nothing else.
+      2. Moving the mapping into `xi-view` then broke
+         `the_facade_declares_no_dependency_at_all`: the facade declares
+         ZERO dependencies by assertion, not by convention.
+
+      It belongs to whoever depends on both, which is `xi-flake`, its only
+      caller. It landed there as the private `output_kind_of`, with both
+      constraints recorded at the definition. Not a `From` impl: the
+      mapping is partial, and the orphan rule forbids it there anyway.
+
+      The import churn across the other 9 crates is deliberately NOT part
+      of this task. `xi-core` re-exports the crate under the old path, so
+      the extraction's own blast radius is zero. Only
+      `xi-flake/src/show.rs` changed, because its two call sites named the
+      moved method directly.
 - [ ] 5.2 Create `flake-mirror`. It owns the consumer-flake text, the `flake/`
       override rewrite that `transform_override_inputs` performs today, the argv
       contract (the attribute is `#default`, the input is named `flake`), the
