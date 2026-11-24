@@ -45,9 +45,8 @@ use xi_view::{
   Note,
   Outcome,
   PathRef,
-  Plain,
   Remedy,
-  Renderer as _,
+  Renderer,
   Report,
   Subject,
   SubjectKind,
@@ -453,18 +452,27 @@ fn millis(ms: u64) -> String {
 /// Run `xi develop status`, writing the rendered record to `sink`.
 ///
 /// The thin half of the port. Everything that decides *what to say* is
-/// [`observe`] and [`view`]; this function only names a renderer and a
-/// stream, and it exists so no crate outside `xi-develop` has to change
-/// on the day the view model lands. When the composition root hands a
-/// `&dyn Renderer` down, the [`Plain`] here becomes that argument and
-/// nothing else in this file moves.
+/// [`observe`] and [`view`]; this function names a stream and nothing
+/// else, because the bytes are `renderer`'s.
+///
+/// `renderer` is the composition root's, and it reaches here the same way
+/// the four other rendering sites in this crate get theirs: `DevelopArgs::run`
+/// takes a `&dyn Renderer` from `crates/xi/src/interface.rs` and passes it
+/// to the arm. The doc here used to say that the `Plain::bare()` on this
+/// line would "become that argument" on the day the composition root
+/// handed one down. The root had been handing one down since the dispatch
+/// arm was wired, so the promise was overdue rather than pending, and
+/// until it was kept `xi develop status` was the one surface in a crate
+/// that had otherwise finished the port that could not honour a capability
+/// the operator's terminal advertised - it rendered a `Note` unstyled
+/// while `xi develop list`, two arms away in the same `match`, did not.
 ///
 /// # Errors
 ///
 /// Propagates a failure to read the working directory.
-pub fn report(sink: &Sink) -> Result<()> {
+pub fn report(sink: &Sink, renderer: &dyn Renderer) -> Result<()> {
   let observed = observe()?;
-  for line in Plain::bare().render_to_string(&view(&observed)).lines() {
+  for line in renderer.render_to_string(&view(&observed)).lines() {
     sink.line(Stream::Out, line);
   }
   Ok(())

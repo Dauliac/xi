@@ -3,6 +3,7 @@ pub mod ci;
 pub mod doctor;
 pub mod doctor_view;
 pub mod flake_lib;
+pub mod flake_lib_view;
 pub(crate) mod locate;
 pub mod pipeline_view;
 pub(crate) mod project_config;
@@ -39,6 +40,7 @@ use xi_core::{
   installable::Installable,
   sink::{Sink, Stream},
 };
+use xi_view::Renderer;
 
 use crate::args::{
   BuildArgs,
@@ -863,7 +865,7 @@ impl ShowArgs {
   /// # Errors
   ///
   /// Returns an error if the command fails.
-  pub fn run(self, sink: &Sink) -> Result<()> {
+  pub fn run(self, sink: &Sink, renderer: &dyn Renderer) -> Result<()> {
     ensure_flake_locked(resolve_local_flake_dir(self.flake_ref.as_deref()))?;
 
     // Raw mode: pass through to nix flake show directly
@@ -941,7 +943,7 @@ impl ShowArgs {
     }
 
     let flake_ref_str = self.flake_ref.as_deref().unwrap_or(".");
-    show::render_flake_outputs(&json, flake_ref_str, self.all, sink);
+    show::render_flake_outputs(&json, flake_ref_str, self.all, sink, renderer);
     Ok(())
   }
 }

@@ -6,7 +6,7 @@ use xi_core::{
   nix_value::{self, VersionInfo},
   sink::{Sink, Stream},
 };
-use xi_view::{InventoryItem, Plain, Renderer};
+use xi_view::{InventoryItem, Renderer};
 
 use crate::show_view;
 
@@ -155,14 +155,32 @@ fn is_hidden_category(
 /// [`show_view::view`](crate::show_view::view), and writes the rendered
 /// bytes to the sink. That is the same shape `xi vm list` took in task
 /// 2.3, and it is what lets the layout be tested without a terminal.
+///
+/// # `renderer`, and the test that notices if it stops being used
+///
+/// `renderer` is the whole surface's renderer, not a decoration on one:
+/// every byte an operator reads from `xi show` comes out of the one
+/// `render_to_string` below. Swapping it back for a `Plain::bare()`
+/// built here compiles, changes no signature, and until bead
+/// xi-nrwd.2.1.2 left the entire workspace green, because every
+/// scenario in `tests/bdd_show_view.rs` builds its own `Plain` and never
+/// enters this function.
+///
+/// `tests/bdd_show_renderer_seam.rs` is what fails now. It hands this
+/// function two renderers that differ only in ink and asserts the
+/// difference reaches the sink, in both directions. Reverting the
+/// expression below fails two of its four scenarios. What it still
+/// cannot see is which renderer the `interface.rs` arm chose, which is
+/// only observable from the process bytes: bead xi-3q54.
 pub fn render_flake_outputs(
   json: &serde_json::Value,
   flakeref: &str,
   show_all: bool,
   sink: &Sink,
+  renderer: &dyn Renderer,
 ) {
   let outputs = collect_outputs(json, show_all);
-  for line in Plain::bare()
+  for line in renderer
     .render_to_string(&show_view::view(flakeref, &outputs))
     .lines()
   {

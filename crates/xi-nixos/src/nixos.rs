@@ -24,7 +24,7 @@ use xi_core::{
 };
 use xi_diff::{handle_nixos_diff, print_dix_diff};
 use xi_remote::{self, RemoteBuildConfig, RemoteHost};
-use xi_view::{Plain, Renderer};
+use xi_view::Renderer;
 
 use crate::{
   args::{
@@ -63,6 +63,11 @@ impl args::OsArgs {
   ///
   /// * `self` - The NixOS operation arguments
   /// * `elevation` - The privilege elevation strategy (sudo/doas/none)
+  /// * `sink` - Where every stream write of this subcommand goes
+  /// * `renderer` - The composition root's renderer, reached only by
+  ///   `OsSubcommand::Info`. It is the one settled surface this family has;
+  ///   every other arm here streams a build rather than rendering a view, so
+  ///   none of them is handed one.
   ///
   /// # Returns
   ///
@@ -76,7 +81,12 @@ impl args::OsArgs {
   /// - Remote operations encounter network or SSH issues
   /// - Nix evaluation or building fails
   /// - File system operations fail
-  pub fn run(self, elevation: ElevationStrategy, sink: &Sink) -> Result<()> {
+  pub fn run(
+    self,
+    elevation: ElevationStrategy,
+    sink: &Sink,
+    renderer: &dyn Renderer,
+  ) -> Result<()> {
     use OsRebuildVariant::{Boot, Build, Switch, Test};
     match self.subcommand {
       OsSubcommand::Boot(args) => {
@@ -96,7 +106,7 @@ impl args::OsArgs {
       },
       OsSubcommand::BuildVm(args) => args.build_vm(&elevation, sink),
       OsSubcommand::Repl(args) => args.run(),
-      OsSubcommand::Info(args) => args.info(sink),
+      OsSubcommand::Info(args) => args.info(sink, renderer),
       OsSubcommand::Rollback(args) => args.rollback(elevation, sink),
       OsSubcommand::BuildImage(args) => args.build_image(&elevation, sink),
       // `elevation` is threaded, not dropped. This arm read
@@ -1448,7 +1458,7 @@ impl OsReplArgs {
 }
 
 impl OsGenerationsArgs {
-  fn info(&self, sink: &Sink) -> Result<()> {
+  fn info(&self, sink: &Sink, renderer: &dyn Renderer) -> Result<()> {
     let profile = match self.profile {
       Some(ref p) => PathBuf::from(p),
       None => bail!("Profile path is required"),
@@ -1493,7 +1503,13 @@ impl OsGenerationsArgs {
       })
       .collect();
 
-    render(&profile, &descriptions, self.fields.as_deref(), sink);
+    render(
+      &profile,
+      &descriptions,
+      self.fields.as_deref(),
+      sink,
+      renderer,
+    );
 
     Ok(())
   }
@@ -1504,13 +1520,20 @@ impl OsGenerationsArgs {
 /// The same shape `xi vm list` took in task 2.3: the view is a value, a
 /// renderer turns it into bytes, and the sink writes them. Nothing here
 /// decides a layout.
+///
+/// `renderer` is the one the composition root built from the measured
+/// capability cascade, handed down through `OsArgs::run` (bead
+/// `xi-dqc4`). It replaced a `Plain::bare()` this function used to
+/// construct, so `xi os info` no longer renders a monochrome block on a
+/// terminal that was already measured as able to do more.
 fn render(
   profile: &Path,
   generations: &[generations::GenerationInfo],
   fields: Option<&[generations::Field]>,
   sink: &Sink,
+  renderer: &dyn Renderer,
 ) {
-  for line in Plain::bare()
+  for line in renderer
     .render_to_string(&crate::info_view::view(profile, generations, fields))
     .lines()
   {

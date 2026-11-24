@@ -804,7 +804,12 @@ impl XiCommand {
     requirements.check_features()?;
 
     match self {
-      Self::Os(args) => args.run(elevation, sink),
+      // `xi-nixos` has no arm of its own: `xi os info` is reached
+      // through here, and it is the one settled view in that family.
+      // The renderer is built here for the same reason every arm below
+      // builds it here, and `xi-nixos` no longer constructs a `Plain`
+      // for a terminal whose capabilities were already measured.
+      Self::Os(args) => args.run(elevation, sink, &crate::live::renderer()),
       Self::Home(args) => args.run(sink),
       Self::Darwin(args) => args.run(elevation, sink),
       Self::System(args) => args.run(elevation, sink),
@@ -825,12 +830,14 @@ impl XiCommand {
       Self::Check(args) => args.run(sink),
       Self::Run(args) => args.run(sink),
       Self::Fmt(args) => args.run(sink),
-      Self::FlakeShow(args) => args.run(sink),
-      // The first verb wired to a settled renderer, which is the
-      // same seam `Self::Build` uses for the live region one line
-      // up: the root constructs it from the capability cascade and
-      // hands it down as a trait object, so no consumer names a
-      // renderer and none can tell which it was given.
+      Self::FlakeShow(args) => args.run(sink, &crate::live::renderer()),
+      // The verb that first wired a settled renderer, and the seam
+      // the three `xi-flake` arms above and below now copy (`show`,
+      // `lib`, `doctor`, bead xi-nrwd.2.1.1). It is the same seam
+      // `Self::Build` uses for the live region one line up: the root
+      // constructs it from the capability cascade and hands it down
+      // as a trait object, so no consumer names a renderer and none
+      // can tell which it was given.
       Self::Develop(args) => args.run(sink, &crate::live::renderer()),
       Self::Init(args) => args.run(),
       Self::Update(args) => args.run(),
@@ -849,7 +856,7 @@ impl XiCommand {
             .map(|b| b as &mut dyn xi_core::steps::StepBoard),
         )
       },
-      Self::Lib(args) => args.run(sink),
+      Self::Lib(args) => args.run(sink, &crate::live::renderer()),
       // The third verb wired to the live region, with one condition the
       // other two do not have. `xi test --watch` runs an endless loop
       // that clears the screen on every file change, so a region would
@@ -870,12 +877,19 @@ impl XiCommand {
             .map(|b| b as &mut dyn xi_core::steps::StepBoard),
         )
       },
-      Self::Doctor(args) => args.run(sink),
+      // `--capabilities` reports the cascade, and the cascade's inputs
+      // are process state, so the view is built here and handed over.
+      // `xi-flake` may no more read `TERM` than it may name a renderer.
+      Self::Doctor(args) => args.run(
+        sink,
+        &crate::live::renderer(),
+        &crate::live::capability_report(&crate::live::environment()),
+      ),
       Self::Deploy(args) => crate::deploy::run(&args, &elevation, sink),
       Self::Agent(args) => xi_agent::run(args, sink),
       Self::Search(args) => args.run(sink),
       Self::Repl(args) => args.run(sink),
-      Self::Vm(args) => xi_vm::vm::run(args, sink),
+      Self::Vm(args) => xi_vm::vm::run(args, sink, &crate::live::renderer()),
       Self::Auth(args) => xi_auth::run(&args),
       Self::Switch => crate::sources::verbless_switch(),
       Self::Cache(proxy) => proxy.run(sink),

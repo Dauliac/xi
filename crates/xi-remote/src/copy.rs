@@ -578,6 +578,88 @@ done
     assert_eq!(stdout, "first\n\nlast\n");
   }
 
+  /// Scenario: the relay hands subprocess bytes over unchanged,
+  /// escape sequences included.
+  ///
+  /// GIVEN a stream carrying an SGR-coloured line, a bare ESC, and a
+  /// line of plain text
+  /// WHEN it is relayed
+  /// THEN every byte read reaches the sink in the order it arrived,
+  /// AND the escapes are neither stripped nor re-encoded,
+  /// AND the relay adds none of its own.
+  ///
+  /// # Why this is `xi-remote`'s share of bead `xi-nrwd.2.8`
+  ///
+  /// That bead lists two sites in this crate and asks for each to be
+  /// converted to render through a `&dyn Renderer`. Neither can be,
+  /// and this scenario is the reason stated as a property instead of
+  /// as a sentence. This site and the one in `remote.rs` are **byte
+  /// relays**: what goes to the sink is `nix`'s output, or the remote
+  /// activation's, read off a pipe. There is no view here, so there
+  /// is nothing for a renderer to render, and handing this function
+  /// one could only make it worse - a renderer that touched these
+  /// bytes would be re-rendering another program's already-rendered
+  /// output.
+  ///
+  /// So the ESC count for this crate's "surface" is not zero because
+  /// the port was skipped. It is however many escapes the subprocess
+  /// chose, in every environment, because this crate contributes
+  /// none and removes none. The sibling crates in the bead answer
+  /// 0/16 and 0/72 across the same three environments; this one
+  /// answers "whatever arrived", and that is the correct answer for
+  /// a relay.
+  ///
+  /// Proven by revert: strip, escape or re-wrap the message on its
+  /// way to `sink.line` and this fails on the exact bytes.
+  ///
+  /// A `Cursor` rather than a subprocess, because the claim is about
+  /// what the relay does to bytes and a shell would put its own
+  /// quoting between the scenario and the assertion.
+  #[test]
+  fn the_relay_hands_escape_bytes_over_unchanged() {
+    // GIVEN
+    let sink = Sink::capture();
+    let source = "\u{1b}[31mcopying 3 paths\u{1b}[0m\n\u{1b}\nplain\n";
+
+    // WHEN
+    let handle = spawn_stream_relay_thread(
+      std::io::Cursor::new(source.as_bytes().to_vec()),
+      sink.clone(),
+      "escape-stream",
+    );
+    let returned = handle
+      .join()
+      .expect("the relay thread must not panic on escape bytes")
+      .expect("a cursor cannot fail to read");
+
+    // THEN the captured stream is the source, byte for byte. The relay
+    // trims the trailing newline off each line and `Sink::line` writes
+    // one back, so a round trip is the identity here and any
+    // difference is the relay's doing.
+    assert_eq!(
+      sink.captured(RELAY_STREAM),
+      source,
+      "the relay must hand subprocess bytes to the sink unchanged; an escape \
+       sequence stripped here is colour `nix` chose and the operator asked \
+       for, deleted by the program relaying it"
+    );
+
+    // AND the value handed back to the caller is the same stream, so
+    // the two readers of this output cannot disagree about it.
+    assert_eq!(
+      returned, source,
+      "the text returned to the caller and the text relayed to the sink are \
+       one stream read once"
+    );
+
+    // AND nothing was invented: three ESC bytes in, three out.
+    assert_eq!(
+      sink.captured(RELAY_STREAM).matches('\u{1b}').count(),
+      3,
+      "the relay adds no escape of its own and drops none"
+    );
+  }
+
   #[test]
   fn test_spawn_stream_relay_thread_error_propagation() {
     let handle =

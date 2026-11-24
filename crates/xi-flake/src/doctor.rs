@@ -12,7 +12,7 @@ use xi_core::{
   glyph,
   sink::{Sink, Stream},
 };
-use xi_view::{Plain, Renderer as _};
+use xi_view::Renderer;
 
 use crate::{
   args::DoctorArgs,
@@ -1477,10 +1477,45 @@ fn check_active_overrides(flake_dir: &Path) -> Vec<CheckResult> {
 impl DoctorArgs {
   /// Run the doctor command.
   ///
+  /// # Why `terminal` is handed in rather than built here
+  ///
+  /// `--capabilities` reports `TERM`, `XI_LIVE` and `isatty(stderr)`,
+  /// and this crate may not read any of them: the composition root is
+  /// the only layer that touches process state, which is the rule
+  /// `renderer` beside it already obeys for the same reason. So the
+  /// root builds the view and this verb prints it, exactly as it prints
+  /// a view it built from `flake.lock`.
+  ///
+  /// It arrives unconditionally rather than as an `Option`, so the flag
+  /// is read here - by the function the flag is documented on - and not
+  /// at the match arm that dispatches to it. A flag whose only reader is
+  /// the caller is a flag `DoctorArgs::run` silently ignores, which is
+  /// one direct call away from doing nothing.
+  ///
+  /// # Why a flag and not an extra section on every run
+  ///
+  /// `xi doctor` bails without a local flake, so a capability section
+  /// appended to the normal output would be missing in exactly the
+  /// directories an operator debugging their terminal is standing in.
+  /// `--capabilities` answers before the flake is resolved and therefore
+  /// works anywhere.
+  ///
   /// # Errors
   ///
   /// Returns an error if no flake.lock is found.
-  pub fn run(self, sink: &Sink) -> Result<()> {
+  pub fn run(
+    self,
+    sink: &Sink,
+    renderer: &dyn Renderer,
+    terminal: &xi_view::View,
+  ) -> Result<()> {
+    if self.capabilities {
+      for line in renderer.render_to_string(terminal).lines() {
+        sink.line(Stream::Out, line);
+      }
+      return Ok(());
+    }
+
     let flake_ref = self.flake_ref.as_deref().unwrap_or(".");
     let local_dir = resolve_local_flake_dir(Some(flake_ref));
 
@@ -1493,7 +1528,7 @@ impl DoctorArgs {
     let results = run_health_checks(flake_dir, flake_ref, &config.doctor)?;
     let view = crate::doctor_view::view(flake_ref, &results);
 
-    for line in Plain::bare().render_to_string(&view).lines() {
+    for line in renderer.render_to_string(&view).lines() {
       sink.line(Stream::Out, line);
     }
 
@@ -2705,5 +2740,128 @@ mod tests {
     let overridden = apply_rule_overrides(&config, results);
     assert_eq!(overridden.len(), 1);
     assert_eq!(overridden[0].code, "y");
+  }
+
+  // -- The remedy is keyed on the code, not on the message -----------------
+
+  /// A `flake.lock` with `count` stale root inputs and nothing else to
+  /// report.
+  ///
+  /// Each input's `locked.lastModified` is 100 days back so
+  /// [`check_input_freshness`] fires; `original.rev` is explicit and
+  /// `original.ref` is absent so [`check_floating_input_refs`] stays
+  /// quiet; the owner and repo are not nixpkgs so the branch and owner
+  /// checks stay quiet. What is left is `count` findings under one code,
+  /// which is the shape the remedy has to deduplicate.
+  fn stale_lock(count: usize) -> String {
+    let now = SystemTime::now()
+      .duration_since(UNIX_EPOCH)
+      .unwrap_or_default()
+      .as_secs();
+    let stale_at = now.saturating_sub(100 * SECONDS_PER_DAY);
+
+    let mut nodes = serde_json::Map::new();
+    let mut root_inputs = serde_json::Map::new();
+    for index in 0..count {
+      let name = format!("dep-{index}");
+      let owner = format!("example-{index}");
+      root_inputs.insert(name.clone(), serde_json::Value::String(name.clone()));
+      nodes.insert(
+        name.clone(),
+        serde_json::json!({
+          "locked": {
+            "lastModified": stale_at,
+            "owner": owner,
+            "repo": name,
+            "rev": "0".repeat(40),
+            "type": "github",
+          },
+          "original": {
+            "owner": owner,
+            "repo": name,
+            "rev": "0".repeat(40),
+            "type": "github",
+          },
+        }),
+      );
+    }
+    nodes.insert(
+      "root".to_owned(),
+      serde_json::json!({ "inputs": root_inputs }),
+    );
+
+    serde_json::json!({ "nodes": nodes, "root": "root", "version": 7 })
+      .to_string()
+  }
+
+  /// The message an operator reads for one check, whatever its outcome.
+  fn message(result: &CheckResult) -> &str {
+    match &result.status {
+      CheckStatus::Ok(text)
+      | CheckStatus::Warn(text)
+      | CheckStatus::Fail(text) => text,
+    }
+  }
+
+  /// SC-ODS-017, over the sentences this module itself formats.
+  ///
+  /// `tests/bdd_doctor_view.rs` asserts the same requirement over
+  /// hand-written `CheckResult`s, and that cannot catch the remedy
+  /// moving back into [`check_input_freshness`]'s message: the fixture
+  /// there writes its own messages, so it would keep passing while
+  /// `xi doctor` printed the remedy seven times again. This one runs the
+  /// real checks over a real `flake.lock`.
+  ///
+  /// Hermetic: a `flake.lock` with no `flake.nix` beside it makes every
+  /// check group that shells out to `nix` contribute nothing, and the
+  /// bytes asserted below are identical with `nix` and `git` both absent
+  /// from `PATH`.
+  #[test]
+  fn seven_findings_under_one_code_carry_one_remedy() {
+    const STALE_INPUTS: usize = 7;
+
+    let dir = tempfile::tempdir().expect("create tempdir");
+    std::fs::write(dir.path().join("flake.lock"), stale_lock(STALE_INPUTS))
+      .expect("write the fixture flake.lock");
+
+    let results =
+      run_health_checks(dir.path(), ".", &ProjectDoctorConfig::default())
+        .expect("health checks over a lock with seven stale inputs");
+
+    let stale: Vec<&CheckResult> = results
+      .iter()
+      .filter(|result| result.code == "input-freshness")
+      .collect();
+    assert_eq!(
+      stale.len(),
+      STALE_INPUTS,
+      "the fixture must produce {STALE_INPUTS} findings under one code: \
+       {results:?}"
+    );
+
+    // The keying under test. A remedy inside the message is per
+    // instance, and seven instances are seven copies of it; no fold can
+    // take them back out.
+    for result in &stale {
+      assert!(
+        !message(result).contains("xi update"),
+        "the remedy must not be a sentence inside an instance's message: {:?}",
+        message(result)
+      );
+    }
+
+    let rendered = xi_view::Plain::bare()
+      .render_to_string(&crate::doctor_view::view(".", &results));
+    assert_eq!(
+      rendered.matches("xi update").count(),
+      1,
+      "{STALE_INPUTS} stale inputs print one remedy, not \
+       {STALE_INPUTS}:\n{rendered}"
+    );
+    assert_eq!(
+      rendered.matches("input-freshness").count(),
+      1,
+      "the {STALE_INPUTS} stale inputs are one finding:\n{rendered}"
+    );
   }
 }

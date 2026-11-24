@@ -327,8 +327,19 @@ fn dispatch_local(
     Scope::User => home_args(args, installable).run(sink),
     Scope::System => {
       match mechanism {
+        // The renderer is the second caller of `OsArgs::run` paying
+        // for the first. `xi deploy` always builds `OsSubcommand::Switch`,
+        // which streams a build and renders no view, so this argument is
+        // never read on this path. It is passed rather than faked because
+        // `crate::live::renderer()` is the one answer this process has to
+        // "how should output look", and a second spelling here would be a
+        // second answer.
         Some(DeployMechanism::Nixos) => {
-          os_args(args, installable).run(elevation, sink)
+          os_args(args, installable).run(
+            elevation,
+            sink,
+            &crate::live::renderer(),
+          )
         },
         Some(DeployMechanism::Darwin) => {
           darwin_args(args, installable).run(elevation, sink)

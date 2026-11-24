@@ -30,7 +30,7 @@ use std::path::PathBuf;
 
 use color_eyre::Result;
 use xi_core::sink::{Sink, Stream};
-use xi_view::{Plain, Renderer as _, View};
+use xi_view::{Renderer, View};
 
 use crate::{
   args::{
@@ -64,7 +64,7 @@ pub fn state_dir() -> PathBuf {
 ///
 /// Returns an error from whichever subcommand ran; see each of
 /// [`build`], [`runtime`] and [`manifest`] for specifics.
-pub fn run(args: VmArgs, sink: &Sink) -> Result<()> {
+pub fn run(args: VmArgs, sink: &Sink, renderer: &dyn Renderer) -> Result<()> {
   // `fetch_declared`, not `fetch`: a flake that declares no VMs is an
   // answer, not a failure (SC-ODS-016). `list` renders that answer and
   // exits 0; every other subcommand acts on a named VM, so it says so
@@ -79,13 +79,19 @@ pub fn run(args: VmArgs, sink: &Sink) -> Result<()> {
   // not need, and leaves no arm over to be `unreachable!`.
   match args.subcommand {
     VmSubcommand::List => {
-      list(declared.as_ref(), &args.flake, &state_dir, sink)
+      list(declared.as_ref(), &args.flake, &state_dir, sink, renderer)
     },
     VmSubcommand::Build(sub) => {
       run_build(&args.flake, &declared_or_bail(declared)?, &sub, sink)
     },
     VmSubcommand::Check(sub) => {
-      run_check(&args.flake, &declared_or_bail(declared)?, sub, sink)
+      run_check(
+        &args.flake,
+        &declared_or_bail(declared)?,
+        sub,
+        sink,
+        renderer,
+      )
     },
     VmSubcommand::Start(sub) => {
       run_start(
@@ -109,6 +115,7 @@ pub fn run(args: VmArgs, sink: &Sink) -> Result<()> {
         &state_dir,
         &sub,
         sink,
+        renderer,
       )
     },
   }
@@ -139,9 +146,14 @@ fn list(
   flakeref: &str,
   state_dir: &std::path::Path,
   sink: &Sink,
+  renderer: &dyn Renderer,
 ) -> Result<()> {
   let Some(manifest) = declared else {
-    write(sink, &list_view::view(flakeref, &list_view::Declared::None));
+    write(
+      sink,
+      renderer,
+      &list_view::view(flakeref, &list_view::Declared::None),
+    );
     return Ok(());
   };
 
@@ -169,6 +181,7 @@ fn list(
 
   write(
     sink,
+    renderer,
     &list_view::view(flakeref, &list_view::Declared::Some(rows)),
   );
   Ok(())
@@ -176,13 +189,17 @@ fn list(
 
 /// Write a rendered view to `sink`, one line at a time.
 ///
-/// The one render site in this file, which is the point: when the
+/// The one render site in this file, which is the point: the
 /// composition root hands a `&dyn Renderer` down (bead `xi-dqc4`), the
-/// [`Plain`] here becomes that argument and nothing else moves. Until
-/// then `xi_vm::vm::run` receives only a [`Sink`], so there is no
-/// renderer to be handed one, and `Plain::bare` is what it had.
-fn write(sink: &Sink, view: &View) {
-  for line in Plain::bare().render_to_string(view).lines() {
+/// `Plain::bare` this used to construct became that argument, and
+/// nothing else moved. `xi_vm::vm::run` now receives a renderer
+/// alongside its [`Sink`], so no function this crate ships names a
+/// concrete one and none can tell which it was given. The one place a
+/// concrete renderer is still spelled is `renderer_seam`, which is
+/// `#[cfg(test)]` and names two on purpose: it proves the claim by
+/// handing this function each in turn and comparing the bytes.
+fn write(sink: &Sink, renderer: &dyn Renderer, view: &View) {
+  for line in renderer.render_to_string(view).lines() {
     sink.line(Stream::Out, line);
   }
 }
@@ -243,6 +260,7 @@ fn run_check(
   manifest: &Manifest,
   args: VmCheckArgs,
   sink: &Sink,
+  renderer: &dyn Renderer,
 ) -> Result<()> {
   let outcomes = if args.all {
     build::check_all(flakeref, manifest, args.build_only)?
@@ -266,7 +284,7 @@ fn run_check(
     });
     sink.line(Stream::Out, serde_json::to_string_pretty(&envelope)?);
   } else {
-    write(sink, &check_view::view(flakeref, &outcomes));
+    write(sink, renderer, &check_view::view(flakeref, &outcomes));
   }
 
   // The exit code still comes from the verdicts, not from the view: the
@@ -355,6 +373,7 @@ fn run_status(
   state_dir: &std::path::Path,
   args: &VmStatusArgs,
   sink: &Sink,
+  renderer: &dyn Renderer,
 ) -> Result<()> {
   let names = require_name(manifest, args.name.as_deref(), args.all)?;
   let statuses: Vec<_> = names
@@ -366,7 +385,417 @@ fn run_status(
     let envelope = serde_json::json!({ "schema_version": 1, "vms": statuses });
     sink.line(Stream::Out, serde_json::to_string_pretty(&envelope)?);
   } else {
-    write(sink, &status_view::view(flakeref, &statuses));
+    write(sink, renderer, &status_view::view(flakeref, &statuses));
   }
   Ok(())
+}
+
+/// `xi vm` renders through the renderer it was handed, and through no
+/// other.
+///
+/// Bead `xi-nrwd.2.7`, which swapped one expression in [`write`]: the
+/// page is now drawn by `renderer.render_to_string`, where it used to be
+/// drawn by a `Plain::bare()` constructed inside the function. Reverting
+/// that expression changes no signature and breaks no build, and before
+/// this module it left every test in the workspace passing, because the
+/// three `bdd_*_view.rs` suites each build their own `Plain::bare()` and
+/// none of them enters [`write`] at all. That is the gap bead
+/// `xi-nrwd.11` records for the parse-error path, and the same assertion
+/// shape `crates/xi-flake/tests/bdd_show_renderer_seam.rs` applies to
+/// `xi show`.
+///
+/// MEASURED, rather than argued, by doing it: with the expression
+/// reverted to `Plain::bare().render_to_string(view)` the crate still
+/// compiles, `a_styling_renderer_reaches_the_sink_as_escape_bytes` and
+/// `the_two_renderers_differ_in_ink_and_in_nothing_else` fail, and the
+/// other 50 tests in the crate pass. With it restored all 52 pass.
+///
+/// # What was measured, from the binary
+///
+/// `xi vm list --flake path:<dir>` against a flake declaring no VMs,
+/// `target/debug/xi` freshly built, stdout and stderr redirected to
+/// separate files. Escape (`0x1b`) bytes:
+///
+/// | environment           | stdout ESC | stderr ESC | stdout bytes |
+/// | --------------------- | ---------- | ---------- | ------------ |
+/// | default, both piped   |         10 |          0 |          347 |
+/// | `NO_COLOR=1`          |          0 |          0 |          272 |
+/// | `TERM=dumb`           |          0 |          0 |          272 |
+/// | `CLICOLOR_FORCE=1`    |         10 |          0 |          347 |
+/// | `TERM` unset entirely |         10 |          0 |          347 |
+///
+/// **No lever was needed to force the styled path.** A piped stderr
+/// still colours, by design: `xi-design-semantic`'s
+/// `Capabilities::colour_of` suppresses on `NO_COLOR` and on a dumb
+/// terminal and allows otherwise, and its own unit test is named
+/// `ci_is_coloured_and_append_only`. So the default row is the honest
+/// default rather than a forced one. `TERM` unset is on the table for
+/// the same reason: it changes nothing, so neither `isatty` nor `TERM`
+/// is what turns the ink on here.
+///
+/// Stripping SGR from the default stdout gives the `NO_COLOR=1` stdout
+/// byte for byte (`cmp` reports no difference), which is what says the
+/// suppression removes ink and not content.
+///
+/// # Why these scenarios do not spawn the binary
+///
+/// The three environment answers are produced by `xi::live::renderer`,
+/// one crate up, and `xi-vm` can name neither it nor the `Line` it
+/// builds: the styled renderers live below the facade in
+/// `xi-design-component`, which the architecture gate does not let a
+/// consumer crate name even for a test. `CARGO_BIN_EXE_xi` is defined
+/// only for integration tests of the package that declares the binary,
+/// and `cargo nextest run -p xi-vm` does not build that binary at all,
+/// so a spawn here would assert against whatever `target/` last held,
+/// which is the false green bead `xi-nrwd.2.1.5` demonstrated rather
+/// than theorised. `xi vm list` additionally shells out to `nix`, which
+/// the sandbox `nix flake check` runs in does not have.
+///
+/// So this module guards the half that lives in `xi-vm`: that the
+/// renderer parameter is the thing that draws the page. The other half,
+/// that the `interface.rs` arm hands it `live::renderer()` and not a
+/// hardcoded `Plain`, is only observable from the process bytes and
+/// belongs in `crates/xi/tests/`, where `xi-nrwd.11` already scopes the
+/// same harness.
+#[cfg(test)]
+#[expect(
+  clippy::expect_used,
+  reason = "a test must be allowed to insist on the shape it set up"
+)]
+mod renderer_seam {
+  use core::fmt;
+
+  use xi_view::Plain;
+
+  use super::*;
+
+  /// The byte that makes colour observable.
+  const ESC: char = '\u{1b}';
+
+  /// A renderer that emits SGR, standing in for `Line`.
+  ///
+  /// It delegates the words to `Plain` and inks each line, so the only
+  /// difference between this renderer's bytes and `Plain`'s is the
+  /// escape sequences. That is deliberate: one scenario below subtracts
+  /// the ink and asserts the content survived, which a stand-in that
+  /// also reworded the page could not support.
+  ///
+  /// Per line and not once around the page, which is what `Line` does
+  /// and also what keeps the subtraction exact: a reset written after
+  /// the render's trailing newline becomes a final empty line, which
+  /// [`write`] would faithfully forward to the sink as one more
+  /// `sink.line`.
+  struct Sgr;
+
+  impl Renderer for Sgr {
+    fn render(&self, view: &View, out: &mut dyn fmt::Write) -> fmt::Result {
+      for line in Plain::bare().render_to_string(view).lines() {
+        writeln!(out, "\u{1b}[1m{line}\u{1b}[0m")?;
+      }
+      Ok(())
+    }
+  }
+
+  fn escapes(page: &str) -> usize {
+    page.chars().filter(|&c| c == ESC).count()
+  }
+
+  /// Remove every SGR sequence, leaving the characters a reader sees.
+  fn strip_sgr(page: &str) -> String {
+    let mut out = String::with_capacity(page.len());
+    let mut rest = page;
+    while let Some(at) = rest.find(ESC) {
+      out.push_str(&rest[..at]);
+      match rest[at..].find('m') {
+        Some(end) => rest = &rest[at + end + 1..],
+        None => return out,
+      }
+    }
+    out.push_str(rest);
+    out
+  }
+
+  /// Two VMs of the `distro` kind, which is the one shape [`list`] can
+  /// render without asking a runtime whether anything is alive.
+  ///
+  /// `nixos` entries route through `runtime::status`, which reads the
+  /// registry under `state_dir`; a scenario about ink has no business
+  /// touching the filesystem to get there.
+  fn two_declared_vms() -> Manifest {
+    manifest::parse(
+      r#"{
+        "patrick": {
+          "kind": "distro",
+          "display": "headless",
+          "withBootloader": false,
+          "sshUser": "xi",
+          "ports": [],
+          "distro": "debian",
+          "version": "13"
+        },
+        "sandy": {
+          "kind": "distro",
+          "display": "headless",
+          "withBootloader": false,
+          "sshUser": "xi",
+          "ports": [],
+          "distro": "ubuntu",
+          "version": "24.04"
+        }
+      }"#,
+    )
+    .expect("the fixture manifest parses")
+  }
+
+  /// One passing and one failing verdict, so `xi vm check`'s page has
+  /// both severities on it.
+  fn check_outcomes() -> Vec<build::CheckOutcome> {
+    vec![
+      build::CheckOutcome {
+        name:   "patrick".to_owned(),
+        status: "ok",
+        reason: None,
+        detail: None,
+      },
+      build::CheckOutcome {
+        name:   "sandy".to_owned(),
+        status: "failed",
+        reason: Some("the check derivation failed".to_owned()),
+        detail: Some("assertion failed at line 12".to_owned()),
+      },
+    ]
+  }
+
+  /// One running and one stopped VM, so `xi vm status`'s page has both.
+  fn statuses() -> Vec<runtime::Status> {
+    vec![
+      runtime::Status {
+        name:      "patrick".to_owned(),
+        running:   true,
+        ssh_port:  Some(2222),
+        app_ports: Vec::new(),
+      },
+      runtime::Status {
+        name:      "sandy".to_owned(),
+        running:   false,
+        ssh_port:  None,
+        app_ports: Vec::new(),
+      },
+    ]
+  }
+
+  /// Run the real production path and hand back what reached stdout.
+  fn list_page(declared: Option<&Manifest>, renderer: &dyn Renderer) -> String {
+    let sink = Sink::capture();
+    list(
+      declared,
+      ".",
+      std::path::Path::new("/nonexistent-state-dir"),
+      &sink,
+      renderer,
+    )
+    .expect("a distro inventory renders without a runtime");
+    sink.captured(Stream::Out)
+  }
+
+  /// The one render site, reached directly, for the two views whose
+  /// production callers ([`run_check`] and [`run_status`]) need a `nix`
+  /// build and a live registry to get here.
+  fn written(view: &View, renderer: &dyn Renderer) -> String {
+    let sink = Sink::capture();
+    write(&sink, renderer, view);
+    sink.captured(Stream::Out)
+  }
+
+  /// Every view this crate renders, as `(name, view)`.
+  ///
+  /// The two `--json` arms are absent on purpose: they are
+  /// `serde_json::to_string_pretty` straight onto the sink and reach no
+  /// renderer at all, which is why the swap did not touch them.
+  fn surfaces() -> Vec<(&'static str, View)> {
+    let declared = list_view::Declared::Some(vec![list_view::Vm {
+      name:    "patrick".to_owned(),
+      kind:    "distro".to_owned(),
+      running: list_view::Running::Unknown,
+    }]);
+    vec![
+      ("list, declared", list_view::view(".", &declared)),
+      (
+        "list, absent",
+        list_view::view(".", &list_view::Declared::None),
+      ),
+      ("check", check_view::view(".", &check_outcomes())),
+      ("status", status_view::view(".", &statuses())),
+    ]
+  }
+
+  // -------------------------------------------------------------------
+  // The fixtures are the shapes that make the seam worth asserting on
+  // -------------------------------------------------------------------
+
+  /// Without this, every scenario below could pass on an empty page,
+  /// where no renderer has anything to decide.
+  #[test]
+  fn the_fixtures_really_produce_pages_with_rows_on_them() {
+    let declared = two_declared_vms();
+    let page = list_page(Some(&declared), &Plain::bare());
+    assert!(page.contains("patrick"), "{page}");
+    assert!(page.contains("sandy"), "{page}");
+
+    let absent = list_page(None, &Plain::bare());
+    assert!(absent.contains("declares no VMs"), "{absent}");
+
+    for (name, view) in surfaces() {
+      // The absent inventory is the one surface with no row on it, and
+      // it is still a page: a header, an empty inventory and a sentence
+      // saying why. Its marker is that sentence.
+      let marker = if name == "list, absent" {
+        "declares no VMs"
+      } else {
+        "patrick"
+      };
+      let rendered = written(&view, &Plain::bare());
+      assert!(rendered.contains(marker), "{name}: {rendered}");
+      assert!(rendered.lines().count() > 1, "{name}: {rendered}");
+    }
+  }
+
+  // -------------------------------------------------------------------
+  // Requirement: the renderer handed in is the renderer that draws
+  // -------------------------------------------------------------------
+
+  /// This is the assertion the revert fails: a [`write`] that builds its
+  /// own `Plain::bare()` writes a page with no escape bytes on it,
+  /// whatever it was handed.
+  #[test]
+  fn a_styling_renderer_reaches_the_sink_as_escape_bytes() {
+    let declared = two_declared_vms();
+    let mut pages = vec![
+      (
+        "list, declared, through `list`",
+        list_page(Some(&declared), &Sgr),
+      ),
+      ("list, absent, through `list`", list_page(None, &Sgr)),
+    ];
+    for (name, view) in surfaces() {
+      pages.push((name, written(&view, &Sgr)));
+    }
+
+    for (surface, page) in pages {
+      assert!(
+        escapes(&page) > 0,
+        "{surface}: the renderer's escape bytes never reached the sink: \
+         {page:?}"
+      );
+    }
+  }
+
+  /// The other direction, and the reason one scenario is not enough.
+  ///
+  /// Asserting only that colour appears would still pass if this crate
+  /// had been hardcoded to a styling renderer, or if it decorated the
+  /// renderer's bytes on the way to the sink. Both are regressions, in
+  /// the direction `NO_COLOR=1` and `TERM=dumb` exist to rule out: an
+  /// operator who asked for no ink gets an unstyled renderer from the
+  /// composition root, and this crate must not put the ink back.
+  #[test]
+  fn a_plain_renderer_reaches_the_sink_with_no_escape_bytes() {
+    let declared = two_declared_vms();
+    let mut pages = vec![
+      (
+        "list, declared, through `list`",
+        list_page(Some(&declared), &Plain::bare()),
+      ),
+      (
+        "list, absent, through `list`",
+        list_page(None, &Plain::bare()),
+      ),
+    ];
+    for (name, view) in surfaces() {
+      pages.push((name, written(&view, &Plain::bare())));
+    }
+
+    for (surface, page) in pages {
+      assert_eq!(
+        escapes(&page),
+        0,
+        "{surface}: this crate added ink of its own: {page:?}"
+      );
+    }
+  }
+
+  /// The scenario that says the *whole* page goes through the renderer.
+  ///
+  /// A `list` that printed the subject header itself and only delegated
+  /// the inventory would satisfy both scenarios above and still leave a
+  /// surface no renderer could suppress.
+  #[test]
+  fn the_two_renderers_differ_in_ink_and_in_nothing_else() {
+    let declared = two_declared_vms();
+    let pairs = [
+      (
+        "list, declared",
+        list_page(Some(&declared), &Sgr),
+        list_page(Some(&declared), &Plain::bare()),
+      ),
+      (
+        "list, absent",
+        list_page(None, &Sgr),
+        list_page(None, &Plain::bare()),
+      ),
+    ];
+
+    for (surface, styled, plain) in pairs {
+      assert!(escapes(&styled) > 0, "{surface}: {styled:?}");
+      assert_eq!(
+        strip_sgr(&styled),
+        plain,
+        "{surface}: the two renderers disagree about content, not just ink"
+      );
+    }
+  }
+
+  // -------------------------------------------------------------------
+  // Requirement: absence is an empty result, not a failure
+  // -------------------------------------------------------------------
+
+  /// SC-ODS-016, for the half of it that is already right.
+  ///
+  /// `xi vm list` against a flake that declares no VMs answers with a
+  /// page and `Ok(())`. Its sibling `xi vm status --all` still routes
+  /// through [`declared_or_bail`] and exits 1 on the identical absence,
+  /// which is bead `xi-skg2` and is deliberately NOT fixed here.
+  /// Measured against `target/debug/xi` at this commit: `xi vm status
+  /// --all` on a VM-less flake writes nothing to stdout, one `Error:`
+  /// line to stderr, and exits 1. Changing an exit code is a
+  /// compatibility call, not a side effect of a rendering port.
+  #[test]
+  fn an_absent_manifest_is_an_answer_rather_than_an_error() {
+    let page = list_page(None, &Plain::bare());
+    assert!(page.contains("declares no VMs"), "{page}");
+
+    assert!(
+      declared_or_bail(None).is_err(),
+      "xi-skg2 is still open; when it closes, this line is what tells you to \
+       re-read the bead rather than delete the assertion"
+    );
+  }
+
+  /// The view model, not the renderer, decides whether a page is a
+  /// failure, so neither renderer can turn an answer into one.
+  #[test]
+  fn neither_renderer_turns_the_empty_inventory_into_a_failure() {
+    let view = list_view::view(".", &list_view::Declared::None);
+    assert!(
+      !view.is_failure(),
+      "absence is an answer, and answers exit 0"
+    );
+
+    for page in [written(&view, &Sgr), written(&view, &Plain::bare())] {
+      assert!(
+        !page.contains("xi-vm-manifest"),
+        "an internal output name must not reach the screen: {page}"
+      );
+    }
+  }
 }

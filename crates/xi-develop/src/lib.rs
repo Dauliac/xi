@@ -65,9 +65,11 @@ impl DevelopArgs {
   /// claim to render a view; that reading inverts. The rule `interface.rs`
   /// states of the sink still holds - "an arm that takes no `sink` writes
   /// nothing to a stream at all; giving it one anyway would say it does" -
-  /// so it is now the four arms *without* a renderer that make the claim:
-  /// `activate`, `exec` and `prompt` put bytes a shell consumes on stdout,
-  /// and `status` already owns its own view.
+  /// so it is now the three arms *without* a renderer that make the claim:
+  /// `activate`, `exec` and `prompt` put bytes a shell consumes on stdout.
+  /// `status` was a fourth until bead xi-nrwd.2.9. It owns its own view,
+  /// which is a reason for the view model to live in `status.rs` and not
+  /// a reason to pick the *renderer* there, so it takes this one too.
   pub fn run(self, sink: &Sink, renderer: &dyn Renderer) -> Result<()> {
     match self.action {
       Some(DevelopAction::Trust(ref a)) => {
@@ -89,7 +91,7 @@ impl DevelopArgs {
       Some(DevelopAction::Clean(ref a)) => clean(a, sink, renderer),
       Some(DevelopAction::Daemon(ref a)) => run_daemon(a, sink, renderer),
       Some(DevelopAction::Prompt(ref a)) => prompt::handle_prompt(a, sink),
-      Some(DevelopAction::Status) => status::report(sink),
+      Some(DevelopAction::Status) => status::report(sink, renderer),
       None => enter::enter(&self, sink, renderer),
     }
   }

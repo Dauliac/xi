@@ -96,13 +96,17 @@ pub fn view(flakeref: &str, declared: &Declared) -> View {
   // says both and says nothing about what goes between them, which is
   // the component tier's qualifier rule.
   //
-  // Not applied yet, for one measured reason. `vm::write` renders this
-  // view through `Plain::bare()`, and `Plain`'s inventory row is
+  // Still not applied, and the reason narrowed rather than went away.
+  // `vm::write` no longer renders through `Plain::bare()`: bead xi-dqc4
+  // threaded the composition root's `&dyn Renderer` down through
+  // `vm::run`, so an operator's terminal reaches the component tier,
+  // which does draw a fact list. But `Plain` is still what the golden
+  // tests and `Envelope` render through, and `Plain`'s inventory row is
   // `- {name} -- {description}` - it reads `description` and nothing
   // else beside the name, so moving these two facts out of it turns
-  // `- web -- nixos - running` into `- web`. The kind and the state
-  // would vanish from the only rendering `xi vm list` produces. The
-  // unblock is `Plain::write_inventory` drawing the fact list
+  // `- web -- nixos - running` into `- web` there. The kind and the
+  // state would vanish from the conformance rendering. The unblock is
+  // unchanged: `Plain::write_inventory` drawing the fact list
   // (`crates/xi-view/src/renderers.rs`, bead xi-xoz7); this call site
   // moves after it, not before.
   let members: Vec<InventoryItem> = vms
