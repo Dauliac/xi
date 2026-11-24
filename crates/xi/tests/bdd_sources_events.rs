@@ -76,6 +76,14 @@ fn run(xdg_state_home: &std::path::Path, args: &[&str]) -> (String, bool) {
   let out = Command::new(xi())
     .args(args)
     .env("XI_NO_CHECKS", "1")
+    // `Capabilities::detect` allows colour whenever `TERM` is not dumb -
+    // piped or not, deliberately, so a CI log keeps its severities. Bead
+    // xi-nrwd.4 put the tracing channel through the design system, so a
+    // `contains(..)` over a line whose severity marker the formatter
+    // inked would be false on output that was drawn perfectly. This
+    // fixture asks for the one tier with no ink to vary. Task 8.3
+    // learned this on the help pages first.
+    .env("NO_COLOR", "1")
     .env("XDG_STATE_HOME", xdg_state_home)
     .output()
     .expect("spawn xi");
