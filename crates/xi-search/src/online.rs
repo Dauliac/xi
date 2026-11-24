@@ -78,9 +78,19 @@ where
     );
   }
 
-  sink.line(Stream::Out, format_args!("Took {}ms", elapsed.as_millis()));
-  sink.line(Stream::Out, "Most relevant results at the end");
-  sink.blank(Stream::Out);
+  // The preamble is about the run rather than about its answer, so all
+  // three writes are on stderr: `xi_core::sink::Stream::Err` is
+  // "everything *about* the run rather than its result: progress,
+  // warnings, suggestions, confirmations", where `Stream::Out` is "what
+  // a pipe downstream of `xi` reads". The ordering note is a suggestion
+  // by that reading - it is the same constant string for a thirty-hit
+  // search and for a zero-hit one, so it carries no bit of the answer.
+  // The separator goes with them, because every rendered entry opens
+  // with a blank of its own and one left here would only be a stray
+  // leading blank on stdout. Bead xi-nrwd.6.
+  sink.line(Stream::Err, format_args!("Took {}ms", elapsed.as_millis()));
+  sink.line(Stream::Err, "Most relevant results at the end");
+  sink.blank(Stream::Err);
   mode.print_results(&channel, &documents, sink);
 
   Ok(())
@@ -133,8 +143,10 @@ impl OnlineMode for Packages {
   }
 
   fn print_querying(&self, channel: &str, sink: &Sink) {
+    // Progress, so stderr - see the preamble in `search` above and
+    // `xi_core::sink::Stream::Err`. Bead xi-nrwd.6.
     sink.line(
-      Stream::Out,
+      Stream::Err,
       format_args!("Querying search.nixos.org, with channel {channel}..."),
     );
   }
@@ -193,8 +205,10 @@ impl OnlineMode for Options {
   }
 
   fn print_querying(&self, channel: &str, sink: &Sink) {
+    // Progress, so stderr - see the preamble in `search` above and
+    // `xi_core::sink::Stream::Err`. Bead xi-nrwd.6.
     sink.line(
-      Stream::Out,
+      Stream::Err,
       format_args!(
         "Querying options on search.nixos.org, with channel {channel}..."
       ),

@@ -110,14 +110,26 @@ pub fn run(
     return Ok(());
   }
 
+  // The preamble is about the run rather than about its answer, so it is
+  // on stderr: `xi_core::sink::Stream::Err` is "everything *about* the
+  // run rather than its result: progress, warnings, suggestions,
+  // confirmations", where `Stream::Out` is "what a pipe downstream of
+  // `xi` reads". The count of databases is already a field of the JSON
+  // answer above (`db_paths`), and this line is printed after the search
+  // has finished, so it is a preamble and not even live progress. The
+  // separator goes with it, because every block below opens with a blank
+  // of its own and one left here would only be a stray leading blank on
+  // stdout. Bead xi-nrwd.6.
   sink.line(
-    Stream::Out,
+    Stream::Err,
     format_args!("Searching {} offline database(s)...", databases.len()),
   );
-  sink.line(Stream::Out, format_args!("Took {}ms", elapsed.as_millis()));
-  sink.blank(Stream::Out);
+  sink.line(Stream::Err, format_args!("Took {}ms", elapsed.as_millis()));
+  sink.blank(Stream::Err);
 
   if !has_results {
+    // The verdict, which is the answer the invocation was asked for and
+    // happens to be empty, so it stays on stdout.
     sink.line(Stream::Out, "No results found.");
     return Ok(());
   }
