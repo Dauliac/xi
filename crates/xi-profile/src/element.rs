@@ -10,6 +10,8 @@
 
 use xi_view::{Absence, Value};
 
+use crate::provides::Provided;
+
 /// A Nix profile priority, and the one place the integer is allowed to be.
 ///
 /// # Why a newtype over a plain `i64`
@@ -236,12 +238,19 @@ pub struct Element {
   pub priority:    Priority,
   /// Whether nix considers the element active in the profile.
   pub active:      bool,
-  /// The names it puts on `PATH`, read out of its store paths' `bin`
-  /// directories.
+  /// The names it puts on `PATH`, read out of its store paths' `bin` and
+  /// `sbin` directories.
   ///
   /// Empty for an element that ships no executables, which is an answer
   /// and not a failure: a profile holds fonts and man pages too.
-  pub provides:    Vec<String>,
+  ///
+  /// [`Provided`] and not `String`, because a union element answers two
+  /// questions at once. MEASURED: the home-manager closure is one
+  /// element called `home-manager-path` whose `bin/rg` links into
+  /// `ripgrep-15.1.0`, so "what runs when I type rg" and "which package
+  /// put it there" have different answers and the second is the one the
+  /// specification asks to be named.
+  pub provides:    Vec<Provided>,
 }
 
 impl Element {
@@ -291,14 +300,25 @@ impl Element {
 
   /// The same element, known to provide `names` on `PATH`.
   #[must_use]
-  pub fn providing(mut self, names: Vec<String>) -> Self {
+  pub fn providing(mut self, names: Vec<Provided>) -> Self {
     self.provides = names;
     self
+  }
+
+  /// What it puts on `PATH` under `name`, when it puts anything there.
+  ///
+  /// Returns the [`Provided`] rather than a `bool`, because every caller
+  /// that asks whether an element provides a name goes on to ask which
+  /// package inside it does, and a `bool` makes that a second lookup over
+  /// the same list.
+  #[must_use]
+  pub fn provided(&self, name: &str) -> Option<&Provided> {
+    self.provides.iter().find(|provided| provided.name == name)
   }
 
   /// Whether it puts `name` on `PATH`.
   #[must_use]
   pub fn provides_binary(&self, name: &str) -> bool {
-    self.provides.iter().any(|provided| provided == name)
+    self.provided(name).is_some()
   }
 }
