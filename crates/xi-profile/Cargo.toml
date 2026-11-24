@@ -21,6 +21,16 @@ rust-version.workspace = true
 # renderer's name is a violation even where the dependency table is clean.
 xi-view = { workspace = true }
 
+# The manifest a profile written by `nix profile add` carries is JSON with
+# a `version` field, and which version it is decides where the element
+# names live: versions 1 and 2 put the elements in an array and record no
+# name at all, version 3 keys a map by them. Reading that with a scan would
+# be guessing at a schema nix publishes, and guessing wrong is not a
+# formatting difference - it is a wrong answer to "is this already on my
+# machine".
+serde      = { workspace = true }
+serde_json = { workspace = true }
+
 # Nothing else. `tests/bdd_manifest_discipline.rs` fails the build if a
 # name not argued for there appears in this table, and it names the three
 # dependencies a reader would expect and will not find: `nix-facts`,

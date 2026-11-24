@@ -113,6 +113,18 @@ pub enum Unrecorded {
   /// was a store path rather than a flake output. The element is as real
   /// as any other; there is no upstream to name.
   InstalledFromAStorePath,
+  /// The entry records half of a flake reference.
+  ///
+  /// nix writes `originalUrl` and `attrPath` out of one flake reference
+  /// and its fragment, so one without the other is a manifest xi did not
+  /// write and cannot complete. The element is installed; what is not
+  /// trustworthy enough to print is where it came from.
+  ///
+  /// A variant and not a [`Provenance::Recorded`] with an empty half,
+  /// which was the other shape available. Half a reference rendered as
+  /// `flake:nixpkgs#` is worse than an absence: it reads as a value, so a
+  /// reader retypes it, and nix refuses it.
+  HalfRecorded,
 }
 
 impl Unrecorded {
@@ -134,6 +146,10 @@ impl Unrecorded {
       },
       Self::InstalledFromAStorePath => {
         "installed from a store path, so there is no flake reference to record"
+      },
+      Self::HalfRecorded => {
+        "this element's entry records half a flake reference, which nix would \
+         not accept back"
       },
     }
   }

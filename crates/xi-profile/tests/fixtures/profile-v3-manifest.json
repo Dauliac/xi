@@ -1,0 +1,34 @@
+{
+  "elements": {
+    "fd": {
+      "active": true,
+      "attrPath": "legacyPackages.x86_64-linux.fd",
+      "originalUrl": "flake:nixpkgs",
+      "outputs": null,
+      "priority": 5,
+      "storePaths": [
+        "/nix/store/1gb4szv1m2rpmla3b7w6qfxh2v0zq9vn-fd-10.2.0"
+      ],
+      "url": "github:NixOS/nixpkgs/9ba1d4d3dedbb02c4dbbbe5b3c5b4e1f3f6a0c4f"
+    },
+    "home-manager-path": {
+      "active": true,
+      "priority": 5,
+      "storePaths": [
+        "/nix/store/7yl7m843cabknidrmz43sv2295wjn6xm-home-manager-path"
+      ]
+    },
+    "ripgrep": {
+      "active": true,
+      "attrPath": "legacyPackages.x86_64-linux.ripgrep",
+      "originalUrl": "flake:nixpkgs",
+      "outputs": null,
+      "priority": 4,
+      "storePaths": [
+        "/nix/store/0b2cpv1h6c9zgzqqdcx5wr9vvs0h3w7k-ripgrep-14.1.1"
+      ],
+      "url": "github:NixOS/nixpkgs/9ba1d4d3dedbb02c4dbbbe5b3c5b4e1f3f6a0c4f"
+    }
+  },
+  "version": 3
+}

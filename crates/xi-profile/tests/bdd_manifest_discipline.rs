@@ -59,10 +59,17 @@ const BANNED: &[&str] = &[
 ///   second spelling for "the fact is not there" is what `Elision`, `Origin`,
 ///   `Outcome`, `Part` and `SyncMode` each cost once already.
 ///
-/// Nothing else yet. Task 5.2 adds the `manifest.json` adapter and will
-/// add the deserialiser it needs to this list, with its own sentence, in
-/// the commit that uses it - a dependency declared one commit before
-/// anything calls it is the unargued kind this test is about.
+/// * `serde` and `serde_json` - a profile written by `nix profile add` carries
+///   a JSON manifest with a `version` field, and which version it is decides
+///   where the element names live: versions 1 and 2 put the elements in an
+///   array and record no name, version 3 keys a map by them. Reading that with
+///   a scan would be guessing at a schema nix publishes, and guessing wrong is
+///   a wrong answer to "is this already on my machine" rather than a formatting
+///   difference. They arrive in the commit that uses them, which is task 5.2,
+///   because a dependency declared one commit before anything calls it is the
+///   unargued kind this test is about.
+///
+/// Nothing else.
 ///
 /// Three absences are worth naming because a reader would otherwise
 /// expect them:
@@ -79,7 +86,7 @@ const BANNED: &[&str] = &[
 ///   them.
 /// * **No temporary-directory crate.** The adapters read committed fixtures
 ///   under `tests/`, which is a `CARGO_MANIFEST_DIR` join and not a `TempDir`.
-const ALLOWED: &[&str] = &["xi-view"];
+const ALLOWED: &[&str] = &["xi-view", "serde", "serde_json"];
 
 /// The UI definition. A consumer may name the facade and none of these,
 /// in any dependency table.

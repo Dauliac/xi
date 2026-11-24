@@ -62,5 +62,11 @@
 #![forbid(unsafe_code)]
 
 pub mod element;
+pub mod error;
+pub mod manifest;
 
-pub use crate::element::{Element, Priority, Provenance, Unrecorded};
+pub use crate::{
+  element::{Element, Priority, Provenance, Unrecorded},
+  error::Unreadable,
+  manifest::ManifestKind,
+};
