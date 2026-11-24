@@ -8,6 +8,37 @@
       treefmt = {
         projectRootFile = "flake.nix";
 
+        # A FIXTURE'S VALUE IS THAT IT IS BYTE-EXACT, so no formatter may
+        # touch one. Three of the formatters below rewrote test data and
+        # cost five red tests (bead `xi-nrwd.17`):
+        #
+        #   `typos` corrected the DELIBERATE typo `build` to `build` in
+        #   three `typo.err` fixtures, making them describe a command that
+        #   exists, and clipped the `t` from `format` in an insta snapshot
+        #   where it was a word truncated by an elision marker rather than
+        #   a misspelling.
+        #
+        #   `deadnix` removed `self` from `outputs = { self }:` in
+        #   `crates/xi-repl/tests/fixtures/mini-flake/flake.nix`. It cannot
+        #   see that Nix calls `outputs` with a named attrset, so a used
+        #   argument looked dead. Three xi-develop daemon tests died with
+        #   "function 'outputs' called with unexpected argument 'self'".
+        #
+        #   `nixfmt` rewrapped that same fixture's lists, which is harmless
+        #   on its own and still churn in a file nobody reads for style.
+        #
+        # The goals are incompatible by construction: a fixture is valuable
+        # because its bytes do not move, and a formatter's job is to move
+        # bytes. So the exclusion is global rather than per-formatter: a
+        # formatter added later inherits it instead of rediscovering this.
+        settings.global.excludes = [
+          "crates/*/tests/corpus/**"
+          "crates/*/tests/corpus-*/**"
+          "crates/*/tests/snapshots/**"
+          "crates/*/tests/fixtures/**"
+          "lab/*/harness/**"
+        ];
+
         programs = {
           # Nix
           nixfmt.enable = true;

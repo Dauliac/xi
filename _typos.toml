@@ -1,24 +1,20 @@
-# Spell-checker exceptions for `treefmt`'s typos pass (nix/treefmt.nix).
+# Words this repository misspells ON PURPOSE, so `typos` stops correcting them.
 #
-# treefmt runs typos with `--write-changes`, so an entry missing from
-# here is not merely reported: the word is silently rewritten in place.
-# That is fine for prose and dangerous for a test fixture whose whole
-# point is to be misspelled, so those get an exception rather than a
-# correction.
+# `typos` runs as part of `nix/treefmt.nix` and has now corrupted test data
+# twice (bead `xi-nrwd.17`, then again in the test sources themselves):
 #
-# Keep both tables short enough to read. A word that is genuinely wrong
-# gets fixed where it is written instead of listed here.
-
-# Matched as a whole identifier, so a misspelling of the same word
-# anywhere else is still caught.
-[default.extend-identifiers]
-# crates/xi-core/src/sources/secrets.rs: the fixture for "an unknown key
-# is rejected" is a typo of `owner`, because that is how an operator
-# actually produces an unknown key. Correcting it would make the test
-# assert that a *valid* key is rejected, which is the opposite claim.
-onwer = "onwer"
-
+#   `buidl` is the deliberate typo in the parse-error and probe suites. The
+#   whole point of those cases is that an operator typed it and xi suggests
+#   `build`. Corrected, the fixture describes a command that EXISTS, eleven
+#   assertions in `crates/xi/tests/bdd_parse_error.rs` stop testing anything,
+#   and `the_exit_code_stays_two` fails because the argv now parses.
+#
+#   `formatt` is a word truncated by an elision marker in an insta snapshot,
+#   not a misspelling. Clipping its final `t` changes recorded output.
+#
+# A path exclude is the wrong instrument for these: it would also stop
+# rustfmt touching the same files. The words are the exception, so the words
+# are what gets declared.
 [default.extend-words]
-# nixos-facter: the hardware-config generator xi-sources-bootstrap can
-# invoke. Not a misspelling of "factor" or "faster".
-facter = "facter"
+buidl = "buidl"
+formatt = "formatt"
