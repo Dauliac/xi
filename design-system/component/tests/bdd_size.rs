@@ -37,8 +37,12 @@
 use xi_design_component::{Line, Surface};
 use xi_design_semantic::{Capabilities, Environment};
 use xi_view::{
+  Absence,
   Block,
   ByteSize,
+  Inventory,
+  InventoryGroup,
+  InventoryItem,
   KeyVal,
   Plain,
   Renderer,
@@ -207,4 +211,118 @@ fn the_top_rung_is_a_floor() {
 #[test]
 fn the_value_that_crosses_the_seam_is_bytes() {
   assert_eq!(ByteSize::of(CLOSURE).bytes(), CLOSURE);
+}
+
+/// One inventory group carrying `members`, capped the way every surface
+/// in this workspace caps one.
+fn capped(members: Vec<InventoryItem>) -> View {
+  View::report(
+    ViewName::InventoryList,
+    Report::new().with(Block::Inventory(Inventory::new(vec![
+      InventoryGroup::capped("generations", "generations", members),
+    ]))),
+  )
+}
+
+/// Scenario: a size nobody could measure states its reason through both
+/// renderers.
+///
+/// GIVEN a size that could not be read, stated as an absence
+/// WHEN it is drawn by `Line` and by `Plain`
+/// THEN both say it is absent and both carry the reason
+///
+/// Task 2.9 of `openspec/changes/xi-package-verbs`. This is here rather
+/// than in `xi-nixos`, which is where the view model is built, because
+/// naming both renderers is legal in this crate and nowhere above it: a
+/// consumer that took `xi-design-component` as a dev-dependency to
+/// assert on bytes would be the layer leak
+/// `crates/xtask/tests/bdd_architecture_layers.rs` catches. The
+/// consumer half is `crates/xi-nixos/tests/bdd_absent_size.rs`.
+///
+/// The reason is the point. `Absence` carries one because "the fact is
+/// not there" is itself a fact about the subject, and a renderer that
+/// drew the absence without it would be saying something is missing and
+/// nothing about what or why - which is what the sentinel word
+/// `Unknown` in a size column did, with the additional defect of looking
+/// like an answer.
+#[test]
+fn an_absent_size_states_its_reason_through_both_renderers() {
+  let because = "nix path-info reported no closure size";
+  let value = Value::Absent(Absence::new(because));
+
+  for (renderer, drawn) in
+    [("Line", inked(value.clone())), ("Plain", plain(value))]
+  {
+    assert!(
+      drawn.contains("absent"),
+      "{renderer} did not say the size is absent:\n{drawn}"
+    );
+    assert!(
+      drawn.contains(because),
+      "{renderer} drew the absence without its reason:\n{drawn}"
+    );
+  }
+}
+
+/// Scenario: a capped list of sizes states what it did not show.
+///
+/// GIVEN more rows than the inventory draws, each carrying a size
+/// WHEN they are drawn by `Line` and by `Plain`
+/// THEN both draw the limit and both state the number omitted
+///
+/// The other silence task 2.9 names, one layer out from an absent value:
+/// a list that stops reads exactly like a list that ended. The cap and
+/// its elision are both the component's - `InventoryGroup::capped`
+/// computes the omission and there is no constructor taking an
+/// already-truncated `Vec`, so a silent cap is unreachable rather than
+/// discouraged. What this asserts is that the omission reaches the
+/// OUTPUT, which is a different claim: a model carrying an omission
+/// nobody draws is the same silence one layer up.
+///
+/// Thirteen rows against a limit of ten, so the number omitted is three
+/// and a renderer printing the total or the limit instead would not
+/// coincidentally agree with it.
+#[test]
+fn a_capped_list_of_sizes_states_what_it_did_not_show() {
+  let members: Vec<InventoryItem> = (1..=13)
+    .map(|n| InventoryItem::bare(n.to_string()).stating(Value::Size(CLOSURE)))
+    .collect();
+  let view = capped(members);
+  let capabilities = Capabilities::detect(&Environment::tty("xterm-256color"));
+
+  let drawings = [
+    (
+      "Line",
+      Line::on(Surface::new(capabilities)).render_to_string(&view),
+    ),
+    ("Plain", Plain::bare().render_to_string(&view)),
+  ];
+  for (renderer, drawn) in drawings {
+    let sizes = drawn.matches("2.1 GiB").count();
+    assert_eq!(
+      sizes, 10,
+      "{renderer} drew {sizes} of the ten rows the cap allows:\n{drawn}"
+    );
+    // Asserted on the REASON line, and deliberately not on either
+    // renderer's word for an elision. `Line` writes `3 items elided
+    // (capped at 10)` and `Plain` writes `... 3 more (capped at 10)`,
+    // which is a styling difference of exactly the kind the two are
+    // allowed to have. What they may not differ about is the number.
+    let note = drawn
+      .lines()
+      .find(|line| line.contains("capped at 10"))
+      .unwrap_or_else(|| {
+        panic!(
+          "{renderer} drew ten of thirteen rows and said nothing about the \
+           three it dropped. A list that stops reads exactly like a list that \
+           ended:\n{drawn}"
+        )
+      });
+    assert!(
+      note.contains('3'),
+      "{renderer} said the list was capped and did not say how many it \
+       dropped, which is the count a reader needs to know whether to ask for \
+       more:\n{note}"
+    );
+  }
 }
