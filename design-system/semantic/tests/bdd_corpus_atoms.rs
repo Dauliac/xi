@@ -213,6 +213,12 @@ fn every_class_in_the_corpus_resolves_a_row() {
 /// weaker, since it is the real call site rather than a specimen of one.
 const DRAWN_BY_THE_RENDERER: &[&str] = &[
   "at-kind",
+  // The size row. Evidence: `design-system/component/tests/bdd_size.rs`,
+  // scenario `a_size_is_inked_through_its_own_row`, which renders a
+  // `Value::Size` through `Line` and reads the escape back. The
+  // reference document predates the row, which is the only reason it is
+  // here rather than in the corpus.
+  "at-size",
   // Bead xi-hxja. Evidence: `bdd_inventory_facts.rs`, scenarios
   // `the_name_and_its_version_are_separate_rows` and
   // `the_group_header_is_a_heading_and_a_tally`.
@@ -731,6 +737,17 @@ fn every_shared_ink_is_declared_with_its_reason() {
     // facts ABOUT an identity, and a fact at the identity's own
     // strength competes with it. That is `at-prose`'s argument applied
     // to two shorter runs of text.
+    //
+    // `at-size` joined on the first half of that sentence rather than
+    // the second: a size IS a fact about the run, so it needs no
+    // further reading. The decision worth recording is the one it did
+    // NOT take - an intention of its own, which section 2 of
+    // `openspec/changes/xi-package-verbs` asked for. It was declined on
+    // meaning: a size beside a kernel version on one inventory row must
+    // not claim to matter more than it does. No fifth recession level
+    // was proposed and none was measured, so there is no separation
+    // figure here to cite; `just measure-hues` is the tool that would
+    // have to produce one first. See `ComponentToken::AtSize`.
     ("p-ash-500", vec![
       "at-dur",
       "at-dur-pred",
@@ -738,6 +755,7 @@ fn every_shared_ink_is_declared_with_its_reason() {
       "at-prose",
       "at-rate",
       "at-rev",
+      "at-size",
       "at-tally",
       "at-version",
       "mol-flag-label",

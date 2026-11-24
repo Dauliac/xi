@@ -66,7 +66,7 @@
 
 use core::time::Duration;
 
-use xi_view::{Origin, OutputKind, PathKind, PathRef, Timing, Unit};
+use xi_view::{ByteSize, Origin, OutputKind, PathKind, PathRef, Timing, Unit};
 
 use crate::{component::ComponentToken, space::VerticalSpace};
 
@@ -654,6 +654,58 @@ impl Tally {
 
 impl Atom for Tally {
   const TOKEN: ComponentToken = ComponentToken::AtTally;
+}
+
+/// A measured size.
+///
+/// Holds a [`ByteSize`] and not a `u64`, which is the module's rule
+/// read exactly as it is written: "every atom here is built **from** an
+/// `xi-view` value, and the only thing it adds is the one thing
+/// `xi-view` must never carry, which is how the value resolves."
+/// [`DurationMeasured`] holds a `Duration` for the same reason. The
+/// value is the facade's; the resolution is this tier's.
+///
+/// # Why there is no second atom here
+///
+/// `at-dur` has [`DurationPredicted`] beside it, because a measurement
+/// and an estimate are two claims and a reader has to be able to tell
+/// which one they are being given. A size has no estimate: xi never
+/// predicts one. The day something does, that is a second atom and a
+/// second row, decided the way the duration pair was - not a `bool` on
+/// this one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Size(ByteSize);
+
+impl Size {
+  /// Name a measured size.
+  #[must_use]
+  pub const fn of(size: ByteSize) -> Self {
+    Self(size)
+  }
+
+  /// The size.
+  #[must_use]
+  pub const fn get(self) -> ByteSize {
+    self.0
+  }
+
+  /// The size as a reader meets it.
+  ///
+  /// A delegation to [`ByteSize::spelled`], for the reason
+  /// [`PathAtom::spelled`] gives one sentence further on: the parts are
+  /// reachable, so dividing by 1024 is the obvious thing to write at a
+  /// call site and the wrong answer, because WHICH rung the number
+  /// lands on has to be the same through both renderers or one closure
+  /// reads as two sizes. The atoms name the ink; the facade names the
+  /// spelling.
+  #[must_use]
+  pub fn spelled(self) -> String {
+    self.0.spelled()
+  }
+}
+
+impl Atom for Size {
+  const TOKEN: ComponentToken = ComponentToken::AtSize;
 }
 
 /// A fact appended to the thing it qualifies, in the pair this tier owns.

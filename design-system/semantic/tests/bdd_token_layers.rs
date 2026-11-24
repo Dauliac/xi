@@ -357,7 +357,7 @@ fn the_intention_layer_is_enumerable_but_not_nameable() {
 /// value that has exactly one are different objects that happened to
 /// share a word.
 #[test]
-fn the_inventory_is_twenty_three_atoms_and_seven_molecules() {
+fn the_inventory_is_twenty_four_atoms_and_seven_molecules() {
   let atoms = ComponentToken::ALL
     .iter()
     .filter(|t| t.level() == Level::Atom)
@@ -366,7 +366,7 @@ fn the_inventory_is_twenty_three_atoms_and_seven_molecules() {
     .iter()
     .filter(|t| t.level() == Level::Molecule)
     .count();
-  assert_eq!(atoms, 23, "the atom inventory is closed");
+  assert_eq!(atoms, 24, "the atom inventory is closed");
   assert_eq!(molecules, 7, "and so is the molecule inventory");
   assert_eq!(ComponentToken::ALL.len(), atoms + molecules);
 }

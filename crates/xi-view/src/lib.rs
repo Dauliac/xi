@@ -531,6 +531,7 @@ pub use renderers::Renderer;
 pub use semantics::{
   Absence,
   Applicability,
+  ByteSize,
   Elision,
   ElisionReason,
   IgnoreRule,

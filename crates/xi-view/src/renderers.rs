@@ -77,6 +77,7 @@ mod reference {
       TreeNode,
     },
     semantics::{
+      ByteSize,
       Elision,
       Note,
       Origin,
@@ -481,6 +482,15 @@ mod reference {
       // that is a live hazard rather than a hypothetical one.
       Value::List(items) => items.join(LIST_RULE),
       Value::Count { n, unit } => format!("{n} {unit}"),
+      // Delegated, and this is the one spelling in this file that is
+      // NOT a sibling of the component tier's. `show_duration` above
+      // and `LIST_RULE` below are both deliberate duplicates, because a
+      // duration's precision and a separator's padding are styling and
+      // the two renderers are allowed to differ. Which RUNG a size
+      // lands on is not styling: `12.0 GiB` through one renderer and
+      // `12884901888 B` through the other are two answers to one
+      // question. The facade owns it; both renderers ask.
+      Value::Size(bytes) => ByteSize::of(*bytes).spelled(),
       Value::Absent(absence) => format!("absent -- {}", absence.because),
       Value::State { outcome, text } => format!("{text} ({})", outcome.word()),
       Value::Path(path) => path.spelled(),

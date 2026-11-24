@@ -10,6 +10,7 @@ kind	row	intention
 component	at-dur	ink-3
 component	at-dur-pred	ink-3
 component	at-rate	ink-3
+component	at-size	ink-3
 component	at-rev	ink-3
 component	at-origin-local	ink-3
 component	at-origin-remote	accent

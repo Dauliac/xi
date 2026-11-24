@@ -26,11 +26,12 @@ use core::fmt;
 // not name it yet. `components.rs` reaches it the same way and says why:
 // the path is the tier below this one either way, and what the flat list
 // buys is spelling rather than reach.
-use xi_design_semantic::atoms::Tally;
+use xi_design_semantic::atoms::{Size, Tally};
 use xi_design_semantic::{ComponentToken, Gap, Indent, Measure, Motion};
 use xi_view::{
   Bar,
   Beneath,
+  ByteSize,
   DeterminateBar,
   Frame,
   Gutter,
@@ -363,6 +364,15 @@ pub fn write_value(pen: &mut Pen<'_>, value: &Value) -> fmt::Result {
         ComponentToken::AtTally,
         &Tally::of(usize::try_from(*n).unwrap_or(usize::MAX), unit.as_str())
           .spelled(),
+      )
+    },
+    // The atom carries the ink and the facade carries the rung, which
+    // is the split `Value::Size`'s own documentation argues: the number
+    // a reader is told must not depend on which renderer drew it.
+    Value::Size(bytes) => {
+      pen.inked(
+        ComponentToken::AtSize,
+        &Size::of(ByteSize::of(*bytes)).spelled(),
       )
     },
     Value::Absent(absence) => {
