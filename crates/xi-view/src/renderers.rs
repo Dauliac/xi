@@ -54,6 +54,7 @@ mod reference {
       HealthCheck,
       HostBoard,
       Inventory,
+      InventoryItem,
       ReplTurn,
       ResolvedPlan,
       StepBoard,
@@ -709,6 +710,57 @@ mod reference {
     write_summary(out, health.summary(), indent)
   }
 
+  /// Everything one inventory row says beside its name, in the order a
+  /// reader meets it.
+  ///
+  /// Bead xi-xoz7, and the half of it this file owes. There are two
+  /// inventory renderers. The component tier's draws every field an item
+  /// has; this one drew `- {name}` and optionally ` -- {description}`,
+  /// and silently dropped `version`, `kind`, `default`, `dirty` and
+  /// `facts`. This one is the one production reaches: `Plain::bare()`
+  /// appears thirty times in the workspace and `Line::on` appears in one
+  /// file that never names an inventory.
+  ///
+  /// The consequence was not a cosmetic gap. It was a VETO on a model
+  /// fix: `xi_nixos::info_view::describe` and `xi_vm::list_view::view`
+  /// each held several facts, each had `InventoryItem::facts` to put
+  /// them in, and each kept joining them into `description` with a
+  /// hand-typed `" - "` because moving them would have deleted them from
+  /// the only rendering an operator gets. Three doc comments said so and
+  /// `design-system/component/tests/bdd_inventory_fact_parity.rs`
+  /// executed it. That file is deleted with this change, which is what
+  /// its own instructions asked for.
+  ///
+  /// The order is the component tier's `facts_of`, deliberately and not
+  /// coincidentally: flags, then the kind, then the stated facts, then
+  /// the prose. Two renderers that agreed about WHICH facts a row has
+  /// and disagreed about the order a reader meets them in would be
+  /// harder to compare than two that disagreed about everything.
+  ///
+  /// What this does NOT copy is the component tier's separator rule.
+  /// There, two flags are one column of flags and take a gap while every
+  /// other pair takes the qualifier rule; here every fact takes ` -- `,
+  /// which is this renderer's one qualifier spelling. A reader of plain
+  /// text has no column to see, so a gap would read as a missing
+  /// separator rather than as a grouping.
+  fn facts_of(item: &InventoryItem) -> Vec<String> {
+    let mut facts = Vec::with_capacity(item.facts.len() + 3);
+    if item.default {
+      facts.push("default".to_owned());
+    }
+    if item.dirty {
+      facts.push("dirty".to_owned());
+    }
+    if let Some(of) = item.kind {
+      facts.push(of.word().to_owned());
+    }
+    facts.extend(item.facts.iter().map(show_value));
+    if let Some(prose) = item.description.as_deref() {
+      facts.push(prose.to_owned());
+    }
+    facts
+  }
+
   fn write_inventory(
     out: &mut dyn fmt::Write,
     inventory: &Inventory,
@@ -733,18 +785,17 @@ mod reference {
       }
       writeln!(out)?;
       for item in group.members.shown() {
-        match &item.description {
-          Some(description) => {
-            writeln!(
-              out,
-              "{:w$}- {} -- {description}",
-              "",
-              item.name,
-              w = indent + 4
-            )?;
-          },
-          None => writeln!(out, "{:w$}- {}", "", item.name, w = indent + 4)?,
+        write!(out, "{:w$}- {}", "", item.name, w = indent + 4)?;
+        // Inside the name run, exactly where the component tier draws
+        // it: a version is a fact about the thing the name identifies,
+        // not a column of its own.
+        if let Some(version) = item.version.as_deref() {
+          write!(out, " ({version})")?;
         }
+        for fact in facts_of(item) {
+          write!(out, " -- {fact}")?;
+        }
+        writeln!(out)?;
       }
       if let Some(elision) = group.members.elided() {
         write_elision(out, elision, indent + 4)?;

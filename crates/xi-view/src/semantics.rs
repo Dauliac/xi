@@ -1058,6 +1058,27 @@ impl Value {
   }
 }
 
+/// Prose, as the one conversion a fact list needs.
+///
+/// [`InventoryItem::facts`](crate::InventoryItem::facts) takes
+/// `impl Into<Self>` so a consumer that holds a typed fact writes
+/// `.stating(Value::Size(bytes))` and one that holds a sentence still
+/// writes `.stating("kernel 6.12")`. Without this the terse call is the
+/// one that costs more to write, and the whole point of the typed list
+/// is that reaching for the type is the cheap path.
+impl From<&str> for Value {
+  fn from(text: &str) -> Self {
+    Self::Text(text.to_owned())
+  }
+}
+
+/// Prose a consumer already owns, moved rather than copied.
+impl From<String> for Value {
+  fn from(text: String) -> Self {
+    Self::Text(text)
+  }
+}
+
 /// What kind of path a reference names.
 ///
 /// The kind decides the one rooting claim the path is spelled with, which

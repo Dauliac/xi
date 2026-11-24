@@ -47,6 +47,7 @@ use xi_view::{
   Report,
   Subject,
   SubjectKind,
+  Value,
   View,
   ViewName,
 };
@@ -103,45 +104,44 @@ fn readable_date(raw: &str) -> String {
   )
 }
 
-/// The description cell for one generation, built from `fields`.
+/// The facts one generation states, in the order `fields` selected.
 ///
 /// A generation's facts were seven padded columns. An inventory member
-/// is a name and a description, so the id becomes the name and the rest
-/// become the description, which keeps `--fields` meaning what it meant:
-/// it selects what is said about each generation.
+/// is a name and the facts about it, so the id becomes the name and the
+/// rest become stated facts, which keeps `--fields` meaning what it
+/// meant: it selects what is said about each generation.
 ///
-/// # The join is still here, and this is the measurement that kept it
+/// # The join that used to be here
 ///
-/// Bead xi-0jfi: a cell is a fact, so up to six of them joined with a
-/// character this function typed is the call site choosing a separator.
-/// `InventoryItem` now carries a `facts` list for exactly this, and the
-/// port reads `fields.iter().fold(item, |item, f| item.stating(cell))`
-/// with no `join` anywhere - the component tier puts its qualifier rule
-/// between each pair, and `xi os info` renders `25.05 :: kernel 6.12`.
+/// Bead xi-0jfi. This function returned ONE string, built with
+/// `parts.join(" - ")`, so up to six facts reached the renderer as a
+/// sentence and the character between them was chosen here. Each is its
+/// own entry now and nothing in this file says what goes between two of
+/// them: the component tier writes its qualifier rule and `Plain` writes
+/// its own, which is the whole point of handing over facts instead of
+/// prose.
 ///
-/// It is still not applied, and the reason narrowed rather than went
-/// away. `render` no longer calls `Plain::bare()`: bead xi-dqc4 threaded
-/// the composition root's `&dyn Renderer` down through `OsArgs::run`, so
-/// an operator's terminal now reaches the component tier, which does
-/// draw a fact list. But `Plain` is still what the golden tests and
-/// `Envelope` render through, and `Plain`'s inventory row is
-/// `- {name} -- {description}`: it reads `description` and nothing else
-/// beside the name. Moving these cells into `facts` would turn
-/// `- 20 (current) -- 25.05 - kernel 6.12` into `- 20 (current)` there,
-/// deleting every selected field from the conformance surface. That was
-/// rendered through both renderers before it was believed.
+/// What blocked the move until now was `Plain`, the renderer thirty
+/// production call sites reach: its inventory row was
+/// `- {name} -- {description}` and read nothing else beside the name, so
+/// porting first would have turned `- 20 (current) -- 25.05 - kernel
+/// 6.12` into `- 20 (current)` and deleted every selected field from the
+/// conformance surface. `Plain::write_inventory` draws the whole fact
+/// list as of section 2 of `openspec/changes/xi-package-verbs`, so the
+/// order is name, then facts, through both renderers.
 ///
-/// So the order is unchanged: `Plain::write_inventory` in
-/// `crates/xi-view/src/renderers.rs` has to draw the fact list (bead
-/// xi-xoz7), and this function moves in the commit after. Porting first
-/// would be a regression wearing a cleanup's clothes.
+/// The entries are [`Value`] rather than `String` for the reason the
+/// field's own documentation gives: `Field::Size` is a byte count, and a
+/// `String` here would mean this file picking the rung and the unit,
+/// which is the decision three deleted formatters were each taking
+/// separately.
 #[must_use]
-fn describe(generation: &GenerationInfo, fields: &[Field]) -> String {
-  let mut parts: Vec<String> = Vec::new();
+fn facts(generation: &GenerationInfo, fields: &[Field]) -> Vec<Value> {
+  let mut facts: Vec<Value> = Vec::new();
   for field in fields {
     let cell = match field {
-      // The id is the member's name, never its description: a
-      // description that repeated the name would print it twice.
+      // The id is the member's name, never a fact about it: a fact that
+      // repeated the name would print it twice.
       Field::Id => continue,
       Field::Date => readable_date(&generation.date),
       Field::Never => generation.nixos_version.clone(),
@@ -167,15 +167,16 @@ fn describe(generation: &GenerationInfo, fields: &[Field]) -> String {
       },
       Field::Size => generation.closure_size.clone(),
     };
-    // An empty cell is dropped rather than joined, because a cell that
-    // is not there must not leave a separator with nothing after it.
-    // That is the same defect as `xi show`'s `nix-lib-docs - `, pointed
-    // at a column instead of at a description.
+    // An empty cell is dropped rather than stated, because a fact that
+    // is not there must not reach a reader as an empty run between two
+    // separators. That is the same defect as `xi show`'s
+    // `nix-lib-docs - `, pointed at a column instead of at a
+    // description.
     if !cell.trim().is_empty() {
-      parts.push(cell);
+      facts.push(Value::text(cell));
     }
   }
-  parts.join(" - ")
+  facts
 }
 
 /// One generation, as an inventory member.
@@ -187,12 +188,9 @@ fn member(generation: &GenerationInfo, fields: &[Field]) -> InventoryItem {
     generation.number.to_string()
   };
 
-  let description = describe(generation, fields);
-  if description.is_empty() {
-    InventoryItem::bare(name)
-  } else {
-    InventoryItem::described(name, description)
-  }
+  facts(generation, fields)
+    .into_iter()
+    .fold(InventoryItem::bare(name), InventoryItem::stating)
 }
 
 /// Build the `inventory.list` view for a profile's generations.

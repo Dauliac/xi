@@ -90,32 +90,27 @@ pub fn view(flakeref: &str, declared: &Declared) -> View {
     Declared::None => &[],
   };
 
-  // A kind and a running state are two facts, and this joins them with a
-  // character typed here - bead xi-0jfi, and `InventoryItem::facts` is
-  // the field that ends it: `.stating(&vm.kind).stating(running.word())`
-  // says both and says nothing about what goes between them, which is
-  // the component tier's qualifier rule.
+  // A kind and a running state are two facts, and they used to be joined
+  // here with a character this file typed: `format!("{} - {}", ...)`
+  // into `description`, which is bead xi-0jfi's defect at its second
+  // site. Two `stating` calls say both and say nothing about what goes
+  // between them; the separator is the component tier's qualifier rule,
+  // and `Plain` draws its own.
   //
-  // Still not applied, and the reason narrowed rather than went away.
-  // `vm::write` no longer renders through `Plain::bare()`: bead xi-dqc4
-  // threaded the composition root's `&dyn Renderer` down through
-  // `vm::run`, so an operator's terminal reaches the component tier,
-  // which does draw a fact list. But `Plain` is still what the golden
-  // tests and `Envelope` render through, and `Plain`'s inventory row is
-  // `- {name} -- {description}` - it reads `description` and nothing
-  // else beside the name, so moving these two facts out of it turns
-  // `- web -- nixos - running` into `- web` there. The kind and the
-  // state would vanish from the conformance rendering. The unblock is
-  // unchanged: `Plain::write_inventory` drawing the fact list
-  // (`crates/xi-view/src/renderers.rs`, bead xi-xoz7); this call site
-  // moves after it, not before.
+  // What blocked this until now was `Plain`, which both the golden tests
+  // and `Envelope` render through: its inventory row was
+  // `- {name} -- {description}` and read nothing else beside the name,
+  // so moving these two facts out of `description` would have turned
+  // `- web -- nixos - running` into `- web`. `Plain::write_inventory`
+  // draws the whole fact list as of section 2 of
+  // `openspec/changes/xi-package-verbs`, so the move is safe and the
+  // conformance rendering keeps both facts.
   let members: Vec<InventoryItem> = vms
     .iter()
     .map(|vm| {
-      InventoryItem::described(
-        vm.name.clone(),
-        format!("{} - {}", vm.kind, vm.running.word()),
-      )
+      InventoryItem::bare(vm.name.clone())
+        .stating(vm.kind.clone())
+        .stating(vm.running.word())
     })
     .collect();
 

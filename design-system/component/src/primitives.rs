@@ -336,19 +336,53 @@ fn show_list(items: &[String]) -> String {
   items.join(LIST_RULE)
 }
 
-/// Write one value.
+/// Write one value, and report how many columns it took.
+///
+/// # Why it reports its width
+///
+/// Because the one caller that composes values onto a shared line could
+/// not otherwise know what was left. `write_facts` draws an inventory
+/// row's facts left to right and fits the LAST one to the remaining
+/// width, which means every fact before it has to be measured exactly;
+/// its own comment records the constraint as "`Pen::fitted` does not
+/// report how much it spent". Every other fact on that row is measured
+/// by calling the spelling function twice, once to draw and once to
+/// count, which is the pattern this tier uses everywhere - and it is
+/// exactly the pattern `PathAtom::spelled` warns about, because the
+/// second call is the chance to spell it differently. A value has eight
+/// variants and two of them are a glyph plus two runs of text, so the
+/// second copy would have been eight chances rather than one.
+///
+/// Returning the count means there is one spelling and the caller does
+/// no arithmetic about what it drew.
 ///
 /// # Errors
 ///
 /// Propagates whatever the pen's writer returns.
-pub fn write_value(pen: &mut Pen<'_>, value: &Value) -> fmt::Result {
+pub fn write_value(
+  pen: &mut Pen<'_>,
+  value: &Value,
+) -> Result<usize, fmt::Error> {
+  // The surface is `Copy`, and taking it by value here rather than
+  // asking the pen each time is what lets the arms below both draw and
+  // measure: a closure holding `&Pen` would hold an immutable borrow
+  // across every `pen.inked` call in the match.
+  let surface = pen.surface();
+  let columns = |text: &str| surface.columns(text);
   match value {
-    Value::Text(text) => pen.plain(text),
+    Value::Text(text) => {
+      pen.plain(text)?;
+      Ok(columns(text))
+    },
     // Every item is a name, so one token covers the run and nothing is
     // lost by joining before inking. `AtName` and not `AtProse`: these
     // are identities a reader may have to type back, which is the
     // distinction `at-name` exists to carry.
-    Value::List(items) => pen.inked(ComponentToken::AtName, &show_list(items)),
+    Value::List(items) => {
+      let spelling = show_list(items);
+      pen.inked(ComponentToken::AtName, &spelling)?;
+      Ok(columns(&spelling))
+    },
     // `Tally` owns the count-and-noun spelling, and `at-tally` owns its
     // ink. This was `pen.plain(&format!("{n} {unit}"))`: the same bytes
     // with no ink at all, which on a dark theme is not "no ink" but the
@@ -360,20 +394,19 @@ pub fn write_value(pen: &mut Pen<'_>, value: &Value) -> fmt::Result {
     // is what the conversion costs on a 32-bit target and is preferred
     // to a cast that would wrap silently.
     Value::Count { n, unit } => {
-      pen.inked(
-        ComponentToken::AtTally,
-        &Tally::of(usize::try_from(*n).unwrap_or(usize::MAX), unit.as_str())
-          .spelled(),
-      )
+      let spelling =
+        Tally::of(usize::try_from(*n).unwrap_or(usize::MAX), unit.as_str())
+          .spelled();
+      pen.inked(ComponentToken::AtTally, &spelling)?;
+      Ok(columns(&spelling))
     },
     // The atom carries the ink and the facade carries the rung, which
     // is the split `Value::Size`'s own documentation argues: the number
     // a reader is told must not depend on which renderer drew it.
     Value::Size(bytes) => {
-      pen.inked(
-        ComponentToken::AtSize,
-        &Size::of(ByteSize::of(*bytes)).spelled(),
-      )
+      let spelling = Size::of(ByteSize::of(*bytes)).spelled();
+      pen.inked(ComponentToken::AtSize, &spelling)?;
+      Ok(columns(&spelling))
     },
     Value::Absent(absence) => {
       // Absent facts render absent rather than being omitted: a dropped
@@ -385,26 +418,35 @@ pub fn write_value(pen: &mut Pen<'_>, value: &Value) -> fmt::Result {
       // borrowing the waiting glyph would say the value is coming,
       // which is a different claim. The word `absent` carries it, and
       // the crate documentation records the missing row.
+      let aside = xi_design_semantic::GlyphRole::Aside;
       pen.plain("absent ")?;
-      pen.glyph(xi_design_semantic::GlyphRole::Aside)?;
-      pen.plain(&format!(" {}", absence.because))
+      pen.glyph(aside)?;
+      let tail = format!(" {}", absence.because);
+      pen.plain(&tail)?;
+      Ok(columns("absent ") + columns(glyphs::text(aside)) + columns(&tail))
     },
     Value::State { outcome, text } => {
-      pen.glyph(role_of(*outcome))?;
+      let role = role_of(*outcome);
+      let spelling = format!("{text} ({})", outcome.word());
+      pen.glyph(role)?;
       pen.plain(" ")?;
-      pen.roled(role_of(*outcome), &format!("{text} ({})", outcome.word()))
+      pen.roled(role, &spelling)?;
+      Ok(columns(glyphs::text(role)) + 1 + columns(&spelling))
     },
     Value::Path(path) => {
       let spelling = show_path(path);
       match token_of_path(path) {
         // A path inside a runnable command line takes no token: the
         // enclosing construct owns the ink.
-        None => pen.plain(&spelling),
-        Some(token) => pen.inked(token, &spelling),
+        None => pen.plain(&spelling)?,
+        Some(token) => pen.inked(token, &spelling)?,
       }
+      Ok(columns(&spelling))
     },
     Value::Origin(origin) => {
-      pen.inked(token_of_origin(origin), &show_origin(origin))
+      let spelling = show_origin(origin);
+      pen.inked(token_of_origin(origin), &spelling)?;
+      Ok(columns(&spelling))
     },
   }
 }
@@ -477,7 +519,9 @@ fn write_keyval(
       Value::List(items) => {
         pen.fitted(ComponentToken::AtName, &show_list(items), used)?;
       },
-      other => write_value(pen, other)?,
+      other => {
+        write_value(pen, other)?;
+      },
     }
     pen.newline()?;
   }
