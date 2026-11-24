@@ -185,6 +185,31 @@ pub(crate) fn execute_build_live(
   Ok(())
 }
 
+/// [`execute_build`], suppressing the message blocks `suppress` matches.
+///
+/// Separate from [`execute_build`] rather than an extra parameter on it,
+/// because the suppression is a property of ONE invocation and not of
+/// building: the aggregate build is the only `nix build` xi runs whose
+/// *wrapper* flake is read-only by construction. A filter reachable from
+/// every build would hide the same warning on `xi build .#thing`, where
+/// the flake being talked about is the author's own and the author wants
+/// to read it.
+///
+/// It is also not [`execute_build_live`] with a predicate: `run_live`
+/// takes no predicate, so a monitor and a filter cannot be had at once
+/// today. The aggregate path has no monitor, so nothing is lost here;
+/// when it gains one, the filter has to travel into `xi-core`'s
+/// `run_live` with it, which is a change to a file this crate does not
+/// own. Recorded rather than silently half-done.
+pub(crate) fn execute_build_filtered(
+  cmd: &NixCommand,
+  sink: &Sink,
+  suppress: impl Fn(&str) -> bool,
+) -> Result<()> {
+  xi_core::nixlog::run_filtered(cmd.to_exec(), sink, suppress)?;
+  Ok(())
+}
+
 /// Run a nix command interactively, inheriting stdio.
 ///
 /// Used by `run`, `develop`, `fmt`, and other interactive commands.
@@ -1286,6 +1311,77 @@ fn should_filter_check_line(line: &str) -> bool {
     || trimmed == "Use '--all-systems' to check all."
 }
 
+/// Returns true for the one warning an aggregate build cannot avoid and
+/// cannot act on: nix saying it is not writing a lock file xi never
+/// wanted written.
+///
+/// # What it is, measured rather than quoted
+///
+/// Reproduced on **Lix 2.95.2** and on **Nix 2.34.7**, by adding a
+/// wrapper flake with `inputs.flake = { }` to the store and evaluating it
+/// with `--override-input flake <local path>` - the same shape
+/// [`build_all_for_flake_ref`] submits. Both print, on stderr:
+///
+/// ```text
+/// warning: not writing modified lock file of flake 'path:/nix/store/<hash>-<name>':
+/// • Added input 'flake':
+///     'path:/tmp/...?lastModified=...&narHash=sha256-...' (2026-11-24)
+/// ```
+///
+/// Two things the task text does not say, and both decide this function's
+/// shape:
+///
+/// * **It is one message block, not one line.** On `--log-format internal-json`
+///   the whole thing arrives as a single `{"action":"msg","level":1,...}` whose
+///   `msg` carries two embedded `\n`s and the lock diff. So a predicate
+///   matching the first sentence takes the diff with it, and there is nothing
+///   left over to filter separately. Checked on both implementations.
+/// * **`--no-write-lock-file` really does not suppress it.** Passing it
+///   explicitly, byte-identical output. The task asserted this and it held.
+///
+/// # Why the prefix, and why it cannot swallow something an author needs
+///
+/// The match is `warning: not writing modified lock file of flake` and
+/// stops before the quote, so neither the store hash nor the ref spelling
+/// is in it - Lix names the wrapper `path:/nix/store/...` today and
+/// `github:srid/devour-flake/<rev>` on the unvendored path, and the
+/// prefix is blind to which.
+///
+/// It cannot false-positive on an author-relevant lock message, for a
+/// reason stronger than the wording: nix's other lock sentences are
+/// *different sentences* (`creating lock file '...'`,
+/// `updating lock file '...'`), and this one is only reachable when a
+/// lock would change and nix declines to persist it. On this path the
+/// flake declining is always the wrapper, never the author's, because the
+/// author's lock was already checked one scope up:
+/// [`build_all_for_flake_ref`] runs [`verify_flake_lock_in_sync`], which
+/// is `nix flake lock --no-update-lock-file`, before submitting anything,
+/// and bails with "flake.lock is out of sync" rather than warning. The
+/// drift an author must know about is therefore still an error, not a
+/// filtered line.
+///
+/// # Why this is not [`should_filter_check_line`] widened
+///
+/// Widening it would be worse than risky, it would be inert:
+/// `should_filter_check_line` is consulted from exactly one place,
+/// [`execute_flake_check`], and `nix flake check` is not the invocation
+/// that prints this. `xi check` with no target runs
+/// `nix flake check .` against the author's own writable flake with no
+/// `--override-input`, so there is no modified lock to decline. Adding
+/// the clause there would suppress nothing, and the aggregate build -
+/// which does not consult that predicate at all - would keep printing the
+/// warning. Hence a second predicate, and a second call site.
+///
+/// `pub` so the guard in `tests/bdd_lock_warning_filter.rs` can drive the
+/// real predicate through `xi-core`'s real reader, rather than restating
+/// the string beside a copy of the rule.
+#[must_use]
+pub fn should_filter_lock_warning(line: &str) -> bool {
+  line
+    .trim_start()
+    .starts_with("warning: not writing modified lock file of flake")
+}
+
 // ---------------------------------------------------------------------------
 // Leaf category discovery (nix eval)
 // ---------------------------------------------------------------------------
@@ -1546,7 +1642,13 @@ pub(crate) fn build_all_for_flake_ref(
     cmd = cmd.arg("--dry-run");
   }
 
-  execute_build(&cmd, dry, sink)
+  // The one invocation whose wrapper flake is read-only by construction,
+  // and therefore the one that has to suppress the lock warning. See
+  // [`should_filter_lock_warning`] for why that is scoped by call site
+  // rather than by argv, and why the author's own lock drift still
+  // reaches them - `verify_flake_lock_in_sync` above is what makes the
+  // suppression safe here.
+  execute_build_filtered(&cmd, sink, should_filter_lock_warning)
 }
 
 /// Discover all directories containing `flake.nix` under `base_dir`.
