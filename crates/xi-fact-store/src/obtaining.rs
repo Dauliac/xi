@@ -122,6 +122,7 @@ use nix_facts::{
   Error,
   Installation,
   Invocation,
+  NoAnswer,
   Question,
   Recipe,
   StorePath,
@@ -340,10 +341,10 @@ impl Question for WhatDoesItSay {
     Invocation::new(["path-info", self.subject])
   }
 
-  fn decode(&self, answer: &[u8]) -> Result<String, String> {
+  fn decode(&self, answer: &[u8]) -> Result<String, NoAnswer> {
     String::from_utf8(answer.to_vec())
       .map(|text| text.trim().to_owned())
-      .map_err(|why| why.to_string())
+      .map_err(|why| NoAnswer::Unreadable(why.to_string()))
   }
 }
 
@@ -371,7 +372,7 @@ impl Question for HowLongWasWhatItSaid {
     Invocation::new(["path-info", self.subject])
   }
 
-  fn decode(&self, answer: &[u8]) -> Result<u64, String> {
+  fn decode(&self, answer: &[u8]) -> Result<u64, NoAnswer> {
     Ok(answer.len() as u64)
   }
 }
@@ -406,10 +407,10 @@ impl Question for SomethingElseInThatFamily {
     Invocation::new(["path-info", self.subject])
   }
 
-  fn decode(&self, answer: &[u8]) -> Result<String, String> {
+  fn decode(&self, answer: &[u8]) -> Result<String, NoAnswer> {
     String::from_utf8(answer.to_vec())
       .map(|text| text.trim().to_owned())
-      .map_err(|why| why.to_string())
+      .map_err(|why| NoAnswer::Unreadable(why.to_string()))
   }
 }
 
@@ -443,8 +444,9 @@ impl Question for WhatIsThisFlakeLockedTo {
     ])
   }
 
-  fn decode(&self, answer: &[u8]) -> Result<String, String> {
-    String::from_utf8(answer.to_vec()).map_err(|why| why.to_string())
+  fn decode(&self, answer: &[u8]) -> Result<String, NoAnswer> {
+    String::from_utf8(answer.to_vec())
+      .map_err(|why| NoAnswer::Unreadable(why.to_string()))
   }
 }
 
@@ -474,10 +476,10 @@ impl Question for WhatDoesTheHostTrust {
       .with_env("NIX_USER_CONF_FILES", "")
   }
 
-  fn decode(&self, answer: &[u8]) -> Result<String, String> {
+  fn decode(&self, answer: &[u8]) -> Result<String, NoAnswer> {
     String::from_utf8(answer.to_vec())
       .map(|text| text.trim().to_owned())
-      .map_err(|why| why.to_string())
+      .map_err(|why| NoAnswer::Unreadable(why.to_string()))
   }
 }
 
@@ -486,6 +488,21 @@ impl Question for WhatDoesTheHostTrust {
 ///
 /// Read out of the error rather than matched in place, so each scenario
 /// reads as the property it checks.
+///
+/// # Why [`Error::Absent`] panics even though it carries this tuple
+///
+/// It names the same family, recipe, discriminant and `nix` that
+/// [`Error::NotAnswered`] does, so an arm returning the tuple would
+/// compile and every caller below would go on passing. That is the
+/// reason not to write one. Each scenario that reads this helper
+/// asserts the error is an INVOCATION THAT FAILED, and a helper that
+/// read absence out of the identical shape would let a decode which had
+/// started reporting a missing subject satisfy a scenario about a
+/// refused subprocess - the two send a reader to different places,
+/// which is the whole point of the variant being separate. `Error` is
+/// deliberately not `non_exhaustive` so that this arm has to be chosen
+/// rather than inherited from a wildcard, and the choice here is to
+/// refuse.
 fn failure(err: &Error) -> (&'static str, Recipe, String, PathBuf) {
   match *err {
     Error::NotAnswered {
@@ -495,6 +512,12 @@ fn failure(err: &Error) -> (&'static str, Recipe, String, PathBuf) {
       ref nix,
       ..
     } => (family, recipe, discriminant.clone(), nix.clone()),
+    Error::Absent { .. } => {
+      panic!(
+        "this is an invocation that failed, not a store reporting that the \
+         subject is not in it"
+      )
+    },
     Error::Unreadable { .. } => {
       panic!(
         "this is an invocation that failed, not a reply that would not decode"
@@ -898,6 +921,12 @@ fn a_reply_that_will_not_decode_is_told_apart_from_one_that_never_came() {
     },
     Error::NotAnswered { .. } => {
       panic!("Nix answered; what failed was reading what it said")
+    },
+    Error::Absent { .. } => {
+      panic!(
+        "these bytes are unreadable; they say nothing about whether the \
+         subject is in the store"
+      )
     },
   }
 }

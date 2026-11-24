@@ -105,7 +105,7 @@
   reason = "a test must be allowed to insist on the shape it set up"
 )]
 
-use nix_facts::{ClosureSize, Question, Recipe, StorePath};
+use nix_facts::{ClosureSize, NoAnswer, Question, Recipe, StorePath};
 
 /// What `CppNix` 2.34.7 wrote to stdout, byte for byte.
 const CPPNIX_REPLY: &[u8] =
@@ -137,6 +137,34 @@ const MEASURED: u64 = 6840;
 /// The question about [`SUBJECT`].
 fn about_the_subject() -> ClosureSize {
   ClosureSize::of(StorePath::parse(SUBJECT).expect("a measured store path"))
+}
+
+/// The sentence a refusal carries, insisting it is one that was READ.
+///
+/// Every refusal below is a reply the decode could not read: bytes that
+/// are not JSON, JSON in neither known shape, a record about another
+/// path, or a record with no closure size in it. None of them is Nix
+/// reporting that the subject is not in its store, so unwrapping
+/// through this pins the VARIANT as well as the sentence.
+///
+/// That distinction is the reason [`NoAnswer`] replaced the bare
+/// `String` these scenarios used to read. [`NoAnswer::Absent`] sends an
+/// operator to look at a path that was garbage-collected or never
+/// built; [`NoAnswer::Unreadable`] sends a maintainer to look at a
+/// decode. A decode that began answering the first for an unreadable
+/// reply would send the wrong person, and every assertion below would
+/// still have passed had this helper simply formatted whatever came
+/// back.
+fn sentence_of(refusal: NoAnswer) -> String {
+  match refusal {
+    NoAnswer::Unreadable(because) => because,
+    NoAnswer::Absent => {
+      panic!(
+        "this reply could not be READ; it is not Nix reporting a path that is \
+         not there"
+      )
+    },
+  }
 }
 
 /// GIVEN the bytes `CppNix` 2.34.7 wrote, committed verbatim
@@ -219,9 +247,11 @@ fn a_record_about_another_path_is_not_read_as_this_paths_answer() {
   let about_something_else =
     ClosureSize::of(StorePath::parse(OTHER).expect("a measured store path"));
 
-  let refusal = about_something_else
-    .decode(LIX_REPLY)
-    .expect_err("this reply describes a different path");
+  let refusal = sentence_of(
+    about_something_else
+      .decode(LIX_REPLY)
+      .expect_err("this reply describes a different path"),
+  );
 
   assert!(
     refusal.contains(OTHER),
@@ -241,9 +271,11 @@ fn a_record_about_another_path_is_refused_in_the_other_shape_too() {
   let about_something_else =
     ClosureSize::of(StorePath::parse(OTHER).expect("a measured store path"));
 
-  let refusal = about_something_else
-    .decode(CPPNIX_REPLY)
-    .expect_err("this reply describes a different path");
+  let refusal = sentence_of(
+    about_something_else
+      .decode(CPPNIX_REPLY)
+      .expect_err("this reply describes a different path"),
+  );
 
   assert!(
     refusal.contains(OTHER),
@@ -259,9 +291,11 @@ fn a_record_about_another_path_is_refused_in_the_other_shape_too() {
 /// it must be told apart from an answer rather than parsed into one.
 #[test]
 fn a_reply_that_is_not_json_is_refused_with_a_reason() {
-  let refusal = about_the_subject()
-    .decode(b"error: path does not exist")
-    .expect_err("that is a sentence, not JSON");
+  let refusal = sentence_of(
+    about_the_subject()
+      .decode(b"error: path does not exist")
+      .expect_err("that is a sentence, not JSON"),
+  );
 
   assert!(
     refusal.contains(SUBJECT),
@@ -282,9 +316,11 @@ fn a_reply_that_is_not_json_is_refused_with_a_reason() {
 /// message says what the two shapes are.
 #[test]
 fn a_reply_that_is_neither_known_shape_is_refused() {
-  let refusal = about_the_subject()
-    .decode(b"6840")
-    .expect_err("a bare number describes no path");
+  let refusal = sentence_of(
+    about_the_subject()
+      .decode(b"6840")
+      .expect_err("a bare number describes no path"),
+  );
 
   assert!(
     refusal.contains("neither"),
@@ -303,9 +339,11 @@ fn a_reply_that_is_neither_known_shape_is_refused() {
 fn a_record_with_no_closure_size_is_refused_rather_than_defaulted() {
   let reply = format!(r#"[{{"narSize":6840,"path":"{SUBJECT}"}}]"#);
 
-  let refusal = about_the_subject()
-    .decode(reply.as_bytes())
-    .expect_err("there is no closure size in that record");
+  let refusal = sentence_of(
+    about_the_subject()
+      .decode(reply.as_bytes())
+      .expect_err("there is no closure size in that record"),
+  );
 
   assert!(
     refusal.contains("closureSize"),

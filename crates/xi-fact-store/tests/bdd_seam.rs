@@ -238,7 +238,15 @@
 // store. A test that exercises the seam has to name both, which is what
 // makes it the proof that the two halves still compose after bead
 // `xi-c39m` separated them.
-use nix_facts::{ConfigFile, Env, Installation, Invocation, Question, Recipe};
+use nix_facts::{
+  ConfigFile,
+  Env,
+  Installation,
+  Invocation,
+  NoAnswer,
+  Question,
+  Recipe,
+};
 use xi_fact_store::Facts;
 
 /// The Lix binary the measurement found first on `PATH` in this tree.
@@ -478,8 +486,8 @@ impl Question for HowBigIsThisPath {
     Invocation::new(["path-info", "--json", self.path])
   }
 
-  fn decode(&self, _: &[u8]) -> Result<u64, String> {
-    Err(KEYED_HERE_NOT_OBTAINED.to_owned())
+  fn decode(&self, _: &[u8]) -> Result<u64, NoAnswer> {
+    Err(NoAnswer::Unreadable(KEYED_HERE_NOT_OBTAINED.to_owned()))
   }
 }
 
@@ -497,8 +505,8 @@ impl Question for WhatDoesThisPathRefer {
     Invocation::new(["path-info", "--json", self.path])
   }
 
-  fn decode(&self, _: &[u8]) -> Result<Vec<String>, String> {
-    Err(KEYED_HERE_NOT_OBTAINED.to_owned())
+  fn decode(&self, _: &[u8]) -> Result<Vec<String>, NoAnswer> {
+    Err(NoAnswer::Unreadable(KEYED_HERE_NOT_OBTAINED.to_owned()))
   }
 }
 
@@ -518,8 +526,8 @@ impl Question for WhichVariantIsThis {
     Invocation::new(["--version"])
   }
 
-  fn decode(&self, _: &[u8]) -> Result<String, String> {
-    Err(KEYED_HERE_NOT_OBTAINED.to_owned())
+  fn decode(&self, _: &[u8]) -> Result<String, NoAnswer> {
+    Err(NoAnswer::Unreadable(KEYED_HERE_NOT_OBTAINED.to_owned()))
   }
 }
 
@@ -537,8 +545,8 @@ impl Question for WhichSettingIsSetTo {
     Invocation::new(["config", "show", self.setting])
   }
 
-  fn decode(&self, _: &[u8]) -> Result<String, String> {
-    Err(KEYED_HERE_NOT_OBTAINED.to_owned())
+  fn decode(&self, _: &[u8]) -> Result<String, NoAnswer> {
+    Err(NoAnswer::Unreadable(KEYED_HERE_NOT_OBTAINED.to_owned()))
   }
 }
 
@@ -562,8 +570,8 @@ impl Question for WhatIsThisFlakeLockedTo {
     ])
   }
 
-  fn decode(&self, _: &[u8]) -> Result<String, String> {
-    Err(KEYED_HERE_NOT_OBTAINED.to_owned())
+  fn decode(&self, _: &[u8]) -> Result<String, NoAnswer> {
+    Err(NoAnswer::Unreadable(KEYED_HERE_NOT_OBTAINED.to_owned()))
   }
 }
 
@@ -581,8 +589,8 @@ impl Question for WhichDrvIsThis {
     Invocation::new(["eval", "--raw", self.attr])
   }
 
-  fn decode(&self, _: &[u8]) -> Result<String, String> {
-    Err(KEYED_HERE_NOT_OBTAINED.to_owned())
+  fn decode(&self, _: &[u8]) -> Result<String, NoAnswer> {
+    Err(NoAnswer::Unreadable(KEYED_HERE_NOT_OBTAINED.to_owned()))
   }
 }
 
@@ -627,8 +635,8 @@ impl Question for BoundaryInTheFamily {
     Invocation::new(["path-info", "--json"])
   }
 
-  fn decode(&self, _: &[u8]) -> Result<u64, String> {
-    Err(KEYED_HERE_NOT_OBTAINED.to_owned())
+  fn decode(&self, _: &[u8]) -> Result<u64, NoAnswer> {
+    Err(NoAnswer::Unreadable(KEYED_HERE_NOT_OBTAINED.to_owned()))
   }
 }
 
@@ -646,8 +654,8 @@ impl Question for BoundaryInTheDiscriminant {
     Invocation::new(["path-info", "--json"])
   }
 
-  fn decode(&self, _: &[u8]) -> Result<u64, String> {
-    Err(KEYED_HERE_NOT_OBTAINED.to_owned())
+  fn decode(&self, _: &[u8]) -> Result<u64, NoAnswer> {
+    Err(NoAnswer::Unreadable(KEYED_HERE_NOT_OBTAINED.to_owned()))
   }
 }
 
