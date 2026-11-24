@@ -122,6 +122,7 @@ use nix_facts::{
   Error,
   Installation,
   Invocation,
+  NoAnswer,
   Question,
   Recipe,
   StorePath,
@@ -340,10 +341,10 @@ impl Question for WhatDoesItSay {
     Invocation::new(["path-info", self.subject])
   }
 
-  fn decode(&self, answer: &[u8]) -> Result<String, String> {
+  fn decode(&self, answer: &[u8]) -> Result<String, NoAnswer> {
     String::from_utf8(answer.to_vec())
       .map(|text| text.trim().to_owned())
-      .map_err(|why| why.to_string())
+      .map_err(|why| NoAnswer::from(why.to_string()))
   }
 }
 
@@ -371,7 +372,7 @@ impl Question for HowLongWasWhatItSaid {
     Invocation::new(["path-info", self.subject])
   }
 
-  fn decode(&self, answer: &[u8]) -> Result<u64, String> {
+  fn decode(&self, answer: &[u8]) -> Result<u64, NoAnswer> {
     Ok(answer.len() as u64)
   }
 }
@@ -406,10 +407,10 @@ impl Question for SomethingElseInThatFamily {
     Invocation::new(["path-info", self.subject])
   }
 
-  fn decode(&self, answer: &[u8]) -> Result<String, String> {
+  fn decode(&self, answer: &[u8]) -> Result<String, NoAnswer> {
     String::from_utf8(answer.to_vec())
       .map(|text| text.trim().to_owned())
-      .map_err(|why| why.to_string())
+      .map_err(|why| NoAnswer::from(why.to_string()))
   }
 }
 
@@ -443,8 +444,8 @@ impl Question for WhatIsThisFlakeLockedTo {
     ])
   }
 
-  fn decode(&self, answer: &[u8]) -> Result<String, String> {
-    String::from_utf8(answer.to_vec()).map_err(|why| why.to_string())
+  fn decode(&self, answer: &[u8]) -> Result<String, NoAnswer> {
+    String::from_utf8(answer.to_vec()).map_err(|why| NoAnswer::from(why.to_string()))
   }
 }
 
@@ -474,10 +475,10 @@ impl Question for WhatDoesTheHostTrust {
       .with_env("NIX_USER_CONF_FILES", "")
   }
 
-  fn decode(&self, answer: &[u8]) -> Result<String, String> {
+  fn decode(&self, answer: &[u8]) -> Result<String, NoAnswer> {
     String::from_utf8(answer.to_vec())
       .map(|text| text.trim().to_owned())
-      .map_err(|why| why.to_string())
+      .map_err(|why| NoAnswer::from(why.to_string()))
   }
 }
 
@@ -499,6 +500,9 @@ fn failure(err: &Error) -> (&'static str, Recipe, String, PathBuf) {
       panic!(
         "this is an invocation that failed, not a reply that would not decode"
       )
+    },
+    Error::Absent { .. } => {
+      panic!("this is an invocation that failed, not a subject that is absent")
     },
   }
 }
@@ -898,6 +902,9 @@ fn a_reply_that_will_not_decode_is_told_apart_from_one_that_never_came() {
     },
     Error::NotAnswered { .. } => {
       panic!("Nix answered; what failed was reading what it said")
+    },
+    Error::Absent { .. } => {
+      panic!("the bytes were unreadable, which is not the subject missing")
     },
   }
 }

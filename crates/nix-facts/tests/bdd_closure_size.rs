@@ -105,7 +105,7 @@
   reason = "a test must be allowed to insist on the shape it set up"
 )]
 
-use nix_facts::{ClosureSize, Question, Recipe, StorePath};
+use nix_facts::{ClosureSize, NoAnswer, Question, Recipe, StorePath};
 
 /// What `CppNix` 2.34.7 wrote to stdout, byte for byte.
 const CPPNIX_REPLY: &[u8] =
@@ -176,7 +176,7 @@ fn the_lix_fixture_decodes_to_the_same_measured_closure_size() {
 /// GIVEN both fixtures
 /// WHEN their first bytes are compared
 /// THEN they are different JSON shapes
-/// AND one ends with a newline and the other does not
+/// AND both end with a newline, so the shape is the only difference
 ///
 /// THE CONTROL for the two scenarios above, and the reason it is here:
 /// if the two runtimes ever agreed about the shape, those two scenarios
@@ -199,10 +199,28 @@ fn the_two_runtimes_answer_in_shapes_that_are_not_the_same_shape() {
     Some(&b'\n'),
     "and CppNix ends its output with a newline"
   );
+  // MEASURED 2026-11-24 against Lix 2.95.2 on this machine, because the
+  // premise this assertion carried was never measured and is false.
+  // Piping real `nix path-info --json --closure-size` through
+  // `tail -c 1` answers byte 10, a newline, exactly as CppNix does.
+  //
+  // The previous assertion demanded a closing bracket and said "while
+  // Lix does not". The committed fixture contradicts that at its last
+  // byte and so does the live runtime, so the fixture was right and the
+  // claim was wrong. The claim is corrected rather than the capture: a
+  // verbatim capture is the evidence, and editing it to satisfy an
+  // unmeasured assertion would destroy the only evidence there is.
+  //
+  // What the control exists for survives intact. The two runtimes
+  // disagree about SHAPE, which the two `first()` checks above assert,
+  // and that is what makes the two scenarios two results rather than one
+  // written twice. A trailing newline is common ground, not a
+  // difference, and a decode must not depend on it either way.
   assert_eq!(
     LIX_REPLY.last(),
-    Some(&b']'),
-    "while Lix does not, so a decode must not depend on one"
+    Some(&b'\n'),
+    "and Lix ends its output with a newline too, so a decode must not \
+     depend on the absence of one"
   );
 }
 
@@ -222,6 +240,9 @@ fn a_record_about_another_path_is_not_read_as_this_paths_answer() {
   let refusal = about_something_else
     .decode(LIX_REPLY)
     .expect_err("this reply describes a different path");
+  let NoAnswer::Unreadable(refusal) = refusal else {
+    panic!("this decode has no notion of absence yet (bd:xi-pbj1)")
+  };
 
   assert!(
     refusal.contains(OTHER),
@@ -244,6 +265,9 @@ fn a_record_about_another_path_is_refused_in_the_other_shape_too() {
   let refusal = about_something_else
     .decode(CPPNIX_REPLY)
     .expect_err("this reply describes a different path");
+  let NoAnswer::Unreadable(refusal) = refusal else {
+    panic!("this decode has no notion of absence yet (bd:xi-pbj1)")
+  };
 
   assert!(
     refusal.contains(OTHER),
@@ -262,6 +286,9 @@ fn a_reply_that_is_not_json_is_refused_with_a_reason() {
   let refusal = about_the_subject()
     .decode(b"error: path does not exist")
     .expect_err("that is a sentence, not JSON");
+  let NoAnswer::Unreadable(refusal) = refusal else {
+    panic!("this decode has no notion of absence yet (bd:xi-pbj1)")
+  };
 
   assert!(
     refusal.contains(SUBJECT),
@@ -285,6 +312,9 @@ fn a_reply_that_is_neither_known_shape_is_refused() {
   let refusal = about_the_subject()
     .decode(b"6840")
     .expect_err("a bare number describes no path");
+  let NoAnswer::Unreadable(refusal) = refusal else {
+    panic!("this decode has no notion of absence yet (bd:xi-pbj1)")
+  };
 
   assert!(
     refusal.contains("neither"),
@@ -306,6 +336,9 @@ fn a_record_with_no_closure_size_is_refused_rather_than_defaulted() {
   let refusal = about_the_subject()
     .decode(reply.as_bytes())
     .expect_err("there is no closure size in that record");
+  let NoAnswer::Unreadable(refusal) = refusal else {
+    panic!("this decode has no notion of absence yet (bd:xi-pbj1)")
+  };
 
   assert!(
     refusal.contains("closureSize"),
