@@ -66,6 +66,7 @@ pub mod error;
 pub mod manifest;
 pub mod profile;
 pub mod provides;
+pub mod shadow;
 
 pub use crate::{
   element::{Element, Priority, Provenance, Unrecorded},
@@ -73,4 +74,5 @@ pub use crate::{
   manifest::ManifestKind,
   profile::{Answering, Profile, Provision},
   provides::{Executable, OnDisk, Provided, Store, expand},
+  shadow::{Colliding, Collision, ShadowPlan, ShadowRequest, shadow_for},
 };

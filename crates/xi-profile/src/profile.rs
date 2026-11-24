@@ -27,6 +27,7 @@ use crate::{
   error::Unreadable,
   manifest::{self, ManifestKind},
   provides::{OnDisk, Store},
+  shadow::{Colliding, Collision},
 };
 
 /// One element's claim on a name.
@@ -255,6 +256,46 @@ impl Profile {
     answers.pop().map_or(Provision::Nothing, |answers| {
       Provision::Answered { answers, behind }
     })
+  }
+
+  /// What a candidate providing `names` would collide with.
+  ///
+  /// The bridge between a profile and the rule, and it is here rather
+  /// than in `shadow` for the reason that module's documentation gives:
+  /// the rule's input is "the colliding set", and a rule that took a
+  /// profile would have had to decide what counts as a collision, which
+  /// is this type's question.
+  ///
+  /// What counts is a shared name on `PATH` from an active element.
+  /// nix's own collision is per FILE, so this is an over-approximation
+  /// in one direction and an under-approximation in another, and both
+  /// are stated rather than discovered: two elements shipping `share/man`
+  /// collide for nix and not here, and that collision has never been
+  /// what the operator asked about; two elements shipping `bin/fd` as
+  /// byte-identical files would collide here and nix would resolve it
+  /// silently, which costs a `--priority` nobody needed and loses
+  /// nothing.
+  ///
+  /// Detection before evaluation is the point. The specification
+  /// requires `xi install` to determine the take-over "before any Nix
+  /// evaluation or build is started", which nix cannot do and this can,
+  /// because the profile has already been read.
+  #[must_use]
+  pub fn colliding_with(&self, names: &[&str]) -> Colliding {
+    let mut collisions = Vec::new();
+    for element in self.elements.iter().filter(|element| element.active) {
+      for name in names {
+        if let Some(provided) = element.provided(name) {
+          collisions.push(Collision {
+            element:  element.name.clone(),
+            binary:   provided.name.clone(),
+            package:  provided.package.clone(),
+            priority: element.priority,
+          });
+        }
+      }
+    }
+    Colliding::of(collisions)
   }
 
   /// Every name the profile puts on `PATH`, once each, sorted.
