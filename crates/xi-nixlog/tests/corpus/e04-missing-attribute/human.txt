@@ -1,15 +1,15 @@
 error:
-       … while evaluating the attribute 'settings.bindAddress'
+       … while evaluating the attribute 'settings.bindAdress'
          at /nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/cases/eval/e04-missing-attribute.nix:8:5:
             7|     enable = true;
             8|     settings = {
              |     ^
             9|       port = 8080;
 
-       error: attribute 'bindAddress' missing
+       error: attribute 'bindAdress' missing
        at /nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/cases/eval/e04-missing-attribute.nix:14:1:
            13| in
-           14| cfg.settings.bindAddress
+           14| cfg.settings.bindAdress
              | ^
            15|
        Did you mean bindAddress?

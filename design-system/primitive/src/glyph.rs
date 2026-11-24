@@ -45,7 +45,7 @@
 //! Name the constant, never the character:
 //!
 //! ```
-//! use xi_core::glyph::{OUTCOME_OK, TRANSITION};
+//! use xi_design_primitive::glyph::{OUTCOME_OK, TRANSITION};
 //!
 //! let line = format!("{OUTCOME_OK} sources {TRANSITION} working");
 //! assert!(line.starts_with(OUTCOME_OK));

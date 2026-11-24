@@ -1,15 +1,15 @@
 [0m[Kcopying "/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake" to the store[0m[K[0m[K[K[31;1merror:[0m
-       … while evaluating the attribute '[35;1msettings.bindAddress[0m'
+       … while evaluating the attribute '[35;1msettings.bindAdress[0m'
          [34;1mat [35;1m/nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/cases/eval/e04-missing-attribute.nix:8:5[0m:
             7|     enable = true;
             8|     settings = {
              |     [31;1m^[0m
             9|       port = 8080;
 
-       [31;1merror:[0m attribute '[35;1mbindAddress[0m' missing
+       [31;1merror:[0m attribute '[35;1mbindAdress[0m' missing
        [34;1mat [35;1m/nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/cases/eval/e04-missing-attribute.nix:14:1[0m:
            13| in
-           14| cfg.settings.bindAddress
+           14| cfg.settings.bindAdress
              | [31;1m^[0m
            15|
        Did you mean [35;1mbindAddress[0m?[0m
