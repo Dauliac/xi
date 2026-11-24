@@ -1513,6 +1513,15 @@ pub enum SubjectKind {
   Cache,
   /// A command.
   Command,
+  /// A package in a nixpkgs channel.
+  ///
+  /// Added for `xi info <pkg>`, which is a record of one subject in the
+  /// sense `ViewName::StatusReport` means it: one named thing, and every
+  /// fact the search backend already knows about it. `Flake` would have
+  /// been the nearest incumbent and is the wrong claim - the flake a
+  /// package came from is not the thing being reported on, and a reader
+  /// who sees `flake: ripgrep` has been told something untrue.
+  Package,
 }
 
 impl SubjectKind {
@@ -1525,6 +1534,7 @@ impl SubjectKind {
       Self::Host => "host",
       Self::Cache => "cache",
       Self::Command => "command",
+      Self::Package => "package",
     }
   }
 }
