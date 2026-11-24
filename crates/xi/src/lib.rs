@@ -5,7 +5,7 @@ use xi_core::{
   command::{ElevationStrategy, ElevationStrategyArg},
   sink::{Sink, Stream},
 };
-use xi_view::{Plain, Renderer as _};
+use xi_view::Renderer as _;
 
 pub mod bootstrap;
 pub mod cache;
@@ -149,8 +149,9 @@ pub fn main() -> Result<()> {
   // handle, so constructing it before argument parsing costs nothing and
   // commits to nothing; when the cascade lands it will need the parsed
   // global flags, and moving the *decision* below the parse while
-  // leaving the help path with its own early rendering is a trade 4.3
-  // has to make explicitly rather than inherit.
+  // leaving the help and parse-error paths with their own early
+  // rendering is a trade 4.3 has to make explicitly rather than
+  // inherit.
   let sink = Sink::stdio();
 
   let mut args = match <crate::interface::Main as clap::Parser>::try_parse() {
@@ -209,7 +210,26 @@ pub fn main() -> Result<()> {
         &std::env::args().skip(1).collect::<Vec<_>>(),
       ) =>
     {
-      for line in Plain::bare().render_to_string(&view).lines() {
+      // Through `crate::live::renderer()` and not `Plain`, which is bead
+      // xi-dqc4's finding: `Plain` is the conformance renderer, and a
+      // mistyped command is read on a terminal the root has measured.
+      //
+      // Safe this early, even though the cascade has not landed, because
+      // `renderer()` receives nothing and resolves everything itself
+      // from the process: `isatty(stderr)`, `TERM`, `TERM_PROGRAM`,
+      // `NO_COLOR`, `CLICOLOR_FORCE` (`live::read`) and the winsize
+      // ioctl, all of it through `Capabilities::detect`, a pure function
+      // of that `Environment` which takes no flag. No parsed flag is an
+      // input, so the renderer returned before the parse is the one
+      // returned after it. The two arms above already rely on exactly
+      // this: `grouped_help` and `help::render` both call `renderer()`
+      // from an `Err` arm of this same `try_parse`.
+      //
+      // Colour suppression travels by the `NO_COLOR` env var, which
+      // `renderer()` reads off the process itself, so this path honours
+      // it as every other site does. When 4.3 lands a parsed colour flag
+      // it will have to reach all three pre-parse sites, not this one.
+      for line in crate::live::renderer().render_to_string(&view).lines() {
         sink.line(xi_core::sink::Stream::Err, line);
       }
       std::process::exit(crate::parse_error::exit_code(&err))
