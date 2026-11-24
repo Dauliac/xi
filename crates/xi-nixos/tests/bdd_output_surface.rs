@@ -88,7 +88,7 @@ fn two_generations() -> Vec<GenerationInfo> {
       configuration_revision: None,
       specialisations:        None,
       current:                false,
-      closure_size:           "1.2 GiB".to_owned(),
+      closure_size:           Some(1_288_490_189),
     },
     GenerationInfo {
       number:                 42,
@@ -98,7 +98,7 @@ fn two_generations() -> Vec<GenerationInfo> {
       configuration_revision: None,
       specialisations:        None,
       current:                true,
-      closure_size:           "1.3 GiB".to_owned(),
+      closure_size:           Some(1_395_864_371),
     },
   ]
 }

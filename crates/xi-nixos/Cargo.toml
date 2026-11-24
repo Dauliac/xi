@@ -14,13 +14,21 @@ clap_complete.workspace = true
 color-eyre.workspace    = true
 nix.workspace           = true
 nix-command.workspace   = true
-serde_json.workspace    = true
-tempfile.workspace      = true
-tracing.workspace       = true
-xi-core.workspace       = true
-xi-diff.workspace       = true
-xi-remote.workspace     = true
-xi-view.workspace       = true
+# A consumer may name `nix-facts`, and the reverse is forbidden
+# (`docs/adr/0001-three-crates-for-nix-state.md`), so the edge can only
+# point this way. Taken for `ClosureSize`, whose decode this crate had a
+# second copy of: `closure_size_from_json` handled the same two shapes
+# `nix path-info --json` answers in, and two copies of one grammar drift
+# silently. `nix-facts` performs no IO and names no xi crate, so taking
+# it does not drag a store in.
+nix-facts.workspace  = true
+serde_json.workspace = true
+tempfile.workspace   = true
+tracing.workspace    = true
+xi-core.workspace    = true
+xi-diff.workspace    = true
+xi-remote.workspace  = true
+xi-view.workspace    = true
 
 [lints]
 workspace = true

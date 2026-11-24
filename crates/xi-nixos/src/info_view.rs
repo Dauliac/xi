@@ -38,6 +38,7 @@ use std::{cmp::Reverse, path::Path};
 
 use chrono::DateTime;
 use xi_view::{
+  Absence,
   Block,
   Inventory,
   InventoryGroup,
@@ -143,6 +144,26 @@ fn facts(generation: &GenerationInfo, fields: &[Field]) -> Vec<Value> {
       // The id is the member's name, never a fact about it: a fact that
       // repeated the name would print it twice.
       Field::Id => continue,
+      // The one field that is not prose, and the reason the list is
+      // typed. A size that is not there is stated as an absence
+      // CARRYING ITS REASON rather than dropped by the emptiness check
+      // below: a dropped column and a column nobody could measure look
+      // the same to a reader who does not know the schema, and `--fields
+      // size` is a reader asking about exactly this column. It used to
+      // be the word `Unknown`, which is a value that looks like an
+      // answer.
+      Field::Size => {
+        facts.push(generation.closure_size.map_or_else(
+          || {
+            Value::Absent(Absence::new(
+              "nix path-info reported no closure size for this generation's \
+               store path",
+            ))
+          },
+          Value::Size,
+        ));
+        continue;
+      },
       Field::Date => readable_date(&generation.date),
       Field::Never => generation.nixos_version.clone(),
       Field::Kernel => format!("kernel {}", generation.kernel_version),
@@ -165,7 +186,6 @@ fn facts(generation: &GenerationInfo, fields: &[Field]) -> Vec<Value> {
           })
           .unwrap_or_default()
       },
-      Field::Size => generation.closure_size.clone(),
     };
     // An empty cell is dropped rather than stated, because a fact that
     // is not there must not reach a reader as an empty run between two

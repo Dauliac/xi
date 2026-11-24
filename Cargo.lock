@@ -3917,6 +3917,7 @@ dependencies = [
  "color-eyre",
  "nix",
  "nix-command",
+ "nix-facts",
  "serde_json",
  "tempfile",
  "tracing",
