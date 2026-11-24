@@ -249,15 +249,22 @@ impl QueriedDiff {
   /// The thin half: it names a stream and nothing else. Stdout, because
   /// the diff is the answer to the question `--diff` asked.
   ///
-  /// `Plain::bare()` rather than a `&dyn Renderer` argument because no
-  /// caller has one to give. The two public entry points here are
-  /// reached from five call sites in `xi-nixos`, `xi-home`, `xi-darwin`
-  /// and `xi`'s system command, and not one of them is handed a renderer
-  /// today; `xi-nixos` renders through `Plain::bare()` itself. When the
-  /// composition root threads one down this becomes that argument and
-  /// nothing else in this file moves. Bead `xi-dqc4` is the one that
-  /// converts those sites together, and what it forbids is `Plain` used
-  /// where capabilities were already measured.
+  /// Still `Plain::bare()` rather than a `&dyn Renderer` argument, and
+  /// the reason is now a count rather than an absence. `xi-nixos` was
+  /// converted by bead `xi-dqc4` and does have a renderer to give: its
+  /// own `render` takes one threaded from `OsArgs::run`. The other three
+  /// do not. `print_dix_diff` is public and reached from `xi-home`,
+  /// `xi-darwin` and `xi`'s system command as well, and each of those
+  /// needs the renderer threaded through its own `run` before this
+  /// parameter can exist, which is three crates and three dispatch arms
+  /// beyond this file.
+  ///
+  /// Converting only the `xi-nixos` path would leave this crate with two
+  /// spellings for one intention: `handle_nixos_diff` rendering through a
+  /// measured surface and `print_dix_diff` through a bare one, for the
+  /// same diff. So the four convert together or not at all. What
+  /// `xi-dqc4` forbids is `Plain` used where capabilities were already
+  /// measured, and on these three paths they have not been.
   fn write(&self, sink: &Sink) {
     for line in Plain::bare().render_to_string(&self.view()).lines() {
       sink.line(Stream::Out, line);
