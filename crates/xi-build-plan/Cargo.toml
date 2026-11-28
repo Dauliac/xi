@@ -1,0 +1,40 @@
+[package]
+name                   = "xi-build-plan"
+description            = "Which flake outputs to submit to Nix, and the argv that submits them - no IO, no xi"
+version                = "0.1.0"
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+publish                = true
+
+# Its own version, not `version.workspace = true`, for the reason
+# `crates/nix-command` carries 0.2.3 against a workspace at 4.5.0: a crate
+# published on its own is versioned on its own, or every xi release becomes
+# a breaking release of a crate nothing in it changed.
+#
+# The rule this manifest exists to hold is NOT "few dependencies". It is
+# that this crate may not name an `xi-*` crate at all, because consumers
+# name the plan and never the reverse
+# (docs/adr/0001-three-crates-for-nix-state.md). That inversion is a
+# property of this manifest, so this manifest is what
+# `tests/bdd_manifest_discipline.rs` reads.
+#
+# It also may not name `flake-mirror`. The two are siblings: `Aggregate` is
+# data, and the composition root hands it over. An edge here would let the
+# planner learn how a mirror is materialised, which is exactly the coupling
+# the split exists to prevent.
+[dependencies]
+# The input is `nix flake show --json`, so the input type is Nix's own
+# machine-readable output rather than a paraphrase of it. Same reasoning as
+# `crates/nix-facts`: decode against what Nix actually emits.
+serde_json.workspace = true
+
+[dev-dependencies]
+# The manifest guard reads this manifest as TOML rather than as text.
+# `crates/nix-facts` learned that the hard way: eleven TOML spellings got
+# past a `std`-only guard, each measured at exit 0 with a forbidden crate
+# in `cargo tree`.
+toml_edit.workspace = true
+
+[lints]
+workspace = true
