@@ -154,9 +154,31 @@ impl Category {
 pub const fn buildable(output: FlakeOutput) -> Option<Category> {
   let (depth, path): (Depth, &'static [&'static str]) = match output {
     // The entry is the derivation.
-    FlakeOutput::Packages | FlakeOutput::DevShells | FlakeOutput::Checks => {
-      (Depth::Set, &[])
-    },
+    //
+    // `SystemConfigs` joins them on measurement, and the decisive
+    // evidence was internal rather than external: xi ALREADY SHIPS this
+    // answer in two places. `crates/xi-deploy/src/push/discover.rs`
+    // builds `{flake_ref}#systemConfigs.{name}` under a comment saying
+    // a `systemConfigs.<name>` entry "evaluates directly to the toplevel
+    // derivation", and `crates/xi/src/system/mod.rs` passes an empty
+    // `build_path` to `resolve_toplevel` for exactly this category. This
+    // file called the same thing UNMEASURED while the rest of the
+    // workspace treated it as settled.
+    //
+    // Confirmed against `github:numtide/system-manager` on Nix 2.34.7 by
+    // two independent agents reproducing the same store hashes:
+    // `systemConfigs.default` is itself a derivation. The NixOS-shaped
+    // `config.system.build.toplevel` throws, because
+    // `config.system.build` is an EMPTY attrset, and
+    // `config.build.toplevel` resolves to the SAME `drvPath` via
+    // passthru, so it is redundant. The bare path is preferred for a
+    // reason beyond brevity: it does not depend on the module config
+    // surviving in passthru, which was measured on one configuration
+    // only.
+    FlakeOutput::Packages
+    | FlakeOutput::DevShells
+    | FlakeOutput::Checks
+    | FlakeOutput::SystemConfigs => (Depth::Set, &[]),
     // ... and here the LEVEL is the derivation, with no set in between.
     FlakeOutput::Formatter => (Depth::Entry, &[]),
     // `{ type = "app"; program = "${pkg}/bin/x"; }`. `program` is a
@@ -260,9 +282,7 @@ pub const fn buildable(output: FlakeOutput) -> Option<Category> {
     // and adding one category while discovery still cannot see it buys a
     // build nobody asked for plus an `expected` set that disagrees with
     // it. `xi-9lgm` carries the decision.
-    FlakeOutput::SystemConfigs
-    | FlakeOutput::Deploy
-    | FlakeOutput::ColmenaHive => return None,
+    FlakeOutput::Deploy | FlakeOutput::ColmenaHive => return None,
   };
 
   Some(Category {

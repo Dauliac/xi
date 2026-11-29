@@ -180,6 +180,10 @@ fn a_category_with_nothing_to_build_is_not_in_the_generated_list() {
     FlakeOutput::DarwinModules,
     FlakeOutput::Templates,
     FlakeOutput::Lib,
+    // Moved here from the unmeasured list on measurement:
+    // `diskoConfigurations.<name>` is a disko module, an attrset whose
+    // keys are `[ "disko" ]`, with no derivation beneath it.
+    FlakeOutput::DiskoConfigurations,
   ] {
     assert!(
       buildable(output).is_none(),
@@ -190,22 +194,58 @@ fn a_category_with_nothing_to_build_is_not_in_the_generated_list() {
   }
 }
 
+/// Scenario: a category whose shape is unmeasured stays out.
+///
+/// This list shrank twice on measurement, for two different reasons:
+///
+/// * `DiskoConfigurations` left because it is a disko MODULE, so it belongs
+///   with the overlays and modules above rather than here.
+/// * `SystemConfigs` left because it was never actually unmeasured.
+///   `crates/xi-deploy/src/push/discover.rs` and `crates/xi/src/system/mod.rs`
+///   both already treated `systemConfigs.<name>` as the toplevel derivation;
+///   only this crate called it unknown. Real-flake evaluation agreed with them.
+///
+/// The message no longer claims a wrong path "throws inside the
+/// aggregate". `mirror.nix`'s `reach` guards every hop with
+/// `isAttrs value && value ? ${attr}`, so a wrong path yields the empty
+/// list and the output is SKIPPED. That is the honest hazard, and it is
+/// quieter: a category listed here that silently contributes nothing.
 #[test]
 fn a_category_whose_shape_is_unmeasured_is_left_out_rather_than_guessed() {
-  for output in [
-    FlakeOutput::SystemConfigs,
-    FlakeOutput::Deploy,
-    FlakeOutput::ColmenaHive,
-    FlakeOutput::DiskoConfigurations,
-  ] {
+  for output in [FlakeOutput::Deploy, FlakeOutput::ColmenaHive] {
     assert!(
       buildable(output).is_none(),
-      "{output} has a toplevel SOMEWHERE, and a wrong attribute path does not \
-       skip an output - it throws inside the aggregate and takes every other \
-       output's build with it. Each needs one probe against a real flake of \
-       that shape before it earns an arm"
+      "{output}'s shape is not settled, and a wrong attribute path here is \
+       SKIPPED rather than fatal, so the failure mode is a category that is \
+       listed and contributes nothing. `deploy` additionally cannot be \
+       expressed at all: `nodes.<n>.profiles.<p>.path` needs two dynamic \
+       levels and `Depth::Set` gives one"
     );
   }
+}
+
+/// Scenario: the category measurement promoted reaches the generated
+/// text.
+///
+/// The other half of the scenario above, and the half that would
+/// otherwise rot. Moving a category out of the unmeasured list is only
+/// half a change: if it never reached the generated Nix, the aggregate
+/// would still not fold it in and the move would be cosmetic.
+#[test]
+fn a_category_promoted_on_measurement_reaches_the_generated_text() {
+  let text = generated();
+
+  assert!(
+    buildable(FlakeOutput::SystemConfigs).is_some(),
+    "systemConfigs was promoted on measurement; see `buildable`'s own comment \
+     for the evidence, including the two xi call sites that already knew the \
+     answer"
+  );
+  assert!(
+    text.contains(&format!("name = \"{}\";", FlakeOutput::SystemConfigs)),
+    "promoted but absent from the generated block, so the aggregate would \
+     still never build it"
+  );
 }
 
 #[test]
