@@ -207,3 +207,66 @@ decision left to make, so there is nothing to stop their build for.
 - **THEN** the argument is accepted and ignored
 - **AND** a warning names it
 - **AND** the flag is absent from help output
+
+## Non-goals
+
+Tasks 4.1 and 4.2. Recorded in the capability rather than only in the change,
+because a capability outlives its change and these are the two questions that
+will be re-opened by whoever reads "native build backend" and reasonably
+assumes it means more than it does.
+
+### A native Nix evaluator is out of scope
+
+The request that prompted this capability asked for "a native rust that handles
+eval and parallel build". Two thirds of that phrase describe work this
+capability refuses.
+
+Evaluating a flake means running a lazy functional language with
+import-from-derivation and the full builtins surface. The two routes are both
+closed:
+
+- **FFI against `libnixexpr`.** There is no stable C ABI, so a binding pins a
+  Nix version. That collides directly with Lix support, and the collision is
+  measured rather than feared: `crates/nix-facts`'s
+  `measurement-invalidation-key.md` probed sixteen flake states against three
+  runtimes reachable from one devshell, and `fingerprint` is present in all
+  sixteen on both CppNix releases and absent in all sixteen on Lix. Which
+  runtime a consumer gets is decided by their own overlay order, so it is a
+  property of the host and not of xi. A version-pinned evaluator would be
+  choosing for them.
+- **Tvix.** A separate multi-year project, not a dependency decision.
+
+`nix-eval-jobs` is not a counter-example and it is worth saying why: it is C++
+linking `libnixexpr`, forking workers that share one eval cache. It is Nix's
+own evaluator, used differently, which is exactly the thing a Rust
+reimplementation would not be.
+
+### A native builder is out of scope
+
+Realisation needs the sandbox, cgroups, store protocol and substituter logic
+that live in `nix-daemon`. A native parallel builder is a daemon
+reimplementation.
+
+`openspec/project.md` already states "Nix is required at runtime", so the
+target this capability aims at is **one** external binary, not zero. What it
+actually reimplements is the scheduler's *driver*: which installables to hand
+Nix, in what grouping, and how to report what came back.
+
+#### Scenario: The capability depends on nix and on nothing else
+
+- **GIVEN** a machine with `nix` and no other build tool installed
+- **WHEN** every output of a flake is built
+- **THEN** it succeeds
+- **AND** no second external program is invoked
+
+### `--skip-cached` was considered and not ported
+
+`nix-fast-build --skip-cached` avoids touching outputs already present in a
+cache. It is not ported, and the reason is that it buys nothing this capability
+needs: `nix build` already substitutes rather than rebuilds, so the correctness
+benefit is zero and the saving is download volume on outputs the caller asked
+for.
+
+If it is wanted later, the honest shape is a `nix path-info --store
+<substituter>` pre-pass, as its own change with its own justification. It is
+not a gap in this one.

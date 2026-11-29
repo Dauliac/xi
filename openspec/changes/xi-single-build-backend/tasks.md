@@ -235,7 +235,7 @@ in phase 2 lands before it.
 
 ## 4. Non-goals, recorded so they are not re-opened (P3)
 
-- [ ] 4.1 Write down, in the capability spec or its purpose section, that a
+- [x] 4.1 Write down, in the capability spec or its purpose section, that a
       native Nix evaluator and a native builder are out of scope and why:
       evaluation needs `libnixexpr` (no stable C ABI, and pinning a version
       collides with Lix support, already measured in `crates/nix-facts` where
@@ -243,7 +243,7 @@ in phase 2 lands before it.
       sandbox, cgroups and store protocol that live in `nix-daemon`.
       `openspec/project.md` already states "Nix is required at runtime", so the
       target is one external binary, not zero.
-- [ ] 4.2 Record that `--skip-cached` was considered and not ported.
+- [x] 4.2 Record that `--skip-cached` was considered and not ported.
       `nix
       build` already substitutes rather than rebuilds, so the
       correctness benefit is zero and the saving is download volume on outputs
@@ -251,6 +251,14 @@ in phase 2 lands before it.
       `nix path-info --store
       <substituter>` pre-pass, as its own change
       with its own justification.
+      Both written into `specs/xi-flake-build/spec.md` under "Non-goals",
+      in the capability rather than only in the change, because a capability
+      outlives its change and these are the two questions a later reader will
+      re-open. 4.1's `fingerprint` claim was verified rather than repeated:
+      `crates/nix-facts`'s `measurement-invalidation-key.md` probed sixteen
+      flake states against three runtimes, and the field is present in all
+      sixteen on both CppNix releases and absent in all sixteen on Lix, which
+      is a stronger statement than the task made.
 
 ## 5. The crates (P1, blocks phase 2's seam work)
 
