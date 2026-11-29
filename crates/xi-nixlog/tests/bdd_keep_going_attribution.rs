@@ -20,10 +20,29 @@
 //! settled-ok arm runs against a hand-written wire fixture, "which no
 //! capture in the corpus reaches".
 //!
-//! Two captures were therefore recorded against real Nix 2.34.7 and
+//! Three captures were therefore recorded against real Nix 2.34.7 and
 //! committed under `tests/keep-going`. See that directory's
-//! `PROVENANCE.md` for the invocation and for why they are kept out of
+//! `PROVENANCE.md` for the invocations and for why they are kept out of
 //! `tests/corpus`.
+//!
+//! # The third capture found a bug the first two hid
+//!
+//! The first two submit installables directly, which is NOT the shape
+//! `xi build --all` or `xi ci` use: both go through an aggregate
+//! derivation. `through-the-aggregate.jsonl` was captured to close that
+//! gap and immediately failed, in the worst direction: the failing leaf
+//! was reported as having **succeeded**.
+//!
+//! Nix emits `builder for '<drv>' failed` WITHOUT `raw_msg` when the
+//! build was reached through an aggregate, and `Session::diagnostics()`
+//! filters on `raw_msg` being present. So the only error text reaching
+//! attribution was the aggregate's own summary, which names xi's
+//! scaffolding rather than the operator's output. `failing_derivations`
+//! now reads every error-level message instead, and that function's
+//! documentation carries the measurement.
+//!
+//! The lesson is in the shape of the mistake rather than the fix: two
+//! real captures, both green, both of a shape production does not use.
 //!
 //! # What the answer turned out to be, and it is not the obvious one
 //!
@@ -36,7 +55,7 @@
 //! rendered diagnostic text with the `.drv` path inside it.
 //!
 //! `graph_view::failing_derivations` already does the only thing that
-//! can be done with that: it takes every error diagnostic, interprets
+//! can be done with that: it takes every error-level message, interprets
 //! its escapes, and marks each `actBuild` whose path appears in one.
 //! Success is therefore an inference - built, and named by nothing.
 //!
@@ -240,6 +259,81 @@ fn the_progress_counter_reports_no_failures_even_though_two_failed() {
       .filter(|node| node.state == RowState::Settled(Outcome::Fail))
       .count(),
     2
+  );
+}
+
+/// Scenario: the aggregate derivation does not inflate the failure
+/// count.
+///
+/// This scenario exists because a suspicion raised while implementing
+/// task 2.5 turned out to be wrong, and the wrong version is the
+/// plausible one.
+///
+/// Through the aggregate, nix's summary diagnostic names the MIRROR
+/// rather than the leaves:
+///
+/// ```text
+/// error: 1 dependencies of derivation '…-flake-mirror.drv' failed to build
+/// ```
+///
+/// `failing_derivations` marks any build row whose `.drv` path appears
+/// in any error text, and the mirror's path is right there, so the
+/// reasonable inference is that the mirror settles as a failed row too
+/// and the reported count is leaves plus one. It was filed as a bug on
+/// that basis.
+///
+/// MEASURED against the capture beside this file, it does not happen,
+/// and the reason is worth keeping: nix opens an `actBuild` only for
+/// derivations it actually starts. The mirror depends on the failed
+/// leaf, so it never starts, so it never gets a row, so there is
+/// nothing for the substring match to mark. Three leaves, three rows,
+/// one failure.
+///
+/// The residue, noted rather than asserted because it is cosmetic: on a
+/// run where every leaf succeeds the mirror DOES build, and then it is
+/// a fourth row reporting ok for something that is not one of the
+/// operator's outputs.
+#[test]
+fn the_aggregate_derivation_does_not_inflate_the_failure_count() {
+  // GIVEN a real capture of a build THROUGH the mirror, three leaves,
+  // one failing
+  let session = capture("through-the-aggregate");
+
+  // THEN the mirror is named in the diagnostics
+  let blamed_text: Vec<String> = session
+    .diagnostics()
+    .map(xi_nixlog::Message::rendered_plain)
+    .collect();
+  assert!(
+    blamed_text.iter().any(|text| text.contains("flake-mirror")),
+    "this capture must really name the mirror in an error, or the scenario is \
+     not testing what it claims: {blamed_text:#?}"
+  );
+
+  // AND it still gets no build row, because it never started
+  assert_eq!(
+    session.graph().builds().count(),
+    3,
+    "the mirror must not appear as a fourth build: it depends on the failed \
+     leaf, so nix never opens an actBuild for it"
+  );
+
+  // AND exactly one row failed: the leaf, not the aggregate
+  let graph = graph_view::of(&session);
+  assert_eq!(
+    state_of(&graph, "agg-bad-two"),
+    Some(&RowState::Settled(Outcome::Fail))
+  );
+  assert_eq!(
+    graph
+      .nodes
+      .shown()
+      .iter()
+      .filter(|node| node.state == RowState::Settled(Outcome::Fail))
+      .count(),
+    1,
+    "rows: {:#?}",
+    graph.nodes.shown()
   );
 }
 

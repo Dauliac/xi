@@ -53,6 +53,7 @@ xi nix --unwrap build <leaf> <leaf> ... \
 | -------------------- | ------ | ----------------------------------------- | ---- |
 | `one-failure.jsonl`  | 3      | `cap-bravo` (exit 3)                      | 1    |
 | `two-failures.jsonl` | 4      | `multi-two` (exit 7), `multi-four` (exit 9) | 1    |
+| `through-the-aggregate.jsonl` | 3 | `agg-bad-two` (exit 21), reached THROUGH the mirror | 1 |
 
 `sh: sleep: not found` appears in several builder logs. That is real and is
 kept: the probe's `/bin/sh` has no `sleep` on this machine, the builders carried
@@ -76,3 +77,39 @@ failed, and one that counts per-builder diagnostics must not double-count when
 the summary is also present.
 
 Treat these as read-only measurements, like the corpus beside them.
+
+## The third capture, and the bug it found
+
+`one-failure` and `two-failures` submit installables **directly**. That is not
+the shape `xi build --all` or `xi ci` use: since the mirror landed, both go
+through an aggregate derivation. So both captures were green and both were of a
+shape production does not take.
+
+`through-the-aggregate.jsonl` closes that gap, recorded by aiming the
+materialised mirror at a probe flake, which is exactly what the build path does:
+
+```
+xi nix --unwrap build "path:<mirror>#default" \
+  --override-input flake "path:<probe>" \
+  --no-link --keep-going --log-format internal-json
+```
+
+It failed on first run, in the worst direction: the failing leaf was reported as
+having **succeeded**. Measured cause, and it is a one-field difference:
+
+| submission            | `builder for '<drv>' failed` carries `raw_msg` |
+| --------------------- | ---------------------------------------------- |
+| installables, direct  | yes                                            |
+| through an aggregate  | **no**                                         |
+
+`Session::diagnostics()` filters on `raw_msg` being present, so through the
+aggregate the only error text reaching attribution was nix's own summary,
+`N dependencies of derivation '<mirror>.drv' failed to build`, which names xi's
+scaffolding and not the operator's output. `failing_derivations` now reads every
+error-level message.
+
+One side finding, recorded because it was filed as a bug and refuted: the mirror
+does **not** inflate the failure count. Nix opens an `actBuild` only for
+derivations it starts, and the mirror depends on the failed leaf, so it never
+starts and never gets a row. On a fully successful run it does build, and is
+then one extra ok row for something that is not one of the operator's outputs.

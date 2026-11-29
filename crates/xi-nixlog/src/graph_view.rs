@@ -255,9 +255,33 @@ fn state_of(
 ///
 /// Read off `rendered_plain` rather than `rendered`, so an escape
 /// sequence between the quote and the path cannot hide the match.
+///
+/// # Every error message, not only `Session::diagnostics`
+///
+/// This read `session.diagnostics()` until the aggregate path was
+/// captured. `diagnostics()` means "the wire marked this a diagnostic",
+/// which is `raw_msg` being present, and MEASURED on Nix 2.34.7 that
+/// excludes the one message attribution depends on. Both captures are
+/// committed under `tests/keep-going`:
+///
+/// | submission             | `builder for '<drv>' failed` carries `raw_msg` |
+/// | ---------------------- | ---------------------------------------------- |
+/// | installables, direct   | yes                                            |
+/// | through an aggregate   | **no**                                         |
+///
+/// The aggregate's own summary (`N dependencies of derivation
+/// '<mirror>.drv' failed to build`) does carry it. So the old filter kept
+/// the message naming xi's own scaffolding and dropped the one naming the
+/// operator's broken output, and the failing leaf was reported as having
+/// SUCCEEDED - the exact inversion `[BB-005]` exists to prevent, on the
+/// path `xi build --all` and `xi ci` actually take.
+///
+/// Widening the source costs nothing: `rendered_plain` is available on
+/// every message, and only `raw` is optional.
 fn failing_derivations(session: &Session) -> Vec<String> {
   let texts: Vec<String> = session
-    .diagnostics()
+    .messages()
+    .iter()
     .filter(|message| message.level == Verbosity::Error)
     .map(Message::rendered_plain)
     .collect();
