@@ -85,13 +85,22 @@ in phase 2 lands before it.
       (`session.rs:104`, `observe_line` at `:148`) and render through the
       existing facade. The scheduler holds no colour, no width and no terminal,
       per that crate's own stated rule.
-- [ ] 2.6 **The load-bearing test.** Against a committed recording of a real
+- [x] 2.6 **The load-bearing test.** Against a committed recording of a real
       `internal-json` stream containing a build failure among successes, assert
       the failure is attributed to the correct derivation and the others are
       reported as succeeded, with no store, no flake and no network.
       `[BB-005]`'s third scenario. If this cannot be made to pass, phase 2 does
       not ship: consolidating to one invocation would then be trading reporting
       quality for scheduling quality, which is the opposite of the point.
+      **It passes.** `crates/xi-nixlog/tests/bdd_keep_going_attribution.rs`, over
+      two real `--keep-going` recordings committed under
+      `crates/xi-nixlog/tests/keep-going`. No new decoding was needed:
+      `graph_view::of` already attributes per derivation. What was missing was a
+      fixture, because all 43 corpus captures are single-target and none passes
+      `--keep-going`. Measurement also forced a wording fix to `[BB-005]`: nix
+      emits no structured outcome, so the failure path must come out of a
+      `level: 0` diagnostic. See
+      `measurement-failure-attribution-in-internal-json.md`.
 - [x] 2.7 Delete the selection machinery: `CiBackend`
       (`crates/xi-flake/src/args.rs:9`), `resolve_backend` and
       `detect_nix_fast_build` (`lib.rs:1625`, `:1632`),
@@ -129,6 +138,18 @@ in phase 2 lands before it.
       most attractive and the least obviously possible, so try it first and
       record why it does or does not work. For scale: devour-flake covers 7
       categories, xi's taxonomy has 19.
+      **Decided, recorded in
+      `decision-how-the-aggregate-learns-its-categories.md`.** The generic
+      option was tried and fails, but not for the reason this task assumed: the
+      obstacle is not the absence of `nixpkgs`/`lib`, it is semantic.
+      `legacyPackages.<system>` is nixpkgs and reads as `Derivation`, so a
+      shape-driven rule submits on the order of 100k derivations;
+      `apps.<n>.program` is a context-carrying string, which a
+      derivation-shaped rule walks straight past. Too greedy and too blind at
+      once. What shipped is a hybrid: generic traversal in `mirror.nix`, an
+      8-row table generated from the taxonomy, plus option 3's agreement test
+      applied to it. 19 categories, 8 buildable, 11 out for three distinct
+      reasons.
 - [x] 2.9 Migration, and it is the only part that can break a working setup.
       `crates/xi/src/config.rs:275` lists `"ci_backend"` in the `BUILD`
       allowlist consumed by `reject_unknown`, **which returns an error**. So

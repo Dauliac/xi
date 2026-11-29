@@ -100,13 +100,40 @@ categories are buildable.
 ### Requirement: [BB-005] An outcome is attributed per derivation, from structured events
 
 Progress and outcomes MUST be read from Nix's structured event stream and
-attributed to individual derivations. They MUST NOT be recovered by parsing
-rendered human output.
+attributed to individual derivations. They MUST NOT be recovered by scraping a
+rendered progress view.
 
 A single invocation only gives the same reporting granularity as
 one-process-per-derivation if each failure can be traced to its derivation from
 the stream. Without that, consolidating into one invocation trades reporting
 quality for scheduling quality, and the whole approach fails.
+
+#### What the stream actually provides, measured
+
+This requirement originally forbade recovering outcomes "by parsing rendered
+human output". That wording was written before the stream was measured, and as
+written it forbids the only implementation Nix permits. Recorded here rather
+than quietly worked around, with the evidence in
+`measurement-failure-attribution-in-internal-json.md`.
+
+On Nix 2.34.7, under `--keep-going --log-format internal-json`:
+
+| Fact                                        | How it arrives                                     |
+| ------------------------------------------- | -------------------------------------------------- |
+| which derivations are being built, with ids | `start` type 105, `.drv` path in `fields[0]`       |
+| per-derivation build log lines              | `result` type 101, carrying the activity id        |
+| which derivation FAILED                     | `msg` at `level: 0`, `.drv` path inside its payload |
+| which derivations SUCCEEDED                 | inferred: built, and named in no failure           |
+
+There is no structured outcome. The `stop` event of a failed build is
+byte-identical to the `stop` of one that succeeded, and no `result` type carries
+a status.
+
+So the obligation this requirement imposes is narrower than its first wording:
+the set of derivations MUST be enumerated from structured activity events, and
+the failure MUST be tied to a derivation by its store path. Extracting that path
+from a `level: 0` diagnostic satisfies this requirement. Reading it back out of
+a drawn progress tree does not, and that is what the prohibition is for.
 
 #### Scenario: One failure among many is named
 

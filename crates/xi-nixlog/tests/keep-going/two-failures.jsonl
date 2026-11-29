@@ -1,0 +1,153 @@
+@nix {"action":"start","id":9548828990504960,"level":4,"parent":0,"text":"evaluating derivation 'path:/home/juliendauliac/.cache/xi-sbb-capture/multi#packages.x86_64-linux.one'","type":0}
+@nix {"action":"start","id":9548828990504961,"level":4,"parent":0,"text":"copying \"/home/juliendauliac/.cache/xi-sbb-capture/multi\" to the store","type":0}
+@nix {"action":"stop","id":9548828990504961}
+@nix {"action":"stop","id":9548828990504960}
+@nix {"action":"start","id":9548828990504962,"level":4,"parent":0,"text":"evaluating derivation 'path:/home/juliendauliac/.cache/xi-sbb-capture/multi#packages.x86_64-linux.two'","type":0}
+@nix {"action":"stop","id":9548828990504962}
+@nix {"action":"start","id":9548828990504963,"level":4,"parent":0,"text":"evaluating derivation 'path:/home/juliendauliac/.cache/xi-sbb-capture/multi#packages.x86_64-linux.three'","type":0}
+@nix {"action":"stop","id":9548828990504963}
+@nix {"action":"start","id":9548828990504964,"level":4,"parent":0,"text":"evaluating derivation 'path:/home/juliendauliac/.cache/xi-sbb-capture/multi#packages.x86_64-linux.four'","type":0}
+@nix {"action":"stop","id":9548828990504964}
+@nix {"action":"start","id":9548906299916288,"level":6,"parent":0,"text":"querying info about missing paths","type":0}
+@nix {"action":"start","fields":["/nix/store/r2bmjbypx71677imd2af0ig397kq2641-multi-one","https://cache.nixos.org"],"id":9548906299916289,"level":4,"parent":0,"text":"querying info about '/nix/store/r2bmjbypx71677imd2af0ig397kq2641-multi-one' on 'https://cache.nixos.org'","type":109}
+@nix {"action":"start","fields":["https://cache.nixos.org/r2bmjbypx71677imd2af0ig397kq2641.narinfo"],"id":9548906299916290,"level":4,"parent":9548906299916289,"text":"downloading 'https://cache.nixos.org/r2bmjbypx71677imd2af0ig397kq2641.narinfo'","type":101}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916290,"type":105}
+@nix {"action":"start","fields":["/nix/store/4r9n4k09f35sb94dg9wxwflqdskbkkp0-multi-two","https://cache.nixos.org"],"id":9548906299916291,"level":4,"parent":0,"text":"querying info about '/nix/store/4r9n4k09f35sb94dg9wxwflqdskbkkp0-multi-two' on 'https://cache.nixos.org'","type":109}
+@nix {"action":"start","fields":["https://cache.nixos.org/4r9n4k09f35sb94dg9wxwflqdskbkkp0.narinfo"],"id":9548906299916292,"level":4,"parent":9548906299916291,"text":"downloading 'https://cache.nixos.org/4r9n4k09f35sb94dg9wxwflqdskbkkp0.narinfo'","type":101}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916290,"type":105}
+@nix {"action":"start","fields":["/nix/store/3jjj58z25afrfw5xdhnv8mna5rzvrw64-multi-three","https://cache.nixos.org"],"id":9548906299916293,"level":4,"parent":0,"text":"querying info about '/nix/store/3jjj58z25afrfw5xdhnv8mna5rzvrw64-multi-three' on 'https://cache.nixos.org'","type":109}
+@nix {"action":"start","fields":["https://cache.nixos.org/3jjj58z25afrfw5xdhnv8mna5rzvrw64.narinfo"],"id":9548906299916294,"level":4,"parent":9548906299916293,"text":"downloading 'https://cache.nixos.org/3jjj58z25afrfw5xdhnv8mna5rzvrw64.narinfo'","type":101}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916290,"type":105}
+@nix {"action":"start","fields":["/nix/store/r0r5i36bqpv77p3r4hn395j18c0mkw40-multi-four","https://cache.nixos.org"],"id":9548906299916295,"level":4,"parent":0,"text":"querying info about '/nix/store/r0r5i36bqpv77p3r4hn395j18c0mkw40-multi-four' on 'https://cache.nixos.org'","type":109}
+@nix {"action":"start","fields":["https://cache.nixos.org/r0r5i36bqpv77p3r4hn395j18c0mkw40.narinfo"],"id":9548906299916296,"level":4,"parent":9548906299916295,"text":"downloading 'https://cache.nixos.org/r0r5i36bqpv77p3r4hn395j18c0mkw40.narinfo'","type":101}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916290,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916290,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916290,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916290,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916290,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916290,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916290,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916290,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916290,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916290,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916290,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916290,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916290,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916290,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916290,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916290,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916290,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916290,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916290,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916292,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916292,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916292,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916292,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916292,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916292,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916292,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916294,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916294,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916294,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916294,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916294,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916294,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916294,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916296,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916296,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916296,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916296,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916296,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916296,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916296,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916290,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916290,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916290,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916292,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916292,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916292,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916294,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916294,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916294,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916296,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916296,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916296,"type":105}
+@nix {"action":"result","fields":[3,3,0,0],"id":9548906299916290,"type":105}
+@nix {"action":"result","fields":[3,3,0,0],"id":9548906299916290,"type":105}
+@nix {"action":"result","fields":[3,3,0,0],"id":9548906299916290,"type":105}
+@nix {"action":"result","fields":[3,3,0,0],"id":9548906299916290,"type":105}
+@nix {"action":"result","fields":[3,3,0,0],"id":9548906299916292,"type":105}
+@nix {"action":"result","fields":[3,3,0,0],"id":9548906299916292,"type":105}
+@nix {"action":"result","fields":[3,3,0,0],"id":9548906299916292,"type":105}
+@nix {"action":"result","fields":[3,3,0,0],"id":9548906299916292,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916294,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916294,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916294,"type":105}
+@nix {"action":"result","fields":[3,3,0,0],"id":9548906299916296,"type":105}
+@nix {"action":"result","fields":[3,3,0,0],"id":9548906299916296,"type":105}
+@nix {"action":"result","fields":[3,3,0,0],"id":9548906299916296,"type":105}
+@nix {"action":"result","fields":[3,3,0,0],"id":9548906299916296,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916294,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916294,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916294,"type":105}
+@nix {"action":"stop","id":9548906299916290}
+@nix {"action":"stop","id":9548906299916289}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916294,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916294,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916294,"type":105}
+@nix {"action":"stop","id":9548906299916292}
+@nix {"action":"stop","id":9548906299916291}
+@nix {"action":"stop","id":9548906299916296}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916294,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916294,"type":105}
+@nix {"action":"stop","id":9548906299916295}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916294,"type":105}
+@nix {"action":"result","fields":[0,3,0,0],"id":9548906299916294,"type":105}
+@nix {"action":"result","fields":[0,3,0,0],"id":9548906299916294,"type":105}
+@nix {"action":"result","fields":[0,3,0,0],"id":9548906299916294,"type":105}
+@nix {"action":"result","fields":[0,3,0,0],"id":9548906299916294,"type":105}
+@nix {"action":"result","fields":[0,3,0,0],"id":9548906299916294,"type":105}
+@nix {"action":"result","fields":[0,3,0,0],"id":9548906299916294,"type":105}
+@nix {"action":"result","fields":[3,3,0,0],"id":9548906299916294,"type":105}
+@nix {"action":"result","fields":[3,3,0,0],"id":9548906299916294,"type":105}
+@nix {"action":"result","fields":[3,3,0,0],"id":9548906299916294,"type":105}
+@nix {"action":"result","fields":[3,3,0,0],"id":9548906299916294,"type":105}
+@nix {"action":"stop","id":9548906299916294}
+@nix {"action":"stop","id":9548906299916293}
+@nix {"action":"stop","id":9548906299916288}
+@nix {"action":"msg","level":3,"msg":"these 4 derivations will be built:"}
+@nix {"action":"msg","level":3,"msg":"  /nix/store/b04d0jsygffw7kq6h9n110ddvx2kf2hs-multi-three.drv"}
+@nix {"action":"msg","level":3,"msg":"  /nix/store/lgzhwrz318pnl897jvaqw1y4g99c2msm-multi-two.drv"}
+@nix {"action":"msg","level":3,"msg":"  /nix/store/vp3a07fa36qm5302a9fc88h6z01qx2m6-multi-four.drv"}
+@nix {"action":"msg","level":3,"msg":"  /nix/store/wg9614n39jqwyf3sig97x5ql1v46jni9-multi-one.drv"}
+@nix {"action":"start","id":9548906299916297,"level":0,"parent":0,"text":"","type":102}
+@nix {"action":"start","id":9548906299916298,"level":0,"parent":0,"text":"","type":104}
+@nix {"action":"start","id":9548906299916299,"level":0,"parent":0,"text":"","type":103}
+@nix {"action":"result","fields":[0,4,0,0],"id":9548906299916298,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916299,"type":105}
+@nix {"action":"result","fields":[101,0],"id":9548906299916297,"type":106}
+@nix {"action":"result","fields":[100,0],"id":9548906299916297,"type":106}
+@nix {"action":"result","fields":[0,4,0,0],"id":9548906299916298,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916299,"type":105}
+@nix {"action":"result","fields":[101,0],"id":9548906299916297,"type":106}
+@nix {"action":"result","fields":[100,0],"id":9548906299916297,"type":106}
+@nix {"action":"start","fields":["/nix/store/wg9614n39jqwyf3sig97x5ql1v46jni9-multi-one.drv","",1,1],"id":9548906299916300,"level":3,"parent":0,"text":"building '/nix/store/wg9614n39jqwyf3sig97x5ql1v46jni9-multi-one.drv'","type":105}
+@nix {"action":"result","fields":[0,4,1,0],"id":9548906299916298,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":9548906299916299,"type":105}
+@nix {"action":"result","fields":[101,0],"id":9548906299916297,"type":106}
+@nix {"action":"result","fields":[100,0],"id":9548906299916297,"type":106}
+@nix {"action":"stop","id":9548906299916300}
+@nix {"action":"start","fields":["/nix/store/b04d0jsygffw7kq6h9n110ddvx2kf2hs-multi-three.drv","",1,1],"id":9548906299916301,"level":3,"parent":0,"text":"building '/nix/store/b04d0jsygffw7kq6h9n110ddvx2kf2hs-multi-three.drv'","type":105}
+@nix {"action":"stop","id":9548906299916301}
+@nix {"action":"start","fields":["/nix/store/vp3a07fa36qm5302a9fc88h6z01qx2m6-multi-four.drv","",1,1],"id":9548906299916302,"level":3,"parent":0,"text":"building '/nix/store/vp3a07fa36qm5302a9fc88h6z01qx2m6-multi-four.drv'","type":105}
+@nix {"action":"result","fields":["four failing"],"id":9548906299916302,"type":101}
+@nix {"action":"stop","id":9548906299916302}
+@nix {"action":"start","fields":["/nix/store/lgzhwrz318pnl897jvaqw1y4g99c2msm-multi-two.drv","",1,1],"id":9548906299916303,"level":3,"parent":0,"text":"building '/nix/store/lgzhwrz318pnl897jvaqw1y4g99c2msm-multi-two.drv'","type":105}
+@nix {"action":"result","fields":["two failing"],"id":9548906299916303,"type":101}
+@nix {"action":"stop","id":9548906299916303}
+@nix {"action":"stop","id":9548906299916299}
+@nix {"action":"stop","id":9548906299916298}
+@nix {"action":"stop","id":9548906299916297}
+@nix {"action":"msg","column":null,"file":null,"level":0,"line":null,"msg":"\u001b[31;1merror:\u001b[0m \u001b[0mbuilder for '\u001b[35;1m/nix/store/lgzhwrz318pnl897jvaqw1y4g99c2msm-multi-two.drv\u001b[0m' failed with exit code 7;\n       last 1 log lines:\n       > two failing\n       For full logs, run:\n       \t\u001b[1mnix log /nix/store/lgzhwrz318pnl897jvaqw1y4g99c2msm-multi-two.drv\u001b[0m","raw_msg":"\u001b[0mbuilder for '\u001b[35;1m/nix/store/lgzhwrz318pnl897jvaqw1y4g99c2msm-multi-two.drv\u001b[0m' failed with exit code 7;\nlast 1 log lines:\n> two failing\nFor full logs, run:\n\t\u001b[1mnix log /nix/store/lgzhwrz318pnl897jvaqw1y4g99c2msm-multi-two.drv\u001b[0m"}
+@nix {"action":"msg","column":null,"file":null,"level":0,"line":null,"msg":"\u001b[31;1merror:\u001b[0m \u001b[0mbuilder for '\u001b[35;1m/nix/store/vp3a07fa36qm5302a9fc88h6z01qx2m6-multi-four.drv\u001b[0m' failed with exit code 9;\n       last 1 log lines:\n       > four failing\n       For full logs, run:\n       \t\u001b[1mnix log /nix/store/vp3a07fa36qm5302a9fc88h6z01qx2m6-multi-four.drv\u001b[0m","raw_msg":"\u001b[0mbuilder for '\u001b[35;1m/nix/store/vp3a07fa36qm5302a9fc88h6z01qx2m6-multi-four.drv\u001b[0m' failed with exit code 9;\nlast 1 log lines:\n> four failing\nFor full logs, run:\n\t\u001b[1mnix log /nix/store/vp3a07fa36qm5302a9fc88h6z01qx2m6-multi-four.drv\u001b[0m"}
+@nix {"action":"msg","column":null,"file":null,"level":0,"line":null,"msg":"\u001b[31;1merror:\u001b[0m build of \u001b[35;1m'/nix/store/lgzhwrz318pnl897jvaqw1y4g99c2msm-multi-two.drv^out', '/nix/store/vp3a07fa36qm5302a9fc88h6z01qx2m6-multi-four.drv^out'\u001b[0m failed","raw_msg":"build of \u001b[35;1m'/nix/store/lgzhwrz318pnl897jvaqw1y4g99c2msm-multi-two.drv^out', '/nix/store/vp3a07fa36qm5302a9fc88h6z01qx2m6-multi-four.drv^out'\u001b[0m failed"}
