@@ -683,26 +683,26 @@ impl CiArgs {
         });
 
         #[allow(clippy::option_if_let_else)]
-        let (eval_result, _eval_json, extra_paths) =
-          if let Some(h) = eval_handle {
-            match h.join() {
-              Ok((result, json, paths)) => (Some(result), json, paths),
-              Err(_) => {
-                (
-                  Some(StepResult {
-                    name:     "Eval all systems",
-                    status:   StepStatus::Fail("Thread panicked".to_string()),
-                    duration: std::time::Duration::ZERO,
-                    detail:   None,
-                  }),
-                  None,
-                  vec![],
-                )
-              },
-            }
-          } else {
-            (None, None, vec![])
-          };
+        let (eval_result, eval_json, extra_paths) = if let Some(h) = eval_handle
+        {
+          match h.join() {
+            Ok((result, json, paths)) => (Some(result), json, paths),
+            Err(_) => {
+              (
+                Some(StepResult {
+                  name:     "Eval all systems",
+                  status:   StepStatus::Fail("Thread panicked".to_string()),
+                  duration: std::time::Duration::ZERO,
+                  detail:   None,
+                }),
+                None,
+                vec![],
+              )
+            },
+          }
+        } else {
+          (None, None, vec![])
+        };
 
         let health_result = health_handle.map(|h| {
           h.join().unwrap_or_else(|_| {
@@ -740,6 +740,12 @@ impl CiArgs {
         (
           lock_result,
           eval_result,
+          // Task 2.2. The flake output tree `step_eval_all_systems`
+          // already produced, carried out of the scope instead of dying
+          // in the closure. The build stage below plans from it, so the
+          // aggregate can say what it expected to realise without a
+          // second `nix flake show`.
+          eval_json,
           extra_paths,
           health_result,
           test_result,
@@ -751,6 +757,7 @@ impl CiArgs {
     let (
       lock_result,
       eval_result,
+      eval_json,
       extra_paths,
       health_result,
       test_result,
@@ -808,6 +815,25 @@ impl CiArgs {
 
       let build_start = Instant::now();
 
+      // Task 2.13. The aggregate's argv does NOT carry this: it
+      // enumerates inside Nix, which is what makes it one evaluation.
+      // What the plan is for is `Plan::Aggregate`'s `expected`, because
+      // `[BB-005]` cannot report "the others succeeded" without knowing
+      // who the others were, and nix only opens a build row for
+      // derivations it actually starts - a substituted output never
+      // appears in the stream at all.
+      //
+      // Only `xi ci` can do this, and that asymmetry is measured rather
+      // than assumed. `xi ci` already ran `nix flake show --json` for
+      // its eval step, so the tree is free here. `xi build --all` runs
+      // no flake show, and `measurement-eval-vs-build-split.md` puts a
+      // second evaluation at 6 to 13 seconds on a clean source and
+      // nineteen to twenty MINUTES on a dirty worktree. Buying
+      // `expected` for that on the common developer path is not a
+      // trade worth making, so `build --all` keeps the direct path and
+      // reports no expectation.
+      let expected = expected_outputs(eval_json.as_ref(), all_systems);
+
       let (step_name, build_result) = (
         BUILD_STEP_NAME,
         build_all_for_flake_ref(
@@ -837,7 +863,9 @@ impl CiArgs {
             name:     step_name,
             status:   StepStatus::Ok,
             duration: build_start.elapsed(),
-            detail:   None,
+            // Moved, not cloned: the two arms are exclusive, so only
+            // one of them ever takes it.
+            detail:   expected,
           }
         },
         Err(e) => {
@@ -845,7 +873,10 @@ impl CiArgs {
             name:     step_name,
             status:   StepStatus::Fail(format!("{e}")),
             duration: build_start.elapsed(),
-            detail:   None,
+            // Carried on the failure path too. "17 outputs expected" is
+            // worth more beside a failure than beside a success: it is
+            // the denominator for however many the stream named.
+            detail:   expected,
           }
         },
       };
@@ -1028,6 +1059,68 @@ const fn eval_step_name(all_systems: bool) -> &'static str {
 /// kind of detail the operator cannot act on.
 const BUILD_STEP_NAME: &str = "Build all";
 
+/// What the aggregate expects to realise, as the build step's detail.
+///
+/// Task 2.13, and this is `Plan::Aggregate`'s `expected` reaching a
+/// reader. `xi-build-plan` does the deciding; this only asks it and
+/// renders the count.
+///
+/// `None` whenever there is no tree, which is `--no-eval` and an
+/// evaluation that failed. An absent expectation is reported as absent
+/// rather than as zero: "0 outputs" would be a claim about the flake,
+/// and the honest statement is that nobody looked.
+///
+/// The count rather than the list. A flake with hundreds of outputs
+/// would push the whole run off the screen, and the list is already
+/// available to anyone who runs `xi show`.
+fn expected_outputs(
+  eval_json: Option<&serde_json::Value>,
+  all_systems: bool,
+) -> Option<String> {
+  let tree = xi_build_plan::Tree::read(eval_json?)?;
+  let systems = if all_systems {
+    xi_build_plan::Systems::All
+  } else {
+    xi_build_plan::Systems::Only(vec![crate::current_nix_system()])
+  };
+
+  let request = xi_build_plan::Request {
+    flake_ref: String::new(),
+    shape: xi_build_plan::Shape::Everything {
+      // The argv is built by `build_all_for_flake_ref` through
+      // `flake-mirror`, so the planner is asked only for its
+      // expectation and never for its words. An empty fragment is
+      // honest about that: this plan's argv is not the one submitted.
+      aggregate: xi_build_plan::Aggregate::new(Vec::new()),
+    },
+    systems,
+    flags: xi_build_plan::Flags::submission(),
+  };
+
+  match xi_build_plan::plan(&request, &tree) {
+    xi_build_plan::Plan::Aggregate {
+      expected,
+      unenumerated,
+      ..
+    } => {
+      let n = expected.len();
+      // The unenumerated count travels with it, because `expected` is
+      // an incomplete list by construction: nix declines to descend
+      // into `legacyPackages` and cannot force every attribute, and a
+      // bare "17 outputs" would read as a census.
+      if unenumerated.is_empty() {
+        Some(format!("{n} output(s) expected"))
+      } else {
+        Some(format!(
+          "{n} output(s) expected, {} subtree(s) not enumerated",
+          unenumerated.len()
+        ))
+      }
+    },
+    _ => None,
+  }
+}
+
 /// The row state a step result settles into.
 ///
 /// `Skipped` becomes `SkipCause::NotApplicable` carrying the step's own
@@ -1084,5 +1177,71 @@ fn print_step_result(result: &StepResult, sink: &Sink) {
 
   if let Some(ref detail) = result.detail {
     sink.line(Stream::Out, format_args!("      {detail}"));
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::expected_outputs;
+
+  /// A minimal `nix flake show --json` shape, hand-written on purpose.
+  ///
+  /// `xi-build-plan` already tests `plan()` against a committed capture
+  /// of a real tree, so the walk itself is covered there. What is
+  /// covered HERE is only this wrapper: which branch it takes and what
+  /// it renders. A real capture would test the same walk twice and
+  /// couple this crate to the other one's fixture.
+  fn tree() -> serde_json::Value {
+    serde_json::json!({
+      "packages": {
+        "x86_64-linux": {
+          "default": { "type": "derivation", "name": "a" },
+          "other":   { "type": "derivation", "name": "b" }
+        }
+      }
+    })
+  }
+
+  /// Scenario: with a tree, the step reports how many outputs the
+  /// aggregate expects.
+  #[test]
+  fn a_tree_yields_a_count() {
+    let detail = expected_outputs(Some(&tree()), false)
+      .expect("a tree produces an expectation");
+
+    assert!(detail.contains('2'), "{detail}");
+    assert!(detail.contains("expected"), "{detail}");
+  }
+
+  /// Scenario: no tree reports NOTHING, not zero.
+  ///
+  /// This is the branch that matters. `--no-eval` and a failed
+  /// evaluation both leave the JSON absent, and "0 output(s) expected"
+  /// would be a claim about the flake rather than about what was
+  /// looked at. An operator reading zero beside a successful build
+  /// would reasonably think their flake declares nothing.
+  #[test]
+  fn an_absent_tree_reports_nothing_rather_than_zero() {
+    assert_eq!(expected_outputs(None, false), None);
+  }
+
+  /// Scenario: a subtree nix declined to enumerate is counted beside
+  /// the outputs, so the number cannot be read as a census.
+  ///
+  /// `legacyPackages` is the real case: nix returns an empty map
+  /// because descending is too expensive, and `xi-build-plan` reports
+  /// it as unenumerated rather than as zero outputs.
+  #[test]
+  fn an_unenumerated_subtree_is_reported_with_the_count() {
+    let mut value = tree();
+    value["legacyPackages"] = serde_json::json!({ "x86_64-linux": {} });
+
+    let detail = expected_outputs(Some(&value), false)
+      .expect("a tree produces an expectation");
+
+    assert!(
+      detail.contains("not enumerated"),
+      "an incomplete list must not read as a census: {detail}"
+    );
   }
 }

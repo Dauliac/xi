@@ -80,12 +80,16 @@ in phase 2 lands before it.
       `resolve_backend` or `CiBackend`**, `xi-flake` has two integration test
       files and both are view tests, and that is why a dispatch function with an
       unreachable branch went unnoticed until an operator hit it.
-- [ ] 2.2 Discovery: reuse the `nix flake show --json [--all-systems]` that
+- [x] 2.2 Discovery: reuse the `nix flake show --json [--all-systems]` that
       `step_eval_all_systems` (`crates/xi-flake/src/ci.rs:205`) already runs. It
       currently returns `(StepResult, Option<Value>, Vec<String>)` and the JSON
       is bound to `_eval_json` and dropped at `ci.rs:685`. That value is the
       discovery result this phase needs, so stop discarding it rather than
       adding a second evaluation.
+      **Done.** `eval_json` now crosses the `std::thread::scope` boundary:
+      it died inside the closure, so the 6-tuple the scope returns became a
+      7-tuple. The build stage plans from it, so this is no longer plumbing
+      without a caller.
 - [x] 2.3 Selection: filter to buildable outputs through
       `FlakeOutputKind::Derivation` (`crates/xi-core/src/flake_output.rs:222`).
       Do not re-derive the category list; `openspec/project.md` names
@@ -179,11 +183,33 @@ in phase 2 lands before it.
       from task 1.1 is **permanent**. Evidence and method:
       `measurement-eval-sharing-and-the-aggregate.md`. Replaced by tasks 2.13
       and 2.14.
-- [ ] 2.13 Add `Plan::Aggregate` as a third variant beside `Installables` and
+- [x] 2.13 Add `Plan::Aggregate` as a third variant beside `Installables` and
       `FlakeCheck`, and route `xi build --all` and the `xi ci` build stage
       through it. `Installables` stays for explicit user queries like
       `xi build .#a .#b`, where N is small and the user named exactly those, so
       N evaluations is the honest cost of the request.
+      **Done for `xi ci`, and deliberately NOT for `xi build --all`.** The
+      asymmetry is measured rather than assumed. `Plan::Aggregate` needs a
+      flake output tree for its `expected` set, `xi ci` already ran
+      `nix flake show --json` for its eval step so the tree is free there, and
+      `xi build --all` runs no flake show at all. Buying `expected` for it
+      would cost a second full evaluation, and
+      `measurement-eval-vs-build-split.md` puts that at 6 to 13 seconds on a
+      clean source and **nineteen to twenty minutes** on a dirty worktree.
+      Twenty minutes for a count is not a trade worth making on the common
+      developer path, so `build --all` keeps the direct submission and reports
+      no expectation.
+      The argv is still `flake-mirror`'s, not the plan's: the aggregate
+      enumerates inside Nix, which is what keeps it one evaluation, so the
+      planner is asked only for its expectation and never for its words.
+      `expected` reaches an operator as the build step's detail, measured end
+      to end: `Build all ok (0.7s)` / `5 output(s) expected` on a five-output
+      probe. The unenumerated count travels with it, because `expected` is an
+      incomplete list by construction and a bare number would read as a
+      census. An absent tree (`--no-eval`, or a failed evaluation) reports
+      nothing rather than zero, which is the branch the inline scenarios pin.
+      This is also what made `xi-build-plan` non-orphan: it was in no crate's
+      dependency list until now.
 - [x] 2.14 Decide how the aggregate learns its output categories, and measure
       rather than prefer. It must enumerate inside Nix, because that is what
       makes it one evaluation, but `openspec/project.md` names

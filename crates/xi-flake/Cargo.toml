@@ -25,6 +25,7 @@ toml_edit.workspace     = true
 tracing.workspace       = true
 walkdir.workspace       = true
 which.workspace         = true
+xi-build-plan.workspace = true
 xi-core.workspace       = true
 xi-view.workspace       = true
 

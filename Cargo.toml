@@ -21,6 +21,7 @@ nix-flake-output    = { path = "crates/nix-flake-output", version = "0.1.0" }
 xi                  = { path = "crates/xi", version = "4.5.0" }
 xi-agent            = { path = "crates/xi-agent", version = "4.5.0" }
 xi-auth             = { path = "crates/xi-auth", version = "4.5.0" }
+xi-build-plan       = { path = "crates/xi-build-plan", version = "0.1.0" }
 xi-core             = { path = "crates/xi-core", version = "4.5.0" }
 xi-darwin           = { path = "crates/xi-darwin", version = "4.5.0" }
 xi-debug            = { path = "crates/xi-debug", version = "4.5.0" }
