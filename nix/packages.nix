@@ -40,7 +40,14 @@
                 --prefix PATH : ${
                   lib.makeBinPath [
                     pkgs.nix-output-monitor
-                    pkgs.nix-fast-build
+                    # `pkgs.nix-fast-build` was here. xi no longer
+                    # invokes it - 8227806 deleted the backend - so this
+                    # entry put a package on every packaged xi's PATH,
+                    # and in its closure, for a tool nothing calls.
+                    # Task 2.10 asked for the wrapped tool set to drop
+                    # it; that was done in `modules/shared/lib/wrapper.nix`
+                    # and THIS wrapper, the flake's own package rather
+                    # than the module-generated one, was missed.
                     inputs'.nix-auth.packages.default
                   ]
                 }

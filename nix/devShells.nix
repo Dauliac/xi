@@ -24,7 +24,12 @@
       xi = {
         enable = true;
         binPath = "./target/debug/xi";
-        nixFastBuild.enable = true;
+        # `nixFastBuild.enable = true` stood here. The option survives as
+        # accepted-and-ignored so no user configuration fails to
+        # evaluate, but xi's own devshell asking for a tool xi no longer
+        # invokes is precisely the stale setting the migration warning
+        # exists to flag. Removed rather than left as a demonstration of
+        # it.
         shellHook = {
           enable = true;
           nixAlias = true;
