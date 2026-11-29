@@ -198,23 +198,68 @@ pub const fn buildable(output: FlakeOutput) -> Option<Category> {
     // "not yet measured".
     | FlakeOutput::DiskoConfigurations => return None,
 
-    // UNMEASURED, which is why they are out rather than guessed in.
-    // Each has a toplevel somewhere - system-manager under
-    // `config.build.toplevel` rather than `config.system.build.toplevel`,
-    // deploy-rs under `nodes.<n>.profiles.<p>.path`, colmena behind
-    // `colmenaHive`'s own evaluator - and a wrong attribute path here
-    // does not skip an output, it throws inside the aggregate and takes
-    // the whole build with it.
+    // MEASURED against real third-party flakes on Nix 2.34.7, and
+    // almost everything the previous version of this comment said was
+    // wrong. The findings are recorded on bead `xi-9lgm`.
     //
-    // NARROWED, not closed. A synthetic probe declaring each documented
-    // shape confirms all three resolve to `type = "derivation"` at the
-    // path named above, so the paths are right and an arm written to
-    // them would find something. What a synthetic probe cannot
-    // establish is that REAL system-manager, deploy-rs and colmena
-    // flakes always present that shape, because the probe's shape was
-    // written from this very comment. Bead `xi-9lgm` carries what
-    // remains: one confirmation per category against a flake that
-    // genuinely uses the tool.
+    // THE STATED DANGER WAS WRONG. This comment used to say "a wrong
+    // attribute path here does not skip an output, it throws inside the
+    // aggregate and takes the whole build with it". `mirror.nix`'s own
+    // `reach` is
+    // `if isAttrs value && value ? ${attr} then [ value.${attr} ] else [ ]`,
+    // so a wrong path yields the empty list. It SKIPS, silently. That is
+    // milder than a throw and differently bad: a category could be
+    // listed and contribute nothing, with no error anywhere.
+    //
+    // DISCOVERY CANNOT SEE ANY OF THEM, which is the finding that
+    // matters most and which no brief asked for. `nix flake show --json`
+    // reports all three as `{"type":"unknown"}` and never recurses,
+    // because none is a standard flake output. So `xi-build-plan`'s
+    // `Tree` walk cannot enumerate them either way, and they arrive as
+    // `Unenumerated` rather than as expectations. An arm here would make
+    // the aggregate BUILD them while `Plan::Aggregate`'s `expected` set
+    // stayed silent about them.
+    //
+    // Per category, as measured:
+    //
+    // * `systemConfigs` - the premise's path is REDUNDANT, not required.
+    //   `systemConfigs.<name>` is itself the derivation
+    //   (`type == "derivation"`, concrete `drvPath`).
+    //   `config.build.toplevel` resolves to the SAME derivation via
+    //   passthru, and `config.system.build` exists but is EMPTY, so the
+    //   NixOS-shaped path throws. This is the one category whose arm
+    //   would be a one-liner: `(Depth::Set, &[])`.
+    // * `deploy` - the `Category` model CANNOT EXPRESS IT. The path
+    //   `nodes.<n>.profiles.<p>.path` needs two dynamic levels, node and
+    //   then profile, and `Depth::Set` gives exactly one before applying
+    //   a fixed path. So this is structural rather than unmeasured, and
+    //   it is the correction of a claim I made in d92de65: a synthetic
+    //   probe "proving the path resolves" proved nothing, because no
+    //   shape this model can emit reaches it. `deploy.groups` is also a
+    //   LIST sibling of `deploy.nodes`, and deploy-rs permits generic
+    //   settings (`sshUser`, `magicRollback`, ...) directly under
+    //   `deploy`, which a `Depth::Set` treatment would iterate as if
+    //   they were nodes. Separately, deploy-rs's `interface.json`
+    //   declares profile `path` as a plain string: the derivation seen
+    //   in its examples is a convention of `deploy-rs.lib.*.activate.*`,
+    //   not a contract, so an arm would have to tolerate a context-free
+    //   string the way `apps.program` does.
+    // * `colmenaHive` - "behind `colmenaHive`'s own evaluator" is WRONG
+    //   as a reason. On a real consumer flake,
+    //   `colmenaHive.nodes."<node>".config.system.build.toplevel`
+    //   evaluates to a derivation in PURE mode; `makeHive` is ordinary
+    //   Nix running nixpkgs' module system and the colmena binary is
+    //   never invoked. Two real reasons remain: node names are arbitrary
+    //   strings that already contain dots in the wild, so any generated
+    //   path must quote them; and the nodes bake in their own
+    //   `meta.nixpkgs`, so folding them into an aggregate on a darwin or
+    //   aarch64 builder pulls x86_64-linux system closures regardless of
+    //   the local system.
+    //
+    // No arms added. `systemConfigs` is ready and the other two are not,
+    // and adding one category while discovery still cannot see it buys a
+    // build nobody asked for plus an `expected` set that disagrees with
+    // it. `xi-9lgm` carries the decision.
     FlakeOutput::SystemConfigs
     | FlakeOutput::Deploy
     | FlakeOutput::ColmenaHive => return None,
