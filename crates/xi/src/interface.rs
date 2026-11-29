@@ -428,16 +428,24 @@ impl XiCommand {
       );
     };
 
-    // Helper: apply ci_backend default (only if CLI is Auto = not overridden)
-    let apply_ci_backend = |backend_field: &mut xi_flake::args::CiBackend| {
-      if matches!(backend_field, xi_flake::args::CiBackend::Auto) {
-        *backend_field = match build_config.ci_backend.as_str() {
-          "devour-flake" => xi_flake::args::CiBackend::DevourFlake,
-          "nix-fast-build" => xi_flake::args::CiBackend::NixFastBuild,
-          _ => xi_flake::args::CiBackend::Auto,
-        };
+    // Carry the removed config key into the removed flag's field, so
+    // whichever spelling an operator still has is warned about ONCE, by
+    // the two commands that ever honoured it. Warning from the config
+    // load instead would fire on every xi invocation, including
+    // `--json` ones whose callers parse the stream.
+    let carried = build_config.ci_backend.clone();
+    let carry = |field: &mut xi_flake::args::RemovedBackend| {
+      if field.is_none() {
+        field.clone_from(&carried);
       }
     };
+
+    // `apply_ci_backend` stood here, and it is the whole of `xi-6jes`:
+    // it promoted `[build] ci_backend` into an explicit choice, which
+    // made `resolve_backend` take its first arm and never probe `$PATH`,
+    // so a missing nix-fast-build was a hard failure instead of a
+    // fallback. The bug is deleted rather than fixed, because with one
+    // build path there is no selection left to get wrong.
 
     // Config-management commands: use HasBuildArgs trait for passthrough
     {
@@ -465,7 +473,7 @@ impl XiCommand {
     // Flake commands: use xi-flake's NixPassthroughArgs directly
     match self {
       Self::Build(args) => {
-        apply_ci_backend(&mut args.backend);
+        carry(&mut args.backend);
         apply_flake(&mut args.passthrough);
       },
       Self::Check(args) => {
@@ -478,7 +486,7 @@ impl XiCommand {
         apply_flake(&mut args.passthrough);
       },
       Self::Ci(args) => {
-        apply_ci_backend(&mut args.backend);
+        carry(&mut args.backend);
         apply_flake(&mut args.passthrough);
       },
       Self::Test(args) => {
@@ -880,11 +888,13 @@ impl XiCommand {
       // `--capabilities` reports the cascade, and the cascade's inputs
       // are process state, so the view is built here and handed over.
       // `xi-flake` may no more read `TERM` than it may name a renderer.
-      Self::Doctor(args) => args.run(
-        sink,
-        &crate::live::renderer(),
-        &crate::live::capability_report(&crate::live::environment()),
-      ),
+      Self::Doctor(args) => {
+        args.run(
+          sink,
+          &crate::live::renderer(),
+          &crate::live::capability_report(&crate::live::environment()),
+        )
+      },
       Self::Deploy(args) => crate::deploy::run(&args, &elevation, sink),
       Self::Agent(args) => xi_agent::run(args, sink),
       Self::Search(args) => args.run(sink),

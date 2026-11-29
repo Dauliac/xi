@@ -35,19 +35,27 @@ generations. It replaced [nvd](https://sr.ht/~khumba/nvd/) by **khumba** in nh
 Xi uses dix for both local and remote diffs, comparing store path closures
 before and after a switch.
 
+## Tools we used to run
+
 ### devour-flake
 
 [devour-flake](https://github.com/srid/devour-flake) by **srid** evaluates all
-flake outputs in a single `nix build` invocation. Xi uses it as the default CI
-backend in `xi ci`.
+flake outputs in a single `nix build` invocation. Xi fetched and built srid's
+flake directly until it grew its own copy of the same mechanism: a wrapper
+flake with one input and an aggregate over every output of it. The design is
+srid's and the file that replaced it says so. What changed is that the
+revision was pinned where `flake.lock` could not see it and no update tooling
+could reach it, and fetching it made `xi ci --offline` impossible on a cold
+store.
 
 ### nix-fast-build
 
 [nix-fast-build](https://github.com/Mic92/nix-fast-build) by **Mic92** provides
-parallel evaluation with pipelined builds. Xi supports it as an alternative CI
-backend, auto-detected when installed.
-
-## Tools we used to run
+parallel evaluation with pipelined builds. Xi offered it as an alternative CI
+backend until the choice itself was removed: one `nix build` over an aggregate
+already evaluates the flake once and schedules every leaf against `max-jobs`,
+so the second backend bought nothing and the machinery that picked between
+them was the source of two filed bugs.
 
 ### nix-output-monitor (nom)
 

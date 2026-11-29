@@ -92,12 +92,18 @@ in phase 2 lands before it.
       `[BB-005]`'s third scenario. If this cannot be made to pass, phase 2 does
       not ship: consolidating to one invocation would then be trading reporting
       quality for scheduling quality, which is the opposite of the point.
-- [ ] 2.7 Delete the selection machinery: `CiBackend`
+- [x] 2.7 Delete the selection machinery: `CiBackend`
       (`crates/xi-flake/src/args.rs:9`), `resolve_backend` and
       `detect_nix_fast_build` (`lib.rs:1625`, `:1632`),
       `build_all_nix_fast_build` (`:1660`), `build_all_for_flake_ref` (`:1514`),
       the `--backend` flag (`args.rs:269`, `args.rs:584`), and the
       `[ci] backend` parser (`project_config.rs:333`).
+      All deleted **except `build_all_for_flake_ref`**, which this list names
+      from the superseded plan. Task 2.8's reversal makes the aggregate
+      permanent, so that function is the surviving build path rather than one
+      of two alternatives; it now aims through `flake-mirror`. The `--backend`
+      flag and the `[ci] backend` / `[build] ci_backend` keys are retained
+      parseable, ignored and warned about, per task 2.9.
 - [x] 2.8 ~~Delete the vendored wrapper from task 1.1. Enumerating installables
       makes an aggregator unnecessary.~~ **STRUCK. This task was wrong and
       measurement reversed it.** One `nix build` with N installables evaluates
@@ -123,7 +129,7 @@ in phase 2 lands before it.
       most attractive and the least obviously possible, so try it first and
       record why it does or does not work. For scale: devour-flake covers 7
       categories, xi's taxonomy has 19.
-- [ ] 2.9 Migration, and it is the only part that can break a working setup.
+- [x] 2.9 Migration, and it is the only part that can break a working setup.
       `crates/xi/src/config.rs:275` lists `"ci_backend"` in the `BUILD`
       allowlist consumed by `reject_unknown`, **which returns an error**. So
       deleting the key does not ignore it, it fails every config that still
@@ -132,14 +138,14 @@ in phase 2 lands before it.
       rejects unknown long flags itself, so retain it hidden and ignored for one
       release. The `--no-nom` breakage in `xi-8igc` is what skipping this step
       costs.
-- [ ] 2.10 Update the three `modules/*/package.nix`: drop `ci_backend` from the
+- [x] 2.10 Update the three `modules/*/package.nix`: drop `ci_backend` from the
       documented settings and drop `nix-fast-build` from the wrapped tool set
       (`modules/shared/lib/wrapper.nix:68` collects it). Regenerate anything
       generated and re-run `just workflows-sync` if the workflow surface moves.
-- [ ] 2.11 Close `xi-6jes` and `xi-b7fv` with a note pointing here, because they
+- [x] 2.11 Close `xi-6jes` and `xi-b7fv` with a note pointing here, because they
       are deleted rather than fixed: with no flag and no key there is no
       selection path left to get wrong.
-- [ ] 2.12 Rewrite `docs/guides/develop/ci.md`'s "Choose a build backend"
+- [x] 2.12 Rewrite `docs/guides/develop/ci.md`'s "Choose a build backend"
       section. It currently documents a three-row backend table,
       `--backend
       nix-fast-build`, `[ci] backend` and `[build] ci_backend`,

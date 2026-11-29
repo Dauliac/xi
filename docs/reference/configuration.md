@@ -33,7 +33,7 @@ For any setting, the effective value follows this priority:
 
 | Key                   | Type        | Default          | Description                                          |
 | --------------------- | ----------- | ---------------- | ---------------------------------------------------- |
-| `ci_backend`          | string      | `"devour-flake"` | CI backend: `devour-flake`, `nix-fast-build`, `auto` |
+| `ci_backend`          | string      | none             | **Removed.** Still accepted so existing configs load; ignored, and xi warns by name |
 | `show_trace`          | bool        | `false`          | Pass `--show-trace` to Nix                           |
 | `keep_going`          | bool        | `false`          | Pass `--keep-going` to Nix                           |
 | `impure`              | bool        | `false`          | Allow impure evaluation                              |
@@ -156,7 +156,6 @@ sub-tables produce an error with a hint about valid keys.
 
 ```toml
 [build]
-ci_backend = "nix-fast-build"
 keep_going = true
 connect_timeout = 10
 
@@ -228,12 +227,11 @@ in. Same semantics as [`build.override_input`](#buildoverride_input) in
 
 | Key             | Type            | Default  | Description                                                |
 | --------------- | --------------- | -------- | ---------------------------------------------------------- |
-| `backend`       | string          | `"auto"` | CI build backend: `auto`, `devour-flake`, `nix-fast-build` |
+| `backend`       | string          | none     | **Removed.** Read by nothing; there is one build path                        |
 | `extra-outputs` | list of strings | `[]`     | Extra flake output paths to discover and build             |
 
 ```toml
 [ci]
-backend = "nix-fast-build"
 extra-outputs = ["containers", "images"]
 ```
 
@@ -388,7 +386,6 @@ poll-interval = "5m"
 
 ```toml
 [ci]
-backend = "nix-fast-build"
 extra-outputs = ["containers"]
 
 [doctor]

@@ -52,8 +52,11 @@
     fn =
       cfg:
       let
+        # nix-fast-build was collected here. xi no longer invokes it, so
+        # wrapping it would put a package on PATH that nothing calls and
+        # enlarge every xi closure for it. The option it read is kept,
+        # ignored, and documented as removed.
         fixedTools = builtins.filter (p: p != null) [
-          (if (cfg.nixFastBuild.enable or false) then (cfg.nixFastBuild.package or null) else null)
           (if (cfg.test.nixUnit.enable or false) then (cfg.test.nixUnit.package or null) else null)
           (if (cfg.test.nixt.enable or false) then (cfg.test.nixt.package or null) else null)
           (if (cfg.test.namaka.enable or false) then (cfg.test.namaka.package or null) else null)
@@ -65,7 +68,7 @@
         ];
       in
       fixedTools ++ fmtTools;
-    description = "Collect enabled tool packages (nix-fast-build, fmt tools) from cfg.";
+    description = "Collect enabled tool packages (test runners, fmt tools) from cfg.";
   };
 
   nix-lib.lib.mkFinalPackage = {

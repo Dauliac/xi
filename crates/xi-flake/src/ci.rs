@@ -10,14 +10,12 @@ use xi_core::{
 use xi_view::{Plain, Renderer as _};
 
 use crate::{
-  args::{CiArgs, CiBackend, NixPassthroughArgs},
+  args::{CiArgs, NixPassthroughArgs},
   build_all_for_flake_ref,
-  build_all_nix_fast_build,
   discover_subflakes,
   ensure_flake_locked,
   execute_build,
   project_config,
-  resolve_backend,
   resolve_local_flake_dir,
   test,
 };
@@ -502,6 +500,8 @@ impl CiArgs {
     sink: &Sink,
     mut board: Option<&mut dyn StepBoard>,
   ) -> Result<()> {
+    crate::warn_removed_backend(self.backend.as_deref(), sink);
+
     let flake_ref_owned =
       self.flake_ref.clone().unwrap_or_else(|| ".".to_string());
     let flake_ref = flake_ref_owned.as_str();
@@ -558,9 +558,8 @@ impl CiArgs {
       // declared row and the row that settles it cannot carry different
       // names. Two of them are decided at runtime: the eval label by the
       // flag, the build label by the resolved backend.
-      let resolved = resolve_backend(&self.backend, &project_config.ci.backend);
       if self.no_build {
-        excluded.push(build_step_name(&resolved));
+        excluded.push(BUILD_STEP_NAME);
       }
       let declared: Vec<&str> = [
         "Lock check",
@@ -568,7 +567,7 @@ impl CiArgs {
         eval_step_name(all_systems),
         "Eval tests",
         "Eval lib",
-        build_step_name(&resolved),
+        BUILD_STEP_NAME,
         "Extra outputs",
       ]
       .into_iter()
@@ -616,7 +615,9 @@ impl CiArgs {
       let no_ifd = self.no_ifd;
       let extra_names = project_config.ci.extra_outputs.clone();
       let doctor_config = project_config.doctor;
-      let test_attr = project_config.test.run_tests_attr.clone();
+      // Moved rather than cloned: with the backend resolution gone,
+      // nothing reads `project_config` after this line.
+      let test_attr = project_config.test.run_tests_attr;
 
       std::thread::scope(|s| {
         // Lock check
@@ -805,40 +806,20 @@ impl CiArgs {
     } else {
       sink.line(Stream::Out, "  Build");
 
-      let backend = resolve_backend(&self.backend, &project_config.ci.backend);
-
       let build_start = Instant::now();
-      let using_nfb = matches!(backend, CiBackend::NixFastBuild);
 
-      let (step_name, build_result) = match backend {
-        CiBackend::NixFastBuild => {
-          info!("Using nix-fast-build backend");
-          (
-            build_step_name(&CiBackend::NixFastBuild),
-            build_all_nix_fast_build(
-              flake_ref,
-              &passthrough_args,
-              &self.extra_args,
-              self.dry,
-              self.no_ifd,
-            ),
-          )
-        },
-        _ => {
-          (
-            build_step_name(&CiBackend::DevourFlake),
-            build_all_for_flake_ref(
-              flake_ref,
-              &passthrough_args,
-              &self.extra_args,
-              self.dry,
-              sink,
-              &crate::submit::Spawn,
-              &xi_core::dirs::xdg_cache_dir(),
-            ),
-          )
-        },
-      };
+      let (step_name, build_result) = (
+        BUILD_STEP_NAME,
+        build_all_for_flake_ref(
+          flake_ref,
+          &passthrough_args,
+          &self.extra_args,
+          self.dry,
+          sink,
+          &crate::submit::Spawn,
+          &xi_core::dirs::xdg_cache_dir(),
+        ),
+      );
 
       let build_step = match build_result {
         Ok(()) => {
@@ -870,7 +851,11 @@ impl CiArgs {
 
       // Extra outputs — only needed for devour-flake (nix-fast-build
       // already discovers and builds all outputs)
-      if !using_nfb && !extra_paths.is_empty() {
+      // Unconditional now. The guard here was `!using_nfb`, because
+      // nix-fast-build discovered and built every output itself; the
+      // aggregate covers the categories the taxonomy knows, and
+      // `[ci] extra_outputs` is exactly the list of things it does not.
+      if !extra_paths.is_empty() {
         let extra_step =
           build_extra_outputs(&extra_paths, &passthrough_args, self.dry, sink);
         settle_on_board(&mut board, &extra_step);
@@ -1020,17 +1005,18 @@ const fn eval_step_name(all_systems: bool) -> &'static str {
   }
 }
 
-/// The build step's name, which depends on the resolved backend.
+/// The build step's name.
 ///
-/// The other runtime-decided name. `resolve_backend` is a pure function
-/// of the CLI flag and the project config, so this is answerable before
-/// the run starts even though the build happens last.
-const fn build_step_name(backend: &CiBackend) -> &'static str {
-  match backend {
-    CiBackend::NixFastBuild => "Build all (nix-fast-build)",
-    _ => "Build all (devour-flake)",
-  }
-}
+/// A constant now rather than `build_step_name(&resolved)`. It used to
+/// be the second of two runtime-decided row labels, computed from a
+/// backend resolution so that the declared row and the row that settles
+/// it could not disagree. With one build path there is nothing left to
+/// resolve, and the two sites read the same constant instead.
+///
+/// It no longer names a tool. `devour-flake` was in the old label and
+/// the mirror is xi's own, so naming the mechanism here would be the
+/// kind of detail the operator cannot act on.
+const BUILD_STEP_NAME: &str = "Build all";
 
 /// The row state a step result settles into.
 ///

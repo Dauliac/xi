@@ -204,33 +204,32 @@ fn the_build_nom_config_key_is_gone() {
   );
 }
 
-/// The one `--no-nom` xi still passes, and it is not xi's own.
+/// The second live view is gone by deletion, not by a flag.
 ///
-/// nix-fast-build links nom itself, so `--no-nom` there is a DIFFERENT
-/// tool's flag suppressing that tool's embedded monitor. It stays, and
-/// stays unconditional: without it nix-fast-build draws its own live
-/// view on `xi ci` and `xi test`, which is the second rendering this
-/// change exists to remove.
+/// This scenario used to assert that xi passed `--no-nom`
+/// unconditionally to nix-fast-build, which links nom itself and would
+/// otherwise draw its own live view on `xi ci` and `xi test`. That was
+/// the right assertion while a second backend existed.
 ///
-/// `decision-nom.md`: "A no-op flag that silently re-enables nom on one
-/// backend is the flag this decision rejected, arrived at by accident."
+/// Task 2.7 of `xi-single-build-backend` removed the backend, so the
+/// stronger statement is now available and is the one made here: xi
+/// spawns no nix-fast-build at all, so there is no embedded monitor left
+/// to suppress and no flag whose removal could quietly re-enable one.
+/// `decision-nom.md`'s hazard - "a no-op flag that silently re-enables
+/// nom on one backend is the flag this decision rejected, arrived at by
+/// accident" - is unrepresentable rather than guarded.
 #[test]
-fn nix_fast_build_is_told_no_nom_unconditionally() {
+fn xi_spawns_no_backend_that_embeds_its_own_monitor() {
   let flake = crates_dir().join("xi-flake/src/lib.rs");
   let text = fs::read_to_string(&flake).expect("xi-flake's lib.rs");
 
-  let at = text
-    .find("nix-fast-build")
-    .expect("the nix-fast-build backend");
-  let region = &text[at.saturating_sub(4000)..];
-
   assert!(
-    region.contains(r#"cmd.arg("--no-nom");"#),
-    "xi passes --no-nom to nix-fast-build"
+    !text.contains(r#"Command::new("nix-fast-build")"#),
+    "no second build backend is spawned"
   );
   assert!(
-    !region.contains("if no_nom {\n    cmd.arg(\"--no-nom\");"),
-    "and it is not conditional on the flag, which would let nom draw on a \
-     default run"
+    !text.contains("build_all_nix_fast_build"),
+    "and its entry point is gone, not merely unreachable - an unreachable arm \
+     is exactly how xi-b7fv survived"
   );
 }

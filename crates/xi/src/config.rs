@@ -63,12 +63,19 @@ impl Default for DevelopConfig {
 /// Build settings from the `[build]` section.
 #[derive(Debug, Clone)]
 pub struct BuildConfig {
-  /// Use nix-output-monitor (default: true).
-  /// CI/build-all backend: "auto", "devour-flake", or "nix-fast-build".
-  /// Defaults to devour-flake (always available). The xi Nix modules
-  /// override this to "nix-fast-build" when `nixFastBuild.enable = true`.
-  /// Same as `--backend` / `XI_CI_BACKEND`.
-  pub ci_backend:          String,
+  /// The removed `ci_backend` key, as written, when it is still there.
+  ///
+  /// Task 2.9 of `xi-single-build-backend`, and the key could not simply
+  /// be dropped. It is listed in `BUILD` below, which `reject_unknown`
+  /// consumes, and `reject_unknown` **returns an error**: deleting the
+  /// entry does not make xi ignore the key, it makes xi refuse to start
+  /// for everyone who still has it. The operator who reported `xi-6jes`
+  /// has `ci_backend = "nix-fast-build"` set today, so that would have
+  /// turned one outage into two.
+  ///
+  /// So the key stays accepted, is acted on nowhere, and `Some` is the
+  /// signal to warn by name.
+  pub ci_backend:          Option<String>,
   /// Display tracebacks on errors (same as `--show-trace` / `XI_SHOW_TRACE`).
   pub show_trace:          bool,
   /// Continue building despite errors (same as `--keep-going` /
@@ -103,7 +110,7 @@ pub struct BuildConfig {
 impl Default for BuildConfig {
   fn default() -> Self {
     Self {
-      ci_backend:          "devour-flake".to_string(),
+      ci_backend:          None,
       show_trace:          false,
       keep_going:          false,
       impure:              false,
@@ -272,6 +279,9 @@ impl ConfigStore {
       &["access-key-id-file", "secret-access-key-file"];
     const DEVELOP: &[&str] = &["eval_interval", "watch_extra"];
     const BUILD: &[&str] = &[
+      // Removed as a setting, retained as an accepted key: this list is
+      // an allowlist whose absence is an error, not an ignore. See
+      // `BuildConfig::ci_backend`.
       "ci_backend",
       "show_trace",
       "keep_going",
@@ -395,8 +405,7 @@ impl ConfigStore {
     let ci_backend = table
       .get("ci_backend")
       .and_then(toml_edit::Item::as_str)
-      .unwrap_or("devour-flake")
-      .to_string();
+      .map(ToString::to_string);
 
     let show_trace = table
       .get("show_trace")

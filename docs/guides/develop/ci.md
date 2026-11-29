@@ -31,31 +31,29 @@ If any step reports FAIL, `xi ci` exits non-zero.
 
 Each step reports name, status (ok / warn / FAIL), duration, and detail.
 
-## Choose a build backend
+## How the build step works
 
-| Backend          | Strategy                                       |
-| ---------------- | ---------------------------------------------- |
-| `auto` (default) | nix-fast-build if installed, else devour-flake |
-| `devour-flake`   | Single evaluation, builds everything           |
-| `nix-fast-build` | Parallel evaluation with pipelined builds      |
+There is one build path and nothing to select. `xi ci` and `xi build --all`
+aggregate every buildable output of your flake into a single derivation and
+hand that to one `nix build`, so the flake's shared ancestry is evaluated once
+rather than once per output, and Nix schedules the leaves against your own
+`max-jobs`.
 
-```sh
-xi ci --backend nix-fast-build
-```
+The aggregate is xi's own: it ships with xi, so the build path fetches nothing
+from the network and `xi ci --offline` works on a cold store.
 
-Persist the default in `.xi.toml`:
+### `--backend` was removed
 
-```toml
-[ci]
-backend = "nix-fast-build"
-```
+`--backend`, `XI_CI_BACKEND`, `[ci] backend` in `.xi.toml` and
+`[build] ci_backend` in `config.toml` no longer select anything. They are still
+accepted so a working configuration keeps working, they are ignored, and xi
+warns by name when it sees one. They will stop being accepted in a future
+release, so remove them.
 
-Or user-wide in `config.toml`:
-
-```toml
-[build]
-ci_backend = "nix-fast-build"
-```
+The `nix-fast-build` backend is gone with them, as is the `auto` setting this
+section used to document. `auto` described a probe of your `PATH` that never
+ran: the config key was promoted to an explicit choice first, so a missing
+`nix-fast-build` was a hard failure instead of the fallback the docs promised.
 
 ## Discover extra outputs
 
@@ -121,7 +119,7 @@ xi check
 
 ```sh
 xi build .#hello                # single package
-xi build --all                  # all outputs via devour-flake
+xi build --all                  # every output, in one aggregate
 xi build --recursive            # subflakes too
 ```
 

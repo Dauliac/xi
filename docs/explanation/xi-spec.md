@@ -42,7 +42,6 @@ Categories are nouns. Actions are verbs.
 
 ```toml
 [build]
-ci_backend = "devour-flake"
 connect_timeout = 5
 keep_going = false
 ```

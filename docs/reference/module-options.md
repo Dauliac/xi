@@ -108,7 +108,7 @@ All tool options follow the same pattern:
 
 | Option         | Default enable                          | Default package       | Description        |
 | -------------- | --------------------------------------- | --------------------- | ------------------ |
-| `nixFastBuild` | `true` (NixOS/HM), varies (flake-parts) | `pkgs.nix-fast-build` | Parallel CI builds |
+| `nixFastBuild` | `false` everywhere | none | **Removed.** Accepted so existing configurations still evaluate; writes no setting and wraps no package |
 
 ### Formatter tools
 

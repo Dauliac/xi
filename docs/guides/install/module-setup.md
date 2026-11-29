@@ -71,7 +71,6 @@ gaining xi's own rendered output and enhanced UX. All other nix binaries
 ```nix
 {
   programs.xi = {
-    nixFastBuild.enable = true;    # nix-fast-build (default: true)
     fmt.alejandra.enable = true;   # alejandra formatter
     fmt.treefmt.enable = true;     # treefmt formatter
     test.nixUnit.enable = true;    # nix-unit test framework

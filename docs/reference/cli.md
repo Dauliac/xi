@@ -170,9 +170,8 @@ xi build [INSTALLABLE] [OPTIONS]
 
 | Option                  | Description                                        |
 | ----------------------- | -------------------------------------------------- |
-| `--all`                 | Build every buildable output via devour-flake      |
+| `--all`                 | Build every buildable output in one aggregate      |
 | `--recursive`           | Build subflakes recursively (implies `--all`)      |
-| `--backend <BACKEND>`   | `auto` (default), `devour-flake`, `nix-fast-build` |
 | `-o, --out-link <PATH>` | Result symlink location                            |
 | `--no-link`             | Don't create result symlink                        |
 
@@ -276,7 +275,6 @@ xi ci [FLAKE_REF] [OPTIONS]
 | Option                  | Description                                        |
 | ----------------------- | -------------------------------------------------- |
 | `-n, --dry-run`         | Print the plan without executing                   |
-| `--backend <BACKEND>`   | `auto` (default), `devour-flake`, `nix-fast-build` |
 | `--no-lock-check`       | Skip `flake.lock` sync verification                |
 | `--no-eval`             | Skip all-systems evaluation                        |
 | `--no-build`            | Skip building (validation-only run)                |

@@ -22,9 +22,6 @@ in
       Corresponds to the [build], [cache], [develop], etc. sections
       of xi's config.toml.  Any key supported by xi can be set here.
 
-      Note: build.ci_backend is auto-managed by
-      programs.xi.nixFastBuild.enable.
-      Only set them here to override the auto-generated values.
 
       Example:
         programs.xi.settings = {

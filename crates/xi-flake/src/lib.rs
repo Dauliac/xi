@@ -46,7 +46,6 @@ use xi_view::Renderer;
 use crate::args::{
   BuildArgs,
   CheckArgs,
-  CiBackend,
   FmtArgs,
   FmtBackend,
   InitArgs,
@@ -54,6 +53,18 @@ use crate::args::{
   ShowArgs,
   UpdateArgs,
 };
+
+/// Tell an operator their `--backend` or `XI_CI_BACKEND` did nothing.
+///
+/// Through the [`Sink`] rather than `warn!`: this is addressed to the
+/// person who typed the flag, and a `tracing` line is off unless they
+/// already knew to turn it on. The whole point of task 2.9 is that the
+/// removal is noticed before the release that makes it an error.
+pub(crate) fn warn_removed_backend(value: Option<&str>, sink: &Sink) {
+  if let Some(value) = value {
+    sink.line(Stream::Err, crate::args::removed_backend_warning(value));
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Suggestion helpers
@@ -332,29 +343,18 @@ impl BuildArgs {
       return self.run_build_all_recursive(&flake_ref, sink);
     }
 
-    let backend = resolve_backend(&self.backend, &CiBackend::Auto);
+    warn_removed_backend(self.backend.as_deref(), sink);
 
-    if matches!(backend, CiBackend::NixFastBuild) {
-      info!("Building all outputs with nix-fast-build");
-      build_all_nix_fast_build(
-        &flake_ref,
-        &self.passthrough.to_nix_args(),
-        &self.extra_args,
-        self.dry,
-        false,
-      )
-    } else {
-      info!("Building all outputs through the flake mirror");
-      build_all_for_flake_ref(
-        &flake_ref,
-        &self.passthrough.to_nix_args(),
-        &self.extra_args,
-        self.dry,
-        sink,
-        &crate::submit::Spawn,
-        &xi_core::dirs::xdg_cache_dir(),
-      )
-    }
+    info!("Building all outputs through the flake mirror");
+    build_all_for_flake_ref(
+      &flake_ref,
+      &self.passthrough.to_nix_args(),
+      &self.extra_args,
+      self.dry,
+      sink,
+      &crate::submit::Spawn,
+      &xi_core::dirs::xdg_cache_dir(),
+    )
   }
 
   /// Discover all subflakes recursively and build each with devour-flake.
@@ -1721,113 +1721,6 @@ pub(crate) fn verify_flake_lock_in_sync(flake_ref: &str) -> Result<()> {
       "flake.lock is out of sync with flake.nix inputs. Run `nix flake lock` \
        to update it."
     );
-  }
-
-  Ok(())
-}
-
-// ---------------------------------------------------------------------------
-// nix-fast-build backend
-// ---------------------------------------------------------------------------
-
-/// Check whether `nix-fast-build` is available in `$PATH`.
-pub(crate) fn detect_nix_fast_build() -> bool {
-  which::which("nix-fast-build").is_ok()
-}
-
-/// Resolve the effective build backend from CLI flag and config.
-///
-/// Priority: CLI `--backend` > `.xi.toml` `[ci] backend` > auto-detect.
-pub(crate) fn resolve_backend(
-  cli: &CiBackend,
-  config: &CiBackend,
-) -> CiBackend {
-  match cli {
-    CiBackend::DevourFlake | CiBackend::NixFastBuild => cli.clone(),
-    CiBackend::Auto => {
-      match config {
-        CiBackend::DevourFlake | CiBackend::NixFastBuild => config.clone(),
-        CiBackend::Auto => {
-          if detect_nix_fast_build() {
-            CiBackend::NixFastBuild
-          } else {
-            CiBackend::DevourFlake
-          }
-        },
-      }
-    },
-  }
-}
-
-/// Build all outputs of a single flake ref using `nix-fast-build`.
-///
-/// Unlike the devour-flake path, `nix-fast-build`:
-/// - Evaluates your flake directly (no `flake/` prefix needed for overrides)
-/// - Has built-in nom support (no external pipe needed)
-/// - Can skip already-cached derivations (`--skip-cached`)
-/// - Provides failure isolation per-output
-pub(crate) fn build_all_nix_fast_build(
-  flake_ref: &str,
-  passthrough_args: &[String],
-  extra_args: &[String],
-  dry: bool,
-  no_ifd: bool,
-) -> Result<()> {
-  let local_dir = resolve_local_flake_dir(Some(flake_ref));
-  ensure_flake_locked(local_dir.clone())?;
-
-  if local_dir.is_some() {
-    verify_flake_lock_in_sync(flake_ref)?;
-  }
-
-  let mut cmd = std::process::Command::new("nix-fast-build");
-  cmd.arg("--flake").arg(flake_ref);
-  cmd.arg("--skip-cached");
-  cmd.arg("--no-link");
-
-  // UNCONDITIONAL, and this is the one place in task 10.4 where the
-  // flag is not simply ignored. nix-fast-build links nom itself, so
-  // forwarding xi's now-ignored `--no-nom` would leave nom drawing on
-  // a default run - exactly the second live view this change removes,
-  // on `xi ci` and `xi test`. decision-nom.md: "A no-op flag that
-  // silently re-enables nom on one backend is the flag this decision
-  // rejected, arrived at by accident."
-  cmd.arg("--no-nom");
-
-  if dry {
-    cmd.arg("--eval-only");
-  }
-
-  if no_ifd {
-    cmd
-      .arg("--option")
-      .arg("allow-import-from-derivation")
-      .arg("false");
-  }
-
-  // Passthrough args go directly — no flake/ prefix transformation needed
-  for arg in passthrough_args {
-    cmd.arg(arg);
-  }
-  for arg in extra_args {
-    cmd.arg(arg);
-  }
-
-  debug!(cmd = ?cmd, "running nix-fast-build");
-
-  let status = cmd
-    .stdin(std::process::Stdio::inherit())
-    .stdout(std::process::Stdio::inherit())
-    .stderr(std::process::Stdio::inherit())
-    .status()
-    .map_err(|e| {
-      color_eyre::eyre::eyre!(
-        "Failed to run nix-fast-build (is it installed?): {e}"
-      )
-    })?;
-
-  if !status.success() {
-    bail!("nix-fast-build exited with status {status}");
   }
 
   Ok(())
