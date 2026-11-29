@@ -128,7 +128,7 @@ in phase 2 lands before it.
       through it. `Installables` stays for explicit user queries like
       `xi build .#a .#b`, where N is small and the user named exactly those, so
       N evaluations is the honest cost of the request.
-- [ ] 2.14 Decide how the aggregate learns its output categories, and measure
+- [x] 2.14 Decide how the aggregate learns its output categories, and measure
       rather than prefer. It must enumerate inside Nix, because that is what
       makes it one evaluation, but `openspec/project.md` names
       `crates/xi-core/src/flake_output.rs` as the single source of truth and
