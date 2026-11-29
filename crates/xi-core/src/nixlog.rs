@@ -146,9 +146,41 @@ pub fn run_live(
   sink: &Sink,
   monitor: Option<&mut dyn Monitor>,
 ) -> Result<Session> {
+  run_live_filtered(base, sink, monitor, |_| false)
+}
+
+/// [`run_live`] and [`run_filtered`] at once: a live region AND a
+/// suppression predicate.
+///
+/// Until this existed the two were exclusive, and `xi-flake` carried a
+/// doc comment saying so: "`run_live` takes no predicate, so a monitor
+/// and a filter cannot be had at once today". That was true of the
+/// public surface and overstated the cost. [`drive`] has always taken
+/// its [`Target`] and its predicate as independent parameters; the two
+/// entry points above each threw one of them away, [`run_live`] passing
+/// `|_| false` and [`run_filtered`] passing [`Target::Appending`].
+///
+/// The caller that needs both is the aggregate build. It is the one
+/// `nix build` xi runs whose *wrapper* flake is read-only by
+/// construction, so it is the one that must suppress nix's
+/// "not writing modified lock file" warning; and it is also the one
+/// building every output of a flake, so it is the one with the most to
+/// draw. Before this it had to choose, and it chose the filter, which
+/// meant `xi build --all` opened a live region and then built with no
+/// way to feed it.
+///
+/// # Errors
+///
+/// As [`run`].
+pub fn run_live_filtered(
+  base: Exec,
+  sink: &Sink,
+  monitor: Option<&mut dyn Monitor>,
+  suppress: impl Fn(&str) -> bool,
+) -> Result<Session> {
   match monitor {
-    Some(monitor) => drive(base, Target::Live(monitor), |_| false),
-    None => run_filtered(base, sink, |_| false),
+    Some(monitor) => drive(base, Target::Live(monitor), suppress),
+    None => drive(base, Target::Appending(sink), suppress),
   }
 }
 

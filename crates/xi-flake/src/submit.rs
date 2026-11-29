@@ -52,6 +52,15 @@ pub trait Submit: Send + Sync {
   /// Run `cmd`, writing its two streams into `sink` as they arrive and
   /// dropping every message block `suppress` matches.
   ///
+  /// `monitor` is the composition root's live region when it opened one.
+  /// It is an `Option` rather than two methods because being watched is a
+  /// property of the *process*, decided once at the root: a build does
+  /// not get to choose, and a submission that took no monitor at all
+  /// would silently discard the region the root had already opened.
+  /// Which is exactly what this path did before task 2.5 - see
+  /// [`BuildArgs::run_live`](crate::args::BuildArgs), whose `--all` arm
+  /// dropped its monitor on the floor.
+  ///
   /// # Errors
   ///
   /// Returns an error if the command could not be spawned, or if it
@@ -60,8 +69,43 @@ pub trait Submit: Send + Sync {
     &self,
     cmd: &NixCommand,
     sink: &Sink,
+    monitor: Option<&mut dyn xi_core::nixlog::Monitor>,
     suppress: &dyn Fn(&str) -> bool,
   ) -> Result<()>;
+}
+
+/// Where a submission runs, as opposed to what it submits.
+///
+/// Four things that are all answers to "how is this executed" rather
+/// than "what is being built": where bytes go, who spawns, where a
+/// non-packaged mirror is written, and whether anyone is watching.
+///
+/// Bundled because the list was growing one field per task - five
+/// parameters, then six, then seven, then eight, which is where clippy
+/// stops - and because every one of them is decided once by the
+/// composition root while the build arguments beside them come from the
+/// operator. That is two different lifetimes of decision in one
+/// signature, and splitting them is what makes the call sites readable.
+/// Not bundled for the argument count alone: an `#[expect]` would have
+/// silenced that without saying anything.
+/// # Two lifetimes, and the compiler is right to want them
+///
+/// `&mut` is invariant, so a single `'a` would force the monitor's
+/// borrow to equal the other three. Those three are often locals of the
+/// calling function (`xdg_cache_dir()` returns an owned `PathBuf`),
+/// while the monitor arrives from the composition root and outlives
+/// them. One lifetime makes a local "not live long enough" against a
+/// borrow it has nothing to do with.
+pub struct Run<'a, 'm> {
+  /// Where the two process streams go.
+  pub sink:       &'a Sink,
+  /// Who actually spawns. The seam; see this module's documentation.
+  pub submit:     &'a dyn Submit,
+  /// Where a non-packaged xi writes the mirror. See
+  /// `flake_mirror::Mirror::prepare` for why the policy is the caller's.
+  pub cache_root: &'a std::path::Path,
+  /// The composition root's live region, when it opened one.
+  pub monitor:    Option<&'m mut dyn xi_core::nixlog::Monitor>,
 }
 
 /// The production adapter: spawn the command and stream it.
@@ -76,8 +120,10 @@ impl Submit for Spawn {
     &self,
     cmd: &NixCommand,
     sink: &Sink,
+    monitor: Option<&mut dyn xi_core::nixlog::Monitor>,
     suppress: &dyn Fn(&str) -> bool,
   ) -> Result<()> {
-    crate::execute_build_filtered(cmd, sink, suppress)
+    xi_core::nixlog::run_live_filtered(cmd.to_exec(), sink, monitor, suppress)?;
+    Ok(())
   }
 }

@@ -192,30 +192,16 @@ pub(crate) fn execute_build_live(
   Ok(())
 }
 
-/// [`execute_build`], suppressing the message blocks `suppress` matches.
-///
-/// Separate from [`execute_build`] rather than an extra parameter on it,
-/// because the suppression is a property of ONE invocation and not of
-/// building: the aggregate build is the only `nix build` xi runs whose
-/// *wrapper* flake is read-only by construction. A filter reachable from
-/// every build would hide the same warning on `xi build .#thing`, where
-/// the flake being talked about is the author's own and the author wants
-/// to read it.
-///
-/// It is also not [`execute_build_live`] with a predicate: `run_live`
-/// takes no predicate, so a monitor and a filter cannot be had at once
-/// today. The aggregate path has no monitor, so nothing is lost here;
-/// when it gains one, the filter has to travel into `xi-core`'s
-/// `run_live` with it, which is a change to a file this crate does not
-/// own. Recorded rather than silently half-done.
-pub(crate) fn execute_build_filtered(
-  cmd: &NixCommand,
-  sink: &Sink,
-  suppress: impl Fn(&str) -> bool,
-) -> Result<()> {
-  xi_core::nixlog::run_filtered(cmd.to_exec(), sink, suppress)?;
-  Ok(())
-}
+// `execute_build_filtered` stood here. It was the aggregate build's one
+// caller of `run_filtered`, and its own doc comment recorded the
+// limitation that made it necessary: "`run_live` takes no predicate, so
+// a monitor and a filter cannot be had at once today. The aggregate path
+// has no monitor, so nothing is lost here; when it gains one, the filter
+// has to travel into `xi-core`'s `run_live` with it".
+//
+// Task 2.5 is when it gained one, so the filter travelled:
+// `xi_core::nixlog::run_live_filtered` now takes both, and `Spawn` calls
+// it directly. This wrapper had nothing left to add.
 
 /// Run a nix command interactively, inheriting stdio.
 ///
@@ -267,7 +253,7 @@ impl BuildArgs {
     monitor: Option<&mut dyn xi_core::nixlog::Monitor>,
   ) -> Result<()> {
     if self.all {
-      return self.run_build_all(sink);
+      return self.run_build_all(sink, monitor);
     }
 
     let local_dir = resolve_local_flake_dir_from_installable(&self.installable);
@@ -336,7 +322,11 @@ impl BuildArgs {
   }
 
   /// Build all flake outputs using the selected backend.
-  fn run_build_all(self, sink: &Sink) -> Result<()> {
+  fn run_build_all(
+    self,
+    sink: &Sink,
+    monitor: Option<&mut dyn xi_core::nixlog::Monitor>,
+  ) -> Result<()> {
     let flake_ref = extract_flake_ref(&self.installable)?;
 
     if self.recursive {
@@ -346,14 +336,23 @@ impl BuildArgs {
     warn_removed_backend(self.backend.as_deref(), sink);
 
     info!("Building all outputs through the flake mirror");
+    // Bound to a local: `Run` borrows it, so the temporary would be
+    // dropped at the end of the constructing expression.
+    let cache_root = xi_core::dirs::xdg_cache_dir();
     build_all_for_flake_ref(
       &flake_ref,
       &self.passthrough.to_nix_args(),
       &self.extra_args,
       self.dry,
-      sink,
-      &crate::submit::Spawn,
-      &xi_core::dirs::xdg_cache_dir(),
+      crate::submit::Run {
+        sink,
+        submit: &crate::submit::Spawn,
+        cache_root: &cache_root,
+        // Reborrowed rather than moved. `&mut` is invariant, so passing
+        // the parameter straight in forces its lifetime to equal the
+        // sink's, and the two arrive from different parameters.
+        monitor,
+      },
     )
   }
 
@@ -397,9 +396,17 @@ impl BuildArgs {
         &passthrough_args,
         &self.extra_args,
         self.dry,
-        sink,
-        &crate::submit::Spawn,
-        &xi_core::dirs::xdg_cache_dir(),
+        crate::submit::Run {
+          sink,
+          submit: &crate::submit::Spawn,
+          cache_root: &xi_core::dirs::xdg_cache_dir(),
+          // No region here. `--recursive` builds N flakes in sequence
+          // and a `&mut` monitor cannot be handed to every turn of the
+          // loop. One region spanning N builds is a different shape than
+          // the one the composition root opened, so it is left out
+          // rather than faked with a second region per subflake.
+          monitor: None,
+        },
       ) {
         errors.push((flake_ref, e));
       }
@@ -1633,9 +1640,7 @@ pub fn build_all_for_flake_ref(
   passthrough_args: &[String],
   extra_args: &[String],
   dry: bool,
-  sink: &Sink,
-  submit: &dyn crate::submit::Submit,
-  cache_root: &Path,
+  run: crate::submit::Run<'_, '_>,
 ) -> Result<()> {
   let local_dir = resolve_local_flake_dir(Some(flake_ref));
   ensure_flake_locked(local_dir.clone())?;
@@ -1648,7 +1653,7 @@ pub fn build_all_for_flake_ref(
   // mirror, whose only input is `flake`. `flake-mirror` owns both halves
   // of that namespacing so the two cannot disagree about the prefix.
   let (overrides, extra_args) = flake_mirror::overrides::split_argv(extra_args);
-  let mirror = flake_mirror::Mirror::generated().prepare(cache_root)?;
+  let mirror = flake_mirror::Mirror::generated().prepare(run.cache_root)?;
 
   let mut cmd = NixCommand::new(CommandKind::Build)
     .print_build_logs(false)
@@ -1670,7 +1675,9 @@ pub fn build_all_for_flake_ref(
   // rather than by argv, and why the author's own lock drift still
   // reaches them - `verify_flake_lock_in_sync` above is what makes the
   // suppression safe here.
-  submit.submit(&cmd, sink, &should_filter_lock_warning)
+  run
+    .submit
+    .submit(&cmd, run.sink, run.monitor, &should_filter_lock_warning)
 }
 
 /// Discover all directories containing `flake.nix` under `base_dir`.

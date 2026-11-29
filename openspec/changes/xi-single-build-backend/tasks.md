@@ -81,10 +81,23 @@ in phase 2 lands before it.
       section and the requirement is `[BB-003]`; a pool would replace Nix's
       scheduler with a worse one and pay N evaluations of the flake's common
       ancestry.
-- [ ] 2.5 Reporting: consume the stream through `crates/xi-nixlog`'s `Session`
+- [x] 2.5 Reporting: consume the stream through `crates/xi-nixlog`'s `Session`
       (`session.rs:104`, `observe_line` at `:148`) and render through the
       existing facade. The scheduler holds no colour, no width and no terminal,
       per that crate's own stated rule.
+      **Done as the plumbing half.** The blocker was not the one this task
+      names. `xi_core::nixlog::run_live` and `run_filtered` each threw away
+      half of what the private `drive` already accepted, so a monitor and a
+      lock-warning filter were mutually exclusive; the aggregate build needs
+      both and had chosen the filter. Worse, `BuildArgs::run_live` accepted a
+      monitor and its `--all` arm dropped it one line later, so
+      `xi build --all` opened a live region and then built with no way to feed
+      it. Silent: nothing failed, the region was simply empty. Now
+      `run_live_filtered` takes both, `Submit::submit` carries the monitor, and
+      `--all` threads it through. `execute_build_filtered` was deleted with its
+      own obsolete doc comment. The rendering half (what `xi ci` should draw
+      while building, given its surface is a `StepBoard` and not a `Monitor`)
+      is a design question, not plumbing, and is left open.
 - [x] 2.6 **The load-bearing test.** Against a committed recording of a real
       `internal-json` stream containing a build failure among successes, assert
       the failure is attributed to the correct derivation and the others are

@@ -815,9 +815,19 @@ impl CiArgs {
           &passthrough_args,
           &self.extra_args,
           self.dry,
-          sink,
-          &crate::submit::Spawn,
-          &xi_core::dirs::xdg_cache_dir(),
+          crate::submit::Run {
+            sink,
+            submit: &crate::submit::Spawn,
+            cache_root: &xi_core::dirs::xdg_cache_dir(),
+            // `xi ci` has no `Monitor` to pass. Its live surface is a
+            // `StepBoard`, which settles one row per CI step, and the
+            // two are different abstractions: a board row says
+            // "Build all: ok", a monitor draws the per-derivation graph
+            // underneath it. Giving the build stage a region as well is
+            // a design question about what `xi ci` should look like
+            // while building, not plumbing, so it is not answered here.
+            monitor: None,
+          },
         ),
       );
 

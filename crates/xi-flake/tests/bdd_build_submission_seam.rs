@@ -62,6 +62,13 @@ struct Recorder {
   /// lock warning. A closure cannot be compared, but what it answers
   /// can, and that is the property the call site is choosing.
   filters: Mutex<Vec<bool>>,
+  /// Whether a live region reached the submission.
+  ///
+  /// Recorded per submission because the answer is a property of the
+  /// CALL SITE rather than of the trait: `--all` hands the composition
+  /// root's monitor through, `--recursive` deliberately hands none, and
+  /// before task 2.5 the `--all` arm dropped it on the floor.
+  watched: Mutex<Vec<bool>>,
 }
 
 impl Recorder {
@@ -77,8 +84,10 @@ impl Submit for Recorder {
     &self,
     cmd: &NixCommand,
     _sink: &Sink,
+    monitor: Option<&mut dyn xi_core::nixlog::Monitor>,
     suppress: &dyn Fn(&str) -> bool,
   ) -> Result<()> {
+    self.watched.lock().unwrap().push(monitor.is_some());
     let argv: Vec<String> = cmd
       .argv()
       .into_iter()
@@ -92,6 +101,24 @@ impl Submit for Recorder {
     ));
     Ok(())
   }
+}
+
+/// A live region that does nothing but exist.
+///
+/// These scenarios assert that a monitor *reaches* the submission, not
+/// what it draws: what it draws depends on a real stream, and
+/// `crates/xi-nixlog/tests/bdd_keep_going_attribution.rs` already proves
+/// that half against two committed recordings. Splitting them keeps this
+/// file free of nix and that one free of argv.
+#[derive(Default)]
+struct CountingMonitor;
+
+impl xi_core::nixlog::Monitor for CountingMonitor {
+  fn line(&mut self, _text: &str) {}
+
+  fn graph(&mut self, _graph: xi_view::DependencyGraph) {}
+
+  fn finish(&mut self, _failed: bool) {}
 }
 
 /// The index of `needle` in `argv`, failing with the whole argv rather
@@ -110,15 +137,12 @@ fn build_all(extra: &[String], dry: bool, recorder: &Recorder) -> Result<()> {
   // developer's own cache would be the one piece of ambient state left
   // in a file whose whole claim is that it has none.
   let cache = tempfile::tempdir()?;
-  build_all_for_flake_ref(
-    REMOTE,
-    &[],
-    extra,
-    dry,
-    &Sink::capture(),
-    recorder,
-    cache.path(),
-  )
+  build_all_for_flake_ref(REMOTE, &[], extra, dry, xi_flake::submit::Run {
+    sink:       &Sink::capture(),
+    submit:     recorder,
+    cache_root: cache.path(),
+    monitor:    None,
+  })
 }
 
 /// The submission aims the wrapper flake at the target with
@@ -234,6 +258,62 @@ fn dry_run_is_passed_only_when_asked_for() {
     !wet.only_submission().contains(&"--dry-run".to_owned()),
     "a normal build must actually build"
   );
+}
+
+/// A live region offered to the build reaches the submission.
+///
+/// Task 2.5, and the defect it closes was silent. `BuildArgs::run_live`
+/// takes `monitor: Option<&mut dyn Monitor>` and its `--all` arm read
+/// `return self.run_build_all(sink)`: the monitor was accepted at the
+/// door and dropped one line later, so `xi build --all` opened a live
+/// region and then built with no way to feed it. Nothing failed. The
+/// region was simply empty.
+///
+/// The cause was two public functions that each threw away half of what
+/// `xi-core`'s private `drive` already accepted: `run_live` passed
+/// `|_| false` for the predicate, `run_filtered` passed an appending
+/// target instead of a monitor. The aggregate build needs both, because
+/// it is the one invocation whose wrapper flake is read-only (so it must
+/// suppress the lock warning) and the one building every output (so it
+/// has the most to draw). It had to choose, and it chose the filter.
+///
+/// Asserted through the port rather than by reading the source: the
+/// fixture records whether a monitor arrived, which is the only thing
+/// the call site can get wrong.
+#[test]
+fn a_live_region_offered_to_the_build_reaches_the_submission() {
+  // GIVEN a composition root that opened a region
+  let mut region = CountingMonitor::default();
+  let recorder = Recorder::default();
+  let cache = tempfile::tempdir().expect("tempdir");
+
+  // WHEN the aggregate is built
+  build_all_for_flake_ref(REMOTE, &[], &[], false, xi_flake::submit::Run {
+    sink:       &Sink::capture(),
+    submit:     &recorder,
+    cache_root: cache.path(),
+    monitor:    Some(&mut region),
+  })
+  .unwrap();
+
+  // THEN the submission was given it, rather than being handed None
+  assert_eq!(
+    recorder.watched.lock().unwrap().as_slice(),
+    [true],
+    "the monitor must survive the trip from the root to the submission"
+  );
+}
+
+/// And the absence is a real absence, not an artefact of the fixture.
+///
+/// The half that rots: a recorder that pushed `true` unconditionally
+/// would pass the scenario above while proving nothing.
+#[test]
+fn a_build_with_no_region_passes_none_rather_than_inventing_one() {
+  let recorder = Recorder::default();
+  build_all(&[], false, &recorder).unwrap();
+
+  assert_eq!(recorder.watched.lock().unwrap().as_slice(), [false]);
 }
 
 /// The call site keeps choosing the suppression, and chooses the one
