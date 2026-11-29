@@ -188,7 +188,15 @@ pub const fn buildable(output: FlakeOutput) -> Option<Category> {
     | FlakeOutput::HomeModules
     | FlakeOutput::DarwinModules
     | FlakeOutput::Templates
-    | FlakeOutput::Lib => return None,
+    | FlakeOutput::Lib
+    // MEASURED into this group rather than left with the three below.
+    // `diskoConfigurations.<name>` is a disko MODULE, not a
+    // configuration carrying a toplevel: probed on Nix 2.34.7, the
+    // attribute is an attrset whose keys are `[ "disko" ]`, and no
+    // derivation-shaped rule finds anything beneath it. So it belongs
+    // beside the overlays and modules, which is a different claim from
+    // "not yet measured".
+    | FlakeOutput::DiskoConfigurations => return None,
 
     // UNMEASURED, which is why they are out rather than guessed in.
     // Each has a toplevel somewhere - system-manager under
@@ -196,12 +204,20 @@ pub const fn buildable(output: FlakeOutput) -> Option<Category> {
     // deploy-rs under `nodes.<n>.profiles.<p>.path`, colmena behind
     // `colmenaHive`'s own evaluator - and a wrong attribute path here
     // does not skip an output, it throws inside the aggregate and takes
-    // the whole build with it. Each needs one probe against a real flake
-    // of that shape before it earns an arm above.
+    // the whole build with it.
+    //
+    // NARROWED, not closed. A synthetic probe declaring each documented
+    // shape confirms all three resolve to `type = "derivation"` at the
+    // path named above, so the paths are right and an arm written to
+    // them would find something. What a synthetic probe cannot
+    // establish is that REAL system-manager, deploy-rs and colmena
+    // flakes always present that shape, because the probe's shape was
+    // written from this very comment. Bead `xi-9lgm` carries what
+    // remains: one confirmation per category against a flake that
+    // genuinely uses the tool.
     FlakeOutput::SystemConfigs
     | FlakeOutput::Deploy
-    | FlakeOutput::ColmenaHive
-    | FlakeOutput::DiskoConfigurations => return None,
+    | FlakeOutput::ColmenaHive => return None,
   };
 
   Some(Category {
