@@ -231,25 +231,48 @@ in phase 2 lands before it.
 
 ## 3. Decide on nix-eval-jobs with the measurement, not an opinion (P2)
 
-- [ ] 3.1 Re-measure the eval/realisation split from task 0.1 against the phase
+- [x] 3.1 Re-measure the eval/realisation split from task 0.1 against the phase
       2 implementation, same flake, same two store states.
-- [ ] 3.2 Apply the stated decision rule rather than re-arguing it. If
+      **Done.** `measurement-eval-vs-build-split.md`, section "Task 3.1".
+      Measured against the post-phase-2 shape by pointing nix at the committed
+      revision with `git+file://...?rev=`, so the source is clean without
+      disturbing a worktree carrying unrelated efforts. Clean: **12,772 ms**
+      then **6,346 ms**. Dirty, from task 0.1: 1,134,074 ms then 1,197,249 ms.
+      Roughly 180x, and it REVERSES what phase 0 was heading towards. One
+      confound is stated before the conclusion: the clean revision has 848
+      derivations left to build against the dirty tree's 4,559, so the pair
+      conflates source cacheability with store warmth and the 180x is an upper
+      bound on the eval-cache effect rather than a measurement of it alone.
+- [x] 3.2 Apply the stated decision rule rather than re-arguing it. If
       evaluation is a small fraction of total wall-clock in both states, do
       **not** reintroduce `nix-eval-jobs`: pipelining would optimise a rounding
       error at the cost of a dependency, and recording that conclusion is a
       complete and successful outcome for this phase.
-- [ ] 3.3 Only if evaluation dominates the warm case, and only if the warm case
+      **Applied. `nix-eval-jobs` is NOT reintroduced.** Clean source and warm
+      store: evaluation is 6 seconds, so there is no rounding error large
+      enough to pipeline. Clean source and cold store: 13 seconds of evaluation
+      against minutes-to-hours of realising 848 derivations, so evaluation is a
+      small fraction. The dirty worktree IS dominated by evaluation at twenty
+      minutes, but the cause is an uncacheable source rather than the
+      evaluation strategy, and per-attribute workers do not make a source
+      cacheable - they would divide that cost across cores while giving up the
+      shared-ancestry saving the aggregate exists for. Per this task's own
+      words, recording the conclusion is the complete and successful outcome.
+- [x] 3.3 Only if evaluation dominates the warm case, and only if the warm case
       is the common one, add streaming evaluation as an **internal, optional
       accelerator**. It must not appear in the interface: no flag, no config
       key, no help text. `[BB-001]` forbids the user-facing version, and the
       one-adapter rule makes this an internal seam rather than an interface.
-- [ ] 3.4 If 3.3 lands, assert the absence in the interface, not just the
+      **Precondition not met, so this does not land.** Evaluation does not
+      dominate the warm case once the source is clean: 6 seconds. See 3.2.
+- [x] 3.4 If 3.3 lands, assert the absence in the interface, not just the
       presence of the behaviour. A test that the help output and the config
       allowlist gained no strategy knob is what stops this growing back into the
       thing phase 2 deleted.
 
 ## 4. Non-goals, recorded so they are not re-opened (P3)
 
+      **Moot: conditional on 3.3, which did not land.**
 - [x] 4.1 Write down, in the capability spec or its purpose section, that a
       native Nix evaluator and a native builder are out of scope and why:
       evaluation needs `libnixexpr` (no stable C ABI, and pinning a version
