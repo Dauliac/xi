@@ -71,10 +71,26 @@ in phase 2 lands before it.
       is bound to `_eval_json` and dropped at `ci.rs:685`. That value is the
       discovery result this phase needs, so stop discarding it rather than
       adding a second evaluation.
-- [ ] 2.3 Selection: filter to buildable outputs through
+- [x] 2.3 Selection: filter to buildable outputs through
       `FlakeOutputKind::Derivation` (`crates/xi-core/src/flake_output.rs:222`).
       Do not re-derive the category list; `openspec/project.md` names
       `FlakeOutput` as the single source of truth and `[BB-004]` pins it.
+      **Already satisfied, and this task's stated filter is wrong.** MEASURED
+      and recorded in `crates/xi-build-plan/src/tree.rs`: filtering on
+      `FlakeOutputKind::Derivation` alone drops every NixOS host, because
+      `nix flake show` reports `type: "nixos-configuration"` for them and
+      `from_nix_type` maps that to `NixosConfiguration`, not `Derivation` -
+      while the category IS one the aggregate builds. So the filter is
+      `realisable`, three kinds wide (`Derivation`, `NixosConfiguration`,
+      `Configuration`), and `Unknown` is deliberately excluded because nix
+      reports it for anything it could not force and submitting one would fail
+      the whole invocation.
+      The second half of the task holds as written: no category list is
+      re-derived. `tree.rs` imports `is_hidden_by_default`,
+      `FlakeOutput::is_name_per_system` and `from_nix_type` from
+      `nix-flake-output`, which `Cargo.toml` declares with `[BB-004]` as its
+      stated reason. Guarded by two scenarios in `bdd_plan_from_tree.rs`, one
+      of which names this task's filter as the thing it exists to catch.
 - [x] 2.4 Submission: one `nix build` carrying every selected installable, with
       `--keep-going`, `--no-link`, and `--log-format internal-json`. One
       invocation, not a pool. The reasoning is in the design document's first
