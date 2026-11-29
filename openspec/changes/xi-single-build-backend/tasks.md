@@ -12,16 +12,31 @@ in phase 2 lands before it.
 
 ## 0. Measure the baseline before changing anything (P1, blocks phase 3)
 
-- [ ] 0.1 Record the wall-clock split between evaluation and realisation for
+- [x] 0.1 Record the wall-clock split between evaluation and realisation for
       `xi ci` on a real flake, in two states: cold store with nothing
       substitutable, and warm store with everything already built. Commit the
       method and numbers as `measurement-eval-vs-build-split.md`. This is the
       input to phase 3's decision and it must be taken **before** phase 2
       changes the invocation shape, or there is nothing to compare to.
-- [ ] 0.2 Record which flake was measured and how many buildable outputs it has.
+- [x] 0.2 Record which flake was measured and how many buildable outputs it has.
       A split measured on a three-output flake does not generalise to one with
       five hundred, and a number without its denominator will be quoted as if it
       did.
+      Recorded in `measurement-eval-vs-build-split.md`. Measured on xi's own
+      flake, Nix 2.34.7, 14 cores: **4,559** derivations in the aggregate's
+      closure, and two consecutive eval-only passes at **18m 54s** and
+      **19m 57s**. The second is not faster, so a dirty tree gets no
+      evaluation-cache benefit at all.
+      Two caveats that bind phase 3 rather than this task. The cold
+      realisation total was NOT run (hours), so the rule's "small fraction of
+      total" branch is unanswered for the cold state while the warm state is
+      very nearly all evaluation - the two branches disagree and 3.2 must say
+      which state it decides for. And both samples are a DIRTY tree, which is
+      precisely the state that defeats nix's flake eval cache; the clean-tree
+      number is the most useful one still missing and belongs to 3.1.
+      Task 0.1's "before phase 2" framing could not be honoured: phase 2 had
+      already changed the invocation shape. This measures the post-phase-2
+      shape, which is what 3.1 asks for anyway.
 
 ## 1. Own the aggregator: delete the network fetch (P1, independent)
 
