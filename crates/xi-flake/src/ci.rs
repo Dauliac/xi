@@ -833,6 +833,7 @@ impl CiArgs {
               &self.extra_args,
               self.dry,
               sink,
+              &crate::submit::Spawn,
             ),
           )
         },

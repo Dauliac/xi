@@ -47,7 +47,7 @@ in phase 2 lands before it.
 
 ## 2. The native driver (P1, blocked by nothing, but 2.1 blocks the rest)
 
-- [ ] 2.1 **The seam, first.** Give the build path a trait for its Nix invoker,
+- [x] 2.1 **The seam, first.** Give the build path a trait for its Nix invoker,
       taken as a parameter, never constructed. Copy the shape of
       `crates/xi-deploy/src/push/engine.rs:217` (`pub trait Nix`), which six
       test files in `crates/xi-deploy/tests/` already drive with fixtures.

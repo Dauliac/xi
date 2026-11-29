@@ -9,6 +9,7 @@ pub mod pipeline_view;
 pub(crate) mod project_config;
 pub mod show;
 pub mod show_view;
+pub mod submit;
 pub(crate) mod test;
 
 use std::path::{Path, PathBuf};
@@ -355,6 +356,7 @@ impl BuildArgs {
         &self.extra_args,
         self.dry,
         sink,
+        &crate::submit::Spawn,
       )
     }
   }
@@ -400,6 +402,7 @@ impl BuildArgs {
         &self.extra_args,
         self.dry,
         sink,
+        &crate::submit::Spawn,
       ) {
         errors.push((flake_ref, e));
       }
@@ -1609,12 +1612,24 @@ fn extract_flake_ref(
 }
 
 /// Build all outputs of a single flake ref using devour-flake.
-pub(crate) fn build_all_for_flake_ref(
+///
+/// `submit` is taken rather than constructed so the submission this
+/// assembles can be asserted without a Nix: see [`crate::submit`] for why
+/// that is the first thing phase 2 of `xi-single-build-backend` lands.
+/// `pub` for the same reason `should_filter_lock_warning` is - the
+/// scenarios that drive it live in `tests/`.
+///
+/// # Errors
+///
+/// Returns an error if the target flake's lock is missing or out of sync
+/// with its inputs, or if the submission fails.
+pub fn build_all_for_flake_ref(
   flake_ref: &str,
   passthrough_args: &[String],
   extra_args: &[String],
   dry: bool,
   sink: &Sink,
+  submit: &dyn crate::submit::Submit,
 ) -> Result<()> {
   let local_dir = resolve_local_flake_dir(Some(flake_ref));
   ensure_flake_locked(local_dir.clone())?;
@@ -1648,7 +1663,7 @@ pub(crate) fn build_all_for_flake_ref(
   // rather than by argv, and why the author's own lock drift still
   // reaches them - `verify_flake_lock_in_sync` above is what makes the
   // suppression safe here.
-  execute_build_filtered(&cmd, sink, should_filter_lock_warning)
+  submit.submit(&cmd, sink, &should_filter_lock_warning)
 }
 
 /// Discover all directories containing `flake.nix` under `base_dir`.
