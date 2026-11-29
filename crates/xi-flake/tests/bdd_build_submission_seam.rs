@@ -260,6 +260,57 @@ fn dry_run_is_passed_only_when_asked_for() {
   );
 }
 
+/// The aggregate always asks nix to keep going past a failure.
+///
+/// Task 2.4, and on this path it is a requirement rather than a
+/// preference. `[BB-005]`'s first scenario ends "AND one failure does
+/// not abort the remaining work", so an aggregate that stopped at the
+/// first broken leaf would fail the capability: the operator asked to
+/// build everything and would learn about one failure per run.
+///
+/// Before this, `--keep-going` arrived only if the operator passed `-k`
+/// or set `XI_KEEP_GOING`, so the default run was the one that could not
+/// satisfy the requirement.
+#[test]
+fn the_aggregate_keeps_going_past_a_failure_without_being_asked() {
+  let recorder = Recorder::default();
+  build_all(&[], false, &recorder).unwrap();
+
+  assert!(
+    recorder
+      .only_submission()
+      .contains(&"--keep-going".to_owned()),
+    "a run that stops at the first failure cannot report the rest"
+  );
+}
+
+/// And it asks exactly once, however the operator spelled it.
+///
+/// The half that rots. Adding the flag unconditionally is one line and
+/// passes the scenario above; it also emits `--keep-going --keep-going`
+/// for everyone who already passes `-k`, which nix tolerates and a
+/// reader does not. Both spellings are checked because the short one
+/// reaches the same argv through a different door: `-k` becomes
+/// `--keep-going` in the typed passthrough, but `-- -k` arrives verbatim
+/// in the extra args.
+#[test]
+fn keep_going_is_asked_for_exactly_once_however_it_was_spelled() {
+  for already in [vec!["--keep-going".to_owned()], vec!["-k".to_owned()]] {
+    let recorder = Recorder::default();
+    build_all(&already, false, &recorder).unwrap();
+    let argv = recorder.only_submission();
+
+    let asked = argv
+      .iter()
+      .filter(|arg| *arg == "--keep-going" || *arg == "-k")
+      .count();
+    assert_eq!(
+      asked, 1,
+      "spelled {already:?}, got {asked} in argv: {argv:?}"
+    );
+  }
+}
+
 /// A live region offered to the build reaches the submission.
 ///
 /// Task 2.5, and the defect it closes was silent. `BuildArgs::run_live`

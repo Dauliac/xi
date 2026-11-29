@@ -1615,6 +1615,16 @@ fn extract_flake_ref(
   }
 }
 
+/// Whether `args` already asks nix to keep going past a failure.
+///
+/// Both spellings nix accepts, because the short one reaches this
+/// function too: `xi build --all -k` emits `--keep-going` through
+/// `NixPassthroughArgs::to_nix_args`, but a user writing
+/// `-- --keep-going` or `-- -k` puts either into `extra_args` verbatim.
+fn carries_keep_going(args: &[String]) -> bool {
+  args.iter().any(|arg| arg == "--keep-going" || arg == "-k")
+}
+
 /// Build all outputs of a single flake ref through xi's own mirror.
 ///
 /// `submit` is taken rather than constructed so the submission this
@@ -1664,6 +1674,27 @@ pub fn build_all_for_flake_ref(
     .arg("--no-link")
     .args(passthrough_args)
     .args(&extra_args);
+
+  // Unconditional on THIS path, and it is a requirement rather than a
+  // preference: `[BB-005]`'s first scenario ends "AND one failure does
+  // not abort the remaining work". Without it nix stops at the first
+  // failing leaf, so an operator who asked to build everything learns
+  // about one broken output and has to re-run to find the second.
+  //
+  // It does mean the passthrough `-k` is redundant here, and that an
+  // operator cannot turn keep-going OFF for `--all` through xi's
+  // surface. That is the honest cost and it is the right way round: the
+  // knob worth adding later is fail-fast, which is a new flag with a
+  // new name, not the absence of this one. `xi build .#thing` is
+  // unaffected - it builds one output, so there is no remaining work to
+  // keep going with.
+  //
+  // Added once. The user may already have passed it, and two
+  // `--keep-going` in one argv is something nix tolerates and a reader
+  // does not.
+  if !carries_keep_going(passthrough_args) && !carries_keep_going(&extra_args) {
+    cmd = cmd.arg("--keep-going");
+  }
 
   if dry {
     cmd = cmd.arg("--dry-run");

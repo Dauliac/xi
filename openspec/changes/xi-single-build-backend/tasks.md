@@ -75,12 +75,24 @@ in phase 2 lands before it.
       `FlakeOutputKind::Derivation` (`crates/xi-core/src/flake_output.rs:222`).
       Do not re-derive the category list; `openspec/project.md` names
       `FlakeOutput` as the single source of truth and `[BB-004]` pins it.
-- [ ] 2.4 Submission: one `nix build` carrying every selected installable, with
+- [x] 2.4 Submission: one `nix build` carrying every selected installable, with
       `--keep-going`, `--no-link`, and `--log-format internal-json`. One
       invocation, not a pool. The reasoning is in the design document's first
       section and the requirement is `[BB-003]`; a pool would replace Nix's
       scheduler with a worse one and pay N evaluations of the flake's common
       ancestry.
+      **Done, and three of its four clauses were already true.** `--no-link`
+      was already pushed unconditionally, and `--log-format internal-json` is
+      appended by `xi-core`'s reader rather than the command builder, so
+      writing it here would have emitted it twice. The submission has been one
+      invocation since the mirror landed. Only `--keep-going` was missing, and
+      it is now unconditional on this path because `[BB-005]`'s first scenario
+      requires it ("one failure does not abort the remaining work"), not as a
+      preference. Measured: before, `xi build --all` with two broken leaves
+      reported one; now it reports both without the operator passing `-k`.
+      The cost is recorded rather than hidden - an operator cannot turn
+      keep-going off for `--all` through xi's surface, and the knob worth
+      adding later is fail-fast under its own name.
 - [x] 2.5 Reporting: consume the stream through `crates/xi-nixlog`'s `Session`
       (`session.rs:104`, `observe_line` at `:148`) and render through the
       existing facade. The scheduler holds no colour, no width and no terminal,
