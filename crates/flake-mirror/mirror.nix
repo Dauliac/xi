@@ -1,4 +1,21 @@
 {
+  # The mechanism here is devour-flake's, by Sridhar Ratnakumar (srid):
+  # <https://github.com/srid/devour-flake>. A wrapper flake with one input
+  # named `flake` and a `packages.default` depending on every output of
+  # that input, aimed with `--override-input flake <ref>`. xi fetched and
+  # built srid's flake directly until this file replaced it, and the
+  # replacement is the same idea rather than a different one.
+  #
+  # What changed is ownership, not design: the revision was pinned in a
+  # Rust constant that `flake.lock` could not see and no update tooling
+  # could reach, and fetching it made the documented `xi ci --offline`
+  # impossible on a cold store. Vendoring fixes both. Where this file does
+  # diverge, in the generated category list and in an input with no url at
+  # all, the divergence is argued at the point it appears.
+  #
+  # The comment sits inside the braces rather than above them because
+  # `tests/bdd_prepare_seam.rs` asserts the text is readable as a flake
+  # from its first byte.
   description = "xi's consumer flake: one aggregate derivation over every buildable output of the flake it wraps";
 
   # NO URL, deliberately, and the absence is load-bearing twice over.

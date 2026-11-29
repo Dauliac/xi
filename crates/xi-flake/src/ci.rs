@@ -834,6 +834,7 @@ impl CiArgs {
               self.dry,
               sink,
               &crate::submit::Spawn,
+              &xi_core::dirs::xdg_cache_dir(),
             ),
           )
         },

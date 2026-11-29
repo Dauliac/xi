@@ -32,15 +32,25 @@ in phase 2 lands before it.
       a dirty local path that needs `--impure`, which also opens environment
       access and changes evaluation semantics for every CI run. Trading a
       network fetch for `--impure` is not an improvement.
-- [ ] 1.2 Delete `DEVOUR_FLAKE_REV` (`crates/xi-flake/src/lib.rs:106`) and the
+      **Half done.** `crates/flake-mirror` owns the wrapper, generates it,
+      materialises it and is wired into the build path, measured working on
+      Nix 2.34.7. What is missing is the packaging arm: nothing in `modules/`
+      or `nix/` sets `XI_FLAKE_MIRROR`, so a Nix-built xi still materialises
+      into `$XDG_CACHE_HOME` instead of reading a store path. That is the only
+      remaining work on this task.
+- [x] 1.2 Delete `DEVOUR_FLAKE_REV` (`crates/xi-flake/src/lib.rs:106`) and the
       `github:srid/devour-flake/{REV}#default` installable at `lib.rs:1529`.
       Keep the attribution: devour-flake is srid's design and the vendored
       wrapper is the same mechanism, so say so in the Nix file rather than
       silently absorbing it.
-- [ ] 1.3 Prove `--offline` now works: with every flake input already in the
+- [x] 1.3 Prove `--offline` now works: with every flake input already in the
       store and no network, `xi ci --offline` must reach the build stage. Today
       it cannot, because the first thing the build path does is fetch a
       third-party flake. Record the before and after.
+      Recorded in `measurement-offline-after-the-mirror.md`, measured on Nix
+      2.34.7 rather than Lix, through `xi build --all --offline` with nothing
+      cached. The "before" is read off the deleted lines rather than re-run,
+      and says so.
 - [ ] 1.4 Confirm `nix flake metadata` and `xi doctor` can now account for every
       dependency of the build path. This is the `[BB-002]` second scenario and
       it is the reason 1.1 vendors rather than inlines.

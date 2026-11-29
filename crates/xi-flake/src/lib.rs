@@ -106,11 +106,6 @@ fn suggestion_attr(
   }
 }
 
-/// Pinned devour-flake revision for `--all` builds.
-/// <https://github.com/srid/devour-flake>
-pub(crate) const DEVOUR_FLAKE_REV: &str =
-  "e65d15fd4ef46dbde90ac59be581b2a286c35d0f";
-
 // ---------------------------------------------------------------------------
 // Shared helpers
 // ---------------------------------------------------------------------------
@@ -349,7 +344,7 @@ impl BuildArgs {
         false,
       )
     } else {
-      info!("Building all outputs with devour-flake");
+      info!("Building all outputs through the flake mirror");
       build_all_for_flake_ref(
         &flake_ref,
         &self.passthrough.to_nix_args(),
@@ -357,6 +352,7 @@ impl BuildArgs {
         self.dry,
         sink,
         &crate::submit::Spawn,
+        &xi_core::dirs::xdg_cache_dir(),
       )
     }
   }
@@ -403,6 +399,7 @@ impl BuildArgs {
         self.dry,
         sink,
         &crate::submit::Spawn,
+        &xi_core::dirs::xdg_cache_dir(),
       ) {
         errors.push((flake_ref, e));
       }
@@ -1611,7 +1608,7 @@ fn extract_flake_ref(
   }
 }
 
-/// Build all outputs of a single flake ref using devour-flake.
+/// Build all outputs of a single flake ref through xi's own mirror.
 ///
 /// `submit` is taken rather than constructed so the submission this
 /// assembles can be asserted without a Nix: see [`crate::submit`] for why
@@ -1619,10 +1616,18 @@ fn extract_flake_ref(
 /// `pub` for the same reason `should_filter_lock_warning` is - the
 /// scenarios that drive it live in `tests/`.
 ///
+/// `cache_root` is where a non-packaged xi writes the mirror. It is a
+/// parameter because `flake_mirror::Mirror::prepare` says the policy of
+/// *where* xi keeps things belongs to the caller: `flake-mirror` may not
+/// name an `xi-*` crate, so `xi_core::dirs::xdg_cache_dir` cannot be read
+/// from inside it. A Nix-built xi resolves to a store path and never
+/// writes here at all.
+///
 /// # Errors
 ///
 /// Returns an error if the target flake's lock is missing or out of sync
-/// with its inputs, or if the submission fails.
+/// with its inputs, if the mirror could not be placed under `cache_root`,
+/// or if the submission fails.
 pub fn build_all_for_flake_ref(
   flake_ref: &str,
   passthrough_args: &[String],
@@ -1630,6 +1635,7 @@ pub fn build_all_for_flake_ref(
   dry: bool,
   sink: &Sink,
   submit: &dyn crate::submit::Submit,
+  cache_root: &Path,
 ) -> Result<()> {
   let local_dir = resolve_local_flake_dir(Some(flake_ref));
   ensure_flake_locked(local_dir.clone())?;
@@ -1638,17 +1644,18 @@ pub fn build_all_for_flake_ref(
     verify_flake_lock_in_sync(flake_ref)?;
   }
 
-  let devour_installable =
-    format!("github:srid/devour-flake/{DEVOUR_FLAKE_REV}#default");
-
-  let extra_args = transform_override_inputs(extra_args);
+  // The user named inputs of THEIR flake; the build is aimed at the
+  // mirror, whose only input is `flake`. `flake-mirror` owns both halves
+  // of that namespacing so the two cannot disagree about the prefix.
+  let (overrides, extra_args) = flake_mirror::overrides::split_argv(extra_args);
+  let mirror = flake_mirror::Mirror::generated().prepare(cache_root)?;
 
   let mut cmd = NixCommand::new(CommandKind::Build)
     .print_build_logs(false)
-    .arg(&devour_installable)
-    .arg("--override-input")
-    .arg("flake")
-    .arg(flake_ref)
+    .args(mirror.invocation(flake_ref, &overrides).args())
+    // Not emitted by `invocation`: it is submission policy rather than
+    // aim, and dropping it would start leaving a `result` symlink in the
+    // user's working directory on every `xi ci`.
     .arg("--no-link")
     .args(passthrough_args)
     .args(&extra_args);
@@ -1717,23 +1724,6 @@ pub(crate) fn verify_flake_lock_in_sync(flake_ref: &str) -> Result<()> {
   }
 
   Ok(())
-}
-
-/// Transform `--override-input` arguments to use `flake/` prefix.
-pub(crate) fn transform_override_inputs(args: &[String]) -> Vec<String> {
-  let mut result = args.to_vec();
-  let mut i = 0;
-  while i < result.len() {
-    if result[i] == "--override-input" {
-      if let Some(name) = result.get_mut(i + 1) {
-        *name = format!("flake/{name}");
-      }
-      i += 3;
-    } else {
-      i += 1;
-    }
-  }
-  result
 }
 
 // ---------------------------------------------------------------------------
@@ -1924,63 +1914,10 @@ mod tests {
     assert_eq!(resolve_local_flake_dir(Some("nixpkgs#hello")), None);
   }
 
-  #[test]
-  fn transform_override_inputs_prefixes_flake() {
-    let args = vec![
-      "--override-input".to_string(),
-      "nixpkgs".to_string(),
-      "github:NixOS/nixpkgs/unstable".to_string(),
-    ];
-    assert_eq!(transform_override_inputs(&args), vec![
-      "--override-input",
-      "flake/nixpkgs",
-      "github:NixOS/nixpkgs/unstable",
-    ]);
-  }
-
-  #[test]
-  fn transform_override_inputs_multiple() {
-    let args = vec![
-      "--override-input".to_string(),
-      "nixpkgs".to_string(),
-      "github:NixOS/nixpkgs/unstable".to_string(),
-      "--override-input".to_string(),
-      "crane".to_string(),
-      "github:ipetkov/crane".to_string(),
-    ];
-    assert_eq!(transform_override_inputs(&args), vec![
-      "--override-input",
-      "flake/nixpkgs",
-      "github:NixOS/nixpkgs/unstable",
-      "--override-input",
-      "flake/crane",
-      "github:ipetkov/crane",
-    ]);
-  }
-
-  #[test]
-  fn transform_override_inputs_preserves_other_args() {
-    let args = vec![
-      "--verbose".to_string(),
-      "--override-input".to_string(),
-      "nixpkgs".to_string(),
-      "github:NixOS/nixpkgs".to_string(),
-      "--keep-going".to_string(),
-    ];
-    assert_eq!(transform_override_inputs(&args), vec![
-      "--verbose",
-      "--override-input",
-      "flake/nixpkgs",
-      "github:NixOS/nixpkgs",
-      "--keep-going",
-    ]);
-  }
-
-  #[test]
-  fn transform_override_inputs_empty() {
-    let args: Vec<String> = vec![];
-    assert_eq!(transform_override_inputs(&args), Vec::<String>::new());
-  }
+  // The four `transform_override_inputs` scenarios that stood here are
+  // gone with the function. `flake-mirror`'s `bdd_override_rewrite.rs`
+  // covers the same rewrite and three divergences from it, each argued
+  // against what nix actually does with the old spelling.
 
   #[test]
   fn current_system_is_valid() {

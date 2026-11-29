@@ -3882,6 +3882,7 @@ dependencies = [
  "clap",
  "clap_complete",
  "color-eyre",
+ "flake-mirror",
  "glob",
  "nix-command",
  "serde",

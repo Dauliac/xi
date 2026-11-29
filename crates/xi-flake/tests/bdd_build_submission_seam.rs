@@ -32,10 +32,13 @@
 //! statement of what this code does is the list of strings it hands
 //! over, and these scenarios pin it.
 //!
-//! Three of the four scenarios will have to change when task 1.2 swaps
-//! `github:srid/devour-flake` for the vendored mirror. That is the
-//! point: the diff will show the argv change rather than leaving it to a
-//! reviewer's eye.
+//! These scenarios were written one commit before task 1.2 swapped
+//! `github:srid/devour-flake` for xi's own mirror, and **not one of them
+//! had to change**. That is the evidence that they assert the argv
+//! contract rather than the implementation: the attribute, the input
+//! name and the `flake/` namespacing are devour-flake's mechanism, which
+//! the mirror reproduces, and only the thing being aimed moved. The one
+//! scenario added for 1.2 is the one that pins what moved.
 
 use std::sync::Mutex;
 
@@ -102,7 +105,20 @@ fn index_of(argv: &[String], needle: &str) -> usize {
 }
 
 fn build_all(extra: &[String], dry: bool, recorder: &Recorder) -> Result<()> {
-  build_all_for_flake_ref(REMOTE, &[], extra, dry, &Sink::capture(), recorder)
+  // A tempdir rather than the real XDG cache: `Mirror::prepare` writes
+  // when no packaged mirror is set, and a scenario that writes into the
+  // developer's own cache would be the one piece of ambient state left
+  // in a file whose whole claim is that it has none.
+  let cache = tempfile::tempdir()?;
+  build_all_for_flake_ref(
+    REMOTE,
+    &[],
+    extra,
+    dry,
+    &Sink::capture(),
+    recorder,
+    cache.path(),
+  )
 }
 
 /// The submission aims the wrapper flake at the target with
@@ -133,6 +149,38 @@ fn the_aggregate_is_aimed_at_the_target_with_override_input() {
   // The aggregate wants nothing in the working directory: it is building
   // every output of someone else's flake, not producing a `result` link.
   assert!(argv.contains(&"--no-link".to_owned()), "argv: {argv:?}");
+}
+
+/// Nothing in the submission is fetched from the network.
+///
+/// Task 1.2 of the change, and the reason it is a scenario rather than a
+/// reading of the diff: `--offline` is documented in
+/// `docs/guides/develop/ci.md` and could not work, because the first
+/// thing this path did was build
+/// `github:srid/devour-flake/<pinned rev>#default`. A pin invisible to
+/// `flake.lock` is also a pin `nix flake metadata` cannot report and no
+/// update tooling touches.
+///
+/// The assertion is on the scheme rather than on the string, so
+/// re-pinning a different third-party flake fails here too.
+#[test]
+fn the_submission_fetches_nothing_the_flake_did_not_ask_for() {
+  let recorder = Recorder::default();
+  build_all(&[], false, &recorder).unwrap();
+  let argv = recorder.only_submission();
+
+  let installable = &argv[1];
+  assert!(
+    installable.starts_with("path:"),
+    "the mirror is a local path, got {installable}"
+  );
+  // The target is still allowed to be remote: that is the user's flake,
+  // and fetching it is what they asked for. Only argv[1], the thing xi
+  // supplies, is pinned to a local path here.
+  assert!(
+    !argv[1..2].iter().any(|a| a.contains("devour-flake")),
+    "argv: {argv:?}"
+  );
 }
 
 /// `--override-input` in the user's own extra args addresses the TARGET
