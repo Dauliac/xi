@@ -2691,14 +2691,17 @@ impl Prestage<'_> {
       parse_xi_conf,
     );
 
-    // Surfaced here, before any decision, which is the whole reason
+    // Detected here, before any decision, which is the whole reason
     // this is modelled on `HomeActivationMode`: an operator asking
     // what is in effect has to see the duplicate now, not learn about
-    // it from a refusal the next time they prestage.
+    // it from a refusal the next time they prestage. Carried in the
+    // report and not also `warn!`ed: the two `warn!`s in this file are
+    // for a decision taken on the way past a verb doing something else,
+    // where the operator is reading the log and not a report. `status`
+    // has no on-the-way-past - the report is its entire output, and its
+    // one caller prints every overlap - so a log line here would say
+    // the same sentence a second time.
     let overlaps = detect_overlaps(&nix_conf_body, &settings, self.scope);
-    for overlap in &overlaps {
-      warn!("{}", overlap.warning);
-    }
 
     Ok(CacheStatusReport {
       schema_version: CACHE_SCHEMA_VERSION,
