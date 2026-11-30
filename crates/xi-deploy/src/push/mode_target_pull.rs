@@ -193,7 +193,7 @@ mod tests {
   }
 
   #[test]
-  fn the_request_carries_the_requested_sha_and_this_processs_pid() {
+  fn the_request_carries_the_requested_sha_and_this_process_pid() {
     let transport = RecordingTransport::new(vec![AdvanceReply::Advanced {
       new_head: "deadbeef".to_owned(),
     }]);

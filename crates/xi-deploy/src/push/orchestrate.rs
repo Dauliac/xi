@@ -2017,7 +2017,7 @@ mod tests {
     ) -> Result<Outcome> {
       // One literal per property: a single long string here got wrapped
       // across a line continuation that landed mid-`\n`, turning the last
-      // two properties into one unparseable `ExecMainStatus=0\` line and
+      // two properties into one unparsable `ExecMainStatus=0\` line and
       // making `query_unit` report `ExecMainCode` missing.
       Ok(Outcome::ok(concat!(
         "ActiveState=inactive\n",

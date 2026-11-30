@@ -23,16 +23,69 @@
 #   `abd` is what a backspace leaves behind in the `ansi::render` assertion.
 #   Both are byte-exact recordings that a correction would silently change.
 #
+#   `caf` is the hex tail of `7551caf`, the git rev the reference design in
+#   `lab/nix-error-dx/design/` prints and `AtRev` pins as its sample. `l` is
+#   not a hex digit, so `7551calf` is a string no git rev can contain - and
+#   `a_rev_is_word_shaped_or_it_is_not_a_rev` already caught one corpus
+#   snapshot asserting that it was a valid rev.
+#
+#   `hel` is a deliberately truncated keystroke in `xi-repl`'s completion
+#   suite: the daemon offers `hello`, and the tests type `h`, `he`, `hel` to
+#   watch one segment narrow. `help` is not a prefix of `hello`, so the
+#   correction makes every one of those cases expect zero suggestions.
+#
+#   `hed` is the second half of `unfinis` + `hed` in
+#   `crates/xi-live/tests/bdd_commit_protocol.rs`. The test feeds a line in
+#   two writes and asserts the assembled result is `unfinished\n`; `head`
+#   assembles `unfinishead`.
+#
+#   `onwer` is quoted by the assertion that reads it: `an_unknown_key_is_
+#   rejected_with_a_line` requires the message to contain
+#   `unknown key 'onwer'`. Correcting the key makes it a key that EXISTS,
+#   so the parse succeeds and `expect_err` panics.
+#
+#   `mis` is never a word here, only the prefix in `mis-keyed`,
+#   `mis-classified`, `mis-named`, `mis-parsed`. That is correct English and
+#   `miss-keyed` is not. Fifteen sites, two of them inside asserted
+#   messages in the manifest-discipline suites. Cost accepted knowingly: a
+#   real `miss` typed as `mis` now goes unflagged, which is the narrowest
+#   loss available short of rewriting the prose unhyphenated.
+#
+#   `facter` is `nixos-facter`, the hardware-detection tool, and the
+#   `hasNixOSFacter` fact `get-facts.sh` emits. Both are quoted from
+#   nixos-anywhere's source in `openspec/research/xi-sources/`, with line
+#   numbers, so a correction misquotes a flag an operator would type.
+#
 # `61094c3` restored five such captures without declaring any of these words,
 # which is why the next formatter run reached the golden that records them. A
 # restore without an exception only buys time.
 #
 # A path exclude is the wrong instrument for these: it would also stop
 # rustfmt touching the same files. The words are the exception, so the words
-# are what gets declared.
+# are what gets declared. (`nix/treefmt.nix` does exclude `lab/*/flake/**`
+# and `lab/*/logs/**`, because deadnix and nixfmt reach those and no Rust
+# lives there - that objection is specific to Rust paths.)
+#
+# Not declared, FIXED instead, because neither was load-bearing and a
+# declaration would have turned the checker off for a real mistake:
+# `processs` in a `xi-deploy` test name, and `unparseable` in an
+# `orchestrate.rs` comment.
+#
+# A declaration must name the WORD typos reports, not the identifier it
+# sits in: the tool splits on case and digit boundaries, so `7551caf`
+# reports `caf` and `hasNixOSFacter` reports `Facter`. Declaring the
+# identifier silences nothing. Each key below was probed against the real
+# surrounding text before it was written here; the lowercase key does cover
+# the capitalised occurrence.
 [default.extend-words]
 abd = "abd"
 adress = "adress"
 buidl = "buidl"
+caf = "caf"
+facter = "facter"
 formatt = "formatt"
+hed = "hed"
+hel = "hel"
+mis = "mis"
 mport = "mport"
+onwer = "onwer"
