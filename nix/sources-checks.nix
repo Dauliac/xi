@@ -1,144 +1,22 @@
 {
+  config,
   self,
   lib,
   inputs,
   ...
 }:
 let
-  repoRoot = ../.;
-
-  sourcesTypeModule = repoRoot + "/modules/shared/types/sources.nix";
-  nixosHead = repoRoot + "/modules/nixos/sources.nix";
-  homeManagerHead = repoRoot + "/modules/home-manager/sources.nix";
-  flakePartsHead = repoRoot + "/modules/flake-parts/sources.nix";
-
-  # The renderer, reached directly rather than through nix-lib's
-  # `nix-lib.lib.*` plumbing, so these fixtures can evaluate a single
-  # head in isolation instead of dragging in the whole module tree.
-  mkSourcesFile =
-    (import (repoRoot + "/modules/shared/lib/sources.nix") { inherit lib; })
-    .nix-lib.lib.mkSourcesFile.fn;
-
-  unspecifiedAttrs = lib.mkOption {
-    type = lib.types.attrsOf lib.types.unspecified;
-    default = { };
-  };
-
-  fileAttrs = lib.mkOption {
-    type = lib.types.attrsOf (lib.types.attrsOf lib.types.unspecified);
-    default = { };
-  };
-
-  assertionsOption = lib.mkOption {
-    type = lib.types.listOf lib.types.unspecified;
-    default = [ ];
-  };
-
-  # Copied from nixpkgs' `nixos/modules/config/nix.nix`, the file
-  # system-manager imports to get `nix.settings`. Copied rather than
-  # referenced because a stub that reached into the real module would
-  # drag the whole NixOS option tree in, and the only property under
-  # test is the merge: `either atom (listOf atom)` delegates to
-  # `listOf`'s merge when the first definition is a list, which is what
-  # makes two modules both contributing to `extra-substituters`
-  # concatenate instead of clash.
-  semanticConfType =
-    let
-      confAtom = lib.types.nullOr (
-        lib.types.oneOf [
-          lib.types.bool
-          lib.types.int
-          lib.types.float
-          lib.types.str
-          lib.types.path
-          lib.types.package
-        ]
-      );
-    in
-    lib.types.attrsOf (lib.types.either confAtom (lib.types.listOf confAtom));
-
-  # Minimal stand-ins for the host options each head writes into. A head
-  # is a unit under test here: the real NixOS module system is exercised
-  # by the VM test below, and stubbing lets the assertion fixtures read
-  # `config.assertions` instead of having to make an evaluation throw.
-  nixosStub = {
-    options = {
-      assertions = assertionsOption;
-      lib = unspecifiedAttrs;
-      programs.xi.enable = lib.mkEnableOption "xi";
-      # No default: the real default lives in `modules/nixos/package.nix`,
-      # which this stub does not import. Unforced unless a case actually
-      # enables gitops (laziness under `lib.mkIf`), so the happy-path
-      # fixtures below never need to supply one.
-      programs.xi.package = lib.mkOption { type = lib.types.package; };
-      environment.etc = fileAttrs;
-      systemd.tmpfiles.rules = lib.mkOption {
-        type = lib.types.listOf lib.types.str;
-        default = [ ];
-      };
-      systemd.services = unspecifiedAttrs;
-      home-manager.users = unspecifiedAttrs;
-      users.groups = fileAttrs;
-    };
-    config.lib = { inherit mkSourcesFile; };
-  };
-
-  # home-manager's `lib.hm.dag` is not part of nixpkgs lib, so the
-  # fixture supplies the two bits the head touches.
-  hmLib = lib // {
-    hm.dag.entryAfter = after: data: { inherit after data; };
-  };
-
-  # The fixture user's home, named once so the activation expectations
-  # below and the XDG roots the stub answers with cannot drift apart.
-  userHome = "/home/anon";
-
-  homeManagerStub = {
-    options = {
-      assertions = assertionsOption;
-      lib = unspecifiedAttrs;
-      programs.xi.enable = lib.mkEnableOption "xi";
-      # See the matching comment on `nixosStub` above.
-      programs.xi.package = lib.mkOption { type = lib.types.package; };
-      xdg.dataHome = lib.mkOption { type = lib.types.str; };
-      xdg.stateHome = lib.mkOption { type = lib.types.str; };
-      xdg.configFile = fileAttrs;
-      home.activation = unspecifiedAttrs;
-      systemd.user.services = unspecifiedAttrs;
-    };
-    config = {
-      lib = { inherit mkSourcesFile; };
-      xdg.dataHome = "${userHome}/.local/share";
-      xdg.stateHome = "${userHome}/.local/state";
-    };
-  };
-
-  flakePartsStub = {
-    options = {
-      xi.enable = lib.mkEnableOption "xi";
-      xi.settings = unspecifiedAttrs;
-    };
-  };
-
-  evalHead =
-    {
-      head,
-      stub,
-      modules ? [ ],
-      specialArgs ? { },
-    }:
-    lib.evalModules {
-      # `lib` reaches a module through `specialArgs`, not through
-      # `_module.args`: the module system resolves an argument from its
-      # own `args` set first, so only a specialArg can shadow `lib`.
-      inherit specialArgs;
-      modules = [
-        sourcesTypeModule
-        head
-        stub
-      ]
-      ++ modules;
-    };
+  # The doubles live in `nix/test-doubles/`, one file each, so this file
+  # and `nix/cache-checks.nix` share one definition of each host surface
+  # instead of copies that can drift. See
+  # `openspec/changes/xi-test-doubles-dendritic/`.
+  inherit (config._xi.testDoubles)
+    heads
+    evalHead
+    stubs
+    hmLib
+    userHome
+    ;
 
   # ---------------------------------------------------------------------
   # Option-tree parity
@@ -217,10 +95,13 @@ let
     in
     renderTree (collect [ ] (option.type.getSubOptions [ ]));
 
-  heads = {
+  # The three heads whose option trees must match, each with the stub
+  # surface it is evaluated against. Not `_xi.testDoubles.heads`, which
+  # is the module *paths*; this is what the parity check iterates.
+  parityHeads = {
     nixos = {
-      head = nixosHead;
-      stub = nixosStub;
+      head = heads.nixosSources;
+      stub = stubs.nixos;
       path = [
         "programs"
         "xi"
@@ -228,8 +109,8 @@ let
       ];
     };
     home-manager = {
-      head = homeManagerHead;
-      stub = homeManagerStub;
+      head = heads.homeManagerSources;
+      stub = stubs.homeManager;
       specialArgs.lib = hmLib;
       path = [
         "programs"
@@ -238,8 +119,8 @@ let
       ];
     };
     flake-parts = {
-      head = flakePartsHead;
-      stub = flakePartsStub;
+      head = heads.flakePartsSources;
+      stub = stubs.flakeParts;
       path = [
         "xi"
         "sources"
@@ -262,8 +143,8 @@ let
       nixosWith =
         settings:
         (evalHead {
-          head = nixosHead;
-          stub = nixosStub;
+          head = heads.nixosSources;
+          stub = stubs.nixos;
           specialArgs = { inherit pkgs; };
           modules = [ settings ];
         }).config;
@@ -271,8 +152,8 @@ let
       homeManagerWith =
         settings:
         (evalHead {
-          head = homeManagerHead;
-          stub = homeManagerStub;
+          head = heads.homeManagerSources;
+          stub = stubs.homeManager;
           specialArgs = {
             lib = hmLib;
             inherit pkgs;
@@ -283,8 +164,8 @@ let
       flakePartsWith =
         settings:
         (evalHead {
-          head = flakePartsHead;
-          stub = flakePartsStub;
+          head = heads.flakePartsSources;
+          stub = stubs.flakeParts;
           modules = [ settings ];
         }).config;
 
@@ -390,17 +271,10 @@ let
       # head emits runs unmodified.
       homeManagerActivationHome = "home-real";
 
-      homeManagerStubForActivation = homeManagerStub // {
-        config = homeManagerStub.config // {
-          xdg.dataHome = "${homeManagerActivationHome}/.local/share";
-          xdg.stateHome = "${homeManagerActivationHome}/.local/state";
-        };
-      };
-
       userActivatedForReal =
         (evalHead {
-          head = homeManagerHead;
-          stub = homeManagerStubForActivation;
+          head = heads.homeManagerSources;
+          stub = stubs.homeManagerAt homeManagerActivationHome;
           specialArgs = {
             lib = hmLib;
             inherit pkgs;
@@ -442,7 +316,10 @@ let
               nixosWith (
                 lib.recursiveUpdate enabledSystem {
                   programs.xi.sources.requireSigned = true;
-                  programs.xi.sources.gpgPublicKeys = [ (repoRoot + "/flake.nix") ];
+                  # Any path that really exists; the head only checks
+                  # that the list is non-empty and the file is readable,
+                  # never that it parses as a key.
+                  programs.xi.sources.gpgPublicKeys = [ ../flake.nix ];
                 }
               )
             ) == [ ];
@@ -622,7 +499,7 @@ in
           pkgs.runCommand "xi-sources-option-parity"
             (lib.mapAttrs' (
               name: head: lib.nameValuePair "tree_${lib.replaceStrings [ "-" ] [ "_" ] name}" (treeOf head)
-            ) heads)
+            ) parityHeads)
             ''
               printf '%s' "$tree_nixos" > nixos.txt
               printf '%s' "$tree_home_manager" > home-manager.txt
@@ -838,58 +715,6 @@ in
               programs.xi.enable = true;
               programs.xi.sources.enable = true;
             };
-            # The bare host-level option paths `sources.nix` touches that
-            # a real system-manager evaluation's own base module set
-            # (not exercised here - `inputs.nix-lib.systemManagerModules.default`
-            # alone does not provide them) would otherwise declare for
-            # free. Deliberately does *not* stub `programs.xi.*`: that
-            # comes from the real `enable.nix`/`package.nix` the heads
-            # under test import, which is exactly what this check needs
-            # to exercise unstubbed.
-            hostStub = {
-              options = {
-                assertions = assertionsOption;
-                environment.etc = fileAttrs;
-                environment.systemPackages = lib.mkOption {
-                  type = lib.types.listOf lib.types.unspecified;
-                  default = [ ];
-                };
-                # `package.nix` assigns this unconditionally; its value is
-                # never forced below (`succeeds` only forces option
-                # *paths*, not `nix.package`'s own default), so a cheap
-                # stand-in avoids pulling a real `nix` derivation through
-                # evaluation only to prove the option path merges.
-                nix.package = lib.mkOption {
-                  type = lib.types.unspecified;
-                  default = null;
-                };
-                # `modules/nixos/cache.nix` assigns into both of these.
-                # Stubbed for the same reason every other path here is:
-                # a real system-manager evaluation declares them (it
-                # imports nixpkgs' `config/nix.nix` for `nix.settings`,
-                # and declares `warnings` itself alongside
-                # `assertions`), while
-                # `inputs.nix-lib.systemManagerModules.default` alone
-                # declares neither. `nix.settings`'s type is nixpkgs'
-                # own `semanticConfType`, copied rather than referenced
-                # so the additive list merge under test is the real one
-                # (`nix/cache-checks.nix` is what exercises it).
-                nix.settings = lib.mkOption {
-                  type = semanticConfType;
-                  default = { };
-                };
-                warnings = lib.mkOption {
-                  type = lib.types.listOf lib.types.str;
-                  default = [ ];
-                };
-                systemd.tmpfiles.rules = lib.mkOption {
-                  type = lib.types.listOf lib.types.str;
-                  default = [ ];
-                };
-                systemd.services = unspecifiedAttrs;
-                users.groups = fileAttrs;
-              };
-            };
             evalWith =
               head:
               lib.evalModules {
@@ -898,7 +723,7 @@ in
                 };
                 modules = [
                   inputs.nix-lib.systemManagerModules.default
-                  hostStub
+                  stubs.systemManagerSurface
                   head
                   sourcesConfig
                 ];

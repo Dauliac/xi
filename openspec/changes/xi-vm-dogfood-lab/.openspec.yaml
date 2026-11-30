@@ -1,0 +1,4 @@
+schema: spec-driven
+created: 2026-11-29
+skip_specs: true # fixture + docs only; see design.md: this change adds no xi
+# behaviour, it exercises xi-vm-lifecycle / xi-binary-cache as they already ship

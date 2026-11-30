@@ -1,110 +1,39 @@
 {
+  config,
   self,
   lib,
   inputs,
   ...
 }:
 let
-  repoRoot = ../.;
+  # The doubles live in `nix/test-doubles/`, one file each, so this file
+  # and `nix/sources-checks.nix` share one definition of each host
+  # surface instead of two copies that can drift. See
+  # `openspec/changes/xi-test-doubles-dendritic/`.
+  inherit (config._xi.testDoubles) heads evalHead stubs;
 
-  cacheTypeModule = repoRoot + "/modules/shared/types/cache.nix";
-  sourcesTypeModule = repoRoot + "/modules/shared/types/sources.nix";
-  nixosHead = repoRoot + "/modules/nixos/cache.nix";
-  homeManagerHead = repoRoot + "/modules/home-manager/cache.nix";
-
-  # The renderer, reached directly rather than through nix-lib's
-  # `nix-lib.lib.*` plumbing, exactly as `nix/sources-checks.nix` reaches
-  # `mkSourcesFile`: it lets a fixture evaluate a single head instead of
-  # dragging in the whole module tree.
-  mkCacheNixSettings =
-    (import (repoRoot + "/modules/shared/lib/cache-settings.nix") { inherit lib; })
-    .nix-lib.lib.mkCacheNixSettings.fn;
-
-  # Copied from nixpkgs' `nixos/modules/config/nix.nix`, the file both
-  # NixOS and system-manager get `nix.settings` from. Copied rather than
-  # referenced so a stub does not pull the whole NixOS option tree in;
-  # the property under test is the merge, and it is the real one:
-  # `either atom (listOf atom)` delegates to `listOf`'s merge as soon as
-  # the first definition is a list, which is what makes two modules both
-  # contributing to `extra-substituters` concatenate rather than clash.
-  semanticConfType =
-    let
-      confAtom = lib.types.nullOr (
-        lib.types.oneOf [
-          lib.types.bool
-          lib.types.int
-          lib.types.float
-          lib.types.str
-          lib.types.path
-          lib.types.package
-        ]
-      );
-    in
-    lib.types.attrsOf (lib.types.either confAtom (lib.types.listOf confAtom));
-
-  # Minimal stand-ins for the host options the cache head writes into,
-  # plus the `programs.xi.*` siblings it reads. Spelled as a module
-  # function rather than a bare attrset because `programs.xi.sources`
-  # has to be declared with the shared type, which only exists once
-  # `modules/shared/types/sources.nix` has contributed it to `config`.
-  cacheStub =
-    { config, ... }:
-    {
-      options = {
-        warnings = lib.mkOption {
-          type = lib.types.listOf lib.types.str;
-          default = [ ];
-        };
-        nix.settings = lib.mkOption {
-          type = semanticConfType;
-          default = { };
-        };
-        lib = lib.mkOption {
-          type = lib.types.attrsOf lib.types.unspecified;
-          default = { };
-        };
-        programs.xi.enable = lib.mkEnableOption "xi";
-        # Freeform on the real heads (`pkgs.formats.toml`'s type); an
-        # untyped attrs is enough here, because the only thing either
-        # head does with it is look for a `cache` attribute.
-        programs.xi.settings = lib.mkOption {
-          type = lib.types.attrsOf lib.types.unspecified;
-          default = { };
-        };
-        programs.xi.sources = lib.mkOption {
-          type = config._xi.types.sources;
-          default = { };
-        };
-      };
-      config.lib = { inherit mkCacheNixSettings; };
-    };
-
-  evalHead =
-    {
-      head,
-      modules ? [ ],
-    }:
-    lib.evalModules {
-      modules = [
-        cacheTypeModule
-        sourcesTypeModule
-        head
-        cacheStub
-      ]
-      ++ modules;
-    };
+  # Both cache heads need the cache type as well as the sources type;
+  # the shared `evalHead` defaults to sources alone.
+  cacheTypeModules = [
+    heads.cacheType
+    heads.sourcesType
+  ];
 
   systemWith =
     modules:
     (evalHead {
-      head = nixosHead;
+      head = heads.nixosCache;
+      stub = stubs.cache;
+      typeModules = cacheTypeModules;
       inherit modules;
     }).config;
 
   userWith =
     modules:
     (evalHead {
-      head = homeManagerHead;
+      head = heads.homeManagerCache;
+      stub = stubs.cache;
+      typeModules = cacheTypeModules;
       inherit modules;
     }).config;
 
@@ -363,63 +292,6 @@ let
   ];
 
   broken = lib.filter (case: !case.ok) cases;
-
-  # ---------------------------------------------------------------------
-  # The reduced option surface
-  # ---------------------------------------------------------------------
-
-  # Same fixture shape as `xi-sources-nixos-module-system-manager-clash`
-  # in `nix/sources-checks.nix`, for the same reason: a real
-  # system-manager host configuration is not an input of this flake, so
-  # the surface is reproduced from the module classes that are. What
-  # this check adds over that one is a `programs.xi.cache` config that
-  # actually forces the two option paths `modules/nixos/cache.nix`
-  # assigns into, so a future head reaching for a path system-manager
-  # does not declare fails here rather than in a consumer's evaluation.
-  #
-  # `nix.settings` and `warnings` are the real paths with the real
-  # types: system-manager imports nixpkgs' `config/nix.nix` for the
-  # first and declares the second itself, right beside `assertions`.
-  surfaceStub = {
-    options = {
-      assertions = lib.mkOption {
-        type = lib.types.listOf lib.types.unspecified;
-        default = [ ];
-      };
-      warnings = lib.mkOption {
-        type = lib.types.listOf lib.types.str;
-        default = [ ];
-      };
-      nix.settings = lib.mkOption {
-        type = semanticConfType;
-        default = { };
-      };
-      nix.package = lib.mkOption {
-        type = lib.types.unspecified;
-        default = null;
-      };
-      environment.etc = lib.mkOption {
-        type = lib.types.attrsOf (lib.types.attrsOf lib.types.unspecified);
-        default = { };
-      };
-      environment.systemPackages = lib.mkOption {
-        type = lib.types.listOf lib.types.unspecified;
-        default = [ ];
-      };
-      systemd.tmpfiles.rules = lib.mkOption {
-        type = lib.types.listOf lib.types.str;
-        default = [ ];
-      };
-      systemd.services = lib.mkOption {
-        type = lib.types.attrsOf lib.types.unspecified;
-        default = { };
-      };
-      users.groups = lib.mkOption {
-        type = lib.types.attrsOf (lib.types.attrsOf lib.types.unspecified);
-        default = { };
-      };
-    };
-  };
 in
 {
   perSystem =
@@ -431,7 +303,7 @@ in
         };
         modules = [
           inputs.nix-lib.systemManagerModules.default
-          surfaceStub
+          stubs.systemManagerSurface
           self.nixosModules.sources
           {
             programs.xi.enable = true;
