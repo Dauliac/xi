@@ -62,11 +62,6 @@ insta = { features = [ "filters" ], workspace = true }
 # composition root never names the decoder.
 rusqlite.workspace    = true
 serial_test.workspace = true
-# The replay harness for the quiet-build scenario: `nixlog::run_live`
-# takes an `Exec`, so the one test that feeds a committed corpus capture
-# through the real pump has to build one. Not a runtime dependency - xi
-# names no process itself, the crates it delegates to do.
-subprocess.workspace  = true
 tempfile.workspace    = true
 xi-nixlog.workspace   = true
 
