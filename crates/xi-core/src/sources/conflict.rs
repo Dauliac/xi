@@ -24,6 +24,7 @@
 //! md`.
 
 use std::{
+  collections::{BTreeMap, BTreeSet},
   ffi::OsString,
   fmt,
   fmt::Write as _,
@@ -38,7 +39,12 @@ use serde::{Deserialize, Serialize};
 #[cfg(not(debug_assertions))] use tracing::error;
 use tracing::{debug, info, warn};
 
-use super::{RefLineage, Sha, config::SyncMode};
+use super::{
+  RefLineage,
+  Sha,
+  config::SyncMode,
+  secrets::{Disclosure, SecretSpec, disclosure_for},
+};
 use crate::glyph::TRANSITION;
 
 // ---------------------------------------------------------------------------
@@ -1388,6 +1394,46 @@ impl SourcesSyncResponse {
   }
 }
 
+/// Which paths a diff leg may print the body of.
+///
+/// `xi <scope> sources diff` prints raw `git diff` output, which is the
+/// bodies of the files that changed, and one of those files can be a
+/// declared secret: `source = "./key"` is the documented spelling (see
+/// [`SecretSpec::source_from`]) and it puts the secret inside the very
+/// repo this verb diffs. So a leg asks [`disclosure_for`] about every
+/// changed path before git is allowed to print that path at all.
+#[derive(Debug, Clone, Copy)]
+pub struct DiffDisclosure<'a> {
+  /// `[sources.secrets]` as the ladder resolved it for this scope.
+  pub declared:   &'a BTreeMap<String, SecretSpec>,
+  /// What a relative [`SecretSpec::source`] anchors to.
+  pub config_dir: &'a Path,
+}
+
+impl DiffDisclosure<'_> {
+  /// Whether the body of one repo-relative path git reported as changed
+  /// may be printed.
+  ///
+  /// `anchors` are the directories under which that path could be the
+  /// same file: every clone being diffed, plus the config dir a relative
+  /// `source` resolves against. One declared secret has several absolute
+  /// spellings - the sources dir holds it and a `sync` copies it into the
+  /// working dir - and it takes one spelling nobody compared for the body
+  /// to print, so the path has to come back `Content` under all of them.
+  fn may_print(self, path: &Path, anchors: &[&Path]) -> bool {
+    anchors.iter().all(|anchor| {
+      let subject = anchor.join(path);
+      // The operator's own request is the disclosure: a path git reports
+      // as changed in the repo they asked to diff is what they asked
+      // for. `disclosure_for` still subtracts the declared secrets, the
+      // aliases of one, and the spellings it cannot compare at all.
+      let disclosed = BTreeSet::from([subject.clone()]);
+      disclosure_for(&subject, self.declared, self.config_dir, &disclosed)
+        == Disclosure::Content
+    })
+  }
+}
+
 /// Diff the three refs pairwise.
 ///
 /// With no working dir configured the report reduces to the one leg that
@@ -1399,17 +1445,32 @@ impl SourcesSyncResponse {
 /// leg whose objects are missing records an `error` and leaves the body
 /// empty instead of failing the whole report, because one unreachable
 /// ref should not hide the two diffs that did work.
+///
+/// `disclosure` decides which changed paths may have their body printed;
+/// see [`DiffDisclosure`]. It applies to [`DiffSection::body`] itself, so
+/// the human renderer and the `--json` envelope are redacted by the same
+/// decision rather than by two agreeing renderers.
 #[must_use]
 pub fn three_way_diff(
   sources_dir: &Path,
   working_dir: Option<&Path>,
   refs: &ObservedRefs,
+  disclosure: DiffDisclosure<'_>,
 ) -> DiffReport {
+  // Every directory one repo-relative path could name the same file in.
+  let anchors: Vec<&Path> =
+    [Some(sources_dir), working_dir, Some(disclosure.config_dir)]
+      .into_iter()
+      .flatten()
+      .collect();
+
   let mut sections = vec![diff_section(
     sources_dir,
     &format!("remote {TRANSITION} sources"),
     refs.remote_head.as_deref(),
     refs.sources_head.as_deref(),
+    disclosure,
+    &anchors,
   )];
 
   if let Some(working_dir) = working_dir {
@@ -1418,12 +1479,16 @@ pub fn three_way_diff(
       &format!("sources {TRANSITION} working"),
       refs.sources_head.as_deref(),
       refs.working_head.as_deref(),
+      disclosure,
+      &anchors,
     ));
     sections.push(diff_section(
       working_dir,
       &format!("remote {TRANSITION} working"),
       refs.remote_head.as_deref(),
       refs.working_head.as_deref(),
+      disclosure,
+      &anchors,
     ));
   }
 
@@ -1435,6 +1500,8 @@ fn diff_section(
   label: &str,
   from: Option<&str>,
   to: Option<&str>,
+  disclosure: DiffDisclosure<'_>,
+  anchors: &[&Path],
 ) -> DiffSection {
   let section = |body: String, error: Option<String>| {
     DiffSection {
@@ -1463,10 +1530,71 @@ fn diff_section(
     );
   }
 
-  match git_text(repo, &["diff", from_sha, to_sha]) {
-    Ok(body) => section(body, None),
-    Err(err) => section(String::new(), Some(format!("{label}: {err}"))),
+  // Which paths changed first, then one diff restricted to the paths
+  // that may print. The alternative is matching hunk headers in the diff
+  // text as it is rendered, and a regex over `git diff` output is not a
+  // security boundary: `--name-only -z` is git's own machine-readable
+  // answer, NUL-delimited so no path needs quoting or unescaping.
+  // `--no-renames` so every changed path is classified under its own
+  // name, instead of one rename record carrying two of which only one
+  // was compared.
+  let listed = match git_text(repo, &[
+    "diff",
+    "--name-only",
+    "--no-renames",
+    "-z",
+    from_sha,
+    to_sha,
+  ]) {
+    Ok(listed) => listed,
+    Err(err) => {
+      return section(String::new(), Some(format!("{label}: {err}")));
+    },
+  };
+
+  let (shown, withheld): (Vec<&str>, Vec<&str>) = listed
+    .split('\0')
+    .filter(|path| !path.is_empty())
+    .partition(|path| disclosure.may_print(Path::new(path), anchors));
+
+  let mut body = String::new();
+  for path in withheld {
+    // The name, and not a digest: in a list of what *changed*, a digest
+    // says only what the listing already said, and the model's digest is
+    // salted per process so it does not compare across runs either.
+    let _ = writeln!(
+      body,
+      "{path}: body withheld (a declared secret, or a path that cannot be \
+       classified)"
+    );
   }
+
+  if !shown.is_empty() {
+    // `:(top,literal)` so a path holding a character git reads as a glob
+    // means the file it spells and nothing else. Naming what may print,
+    // rather than excluding what may not, is the direction that fails
+    // closed: a path this process mangled matches nothing and is simply
+    // absent, where a mangled *exclusion* would print the file it failed
+    // to name.
+    //
+    // shortcut: tens of thousands of changed paths would overrun the
+    // argv limit, which surfaces as this leg's `error` rather than as a
+    // body; chunk the invocation if a real repo ever gets there.
+    let specs: Vec<String> = shown
+      .iter()
+      .map(|path| format!(":(top,literal){path}"))
+      .collect();
+    let mut args = vec!["diff", "--no-renames", from_sha, to_sha, "--"];
+    args.extend(specs.iter().map(String::as_str));
+    match git_text(repo, &args) {
+      Ok(diff) => body.push_str(&diff),
+      Err(err) => {
+        return section(String::new(), Some(format!("{label}: {err}")));
+      },
+    }
+  }
+
+  section(body, None)
 }
 
 // ---------------------------------------------------------------------------
@@ -2408,7 +2536,16 @@ mod tests {
   #[test]
   fn an_unknown_ref_degrades_only_its_own_leg() {
     let tmp = TempDir::new().unwrap();
-    let report = three_way_diff(tmp.path(), None, &ObservedRefs::default());
+    let declared = BTreeMap::new();
+    let report = three_way_diff(
+      tmp.path(),
+      None,
+      &ObservedRefs::default(),
+      DiffDisclosure {
+        declared:   &declared,
+        config_dir: tmp.path(),
+      },
+    );
     assert_eq!(report.sections.len(), 1, "two-way diff has one leg");
     assert_eq!(report.sections[0].label, "remote → sources");
     assert!(report.degraded_reason().is_some());

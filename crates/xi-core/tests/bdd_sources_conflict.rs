@@ -16,6 +16,7 @@
 use std::{
   collections::BTreeMap,
   fs,
+  os::unix::fs::symlink,
   path::{Path, PathBuf},
   process::Command,
 };
@@ -32,6 +33,7 @@ use xi_core::sources::{
   conflict::{
     AutoSync,
     ConflictError,
+    DiffDisclosure,
     EvaluationInput,
     EvaluationSource,
     FORCE_DIRTY_FLAG,
@@ -49,6 +51,7 @@ use xi_core::sources::{
     sync,
     three_way_diff,
   },
+  secrets::{SecretSpec, UploadAt},
   write_state_file,
 };
 
@@ -460,8 +463,16 @@ fn sc_x_006_diff_reports_three_legs_in_the_house_envelope() {
     "local",
   );
 
-  let report =
-    three_way_diff(&world.sources_dir, Some(&world.working_dir), &world.refs());
+  let declared = no_secrets();
+  let report = three_way_diff(
+    &world.sources_dir,
+    Some(&world.working_dir),
+    &world.refs(),
+    DiffDisclosure {
+      declared:   &declared,
+      config_dir: &world.sources_dir,
+    },
+  );
   let labels: Vec<&str> =
     report.sections.iter().map(|s| s.label.as_str()).collect();
   assert_eq!(
@@ -499,10 +510,166 @@ fn sc_x_006_with_no_working_dir_the_diff_reduces_to_the_remote_leg() {
   let refs =
     ObservedRefs::observe(&world.sources_dir, None, &world.context().refs);
 
-  let report = three_way_diff(&world.sources_dir, None, &refs);
+  let declared = no_secrets();
+  let report =
+    three_way_diff(&world.sources_dir, None, &refs, DiffDisclosure {
+      declared:   &declared,
+      config_dir: &world.sources_dir,
+    });
   let labels: Vec<&str> =
     report.sections.iter().map(|s| s.label.as_str()).collect();
   assert_eq!(labels, ["remote → sources"]);
+}
+
+// ---------------------------------------------------------------------------
+// xi-sk15: a diff leg prints file bodies, and one of them can be a secret
+// ---------------------------------------------------------------------------
+
+/// A body no renderer may print, distinctive enough that searching a
+/// whole rendered leg or envelope for it is a sound test.
+const PLAINTEXT: &str = "PLAINTEXT-NEVER-PRINT-7f3a\n";
+
+/// One secret spelled the documented way: a `source` relative to the
+/// config, which puts it inside the very repo this verb diffs.
+fn declaring(source: &str) -> BTreeMap<String, SecretSpec> {
+  BTreeMap::from([("deploy".to_owned(), SecretSpec {
+    name:        "deploy".to_owned(),
+    source:      PathBuf::from(source),
+    destination: PathBuf::from("/run/xi/deploy"),
+    owner:       "root".to_owned(),
+    group:       None,
+    mode:        "0600".to_owned(),
+    upload_at:   UploadAt::default(),
+  })])
+}
+
+/// A scope that declares no secret, which is what the report-shape
+/// criteria above are about.
+const fn no_secrets() -> BTreeMap<String, SecretSpec> {
+  BTreeMap::new()
+}
+
+/// The two-way leg of `world`'s sources dir, with no working dir.
+fn sources_leg(
+  world: &World,
+  declared: &BTreeMap<String, SecretSpec>,
+) -> String {
+  let refs =
+    ObservedRefs::observe(&world.sources_dir, None, &world.context().refs);
+  three_way_diff(&world.sources_dir, None, &refs, DiffDisclosure {
+    declared,
+    config_dir: &world.sources_dir,
+  })
+  .render()
+}
+
+/// xi-sk15: the human path at `sources::args`, which renders the leg
+/// bodies verbatim.
+///
+/// The secret is committed in the working *clone* while the stanza
+/// anchors `./key` at the sources dir: one secret, two absolute
+/// spellings, and classifying only the spelling of the clone being
+/// diffed would print it.
+#[test]
+fn sk15_the_human_diff_withholds_the_body_of_a_declared_secret() {
+  let world = World::new();
+  world.commit(&world.working_dir, "key", PLAINTEXT, "the secret");
+  world.commit(
+    &world.working_dir,
+    "hosts/laptop.nix",
+    "{ y = 2; }\n",
+    "and a host",
+  );
+
+  let declared = declaring("./key");
+  let report = three_way_diff(
+    &world.sources_dir,
+    Some(&world.working_dir),
+    &world.refs(),
+    DiffDisclosure {
+      declared:   &declared,
+      config_dir: &world.sources_dir,
+    },
+  );
+  let rendered = report.render();
+
+  assert!(
+    !rendered.contains(PLAINTEXT.trim()),
+    "the body of a declared secret reached the terminal:\n{rendered}"
+  );
+  assert!(
+    rendered.contains("key: body withheld"),
+    "the operator has to be told which path was withheld:\n{rendered}"
+  );
+  assert!(
+    rendered.contains("y = 2"),
+    "the decision is per path: the rest of the config still shows:\n{rendered}"
+  );
+}
+
+/// xi-sk15: the `--json` path, which matters at least as much - a
+/// redacted terminal next to a leaking envelope only looks safe.
+#[test]
+fn sk15_the_json_envelope_withholds_it_too() {
+  let world = World::new();
+  world.commit(&world.sources_dir, "key", PLAINTEXT, "the secret");
+
+  let declared = declaring("./key");
+  let refs =
+    ObservedRefs::observe(&world.sources_dir, None, &world.context().refs);
+  let report =
+    three_way_diff(&world.sources_dir, None, &refs, DiffDisclosure {
+      declared:   &declared,
+      config_dir: &world.sources_dir,
+    });
+
+  let json = serde_json::to_string_pretty(&SourcesDiffResponse::new(report))
+    .expect("serialise the envelope");
+  assert!(
+    !json.contains(PLAINTEXT.trim()),
+    "the body of a declared secret reached the envelope:\n{json}"
+  );
+  assert!(
+    json.contains("key: body withheld"),
+    "the envelope has to carry the same withholding the terminal does:\n{json}"
+  );
+}
+
+/// xi-sk15: a second *name* for a declared secret is still the secret,
+/// so comparing spellings is not enough.
+#[test]
+fn sk15_a_symlink_alias_of_a_declared_secret_is_withheld() {
+  let world = World::new();
+  world.commit(&world.sources_dir, "key", PLAINTEXT, "the secret");
+  symlink("key", world.sources_dir.join("alias")).expect("link the alias");
+  git(&world.sources_dir, &["add", "-A"]);
+  git(&world.sources_dir, &["commit", "-q", "-m", "an alias"]);
+
+  let rendered = sources_leg(&world, &declaring("./key"));
+  assert!(
+    rendered.contains("alias: body withheld"),
+    "a path that resolves onto a declared secret is that secret:\n{rendered}"
+  );
+}
+
+/// xi-sk15: when resolution itself fails, the answer is secret. A
+/// symlink loop is the cheap case that needs no permission games: it
+/// resolves to neither a file nor nothing.
+#[test]
+fn sk15_a_path_that_cannot_be_resolved_is_withheld() {
+  let world = World::new();
+  symlink("pong", world.sources_dir.join("ping")).expect("link ping");
+  symlink("ping", world.sources_dir.join("pong")).expect("link pong");
+  git(&world.sources_dir, &["add", "-A"]);
+  git(&world.sources_dir, &["commit", "-q", "-m", "a loop"]);
+
+  // Nothing is declared here on purpose: an unresolvable path is secret
+  // on a machine that declares no secret at all.
+  let rendered = sources_leg(&world, &no_secrets());
+  assert!(
+    rendered.contains("ping: body withheld"),
+    "a path this process cannot resolve may not print:\n{rendered}"
+  );
 }
 
 // ---------------------------------------------------------------------------

@@ -374,7 +374,10 @@ pub enum Disclosure {
 /// It is a parameter rather than a constant because nothing in this
 /// workspace is in a position to assert that some path is safe to print;
 /// an empty set is the correct default, and it means the diff reports
-/// names and digests for everything.
+/// names and digests for everything. A disclosure has to survive
+/// resolution as well as comparison: the path is followed through its
+/// symlinks and may not land on a declared secret, and a path this
+/// process cannot resolve stays redacted.
 ///
 /// # Why there is no list of secret-looking paths here
 ///
@@ -407,15 +410,77 @@ pub fn disclosure_for(
   // disclosing a directory would also disclose whatever a later
   // generation drops into it, which is how a disclosed config directory
   // ends up printing the one file in it that holds a token.
-  if !is_declared
-    && disclosed
-      .iter()
-      .filter_map(|entry| comparable(entry))
-      .any(|entry| entry == subject)
-  {
-    Disclosure::Content
-  } else {
-    Disclosure::NameAndDigest
+  let is_disclosed = disclosed
+    .iter()
+    .filter_map(|entry| comparable(entry))
+    .any(|entry| entry == subject);
+
+  if is_declared || !is_disclosed {
+    return Disclosure::NameAndDigest;
+  }
+
+  // The spelling is disclosed, so now the file behind the spelling has to
+  // be too: a path is not a file, and a symlink nothing declares can
+  // still resolve onto a declared secret, which the string comparison
+  // above answers `Content` for.
+  match behind(&subject) {
+    // Nothing is there to read, so there is no body to print.
+    Behind::Nothing => Disclosure::Content,
+    Behind::Unknown => Disclosure::NameAndDigest,
+    Behind::File(real) => {
+      let aliases_a_secret = declared.values().any(|spec| {
+        resolves_under(&real, &spec.source_from(config_dir))
+          || resolves_under(&real, &spec.destination)
+      });
+      if aliases_a_secret {
+        Disclosure::NameAndDigest
+      } else {
+        Disclosure::Content
+      }
+    },
+  }
+}
+
+/// What a path resolves to once its symlinks are followed.
+enum Behind {
+  /// The file the path really names.
+  File(PathBuf),
+  /// Nothing, so the path has no body a renderer could print.
+  Nothing,
+  /// Undeterminable, so the path may name anything.
+  Unknown,
+}
+
+/// Resolve `path` through its symlinks.
+///
+/// `NotFound` is [`Behind::Nothing`] rather than a failure, and has to
+/// be: a declared `destination` names a path on the *target* machine, and
+/// a file the reviewed change deletes is gone from this one, so reading
+/// "absent" as undeterminable would redact every path on a machine that
+/// holds no secret at all. Every other error is [`Behind::Unknown`],
+/// because a path this process cannot resolve is a path it cannot swear
+/// is not a secret.
+///
+/// shortcut: resolving symlinks cannot see a *hard* link, which has no
+/// canonical name; upgrade to a device+inode identity check if a caller
+/// ever discloses paths it did not enumerate itself.
+fn behind(path: &Path) -> Behind {
+  match std::fs::canonicalize(path) {
+    Ok(real) => Behind::File(real),
+    Err(err) if err.kind() == std::io::ErrorKind::NotFound => Behind::Nothing,
+    Err(_) => Behind::Unknown,
+  }
+}
+
+/// Whether the already-resolved `real` is `declared`, or something under
+/// it, once `declared` is resolved the same way.
+fn resolves_under(real: &Path, declared: &Path) -> bool {
+  match behind(declared) {
+    Behind::File(declared) => real.starts_with(declared),
+    // Nothing is behind the declared path, so `real` is not it.
+    Behind::Nothing => false,
+    // It may be exactly this file, and this side may not guess.
+    Behind::Unknown => true,
   }
 }
 

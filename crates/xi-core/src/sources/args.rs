@@ -29,6 +29,7 @@ use super::{
   cache_prestage::{self, PrestageOptions, PrestageStatus},
   config::{Layers, Provenance, ResolvedSources, ScopePaths, SourcesConfig},
   conflict::{
+    DiffDisclosure,
     ObservedRefs,
     SourcesDiffResponse,
     SourcesSyncResponse,
@@ -817,8 +818,20 @@ impl DiffArgs {
       working_dir.as_deref(),
       &recorded,
     );
-    let report =
-      three_way_diff(&paths.sources_dir, working_dir.as_deref(), &refs);
+    // The sources dir is what a relative `source` anchors to for the
+    // push that actually uploads these secrets
+    // (`xi-deploy::push::orchestrate`), so it is the anchor the diff has
+    // to classify against too, or the two would disagree about which
+    // file a stanza names.
+    let report = three_way_diff(
+      &paths.sources_dir,
+      working_dir.as_deref(),
+      &refs,
+      DiffDisclosure {
+        declared:   &resolved.secrets,
+        config_dir: &paths.sources_dir,
+      },
+    );
 
     if self.json {
       sink.line(
