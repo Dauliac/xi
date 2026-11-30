@@ -1,3 +1,7 @@
+# Hand-maintained. `just workflows-sync` installs only the `*.yml` files
+# nix/github-actions.nix emits: deploy-docs, lint-docs, update-flake-lock,
+# workspace-members, the four that carry the "Do not edit directly" banner.
+# Edits here are safe and must be made here.
 name: "Test XI"
 
 on:

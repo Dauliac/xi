@@ -259,7 +259,7 @@ in
         remoteBuild = unpinned {
           type = lib.types.bool;
           description = ''
-            Default build location for `xi push` against this scope:
+            Default build location for `xi deploy` against this scope:
             `false` (the xi-wide default) builds on the operator's
             machine and copies the closure in; `true` is `--mode
             sources` - the target rsyncs the sources dir and builds it
@@ -276,7 +276,7 @@ in
             "builtin"
           ];
           description = ''
-            Default backend for `xi push` against this scope:
+            Default backend for `xi deploy` against this scope:
             `deploy-rs`, `colmena`, or `builtin`. Left null so the CLI
             `--backend` flag, a per-host `[[push.hosts]]` override, and
             `.xi.toml [push] backend` can still answer without this
