@@ -27,10 +27,16 @@ use crate::{
 /// # Errors
 ///
 /// Returns an error if the build or shell entry fails.
+///
+/// `monitor` is the live region the devshell prebuild draws its
+/// dependency graph on. It belongs to this arm and no other: the
+/// subcommands of `xi develop` print a status line and never submit a
+/// build, so `DevelopArgs::run` is where the distinction is made.
 pub fn enter(
   args: &DevelopArgs,
   sink: &Sink,
   renderer: &dyn Renderer,
+  monitor: Option<&mut dyn xi_core::nixlog::Monitor>,
 ) -> Result<()> {
   let flake_ref = args.flake.as_deref().unwrap_or(".");
   let target = args.target.as_deref().unwrap_or("default");
@@ -50,7 +56,7 @@ pub fn enter(
       .print_build_logs(false)
       .arg(&installable);
 
-    let result = run_streaming(build_cmd.to_exec(), sink);
+    let result = run_streaming(build_cmd.to_exec(), sink, monitor);
     if result.is_err() {
       xi_core::suggest::print_suggestions_on_failure(
         flake_ref,
@@ -330,9 +336,19 @@ fn ensure_flake_locked(
 /// `decision-nom.md` considered keeping nom for exactly this one build,
 /// "the one build with no xi live region open around it", and rejected
 /// it on consistency: it is the same stream and the same undocumented
-/// glyph vocabulary. The same argument applies to the reading half, so
-/// this site is not special here either.
-fn run_streaming(base_command: Exec, sink: &Sink) -> Result<()> {
-  xi_core::nixlog::run(base_command, sink)?;
+/// glyph vocabulary. The same argument applied to the reading half, so
+/// this site was not special there either - and bead xi-c9ch retired the
+/// premise outright: a region does open around this build now, whenever
+/// the composition root supplies one, so the exception the quote named no
+/// longer exists.
+///
+/// `monitor` is `None` on a pipe, a file or a CI log, and that path is
+/// byte-for-byte what this site did before.
+fn run_streaming(
+  base_command: Exec,
+  sink: &Sink,
+  monitor: Option<&mut dyn xi_core::nixlog::Monitor>,
+) -> Result<()> {
+  xi_core::nixlog::run_live(base_command, sink, monitor)?;
   Ok(())
 }

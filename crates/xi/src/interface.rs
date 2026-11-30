@@ -897,7 +897,26 @@ impl XiCommand {
       // constructs it from the capability cascade and hands it down
       // as a trait object, so no consumer names a renderer and none
       // can tell which it was given.
-      Self::Develop(args) => args.run(sink, &crate::live::renderer()),
+      //
+      // The region is the one thing this arm does *not* hand down
+      // unconditionally. Only the bare verb prebuilds the devshell; the
+      // ten subcommands report state or feed a shell, so `builds()`
+      // gates the open rather than the pass-down. Opening first and
+      // handing `None` would reserve rows nothing could finish.
+      Self::Develop(args) => {
+        let mut driver = if args.builds() {
+          crate::live::Driver::open(sink)
+        } else {
+          None
+        };
+        args.run(
+          sink,
+          &crate::live::renderer(),
+          driver
+            .as_mut()
+            .map(|d| d as &mut dyn xi_core::nixlog::Monitor),
+        )
+      },
       Self::Init(args) => args.run(),
       Self::Update(args) => args.run(),
       // The second verb wired to the live region. Same shape as the

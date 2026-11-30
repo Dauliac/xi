@@ -70,7 +70,16 @@ impl DevelopArgs {
   /// `status` was a fourth until bead xi-nrwd.2.9. It owns its own view,
   /// which is a reason for the view model to live in `status.rs` and not
   /// a reason to pick the *renderer* there, so it takes this one too.
-  pub fn run(self, sink: &Sink, renderer: &dyn Renderer) -> Result<()> {
+  ///
+  /// `monitor` reaches exactly one arm, the bare verb's, because that is
+  /// the only arm that submits a build. See [`DevelopArgs::builds`] for
+  /// why the root must not open a region for the other ten.
+  pub fn run(
+    self,
+    sink: &Sink,
+    renderer: &dyn Renderer,
+    monitor: Option<&mut dyn xi_core::nixlog::Monitor>,
+  ) -> Result<()> {
     match self.action {
       Some(DevelopAction::Trust(ref a)) => {
         let flake = self.resolve_flake();
@@ -92,8 +101,25 @@ impl DevelopArgs {
       Some(DevelopAction::Daemon(ref a)) => run_daemon(a, sink, renderer),
       Some(DevelopAction::Prompt(ref a)) => prompt::handle_prompt(a, sink),
       Some(DevelopAction::Status) => status::report(sink, renderer),
-      None => enter::enter(&self, sink, renderer),
+      None => enter::enter(&self, sink, renderer, monitor),
     }
+  }
+
+  /// Whether this invocation submits a `nix build`, and so has a
+  /// dependency graph for a live region to draw.
+  ///
+  /// Only the bare verb does. Every subcommand of [`DevelopArgs::run`]
+  /// either reports state or hands bytes to a shell; none spawns nix.
+  ///
+  /// The composition root asks this *before* opening a region, which
+  /// matters because `xi::live::Driver` has no `Drop`: `Monitor::finish`
+  /// is the only thing that gives the reserved rows and the displaced
+  /// cursor back. A region opened for an arm that can never feed or
+  /// finish one is not an error, it is simply blank rows left on the
+  /// terminal, so nothing else would report it.
+  #[must_use]
+  pub const fn builds(&self) -> bool {
+    self.action.is_none()
   }
 
   fn resolve_flake(&self) -> String {
