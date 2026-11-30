@@ -3,9 +3,9 @@
 A lab for studying how Nix reports failure, and for designing something better
 on top of it.
 
-It is a flake engineered to break in 41 different ways, plus two store-level
+It is a flake engineered to break in 41 different ways, plus four store-level
 cases that succeed in order to capture what a binary cache emits, plus a harness
-that runs all 43 and records each in six renderings. The captured corpus lives
+that runs all 45 and records each in six renderings. The captured corpus lives
 in `logs/` and is committed: it is the research artifact, not a build product.
 
 The findings are in [ANALYSIS.md](ANALYSIS.md).
@@ -47,7 +47,7 @@ python3 harness/subcheck.py    # the cache layer's substitution events
 
 ### The cache layer
 
-`s01`/`s02` capture what a binary cache emits, which the failure corpus never
+`s01`-`s04` capture what a binary cache emits, which the failure corpus never
 does: all 39 failing cases report `expected 0` for the copy and file-transfer
 activity kinds because they build locally.
 
@@ -55,6 +55,7 @@ activity kinds because they build locally.
 bash harness/run.sh s01                                  # hermetic, offline
 XI_LAB_SUBSTITUTER=https://cache.nixos.org \
   bash harness/run.sh s02                                # exercises HTTP too
+bash harness/run.sh s04                                  # a BUILD that fetches
 ```
 
 `s01` needs no network: `run.sh` seeds a `file://` cache from the lab's own
@@ -80,6 +81,10 @@ Two traps this layer has that the others do not:
   and copies it from there, emitting a near-identical copy-path event. The
   source-store field is the only thing that distinguishes a substitution from a
   local copy, which is what `subcheck.py` asserts.
+- **`nix copy` is not a build.** `s01`-`s03` copy, which walks a path list and
+  never opens `actSubstitute`. Only `s04` realises a goal, and it does it with
+  `--eval-store auto` so evaluation stays in the real store and the chroot store
+  never has to receive nixpkgs. `subcheck.py` counts the activity per case.
 
 ### A trap worth knowing about
 

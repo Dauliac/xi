@@ -1,6 +1,6 @@
 //! Corpus plumbing shared by every fixture in this crate.
 //!
-//! The 43 captures live in `tests/corpus/`, **inside this crate**, not in
+//! The 44 captures live in `tests/corpus/`, **inside this crate**, not in
 //! `lab/`. `lab/` is a scratch directory: it is untracked and it is
 //! outside `nix/crane.nix`'s build fileset, which builds from the git
 //! tree. A fixture reading a file from there passes on the laptop that
@@ -56,6 +56,7 @@ pub const CAPTURES: &[&str] = &[
   "p04-unsupported-platform",
   "s01-substitute-local",
   "s02-substitute-remote",
+  "s04-substitute-build",
   "x01-flake-show",
   "x02-flake-check",
   "x03-bad-installable",

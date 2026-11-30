@@ -88,3 +88,20 @@ s02-substitute-remote|cache||copy --to SUBSTORE --from REMOTEURL REMOTEPAYLOAD
 # visible. Local flavour (file://) because the question here is concurrency
 # among many, not the transfer lane, which s02 already covers.
 s03-substitute-many|cache|--no-check-sigs|copy --to SUBSTORE --from SUBCACHE MANYPAYLOAD
+
+# s04 is the only capture in which `nix build` substitutes. s01-s03 are `nix
+# copy`, and copy walks a path list rather than realising a goal, so it emits
+# copy-path and file-transfer but never actSubstitute (type 108). The whole
+# cache layer therefore left the substitute activity - the one `graph_view`
+# renders a row for - unobserved, and every claim about what a warm-store
+# build draws rested on nothing.
+#
+# `--eval-store auto` is what makes this affordable: evaluation stays in the
+# real store, so the chroot store never has to receive nixpkgs, and the only
+# path missing there is the output itself. That is one substitution rather
+# than an entire stdenv per variant, which is the cost s01's comment above
+# refuses to pay.
+#
+# `require-sigs false` because the fixture cache run.sh seeds is unsigned;
+# s01 says the same thing to `nix copy` as `--no-check-sigs`.
+s04-substitute-build|cache|--store SUBSTORE --eval-store auto --option substituters SUBCACHE --option require-sigs false|build --no-link FLAKE#c01-success

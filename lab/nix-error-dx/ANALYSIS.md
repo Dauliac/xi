@@ -1,13 +1,13 @@
 # What is wrong with Nix error output, measured
 
-Evidence base: 43 captures, each in six renderings, by `harness/run.sh`. Nix
+Evidence base: 45 captures, each in six renderings, by `harness/run.sh`. Nix
 2.34.8, sandbox on, `log-lines = 25`. Three groups, and every statistic below is
 over the first one:
 
 - **39 failing cases** in `flake/cases/`. The failure corpus.
 - **1 control case** (`c01-success`), so a clean run can be told from a noisy
   one.
-- **2 cache cases** (`s01`, `s02`), which also succeed. These are not flake
+- **4 cache cases** (`s01`-`s04`), which also succeed. These are not flake
   expressions: substitution is a property of a store, not of an expression, so
   they live in the harness rather than in `flake/cases/`. See F10. Every number
   below comes from `logs/_summary.json`; regenerate with
@@ -223,7 +223,7 @@ Three further facts, counted across the whole corpus rather than one case:
   corpus.** All 39 failure cases emit `resSetExpected` for activity kinds 100
   (copy path) and 101 (file transfer), 53 of each, with `expected` always 0,
   because those cases build locally and pull from no cache. The `cache` layer
-  (`s01`, `s02`) exists to populate it; see F10.
+  (`s01`-`s04`) exists to populate it; see F10.
 
 What it does badly:
 
@@ -336,8 +336,8 @@ anything but forward bytes - and it forwards two renderings of them at once.
 ## F10 - A cache gives you three denominators in three units at once
 
 The failure corpus never substitutes, so the `cache` layer was added to cover
-the channel a cache-progress display would be built on. Three cases, all
-succeeding, all verified by `harness/subcheck.py` (3 cases, 0 not a real
+the channel a cache-progress display would be built on. Four cases, all
+succeeding, all verified by `harness/subcheck.py` (4 cases, 0 not a real
 substitution):
 
 | case                    | substituter | copy-path | file-transfer | expectation     |
@@ -345,6 +345,7 @@ substitution):
 | `s01-substitute-local`  | `file://`   | 1         | **0**         | 288 bytes       |
 | `s02-substitute-remote` | `https://`  | 1         | 1             | 1 189 320 bytes |
 | `s03-substitute-many`   | `file://`   | **13**    | **0**         | **4 400 bytes** |
+| `s04-substitute-build`  | `file://`   | 1         | **0**         | 288 + **168** b |
 
 `s03` was added by task 13.1 to close the threat to validity this finding
 originally ended on. Its payload is a closure of 13 tiny paths, 663 bytes:
@@ -373,9 +374,10 @@ appears to, because the compressed total is larger than the uncompressed one. My
 own first pass made exactly this mistake and reported a spurious overflow.
 
 **`resSetExpected` names a kind in its payload but arrives on the aggregate's
-id.** In both cases the expectation for kind 100 arrives on the kind-103
-activity, not on the kind-100 one. Attaching the total to "the activity whose
-kind this is" attaches it to the wrong row.
+id.** In both `nix copy` cases the expectation for kind 100 arrives on the
+kind-103 activity, not on the kind-100 one. Attaching the total to "the activity
+whose kind this is" attaches it to the wrong row. _Which_ aggregate it is,
+however, is not fixed; see `s04` below.
 
 **The expectation for kind 100 is bytes, not a path count.** 288 bytes for a
 288-byte payload, 1 189 320 for a 1.1 MiB one. So a byte-denominated cache bar
@@ -418,6 +420,49 @@ many are now observed. A _stalled_ transfer among many is not. Every path in
 interrupted mid-stream rather than a local directory; `s02` is the only remote
 case and it substitutes one path. A renderer built on this corpus has not seen a
 stall.
+
+### What `s04` added, and what it settled
+
+`s01`-`s03` are all `nix copy`. Copy walks a path list; it does not realise a
+goal, so it never opens `actSubstitute` (kind 108) - and 108 is the only fetch
+kind `xi_nixlog::graph_view::is_shown` draws a row for. The cache layer
+therefore populated the progress channel and drew nothing, untested in both
+directions: nothing proved the substitute row was reachable, and nothing would
+have noticed if it had stopped being. `s04` is a `nix build` whose output is
+missing from the target store and present in the cache, which is what a
+warm-store build is.
+
+**`nix copy` never opens `actSubstitute`; a build does.** `harness/subcheck.py`
+now counts the activity rather than assuming it: 0, 0, 0, 1 across `s01`-`s04`.
+
+**Under a build, copy-path is a CHILD of the substitute activity.** In `s01` the
+copy-path is parented to the root. Same fetch, same two kinds, a different tree,
+decided by which command asked for it - so a renderer that indents by parent
+depth cannot be calibrated on `nix copy` alone.
+
+**The expectation arrives on `actRealise`, not on `actCopyPaths`.** Both of
+`s04`'s expectations report on the kind-102 activity. The finding above holds -
+it is an aggregate, never the activity of the kind named - but _which_ aggregate
+is not fixed, so keying on kind 103 would drop the total on every build.
+
+**A `file://` substitution reports a file-transfer total with no file-transfer
+activity.** `s04` carries `expected` = 168 bytes for kind 101 and zero kind-101
+activities. A transfer lane sized from the expectation alone draws a denominator
+for a row that never arrives.
+
+**The builds aggregate reaches `done 0 of 1`.** Nix opens `actBuilds`, expects
+one derivation and completes none, because the output was fetched instead. A
+build bar fed from kind 104 sits at 0/1 for the whole of a warm build and then
+vanishes. That is the answer to what a warm-store build draws, and it had no
+capture behind it before this one.
+
+**Threat to validity**: `s04` substitutes the output of a derivation whose
+`.drv` is absent from the target store, so nix prints "don't know how to build
+these paths" before fetching. That is the honest consequence of
+`--eval-store auto`, which is what keeps the capture from having to receive
+nixpkgs. A build that holds its own derivation and substitutes only _some_ of
+its inputs would emit `actSubstitute` beside `actBuild`, and no capture shows
+that pairing.
 
 ## Proposal
 

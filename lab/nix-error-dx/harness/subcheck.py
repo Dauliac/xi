@@ -25,6 +25,10 @@ import sys
 # Activity kinds, as observed on `action:"start"`.
 ACT_COPY_PATH = 100
 ACT_FILE_TRANSFER = 101
+# The goal-level activity a *realisation* opens around a substitution. `nix
+# copy` walks a path list instead of realising a goal, so it never emits one;
+# only a `nix build` whose output is missing locally does.
+ACT_SUBSTITUTE = 108
 # Result kinds, as observed on `action:"result"`. Numbered in a DIFFERENT
 # space from the activity kinds above: type=105 is a build start on `start`
 # and a progress result on `result`.
@@ -56,6 +60,7 @@ def report(case_dir: pathlib.Path) -> tuple[bool, str]:
     expected_on: dict[int, int] = {}
     copies: list[list] = []
     transfers: list[list] = []
+    substitutes: list[list] = []
     starts: dict[int, tuple] = {}
     progress_by_id: dict[int, list[tuple]] = collections.defaultdict(list)
 
@@ -71,6 +76,8 @@ def report(case_dir: pathlib.Path) -> tuple[bool, str]:
             copies.append(fields)
         elif action == "start" and kind == ACT_FILE_TRANSFER:
             transfers.append(fields)
+        elif action == "start" and kind == ACT_SUBSTITUTE:
+            substitutes.append(fields)
         elif action == "result" and kind == RES_SET_EXPECTED and len(fields) == 2:
             # Last writer wins: nix revises the expectation upward.
             expected[fields[0]] = max(expected.get(fields[0], 0), fields[1])
@@ -86,6 +93,12 @@ def report(case_dir: pathlib.Path) -> tuple[bool, str]:
     print("  file-transfer activities: %d" % len(transfers))
     for f in transfers:
         print("      %s" % (f[0] if f else "?"))
+    # Reported rather than asserted: zero is the correct answer for a `nix
+    # copy` capture and a defect for a build one, and this script cannot tell
+    # which it is looking at without parsing `cmd`.
+    print("  substitute activities   : %d" % len(substitutes))
+    for f in substitutes:
+        print("      %s" % (f[0].rsplit("/", 1)[-1] if f else "?"))
 
     print("  expected per kind       : %s" % (expected or "{}"))
     if ACT_COPY_PATH in expected:

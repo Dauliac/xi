@@ -75,7 +75,7 @@
 //! ANSI is removed by **interpreting** the sequences, never by deleting
 //! the escape bytes. Deleting them leaves nix's overdrawn progress line
 //! in the buffer and produces `error:g "/home/...`, which the lab
-//! measured. [`ansi`] runs a small terminal instead, and all 43 captures'
+//! measured. [`ansi`] runs a small terminal instead, and all 44 captures'
 //! `human.ansi` / `human.txt` pairs are its oracle.
 //!
 //! # Using it

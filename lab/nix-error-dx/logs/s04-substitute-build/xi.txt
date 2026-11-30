@@ -1,0 +1,8 @@
+> nix build → xi build
+error: unexpected argument '--store' found
+
+  tip: to pass '--store' as a value, use '-- --store'
+
+Usage: .xi-wrapped build --no-link <INSTALLABLE> [-- <EXTRA_ARGS>...]
+
+For more information, try '--help'.

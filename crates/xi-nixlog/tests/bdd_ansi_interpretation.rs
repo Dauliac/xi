@@ -3,8 +3,8 @@
 //!
 //! The oracle is not an opinion. Every capture in `tests/corpus/` ships
 //! both `human.ansi` (what nix wrote, escapes intact) and `human.txt`
-//! (what `lab/nix-error-dx/harness/clean.py` made of it). 43 pairs, and
-//! this file asserts the Rust interpreter reproduces all 43 byte for
+//! (what `lab/nix-error-dx/harness/clean.py` made of it). 44 pairs, and
+//! this file asserts the Rust interpreter reproduces all 44 byte for
 //! byte.
 
 #![allow(clippy::expect_used, clippy::panic, clippy::missing_panics_doc)]
@@ -17,7 +17,7 @@ use xi_nixlog::{Session, ansi};
 ///
 /// This is the whole of task 3.6 as a measurement. `clean.py` produced
 /// every `human.txt` in the corpus; if the Rust and the Python disagree
-/// anywhere in 43 captures, one of them is wrong and the test says which
+/// anywhere in 44 captures, one of them is wrong and the test says which
 /// capture and which line.
 #[test]
 fn interpreting_a_capture_reproduces_the_reference_rendering() {
@@ -173,7 +173,7 @@ fn each_interpreted_sequence_does_what_the_table_says() {
   // with that line's column intact - so bare text written next appends
   // rather than replacing. This is `clean.py`'s measured behaviour, and
   // the corpus oracle agrees; an expectation of "one\nthree" here would
-  // contradict the 43 captures that already pass.
+  // contradict the 44 captures that already pass.
   assert_eq!(
     ansi::render("one\ntwo\n\u{1b}[1Athree").trim_end(),
     "one\ntwothree"

@@ -1,4 +1,4 @@
-//! Task 3.7: golden tests over all 43 corpus captures.
+//! Task 3.7: golden tests over all 44 corpus captures.
 //!
 //! "These are the regression suite for every later task", which means
 //! they matter more than the parser's internals and they have to fail
@@ -76,7 +76,7 @@ fn the_corpus_lives_inside_the_crate() {
 
   // AND every capture the fixtures name is present, with every file
   // they read
-  assert_eq!(support::CAPTURES.len(), 43, "the corpus is 43 captures");
+  assert_eq!(support::CAPTURES.len(), 44, "the corpus is 44 captures");
   for capture in support::CAPTURES {
     // The stream, the invocation and the metadata always say something.
     for file in ["cmd", "meta.json", "internal.jsonl"] {
@@ -171,7 +171,7 @@ fn every_capture_folds_to_its_recorded_model() {
 /// Scenario: every capture is readable end to end.
 ///
 /// A golden proves the model did not *change*. This proves it did not
-/// give up: every `@nix` line decoded, on all 43 captures, including the
+/// give up: every `@nix` line decoded, on all 44 captures, including the
 /// 812 KiB one.
 #[test]
 fn no_nix_line_in_the_corpus_is_unreadable() {
@@ -189,9 +189,9 @@ fn no_nix_line_in_the_corpus_is_unreadable() {
     );
   }
 
-  // AND the census matches the corpus: 7169 events, plus the stdout
+  // AND the census matches the corpus: 7219 events, plus the stdout
   // lines `nix flake show` writes alongside them on the same pipe
-  assert_eq!(events, 7169, "the corpus carries 7169 events");
+  assert_eq!(events, 7219, "the corpus carries 7219 events");
   assert_eq!(foreign, 21, "`nix flake show` writes 21 lines to stdout");
 }
 

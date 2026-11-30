@@ -280,7 +280,7 @@ impl Tracked {
 
   /// Whether `done` ever exceeded `expected` on this id.
   ///
-  /// Across the whole 43-capture corpus this is false everywhere, which
+  /// Across the whole 44-capture corpus this is false everywhere, which
   /// is the measurement behind "the overflow is created by the merge".
   #[must_use]
   pub const fn ever_overflowed(&self) -> bool {

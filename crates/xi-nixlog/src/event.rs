@@ -14,8 +14,8 @@
 //! | 105    | **a build began**    | **a progress report**    |
 //! | 106    | optimise the store   | an expected total        |
 //!
-//! In the 43-capture corpus `type=105` appears 10 times as a build start
-//! and 1001 times as a progress report. A parser that switched on `type`
+//! In the 44-capture corpus `type=105` appears 10 times as a build start
+//! and 1014 times as a progress report. A parser that switched on `type`
 //! alone would read a thousand progress reports as builds.
 //!
 //! This module makes that unrepresentable rather than merely discouraged.
