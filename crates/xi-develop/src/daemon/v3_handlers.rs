@@ -11,7 +11,10 @@
 //!   [`JobRegistry`] so N concurrent identical commands observe one job.
 //! - Malformed dispatch produces [`Reply::Error`], never a panic.
 
-use std::sync::{Arc, OnceLock};
+use std::{
+  collections::BTreeMap,
+  sync::{Arc, OnceLock},
+};
 
 use nix_command::{CommandKind, NixCommand};
 use serde_json::json;
@@ -278,12 +281,17 @@ fn handle_expr_eval(
   }
 
   Availability::Ready {
-    value: run_expr_eval(&state.flake_root, expr, shallow),
+    value: run_expr_eval(
+      &state.flake_root,
+      expr,
+      shallow,
+      &state.override_input,
+    ),
   }
 }
 
-/// Run `nix eval --json --expr` against `flake_root`, classifying the
-/// result into an [`ExprEvalResult`].
+/// Run `nix eval --json` against `flake_root`, classifying the result
+/// into an [`ExprEvalResult`].
 ///
 /// Builds one wrapper expression that does the shallow/function/derivation
 /// classification inside nix itself (`builtins.isFunction`,
@@ -298,30 +306,46 @@ fn handle_expr_eval(
 /// When `flake_root` has a `flake.nix`, the flake's own outputs are bound
 /// into scope via `with` (the same effect real `nix repl`'s `:lf .` has),
 /// so `expr` can reference `packages`, `nixosConfigurations`, etc. as bare
-/// names instead of every caller spelling out
-/// `(builtins.getFlake "...").packages` themselves (see [`flake_ref_for`]
-/// for the ref string itself). This needs `--impure` (an unlocked flake ref
-/// can't be read purely) and re-runs `builtins.getFlake` fresh on every
-/// call, with no cross-call cache; see proposal Open Question 3. When there
-/// is no `flake.nix` at `flake_root` (e.g. a throwaway test fixture), this
-/// falls back to the plain, unbound, pure-eval-safe wrapper - checked once
-/// in Rust rather than inside the nix expression, since `builtins.tryEval`
-/// does not reliably catch a
-/// missing-flake.nix error from `getFlake`.
+/// names instead of every caller spelling out the flake itself. Those
+/// outputs arrive as the argument of an `--apply` lambda over the flake
+/// installable `<ref>#.` (see [`flake_ref_for`] for the ref string),
+/// re-read on every call with no cross-call cache; see proposal Open
+/// Question 3. When there is no `flake.nix` at `flake_root` (e.g. a
+/// throwaway test fixture), this falls back to the plain, unbound
+/// `--expr` wrapper - checked once in Rust rather than inside the nix
+/// expression, since `builtins.tryEval` does not reliably catch a
+/// missing-flake.nix error.
+///
+/// `override_input` is emitted as `--override-input <name> <ref>` pairs,
+/// and is the reason the flake arrives as an installable instead of as a
+/// `builtins.getFlake "..."` baked into `--expr`: `getFlake` resolves
+/// inputs from the target flake's own `flake.lock` alone, so nix accepts
+/// `--override-input` next to it and then silently ignores it (bead
+/// xi-ulpm, reproduced on both Lix 2.95 and Nix 2.36).
 fn run_expr_eval(
   flake_root: &std::path::Path,
   expr: &str,
   shallow: bool,
+  override_input: &BTreeMap<String, String>,
 ) -> ExprEvalResult {
   let has_flake = flake_root.join("flake.nix").is_file();
-  let wrapper = classify_wrapper(flake_root, has_flake, expr, shallow);
+  let wrapper = classify_wrapper(has_flake, expr, shallow);
 
-  let mut builder = NixCommand::new(CommandKind::Eval)
-    .arg("--expr")
-    .arg(&wrapper)
-    .arg("--json");
+  let mut builder = NixCommand::new(CommandKind::Eval).arg("--json");
   if has_flake {
-    builder = builder.impure(true);
+    // `--no-write-lock-file` keeps this read-only: unlike `getFlake`, an
+    // installable eval rewrites a stale `flake.lock` on disk, which a
+    // repl keystroke must never do.
+    builder = builder
+      .arg(format!("{}#.", flake_ref_for(flake_root)))
+      .arg("--apply")
+      .arg(&wrapper)
+      .arg("--no-write-lock-file");
+    for (name, flake_ref) in override_input {
+      builder = builder.arg("--override-input").arg(name).arg(flake_ref);
+    }
+  } else {
+    builder = builder.arg("--expr").arg(&wrapper);
   }
   let mut cmd = builder.to_std_command();
   cmd.current_dir(flake_root);
@@ -476,23 +500,22 @@ fn parse_doc_output(stdout: &str, stderr: &str) -> DocResult {
   }
 }
 
-/// Build the classifying wrapper expression fed to `nix eval --expr`.
+/// Build the classifying wrapper expression fed to `nix eval`.
 ///
 /// `expr` is pasted verbatim as nix source (not a shell string - there is
 /// no shell involved, we invoke the `nix` binary directly), wrapped in an
 /// extra pair of parens so any syntactically valid top-level expression
 /// (including a bare `let … in …`) binds cleanly to `v`.
 ///
-/// When `has_flake` is set, the whole thing is wrapped in
-/// `with (builtins.getFlake "<flake_ref_for(flake_root)>"); ...` first, so
-/// `expr` can reach the flake's own outputs (`packages`,
-/// `nixosConfigurations`, …) as bare names - this is what the user is
-/// asking for when they type e.g. `packages.x86_64-linux.hello` without
-/// first spelling out `builtins.getFlake` themselves. See
-/// [`flake_ref_for`]'s doc comment for why the ref scheme isn't always
-/// `path:`.
+/// When `has_flake` is set the result is a *lambda* for `--apply`, not a
+/// standalone `--expr` expression: its argument is the flake's own
+/// outputs attrset, put into scope with `with …;` so `expr` can reach
+/// `packages`, `nixosConfigurations`, … as bare names - this is what the
+/// user is asking for when they type e.g. `packages.x86_64-linux.hello`
+/// without naming the flake themselves. Which flake that is lives in
+/// [`run_expr_eval`], which builds the installable the lambda is applied
+/// to; this function only has to know whether there is one.
 fn classify_wrapper(
-  flake_root: &std::path::Path,
   has_flake: bool,
   expr: &str,
   shallow: bool,
@@ -548,18 +571,14 @@ fn classify_wrapper(
 
   // `FLAKE_SCOPE_EXPR` is not Nix source to parse - it asks for the
   // flake's own top-level outputs directly, which only has an answer when
-  // `__xiReplFlake` is actually bound below (`has_flake`). `.outputs`
-  // specifically (not `__xiReplFlake` itself) because `getFlake`'s return
-  // value also carries its own metadata (`_type`, `inputs`, `lastModified`,
-  // `narHash`, `outPath`, `sourceInfo`, …) merged in at the top level
-  // alongside the real outputs - `.outputs` is the actual
-  // `outputs = inputs: {...}` result on its own, which is exactly what
-  // real `nix repl`'s `:lf` scopes to. Binding `v` to a syntax error
-  // string in the no-flake case still produces a sensible "no such
-  // variable" class of ExprEvalResult::Error rather than silently
-  // returning something wrong.
+  // the lambda argument is actually bound below (`has_flake`). That
+  // argument is already the `outputs = inputs: {...}` result on its own,
+  // which is exactly what real `nix repl <flakeref>` scopes to. Binding
+  // `v` to a syntax error string in the no-flake case still produces a
+  // sensible "no such variable" class of ExprEvalResult::Error rather
+  // than silently returning something wrong.
   let v_binding = if expr == FLAKE_SCOPE_EXPR && has_flake {
-    "__xiReplFlake.outputs".to_owned()
+    FLAKE_OUTPUTS_ARG.to_owned()
   } else {
     format!("({expr})")
   };
@@ -600,17 +619,19 @@ in
   );
 
   if has_flake {
-    let flake_ref = flake_ref_for(flake_root);
-    format!(
-      "let __xiReplFlake = builtins.getFlake \"{flake_ref}\"; in\nwith \
-       __xiReplFlake;\n{body}"
-    )
+    format!("{FLAKE_OUTPUTS_ARG}:\nwith {FLAKE_OUTPUTS_ARG};\n{body}")
   } else {
     body
   }
 }
 
-/// Build the `getFlake` ref string for `flake_root`.
+/// Name of the `--apply` lambda's argument: the flake's outputs attrset.
+///
+/// Prefixed and underscored like the binding it replaced, so it cannot
+/// shadow an output attribute the pasted `expr` means to reach.
+const FLAKE_OUTPUTS_ARG: &str = "__xiReplOutputs";
+
+/// Build the flake ref string for `flake_root`.
 ///
 /// `git+file://<path>` when `flake_root` is itself a git working tree root
 /// (has a `.git` entry, directory or worktree-pointer file alike) - nix's
@@ -820,6 +841,11 @@ mod tests {
     (job_id, attached)
   }
 
+  /// What every production daemon passes today: no `--override-input`.
+  fn no_overrides() -> BTreeMap<String, String> {
+    BTreeMap::new()
+  }
+
   /// Pure-query dispatch for tests that never touch `ServerState`.
   fn handle_query_pure(q: Query) -> QueryReply {
     match q {
@@ -840,31 +866,31 @@ mod tests {
 
   #[test]
   fn classify_wrapper_without_flake_is_unchanged() {
-    let no_flake = std::path::Path::new("/does/not/exist");
-    let wrapper = classify_wrapper(no_flake, false, "1 + 1", false);
+    let wrapper = classify_wrapper(false, "1 + 1", false);
     assert!(
-      !wrapper.contains("getFlake"),
-      "no flake.nix present must not introduce a getFlake binding"
+      !wrapper.contains(FLAKE_OUTPUTS_ARG),
+      "no flake.nix present must not introduce a flake-outputs binding"
     );
     assert!(wrapper.contains("v = (1 + 1);"));
   }
 
   #[test]
   fn classify_wrapper_with_flake_binds_outputs_via_with() {
-    let flake_root = std::path::Path::new("/tmp/some-flake");
-    let wrapper =
-      classify_wrapper(flake_root, true, "packages.x86_64-linux.hello", true);
-    assert!(wrapper.contains(r#"builtins.getFlake "path:/tmp/some-flake""#));
-    assert!(wrapper.contains("with __xiReplFlake;"));
+    let wrapper = classify_wrapper(true, "packages.x86_64-linux.hello", true);
+    assert!(
+      !wrapper.contains("getFlake"),
+      "a getFlake baked into the expression cannot see --override-input"
+    );
+    assert!(wrapper.starts_with(&format!("{FLAKE_OUTPUTS_ARG}:")));
+    assert!(wrapper.contains(&format!("with {FLAKE_OUTPUTS_ARG};")));
     assert!(wrapper.contains("v = (packages.x86_64-linux.hello);"));
   }
 
   #[test]
   fn classify_wrapper_flake_scope_sentinel_binds_v_to_the_flake_outputs() {
-    let flake_root = std::path::Path::new("/tmp/some-flake");
-    let wrapper = classify_wrapper(flake_root, true, FLAKE_SCOPE_EXPR, true);
-    assert!(wrapper.contains("with __xiReplFlake;"));
-    assert!(wrapper.contains("v = __xiReplFlake.outputs;"));
+    let wrapper = classify_wrapper(true, FLAKE_SCOPE_EXPR, true);
+    assert!(wrapper.contains(&format!("with {FLAKE_OUTPUTS_ARG};")));
+    assert!(wrapper.contains(&format!("v = {FLAKE_OUTPUTS_ARG};")));
     assert!(
       !wrapper.contains(&format!("({FLAKE_SCOPE_EXPR})")),
       "the sentinel must never be pasted as if it were Nix source"
@@ -874,8 +900,7 @@ mod tests {
   #[test]
   fn classify_wrapper_flake_scope_sentinel_without_flake_is_an_undefined_variable()
    {
-    let no_flake = std::path::Path::new("/does/not/exist");
-    let wrapper = classify_wrapper(no_flake, false, FLAKE_SCOPE_EXPR, true);
+    let wrapper = classify_wrapper(false, FLAKE_SCOPE_EXPR, true);
     assert!(wrapper.contains(&format!("v = ({FLAKE_SCOPE_EXPR});")));
   }
 
@@ -917,7 +942,12 @@ mod tests {
       // just this crate; skip rather than fail spuriously.
       return;
     }
-    let result = run_expr_eval(fixture, "builtins.attrNames packages", false);
+    let result = run_expr_eval(
+      fixture,
+      "builtins.attrNames packages",
+      false,
+      &no_overrides(),
+    );
     let ExprEvalResult::Scalar(value) = result else {
       panic!("expected Scalar, got {result:?}");
     };
@@ -939,7 +969,8 @@ mod tests {
     if !fixture.join("flake.nix").is_file() {
       return;
     }
-    let result = run_expr_eval(fixture, "[ (x: x) 1 2 ]", false);
+    let result =
+      run_expr_eval(fixture, "[ (x: x) 1 2 ]", false, &no_overrides());
     assert!(
       matches!(result, ExprEvalResult::Unrepresentable),
       "got {result:?}"
@@ -967,6 +998,7 @@ mod tests {
          version = "2.12"; meta.description = "a friendly program";
          overrideAttrs = f: f; }; }"#,
       false,
+      &no_overrides(),
     );
     let ExprEvalResult::Scalar(value) = result else {
       panic!("expected Scalar, got {result:?}");
@@ -1006,6 +1038,7 @@ mod tests {
       r#"{ pkg = let self = { type = "derivation"; name = "x";
          recur = self; }; in self; }"#,
       false,
+      &no_overrides(),
     );
     let ExprEvalResult::Scalar(value) = result else {
       panic!("expected Scalar, got {result:?}");
@@ -1025,7 +1058,7 @@ mod tests {
     if !fixture.join("flake.nix").is_file() {
       return;
     }
-    let result = run_expr_eval(fixture, "[ 1 2 3 ]", false);
+    let result = run_expr_eval(fixture, "[ 1 2 3 ]", false, &no_overrides());
     let ExprEvalResult::Scalar(value) = result else {
       panic!("expected Scalar, got {result:?}");
     };
@@ -1121,5 +1154,60 @@ mod tests {
   fn parse_doc_output_errors_when_the_marker_never_appears() {
     let result = parse_doc_output("", "Nix 2.34.7\nType :? for help.\n");
     assert!(matches!(result, DocResult::Error { .. }));
+  }
+
+  /// `--override-input` must change what the expression sees.
+  ///
+  /// Asserting on the evaluated *value*, through a real `nix eval`, and
+  /// not on the generated argv: the shape this replaced (`--expr` with
+  /// `builtins.getFlake "<ref>"` baked in) accepted the flag and ignored
+  /// it, because `getFlake` resolves inputs from the target flake's own
+  /// lock alone. An argv assertion would have passed for that shape too,
+  /// which is exactly how the bug (bead xi-ulpm) survived.
+  ///
+  /// Three throwaway flakes, no lock file and no network: the root flake
+  /// re-exports its `dep` input's marker, and the override swaps `dep`
+  /// from the "old" flake to the "new" one.
+  #[test]
+  fn run_expr_eval_applies_override_input() {
+    let tmp = tempfile::tempdir().expect("mktemp");
+    let old = tmp.path().join("old");
+    let new = tmp.path().join("new");
+    let root = tmp.path().join("root");
+    for (dir, marker) in [(&old, "OLD"), (&new, "NEW")] {
+      std::fs::create_dir(dir).expect("mkdir dep");
+      std::fs::write(
+        dir.join("flake.nix"),
+        format!("{{ outputs = _: {{ marker = \"{marker}\"; }}; }}\n"),
+      )
+      .expect("write dep flake");
+    }
+    std::fs::create_dir(&root).expect("mkdir root");
+    std::fs::write(
+      root.join("flake.nix"),
+      format!(
+        "{{\n  inputs.dep.url = \"path:{}\";\n  outputs = {{ dep, ... }}: \
+         {{ marker = dep.marker; }};\n}}\n",
+        old.display()
+      ),
+    )
+    .expect("write root flake");
+
+    let marker = |overrides: &BTreeMap<String, String>| {
+      match run_expr_eval(&root, "marker", false, overrides) {
+        ExprEvalResult::Scalar(value) => value,
+        other => panic!("expected a scalar marker, got {other:?}"),
+      }
+    };
+
+    assert_eq!(marker(&BTreeMap::new()), json!("OLD"), "baseline");
+    let overridden =
+      BTreeMap::from([("dep".to_owned(), format!("path:{}", new.display()))]);
+    assert_eq!(marker(&overridden), json!("NEW"), "override ignored");
+
+    assert!(
+      !root.join("flake.lock").exists(),
+      "an expression eval must not write the user's flake.lock"
+    );
   }
 }

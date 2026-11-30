@@ -49,7 +49,7 @@ const IO_TIMEOUT: Duration = Duration::from_secs(5);
 /// stay fast, hence the generic [`IO_TIMEOUT`]. `ExprEval` is the one
 /// query that can launch a real `nix eval` subprocess server-side
 /// (`v3_handlers::run_expr_eval`) - and, once that expression's
-/// `flake_root` has a `flake.nix`, an impure `builtins.getFlake` with no
+/// `flake_root` has a `flake.nix`, a whole-flake evaluation with no
 /// cross-call cache on top of that. On a nixpkgs-sized flake this can
 /// genuinely take tens of seconds; 5s was timing out on real-world use
 /// (see the xi-repl flake-auto-load follow-up).
