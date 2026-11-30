@@ -70,7 +70,7 @@ Activates up to 4 targets concurrently instead of one at a time.
 ## Choose where the build happens
 
 ```sh
-xi deploy lab1 --remote-build true
+xi deploy --remote-build true lab1
 ```
 
 `true` syncs the sources dir to `lab1` and builds there, correct when your link
@@ -82,7 +82,7 @@ comparatively weak. Pin a default per host with `remote-build` in its
 ## If the target needs an interactive sudo password
 
 ```sh
-xi deploy lab1 --interactive-sudo
+xi deploy --interactive-sudo lab1
 ```
 
 Allocates a PTY so a password prompt on the remote actually reaches your
