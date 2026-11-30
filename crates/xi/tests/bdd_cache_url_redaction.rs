@@ -16,6 +16,12 @@
 //! covered here: `nix copy` has no non-argv way to name a destination store,
 //! so the shim below still sees the secret in `$*`. That is a measurement,
 //! not a passing test.
+//!
+//! The last two tests pin the other direction, because redaction that eats
+//! the diagnosis is a defect of its own: an operator who configured no
+//! secret must still be able to read the child, and one who did must still
+//! not see the destination. A pass that only ever hides more cannot tell
+//! those apart.
 #![expect(clippy::expect_used, clippy::panic, reason = "Fine in tests")]
 
 use std::{
@@ -54,6 +60,12 @@ fn the_fixture_url_really_carries_the_secret() {
 /// `XI_SHIM_EXIT`, so one test can drive the success branch and another the
 /// failure branch of the same push.
 ///
+/// Two lines, because a destination reaches a child's stderr in two
+/// shapes. The first is the argv, where the destination is URL-shaped. The
+/// second is how `nix` and the AWS SDK under it actually name a destination
+/// they could not reach: the `--to` argument with its scheme stripped off,
+/// which no pass over URL-shaped tokens can see.
+///
 /// The path is stable across tests in this binary because
 /// `nix_command::find_real_nix_binary` caches its answer in a `OnceLock` for
 /// the lifetime of the process: a per-test tempdir would be read once and
@@ -64,7 +76,8 @@ fn nix_shim() -> PathBuf {
   let path = dir.join("nix");
   std::fs::write(
     &path,
-    "#!/bin/sh\necho \"nix $*\" >&2\nexit \"$XI_SHIM_EXIT\"\n",
+    "#!/bin/sh\necho \"nix $*\" >&2\necho \"error: bucket '${3#*://}' is not \
+     accessible\" >&2\nexit \"$XI_SHIM_EXIT\"\n",
   )
   .expect("write shim");
   std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
@@ -313,5 +326,82 @@ fn a_legacy_notification_does_not_replay_the_url_it_carries() {
   assert!(
     !drained.contains(SECRET),
     "a legacy notification replayed the decrypted push URL: {drained}"
+  );
+}
+
+/// What this fix must not cost the operator who configured no secret at
+/// all. A plaintext `push_url` is a `config.toml` line the operator wrote
+/// themselves, world-readable in `/nix/store` already, so matching its
+/// components in the child's prose protects nothing  -  and it costs the
+/// diagnosis, because the components of a real one are words like `var`,
+/// `lib` and `nix`. Measured on `file:///var/lib/nix/cache`: the child's
+/// own first word was replaced along with them.
+#[test]
+#[serial]
+fn a_plaintext_push_url_leaves_the_child_diagnosis_alone() {
+  let dir = tempfile::tempdir().expect("tempdir");
+  let target = CacheTarget {
+    name:     "local-cache".to_owned(),
+    push_url: Some("file:///var/lib/nix/cache".to_owned()),
+    ..CacheTarget::default()
+  };
+  let out_path = dir.path().join("result");
+  std::fs::write(&out_path, "store path\n").expect("write out path");
+
+  let (logs, error) = with_shim(dir.path(), "1", || {
+    let (logs, _guard) = capture_logs();
+    let error = xi_core::cache::push_single_target(&target, &out_path)
+      .expect_err("the shim exits 1, so the push fails");
+    (logs.contents(), format!("{error}"))
+  });
+
+  assert!(
+    error.contains("nix copy --to"),
+    "the child's own words were scrubbed out of the diagnosis: {error}"
+  );
+  assert!(
+    logs.contains("nix copy --to"),
+    "the child's own words were scrubbed out of the log: {logs}"
+  );
+  // The whole destination, not just its short components. This is the
+  // assertion the minimum fragment length cannot rescue, and so the one
+  // that holds the gate in place: a `file://` push that failed on
+  // permissions is unfixable without being told which directory.
+  assert!(
+    error.contains("/var/lib/nix/cache"),
+    "the operator was not told which destination failed: {error}"
+  );
+}
+
+/// And what it must still do for the target this file exists for. The
+/// shim's second line is the scheme-less shape, which only the component
+/// pass can see, so this is the test that fails if the gate above is
+/// pointed the wrong way and closes the pass for a secret too.
+#[test]
+#[serial]
+fn a_push_url_file_target_still_loses_its_components() {
+  let dir = tempfile::tempdir().expect("tempdir");
+  let target = target_with_url_file(dir.path(), SECRET_HOST_URL);
+  let out_path = dir.path().join("result");
+  std::fs::write(&out_path, "store path\n").expect("write out path");
+
+  let (logs, error) = with_shim(dir.path(), "1", || {
+    let (logs, _guard) = capture_logs();
+    let error = xi_core::cache::push_single_target(&target, &out_path)
+      .expect_err("the shim exits 1, so the push fails");
+    (logs.contents(), format!("{error}"))
+  });
+
+  assert!(
+    logs.contains("is not accessible"),
+    "the child's scheme-less diagnosis must still be reported: {logs}"
+  );
+  assert!(
+    !logs.contains(SECRET),
+    "a scheme-less echo of the destination reached the log: {logs}"
+  );
+  assert!(
+    !error.contains(SECRET),
+    "a scheme-less echo of the destination reached every caller: {error}"
   );
 }

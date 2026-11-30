@@ -963,7 +963,17 @@ fn push_via_nix_copy(
     // one place the message is built, so the warning below, the error
     // every caller formats, and `queue.json`'s `last_error` all carry the
     // redacted form.
-    let stderr = redact_store_urls(stderr.trim(), Some(url));
+    //
+    // `known` only when `url` was decrypted from a file: that is exactly
+    // `push_single_target`'s other branch, the one this predicate being
+    // `None` selects. The component pass behind `known` costs every
+    // diagnosis that happens to contain a word of the destination, and it
+    // buys nothing for a `push_url` the operator already wrote verbatim
+    // into `config.toml` - which `xi` renders world-readable in the Nix
+    // store. The shape pass still runs either way.
+    let from_secret_file = target.effective_push_url().is_none();
+    let stderr =
+      redact_store_urls(stderr.trim(), from_secret_file.then_some(url));
     let msg = if stderr.is_empty() {
       format!("nix copy exited with status {}", output.status)
     } else {
@@ -1624,25 +1634,49 @@ fn redact_store_url(url: &str) -> String {
 /// Delimiters of the store-URL grammar: where one component of a URL
 /// ends and the next begins.
 ///
-/// `=` and `:` are absent on purpose. Splitting there would make
-/// fragments out of a parameter's name and its value separately
-/// (`region`, `auto`, `https`), each short and generic enough to appear
-/// in a child's prose for reasons of its own, so scrubbing them would
-/// shred the message that carries the diagnosis.
+/// `=` and `:` are absent on purpose. Splitting there would make a
+/// fragment of a parameter's *name* as well as its value, and a name is
+/// grammar: `region`, `endpoint` and `secret-key` are words of `nix`'s
+/// own store-URL syntax, which a child writes in its prose for reasons
+/// of its own. [`secret_fragments`] reaches the value without them by
+/// taking only what follows the `=` inside a run bounded by these.
 const URL_DELIMS: [char; 5] = ['/', '?', '#', '&', '@'];
+
+/// The shortest derived fragment worth replacing globally in text xi did
+/// not author.
+///
+/// Every component shorter than this is also a word of the vocabulary
+/// `nix` and the AWS SDK write their own diagnostics in - `var`, `lib`,
+/// `nix`, `tmp`, `auto`, `cache`, `store`, `region`, `bucket`, `https`
+/// are all six characters or fewer - so replacing one of those does not
+/// hide a destination, it shreds the message that explains the failure.
+/// Measured on `file:///var/lib/nix/cache`, which is a push URL with no
+/// secret in it at all: `error: creating directory '/nix/store/abc-foo'`
+/// came out as `error: creating directory '<redacted>store/abc-foo'`.
+///
+/// WHAT THE FLOOR GIVES UP, plainly: a genuinely short secret component.
+/// A three-letter bucket name, or a token under eight characters alone in
+/// a query parameter, is not replaced when a child echoes it on its own,
+/// scheme-less and outside its `name=value` pair. The value as a whole,
+/// and every URL-shaped spelling of it, still goes regardless of length:
+/// this bounds only the fragments *derived* from it. A secret that short
+/// is not an account id or a bucket naming scheme, which is what
+/// `CacheTarget::push_url_file`'s doc comment says the field is for.
+const MIN_FRAGMENT_LEN: usize = 8;
 
 /// Every piece of `known` that a child could echo on its own: the value
 /// whole, plus every run of what follows `scheme://` that is bounded by
-/// [`URL_DELIMS`]. Longest first, so a full echo is replaced once
+/// [`URL_DELIMS`] and reaches [`MIN_FRAGMENT_LEN`], plus what follows the
+/// `=` in such a run. Longest first, so a full echo is replaced once
 /// instead of being reassembled out of its parts.
 ///
 /// Fragments come from after the scheme, never from the scheme itself,
 /// for the reason [`redact_store_url`] keeps it: `s3` is grammar, and
-/// scrubbing it would corrupt every other URL in the same message.
-///
-/// shortcut: a parameter's value is only matched inside its whole
-/// `name=value` pair, per the note on [`URL_DELIMS`]. Upgrade it if a
-/// child is ever seen echoing a bare value.
+/// scrubbing it would corrupt every other URL in the same message. A
+/// parameter's *name* is grammar on the same ground - `secret-key` and
+/// `region` are words of `nix`'s store-URL syntax, not operator data - so
+/// only the right-hand side of a `=` is taken, which is what lets a bare
+/// value be matched without `=` becoming a delimiter in [`URL_DELIMS`].
 fn secret_fragments(known: &str) -> Vec<&str> {
   let body = known.split_once("://").map_or(known, |(_, rest)| rest);
 
@@ -1662,14 +1696,27 @@ fn secret_fragments(known: &str) -> Vec<&str> {
     for &end in &cuts[i + 1..] {
       let fragment = &body[start..end];
       // A run of pure punctuation is grammar, not a component.
-      if !fragment
-        .trim_matches(|c| URL_DELIMS.contains(&c))
-        .is_empty()
+      if fragment.len() >= MIN_FRAGMENT_LEN
+        && !fragment
+          .trim_matches(|c| URL_DELIMS.contains(&c))
+          .is_empty()
       {
         fragments.push(fragment);
       }
     }
   }
+
+  // A parameter's value on its own, from the runs that hold exactly one
+  // `name=value` pair. A child echoing it outside the pair reaches the
+  // warning, the error every caller formats, and `queue.json`'s
+  // `last_error` - disk, not just a log line.
+  let values: Vec<&str> = fragments
+    .iter()
+    .filter(|f| !f.chars().any(|c| URL_DELIMS.contains(&c)))
+    .filter_map(|f| f.split_once('=').map(|(_, value)| value))
+    .filter(|value| value.len() >= MIN_FRAGMENT_LEN)
+    .collect();
+  fragments.extend(values);
 
   fragments.sort_unstable_by_key(|f| core::cmp::Reverse(f.len()));
   fragments.dedup();
@@ -2077,6 +2124,10 @@ mod tests {
        not accessible",
       "error: bucket 'acme-7741-SUPERSECRET123-nix' is not accessible",
       "error: rejected secret-key=TOPSECRET",
+      // A parameter's value outside its `name=value` pair. This one is
+      // not log-only: the message it sits in becomes `queue.json`'s
+      // `last_error`, so it outlives the run on disk.
+      "error: AccessDenied: the key TOPSECRET was rejected",
     ] {
       let redacted = redact_store_urls(said, Some(known));
       assert!(
@@ -2088,6 +2139,18 @@ mod tests {
         "the message itself must survive: {redacted}"
       );
     }
+  }
+
+  /// The price of the pass above, bounded. A component short enough to be
+  /// a word of `nix`'s own vocabulary is not a replacement target: a URL
+  /// with `/var/lib/nix` in it would otherwise scrub every `/nix/store`
+  /// path out of the diagnosis that explains the failure.
+  #[test]
+  fn text_redaction_leaves_a_short_component_alone() {
+    let known = "file:///var/lib/nix/cache";
+    let said =
+      "error: creating directory '/nix/store/abc-foo': Permission denied";
+    assert_eq!(redact_store_urls(said, Some(known)), said);
   }
 
   #[test]
