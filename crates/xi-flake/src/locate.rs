@@ -456,7 +456,9 @@ pub fn build_and_resolve_path(
     .arg("--no-link")
     .args(passthrough_args);
 
-  crate::execute_build(&build_cmd, false, sink)?;
+  // `None`: bead xi-n8ci. `xi run` tiers 2 and 3 reach here, and no
+  // caller on that path carries a monitor to hand down yet.
+  crate::execute_build_live(&build_cmd, false, sink, None)?;
 
   // Phase 2: resolve store path (instant — derivation is cached)
   let path_cmd = nix_command::NixCommand::new(nix_command::CommandKind::Build)

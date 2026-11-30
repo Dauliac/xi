@@ -157,7 +157,8 @@ fn installable_to_args(
   }
 }
 
-/// Execute a nix build command, reading the stream it starts.
+/// Execute a nix build command, reading the stream it starts, drawing
+/// through the composition root's live region when it supplied one.
 ///
 /// This is the shared build flow used by `build`, `check`, and `ci`.
 ///
@@ -165,22 +166,19 @@ fn installable_to_args(
 /// of "merge stderr into stdout and forward the bytes". It now goes through
 /// `xi-core`'s one reader, so the three crates that used to carry a private
 /// pipe each carry nothing.
-pub(crate) fn execute_build(
-  cmd: &NixCommand,
-  dry: bool,
-  sink: &Sink,
-) -> Result<()> {
-  execute_build_live(cmd, dry, sink, None)
-}
-
-/// [`execute_build`], drawing through the composition root's live region
-/// when it supplied one.
 ///
-/// `None` is byte-for-byte [`execute_build`]: no region, lines append
-/// through the sink. The parameter is an `Option` rather than two call
-/// paths because the region is a property of the *process*, decided once
-/// at the root, and a build does not get to choose whether it is being
-/// watched.
+/// `None` opens no region and the lines append through the sink. The
+/// parameter is an `Option` rather than two call paths because the region
+/// is a property of the *process*, decided once at the root, and a build
+/// does not get to choose whether it is being watched.
+///
+/// Bead xi-amyk deleted the three-argument `execute_build` that stood
+/// here, whose entire body was this call with a hardcoded `None`. Its four
+/// callers had never typed that `None`, so four real nix builds were mute
+/// by inheritance rather than by decision, and a fifth could have joined
+/// them without anybody writing a word. There is no spelling of this left
+/// that omits the monitor: declining to draw now costs a `None` and the
+/// line of reason beside it.
 pub(crate) fn execute_build_live(
   cmd: &NixCommand,
   dry: bool,
@@ -781,7 +779,10 @@ impl FmtArgs {
       .args(passthrough_args)
       .arg("--no-link");
 
-    execute_build(&build_cmd, false, sink)?;
+    // `None`: bead xi-n8ci. `xi fmt` builds the flake's formatter
+    // derivation here and `FmtArgs::run` has no monitor parameter to pass
+    // on, so there is nothing to hand down yet.
+    execute_build_live(&build_cmd, false, sink, None)?;
 
     // Phase 2: run fmt (instant, formatter is cached)
     info!("Formatting");

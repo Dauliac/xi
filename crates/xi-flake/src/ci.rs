@@ -14,7 +14,7 @@ use crate::{
   build_all_for_flake_ref,
   discover_subflakes,
   ensure_flake_locked,
-  execute_build,
+  execute_build_live,
   project_config,
   resolve_local_flake_dir,
   test,
@@ -444,7 +444,10 @@ fn build_extra_outputs(
     cmd = cmd.arg("--dry-run");
   }
 
-  match execute_build(&cmd, dry, sink) {
+  // `None`: bead xi-pnjf, the same reason as the `monitor: None` further
+  // down this file. A board row says "Extra outputs: ok"; a region drawn
+  // underneath it is the design question that bead owns.
+  match execute_build_live(&cmd, dry, sink, None) {
     Ok(()) => {
       StepResult {
         name:     "Extra outputs",

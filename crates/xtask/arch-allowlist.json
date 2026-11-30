@@ -5,11 +5,12 @@
     "A finding with no entry here fails the build. So does a finding whose count exceeds its entry's. There is no command that adds an entry: a new one is a hand edit, with its bead and its reason, which is exactly what makes it visible in review.",
     "`cargo run -p xtask -- arch --bless` only ever REMOVES. It drops entries the tree no longer needs and lowers counts that fell, and it refuses outright while any finding is unallowed.",
     "`bead` is required. An entry without one is a failure in its own right, so an allowlisted violation can never decay into a forgotten one.",
-    "What each class checks, by what method, and what it cannot see: crates/xtask/src/arch/{edges,presentation,facts,streams,layers,formatting}.rs. This line named three of them while five were running, which is the drift that teaches a reader to stop opening the modules at all.",
+    "What each class checks, by what method, and what it cannot see: crates/xtask/src/arch/{edges,presentation,facts,streams,layers,formatting,submission}.rs. This line named three of them while five were running, which is the drift that teaches a reader to stop opening the modules at all.",
     "THE THIRTEEN `nix-command-outside-facts` ENTRIES ARE NOT THIRTEEN PIECES OF PORTING WORK. That class landed with every current declaration written down (bead xi-watm.4.2), and each entry's reason opens with ASK, ACT or MIXED because the two are removed by different things. An ASK is a port: crates/xi-search names the runner at one site, src/render/common.rs:131, and porting it deletes the dependency. An ACT is a ruling: crates/xi-repl's only use is an interactive `nix repl` session, and no port can remove that, so its entry stands until somebody decides whether an act site belongs in FACT_HOMES. Ten of the thirteen are MIXED, which is why the class has one home and not the four design.md section 5 asks for - a home is per-crate and the distinction is per-call-site. crates/xtask/src/arch/facts.rs carries the measurement, including the two sites in crates/xi-nixos that make a crate the design calls an act site ask a question.",
     "Two classes landed in task 2.1 and 2.2. `layer-reexport-leak` found NOTHING at first, which was a real result and not a broken scan: section 1 built the tier boundary correctly. It has one live finding now, the transitional re-export in crates/xi-core/src/glyph.rs, and the unit tests in `arch/layers.rs` still carry the proof for the shapes this tree does not contain. `formatting-outside-layers` found 382 bytes in 54 files and now finds 12 in 5, narrowed by FOUR measured refinements: only a literal that IS a bracketed token counts; `#[cfg(test)]` fixtures are skipped; an ESC counts only before the CSI introducer, in either of its two spellings; and a bracket pair that is empty after trimming is not a label. A gate that lands red with mostly false positives is the gate that gets ignored.",
     "A KEY IS NEVER A LINE NUMBER. `layer-reexport-leak` keyed by `path:line` until an entry had to be re-pinned by hand for a violation that had not moved - a module doc grew and pushed the unchanged `pub use` thirty-three lines down the file. It keys by path now and carries the lines in its detail, like the other two source-scan classes. The cost is that two leaks in one file are one entry with a count of two, so an entry can no longer allow one line and refuse its neighbour; the ratchet on the count is what still catches the third. An entry that needs re-pinning whenever the prose above it is edited trains a reader to edit this file without re-reading the violation, which is the one habit a ratchet cannot survive.",
     "Every class now reports the LINE it counted, in the finding's detail. It did not, and the cost was measured: a brief handing crates/xi-nixlog/src/ansi.rs to somebody quoted line 12, a doc comment, while the byte the gate counted was the `const ESC` at line 88. A grep reads raw bytes and these classes read the lexer's code and literal views, so the two can disagree about which lines they are discussing and neither can tell.",
+    "THE EIGHT `build-submission-without-monitor` ENTRIES ARE EIGHT FILES, NOT EIGHT VERBS. Bead xi-amyk landed that class with every mute build site written down, and five of the eight belong to one bead (xi-n8ci: xi vm, xi run, and xi-deploy's own three submissions), two to xi-pnjf (xi ci and xi test, whose builds are leaves of a step tree somebody has to design a region for) and one to xi-yghl, which that class's measurement is what found: crates/xi-remote/src/remote.rs submits a remote build whose log is drained off-thread, and no bead had ever scoped it. The class is keyed on the FILE because binding a monitor argument to its call needs a parser; crates/xtask/src/arch/submission.rs carries that measurement and names the three live mute sites the file key cannot see.",
     "This array is REGENERATED on every `--bless`, so it is the one part of this file a hand edit does not survive. It was one: the sentence above lived only in the JSON for a while, and the first bless after that silently deleted it. Anything worth keeping goes in `NOTE` in crates/xtask/src/arch/allowlist.rs."
   ],
   "entries": [
@@ -166,6 +167,62 @@
       "count": 1,
       "bead": "xi-e6w7",
       "why": "FALSE POSITIVE, disclosed rather than silently skipped, and NOT the same false positive as the three TOML entries. Line 276 is format!(\"[ {inner} ]\"), which emits a Nix list: [ \"a\" \"b\" ]. The brackets are Nix grammar, not this project's vocabulary. The TOML entries QUOTE a foreign syntax back to an operator; flake-mirror GENERATES a foreign language as its whole product, and a Nix list cannot be written without brackets, so no narrowing of the bracketed-token rule reaches it. That is why it carries its own bead and not xi-txm6.8.5, which closed having given all four of its entries a reason. flake-mirror is the first crate here whose output is target-language source, so the class has no category for it. xi-e6w7 proposes the named exemption in arch/formatting.rs that the note calls the right home for 'the rule does not apply'. Evading the scan by pushing '[' as a char literal was considered and rejected: the scan reads string literals only, so it would hide the identical bytes while changing nothing."
+    },
+    {
+      "class": "build-submission-without-monitor",
+      "key": "crates/xi-vm/src/manifest.rs",
+      "count": 3,
+      "bead": "xi-n8ci",
+      "why": "xi vm build / vm check / vm start. Worse than the others and the bead says so: manifest.rs:146 is run_inherited() with raw stdio, so it bypasses the Sink as well as the Monitor and cannot even be captured; :107 and :162 are --print-out-paths + .output(). Three constructions, one entry, and the count is what catches the fourth."
+    },
+    {
+      "class": "build-submission-without-monitor",
+      "key": "crates/xi-flake/src/locate.rs",
+      "count": 2,
+      "bead": "xi-n8ci",
+      "why": "xi run, tiers 2 and 3. :453 is the real build, now execute_build_live(.., None) since bead xi-amyk deleted the mute delegate, and :462 is the --print-out-paths query beside it. The run_interactive exemption covers phase 2's exec and reaches neither of these."
+    },
+    {
+      "class": "build-submission-without-monitor",
+      "key": "crates/xi-deploy/src/backend/builtin.rs",
+      "count": 1,
+      "bead": "xi-n8ci",
+      "why": ".arg(\"--print-out-paths\").output() inside a per-target loop, with the log read only on the failure path as String::from_utf8_lossy(&build_output.stderr). There is a real PERMANENT argument available here - crates/xi-flake/src/submit.rs:23-30 argues a port returning a finished store path structurally cannot stream - but bd:xi-n8ci lists this site among the three xi-deploy submissions nobody had recorded, so the ruling has not been made and TEMPORARY is the honest state until it is."
+    },
+    {
+      "class": "build-submission-without-monitor",
+      "key": "crates/xi-deploy/src/backend/deploy_rs.rs",
+      "count": 1,
+      "bead": "xi-n8ci",
+      "why": "The second of xi-deploy's three submissions the bead calls 'not recorded anywhere'. Same shape and same unmade ruling as backend/builtin.rs."
+    },
+    {
+      "class": "build-submission-without-monitor",
+      "key": "crates/xi-deploy/src/push/engine.rs",
+      "count": 1,
+      "bead": "xi-n8ci",
+      "why": "The fleet rollout's build, at :409. Nix::build(&self, installable) -> Result<String> hands back a finished store path, which is the shape that cannot stream; the ruling on whether that makes it permanent is bd:xi-n8ci's to make. Note push/orchestrate.rs constructs no nix build at all - its only Command::new is git."
+    },
+    {
+      "class": "build-submission-without-monitor",
+      "key": "crates/xi-flake/src/ci.rs",
+      "count": 1,
+      "bead": "xi-pnjf",
+      "why": "The 'Extra outputs' step's build, at :435, now execute_build_live(.., None). A board row says 'Extra outputs: ok' while a region would draw the per-derivation graph underneath it, which is the design question bd:xi-pnjf owns. bd:xi-n8ci explicitly holds this site out of its own scope and hands it over, in writing."
+    },
+    {
+      "class": "build-submission-without-monitor",
+      "key": "crates/xi-flake/src/test.rs",
+      "count": 1,
+      "bead": "xi-pnjf",
+      "why": "The per-check build at :381, now execute_build_live(.., None). A leaf of the step tree xi test has already pinned, so the same region design question as ci.rs and the same owner."
+    },
+    {
+      "class": "build-submission-without-monitor",
+      "key": "crates/xi-remote/src/remote.rs",
+      "count": 1,
+      "bead": "xi-yghl",
+      "why": "xi deploy --build-host and the remote branches of os/home/darwin switch. remote.rs:1627 builds the argv and :1708 drains the remote log through xi_core::nixlog::drain - the one append-only door bead xi-amyk could not delete, because &mut dyn Monitor is not Send and this caller drains from its own thread beside an interrupt poll it cannot give up (crates/xi-core/src/nixlog.rs:259-263). Found by this class's own measurement; bd:xi-n8ci enumerates its sites and never included this one, so it got a bead of its own rather than borrowing an id that would have named work nobody had scoped."
     }
   ]
 }

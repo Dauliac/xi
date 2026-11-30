@@ -384,7 +384,10 @@ fn run_check_builds(
       .arg("--no-link")
       .args(passthrough_args);
 
-    let build_result = crate::execute_build(&cmd, false, sink);
+    // `None`: bead xi-pnjf. This build is a leaf of the step tree `xi
+    // test` has already pinned, so a second region underneath it is the
+    // design question that bead owns, not a parameter to thread.
+    let build_result = crate::execute_build_live(&cmd, false, sink, None);
     let check_duration = check_start.elapsed();
 
     let status = match build_result {

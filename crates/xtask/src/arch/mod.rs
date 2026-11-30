@@ -10,7 +10,7 @@
 //! > composition root
 //! > **AND** it fails the build on any of them
 //!
-//! Six classes, in six modules, because they are established several
+//! Seven classes, in seven modules, because they are established several
 //! different ways and a module that claimed otherwise would be lying in its
 //! signature:
 //!
@@ -22,6 +22,17 @@
 //! | stream writes outside the root | [`streams`] (15.5) | source scan |
 //! | the value tier re-exported | [`layers`] (2.1) | rustdoc + scan |
 //! | formatting outside the layers | [`formatting`] (2.2) | source scan |
+//! | a build submission naming no monitor | [`submission`] (xi-amyk) | scan |
+//!
+//! [`submission`] is bead xi-amyk, and it is the second class here that is
+//! not about presentation: it asks whether a nix build submission can be
+//! handed the live region the composition root opened. The inversion
+//! [`edges`] enforces is what makes that answerable - a consumer may not
+//! name a renderer, so the only legal mechanism is threading
+//! `Option<&mut dyn Monitor>` down from the root - and nothing asserted
+//! that the threading had happened. Its own module documentation carries
+//! the measurement, including the two mute delegates deleted rather than
+//! scanned, because a compiler error cannot be forgotten.
 //!
 //! [`layers`] and [`formatting`] are
 //! `openspec/changes/xi-ui-design-system-layers`, and the second of them is
@@ -70,6 +81,7 @@ pub mod graph;
 pub mod layers;
 pub mod presentation;
 pub mod streams;
+pub mod submission;
 
 use std::path::Path;
 
@@ -138,6 +150,7 @@ pub fn run(root: &Path, json: bool, bless: bool) -> Result<bool, String> {
   let streams = streams::check(root, &graph)?;
   let layers = layers::check(root, &graph)?;
   let formatting = formatting::check(root, &graph)?;
+  let submission = submission::check(root, &graph)?;
 
   let mut findings: Vec<Finding> = Vec::new();
   for broken in &edges.violations {
@@ -160,6 +173,7 @@ pub fn run(root: &Path, json: bool, bless: bool) -> Result<bool, String> {
   findings.extend(streams.findings.iter().cloned());
   findings.extend(layers.findings.iter().cloned());
   findings.extend(formatting.findings.iter().cloned());
+  findings.extend(submission.findings.iter().cloned());
 
   let path = allowlist::path(root);
   let known = Allowlist::read(&path)?;
@@ -229,6 +243,9 @@ pub fn run(root: &Path, json: bool, bless: bool) -> Result<bool, String> {
         "presentation_dev_only": &presentation.dev_only,
         "nix_runner_dev_only": &facts.dev_only,
         "stream_exemptions": &streams.exempt,
+        "build_submission_sites": submission.sites,
+        "build_submissions_naming_a_monitor": &submission.naming,
+        "build_submission_exemptions": &submission.exempt,
       },
       "pass": passes,
     });
@@ -246,6 +263,7 @@ pub fn run(root: &Path, json: bool, bless: bool) -> Result<bool, String> {
       &streams,
       &layers,
       &formatting,
+      &submission,
       &classes,
       &findings,
       &known,
@@ -378,6 +396,13 @@ fn classes(
     findings,
     known,
   ));
+  out.push(class_line(
+    submission::CLASS,
+    submission::TITLE,
+    Method::SourceScan,
+    findings,
+    known,
+  ));
   out
 }
 
@@ -410,8 +435,8 @@ fn class_line(
 /// The human report: one line per class, then the detail of anything broken.
 #[expect(
   clippy::too_many_arguments,
-  reason = "One printer over six classes, which is the point of having one \
-            report rather than six gates"
+  reason = "One printer over seven classes, which is the point of having \
+            one report rather than seven gates"
 )]
 fn print_report(
   graph: &graph::Graph,
@@ -421,6 +446,7 @@ fn print_report(
   streams: &streams::Found,
   layers: &layers::Found,
   formatting: &formatting::Found,
+  submission: &submission::Found,
   classes: &[ClassReport],
   findings: &[Finding],
   known: &Allowlist,
@@ -526,6 +552,20 @@ fn print_report(
     formatting.findings.len(),
     formatting.exempt.len()
   );
+  // The denominator again, and for the stronger reason: this class is
+  // clean for a file that names a monitor ANYWHERE in it, so the number
+  // of sites it decided about is the only way to see that it decided.
+  println!(
+    "  a nix build is submitted in: {} file(s), of which {} name a \
+     `Monitor`",
+    submission.sites,
+    submission.naming.len()
+  );
+  println!(
+    "  submissions that name none: {} in {} file(s)",
+    submission.submissions(),
+    submission.findings.len()
+  );
 
   if !violations.is_empty() {
     println!("\nNEW - not in the allowlist, and these fail the build:");
@@ -611,6 +651,17 @@ fn print_report(
       exempt.writes, exempt.what, exempt.reason
     );
   }
+  println!("  build submissions behind an exemption, sized:");
+  for exempt in &submission.exempt {
+    println!(
+      "    {:>5}  {:<46} {}",
+      exempt.submissions, exempt.what, exempt.reason
+    );
+  }
+  println!(
+    "  files submitting a build and naming a monitor: {}",
+    list(&submission.naming)
+  );
 
   println!("\nnot visible to this gate (stated, not discovered later):");
   println!("  the edge class, checked by manifest:");
@@ -637,15 +688,20 @@ fn print_report(
   for line in formatting::BLIND_SPOTS {
     println!("  {line}");
   }
+  println!("  the submission class, checked by source scan:");
+  for line in submission::BLIND_SPOTS {
+    println!("  {line}");
+  }
 
   if violations.is_empty() && beadless.is_empty() {
     println!(
       "\nPASS: no edge runs from a consumer to a renderer, no presentation \
        crate sits\nabove the facade, no crate but the fact store names the \
        nix runner, no stream\nis written outside the composition root, the \
-       value tier is not re-exported and\nno presentation byte is written \
-       outside the design system, except the {}\nfinding(s) the allowlist \
-       names, each owned by a bead.",
+       value tier is not re-exported, no presentation byte is\nwritten \
+       outside the design system and no nix build is submitted by a file \
+       that\nnames no monitor, except the {} finding(s) the allowlist \
+       names, each owned\nby a bead.",
       findings.len()
     );
   } else {

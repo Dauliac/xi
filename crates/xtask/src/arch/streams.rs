@@ -365,7 +365,14 @@ fn writes_in(text: &str) -> Vec<(usize, usize)> {
 
 /// `line 415`, or `lines 415, 468 (2)` - the count only where a line
 /// carries more than one write.
-fn at_lines(hits: &[(usize, usize)]) -> String {
+///
+/// `pub` for [`super::submission`], which owes its readers the same line
+/// numbers: the allowlist's NOTE made that a standing requirement of
+/// every class before that one existed. `formatting.rs` carries its own
+/// copy, written before this was shared; a third copy would have been a
+/// third place to keep that sentence true.
+#[must_use]
+pub fn at_lines(hits: &[(usize, usize)]) -> String {
   let label = if hits.len() == 1 { "line" } else { "lines" };
   let listed: Vec<String> = hits
     .iter()

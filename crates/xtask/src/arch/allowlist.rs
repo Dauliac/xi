@@ -265,9 +265,10 @@ const NOTE: &[&str] = &[
   "`bead` is required. An entry without one is a failure in its own right, so \
    an allowlisted violation can never decay into a forgotten one.",
   "What each class checks, by what method, and what it cannot see: \
-   crates/xtask/src/arch/{edges,presentation,facts,streams,layers,formatting}.\
-   rs. This line named three of them while five were running, which is the \
-   drift that teaches a reader to stop opening the modules at all.",
+   crates/xtask/src/arch/{edges,presentation,facts,streams,layers,formatting,\
+   submission}.rs. This line named three of them while five were running, \
+   which is the drift that teaches a reader to stop opening the modules at \
+   all.",
   "THE THIRTEEN `nix-command-outside-facts` ENTRIES ARE NOT THIRTEEN PIECES \
    OF PORTING WORK. That class landed with every current declaration written \
    down (bead xi-watm.4.2), and each entry's reason opens with ASK, ACT or \
@@ -310,6 +311,17 @@ const NOTE: &[&str] = &[
    reads raw bytes and these classes read the lexer's code and literal views, \
    so the two can disagree about which lines they are discussing and neither \
    can tell.",
+  "THE EIGHT `build-submission-without-monitor` ENTRIES ARE EIGHT FILES, NOT \
+   EIGHT VERBS. Bead xi-amyk landed that class with every mute build site \
+   written down, and five of the eight belong to one bead (xi-n8ci: xi vm, xi \
+   run, and xi-deploy's own three submissions), two to xi-pnjf (xi ci and xi \
+   test, whose builds are leaves of a step tree somebody has to design a \
+   region for) and one to xi-yghl, which that class's measurement is what \
+   found: crates/xi-remote/src/remote.rs submits a remote build whose log is \
+   drained off-thread, and no bead had ever scoped it. The class is keyed on \
+   the FILE because binding a monitor argument to its call needs a parser; \
+   crates/xtask/src/arch/submission.rs carries that measurement and names the \
+   three live mute sites the file key cannot see.",
   "This array is REGENERATED on every `--bless`, so it is the one part of \
    this file a hand edit does not survive. It was one: the sentence above \
    lived only in the JSON for a while, and the first bless after that \
