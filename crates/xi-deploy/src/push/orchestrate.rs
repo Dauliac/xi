@@ -2015,10 +2015,16 @@ mod tests {
       _target: &TargetAddr,
       _cmd: &RemoteCommand,
     ) -> Result<Outcome> {
-      Ok(Outcome::ok(
-        "ActiveState=inactive\nSubState=dead\nExecMainStatus=0\\
-         nExecMainCode=1\n",
-      ))
+      // One literal per property: a single long string here got wrapped
+      // across a line continuation that landed mid-`\n`, turning the last
+      // two properties into one unparseable `ExecMainStatus=0\` line and
+      // making `query_unit` report `ExecMainCode` missing.
+      Ok(Outcome::ok(concat!(
+        "ActiveState=inactive\n",
+        "SubState=dead\n",
+        "ExecMainStatus=0\n",
+        "ExecMainCode=1\n",
+      )))
     }
 
     fn copy_closure(
