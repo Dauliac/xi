@@ -336,11 +336,15 @@ fn run_expr_eval(
     // `--no-write-lock-file` keeps this read-only: unlike `getFlake`, an
     // installable eval rewrites a stale `flake.lock` on disk, which a
     // repl keystroke must never do.
+    // `--impure` because real `nix repl` is impure, and the repl's users
+    // reach for `builtins.currentSystem` and `builtins.getEnv`; it costs
+    // the installable nothing, `--override-input` still lands under it.
     builder = builder
       .arg(format!("{}#.", flake_ref_for(flake_root)))
       .arg("--apply")
       .arg(&wrapper)
-      .arg("--no-write-lock-file");
+      .arg("--no-write-lock-file")
+      .impure(true);
     for (name, flake_ref) in override_input {
       builder = builder.arg("--override-input").arg(name).arg(flake_ref);
     }
@@ -1156,7 +1160,8 @@ mod tests {
     assert!(matches!(result, DocResult::Error { .. }));
   }
 
-  /// `--override-input` must change what the expression sees.
+  /// `--override-input` must change what the expression sees, without
+  /// costing the repl its impure builtins.
   ///
   /// Asserting on the evaluated *value*, through a real `nix eval`, and
   /// not on the generated argv: the shape this replaced (`--expr` with
@@ -1193,17 +1198,29 @@ mod tests {
     )
     .expect("write root flake");
 
-    let marker = |overrides: &BTreeMap<String, String>| {
-      match run_expr_eval(&root, "marker", false, overrides) {
+    let eval = |expr: &str, overrides: &BTreeMap<String, String>| {
+      match run_expr_eval(&root, expr, false, overrides) {
         ExprEvalResult::Scalar(value) => value,
-        other => panic!("expected a scalar marker, got {other:?}"),
+        other => panic!("expected a scalar from `{expr}`, got {other:?}"),
       }
     };
 
-    assert_eq!(marker(&BTreeMap::new()), json!("OLD"), "baseline");
+    assert_eq!(eval("marker", &BTreeMap::new()), json!("OLD"), "baseline");
     let overridden =
       BTreeMap::from([("dep".to_owned(), format!("path:{}", new.display()))]);
-    assert_eq!(marker(&overridden), json!("NEW"), "override ignored");
+    assert_eq!(eval("marker", &overridden), json!("NEW"), "override ignored");
+
+    // Both properties at once, because the first cut of this fix paid for
+    // the override by dropping `--impure`: the override kept working, so
+    // an override-only assertion stayed green while
+    // `builtins.currentSystem` started answering
+    // `attribute 'currentSystem' missing`.
+    let system = eval("builtins.currentSystem", &overridden);
+    assert!(
+      system.as_str().is_some_and(|s| s.contains('-')),
+      "the repl must stay impure, the way real `nix repl` is; \
+       builtins.currentSystem answered {system:?}"
+    );
 
     assert!(
       !root.join("flake.lock").exists(),
