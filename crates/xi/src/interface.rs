@@ -821,11 +821,12 @@ impl XiCommand {
       Self::Home(args) => args.run(sink),
       Self::Darwin(args) => args.run(elevation, sink),
       Self::System(args) => args.run(elevation, sink),
-      // The one verb wired to the live region so far. The region is
-      // opened here, at the composition root, because `xi-live` is a
-      // renderer and no other crate may name one. `Driver::open` returns
-      // `None` on a pipe, a file or a CI log, and that path is
-      // byte-for-byte what this arm did before.
+      // `build` and `check` are the two verbs wired to the live region -
+      // the two that submit a `nix` build and so have a dependency graph
+      // to draw. The region is opened here, at the composition root,
+      // because `xi-live` is a renderer and no other crate may name one.
+      // `Driver::open` returns `None` on a pipe, a file or a CI log, and
+      // that path is byte-for-byte what these arms did before.
       Self::Build(args) => {
         let mut driver = crate::live::Driver::open(sink);
         args.run_live(
@@ -835,7 +836,19 @@ impl XiCommand {
             .map(|d| d as &mut dyn xi_core::nixlog::Monitor),
         )
       },
-      Self::Check(args) => args.run(sink),
+      // Also names who spawns, which `Build` hides inside `xi-flake`:
+      // `check` has three submitting sites and the port is what lets a
+      // fixture prove the region reaches all three.
+      Self::Check(args) => {
+        let mut driver = crate::live::Driver::open(sink);
+        args.run(
+          sink,
+          &xi_flake::submit::Spawn,
+          driver
+            .as_mut()
+            .map(|d| d as &mut dyn xi_core::nixlog::Monitor),
+        )
+      },
       Self::Run(args) => args.run(sink),
       Self::Fmt(args) => args.run(sink),
       Self::FlakeShow(args) => args.run(sink, &crate::live::renderer()),
