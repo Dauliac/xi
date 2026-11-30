@@ -13,7 +13,7 @@
 //!    scope.
 //! 2. Resolves *everything* a brand-new request needs: the base expression's
 //!    attribute names (an `ExprEval{expr: base, shallow: true}` round-trip,
-//!    which goes through the same `builtins.getFlake`-backed path as any other
+//!    which goes through the same whole-flake eval path as any other
 //!    expression and can take tens of seconds, uncached, on a large flake, see
 //!    `v3_handlers::run_expr_eval`'s doc comment and
 //!    `client_v3::EXPR_EVAL_TIMEOUT`'s 1-minute ceiling), *and* the enrichment
