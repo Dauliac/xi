@@ -31,12 +31,36 @@
         # because its bytes do not move, and a formatter's job is to move
         # bytes. So the exclusion is global rather than per-formatter: a
         # formatter added later inherits it instead of rediscovering this.
+        #
+        # `lab/*/` is the same argument one directory up. The lab is a
+        # research corpus, not source (`lab/nix-error-dx/README.md`: "it is
+        # the research artifact, not a build product"), and bead `xi-yex5`
+        # caught two formatters damaging it:
+        #
+        #   `nixfmt` cannot parse `flake/cases/eval/e01-syntax-error.nix`
+        #   and failed the whole check on it. That file is a flake
+        #   "engineered to break", and what the committed corpus records
+        #   about it is a line and column, so its bytes may not move.
+        #
+        #   `typos` read the tail of a seven-character git short SHA as a
+        #   misspelling and lengthened it to eight in three terminal mocks
+        #   under `design/`, moving a column in artifacts whose entire
+        #   subject is where columns land. (It did the same to this comment
+        #   when the SHA was quoted here, which is why it is described
+        #   rather than written.) `deno` separately reflowed 13k lines of
+        #   the same file.
+        #
+        # Only the lab's prose stays formatted: `README.md` and
+        # `ANALYSIS.md` are read for their words, not their bytes.
         settings.global.excludes = [
           "crates/*/tests/corpus/**"
           "crates/*/tests/corpus-*/**"
           "crates/*/tests/snapshots/**"
           "crates/*/tests/fixtures/**"
           "lab/*/harness/**"
+          "lab/*/flake/**"
+          "lab/*/design/**"
+          "lab/*/logs/**"
         ];
 
         programs = {

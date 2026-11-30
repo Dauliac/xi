@@ -880,11 +880,13 @@ impl XiCommand {
       // `--capabilities` reports the cascade, and the cascade's inputs
       // are process state, so the view is built here and handed over.
       // `xi-flake` may no more read `TERM` than it may name a renderer.
-      Self::Doctor(args) => args.run(
-        sink,
-        &crate::live::renderer(),
-        &crate::live::capability_report(&crate::live::environment()),
-      ),
+      Self::Doctor(args) => {
+        args.run(
+          sink,
+          &crate::live::renderer(),
+          &crate::live::capability_report(&crate::live::environment()),
+        )
+      },
       Self::Deploy(args) => crate::deploy::run(&args, &elevation, sink),
       Self::Agent(args) => xi_agent::run(args, sink),
       Self::Search(args) => args.run(sink),

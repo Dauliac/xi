@@ -1,3 +1,7 @@
+# shellcheck shell=bash
+# A sourced file carries no shebang to tell shellcheck its dialect, so
+# the dialect is declared here. It also runs under zsh; bash is the
+# stricter of the two to be checked against.
 # xi devshell test harness - source this, don't execute it.
 #
 #   source scripts/devshell-test.sh
