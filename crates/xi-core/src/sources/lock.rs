@@ -389,8 +389,28 @@ pub enum LockError {
   },
 
   /// Anything the filesystem refused.
-  #[error(transparent)]
-  Io(#[from] io::Error),
+  ///
+  /// `io::Error` carries no path of its own, so the path is captured here or
+  /// it is lost: every caller renders this with `{err}` alone, and a bare
+  /// "Permission denied" names no directory for the operator to fix.
+  #[error("{}: {source}", path.display())]
+  Io {
+    /// The path the refused operation was about.
+    path:   PathBuf,
+    /// What the filesystem said.
+    #[source]
+    source: io::Error,
+  },
+}
+
+/// `map_err` adaptor that pins the path onto an `io::Error`.
+fn io_at(path: &Path) -> impl FnOnce(io::Error) -> LockError + '_ {
+  move |source| {
+    LockError::Io {
+      path: path.to_path_buf(),
+      source,
+    }
+  }
 }
 
 impl LockError {
@@ -399,7 +419,7 @@ impl LockError {
   pub const fn holder(&self) -> Option<&LockRecord> {
     match self {
       Self::Held { holder, .. } | Self::Hung { holder, .. } => Some(holder),
-      Self::Busy { .. } | Self::Malformed { .. } | Self::Io(_) => None,
+      Self::Busy { .. } | Self::Malformed { .. } | Self::Io { .. } => None,
     }
   }
 
@@ -913,15 +933,16 @@ impl SourcesLock {
     opts: &LockOptions,
     sink: &Sink,
   ) -> Result<Self, LockError> {
-    fs::create_dir_all(state_dir)?;
-    super::harden_dir(state_dir)?;
+    fs::create_dir_all(state_dir).map_err(io_at(state_dir))?;
+    super::harden_dir(state_dir).map_err(io_at(state_dir))?;
     let waiters_dir = state_dir.join(WAITERS_DIR);
-    fs::create_dir_all(&waiters_dir)?;
-    super::harden_dir(&waiters_dir)?;
+    fs::create_dir_all(&waiters_dir).map_err(io_at(&waiters_dir))?;
+    super::harden_dir(&waiters_dir).map_err(io_at(&waiters_dir))?;
 
     let lock_path = state_dir.join(LOCK_FILE);
     let record = LockRecord::now(opts.actor, opts.intent.clone());
-    let waiter = WaiterGuard::register(&waiters_dir, &record)?;
+    let waiter = WaiterGuard::register(&waiters_dir, &record)
+      .map_err(io_at(&waiters_dir))?;
 
     let started = Instant::now();
     let mut stale: Option<LockRecord> = None;
@@ -984,7 +1005,7 @@ impl SourcesLock {
           stale,
           waiter,
         )
-        .map_err(LockError::Io);
+        .map_err(io_at(state_dir));
       }
 
       // The record is a ghost but somebody really holds the kernel lock,
@@ -1222,7 +1243,7 @@ fn read_record(lock_path: &Path) -> Result<Option<LockRecord>, LockError> {
   match fs::read_to_string(lock_path) {
     Ok(raw) => LockRecord::parse(lock_path, &raw),
     Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),
-    Err(err) => Err(LockError::Io(err)),
+    Err(err) => Err(io_at(lock_path)(err)),
   }
 }
 
@@ -1265,8 +1286,9 @@ fn try_flock(lock_path: &Path) -> Result<Option<Flock<fs::File>>, LockError> {
     .write(true)
     .create(true)
     .truncate(false)
-    .open(lock_path)?;
-  super::harden_file(lock_path)?;
+    .open(lock_path)
+    .map_err(io_at(lock_path))?;
+  super::harden_file(lock_path).map_err(io_at(lock_path))?;
 
   match Flock::lock(file, FlockArg::LockExclusiveNonblock) {
     Ok(flock) => Ok(Some(flock)),
@@ -1274,7 +1296,7 @@ fn try_flock(lock_path: &Path) -> Result<Option<Flock<fs::File>>, LockError> {
     // as `EWOULDBLOCK`, and on Linux it is, so naming both is an unreachable
     // pattern rather than extra portability.
     Err((_, Errno::EWOULDBLOCK | Errno::EINTR)) => Ok(None),
-    Err((_, errno)) => Err(LockError::Io(io::Error::from(errno))),
+    Err((_, errno)) => Err(io_at(lock_path)(io::Error::from(errno))),
   }
 }
 
@@ -1331,7 +1353,8 @@ pub fn status(state_dir: &Path) -> Result<Option<LockStatus>, LockError> {
     return Ok(None);
   };
 
-  let mut queued = read_waiters(&state_dir.join(WAITERS_DIR))?;
+  let waiters_dir = state_dir.join(WAITERS_DIR);
+  let mut queued = read_waiters(&waiters_dir).map_err(io_at(&waiters_dir))?;
   queued.retain(|w| w.pid != holder.pid);
   queued.sort_by(|a, b| {
     a.actor_name

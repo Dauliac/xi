@@ -858,3 +858,50 @@ fn progress_output_does_not_change_the_acquisition_outcome() {
 
   holder.release().expect("release");
 }
+
+/// xi-0hss: a filesystem refusal names the directory it was refused on.
+///
+/// `io::Error` carries no path of its own, so `LockError::Io` used to be
+/// `#[error(transparent)]` and all five callers of
+/// [`SourcesLock::acquire`] could only print "Permission denied (os error
+/// 13)" - no path, so nothing for the operator to go and fix. Asserting
+/// only that it errors would not catch the regression, since erroring is
+/// exactly what it already did.
+#[test]
+fn a_state_dir_the_filesystem_refuses_is_named_in_the_error() {
+  use std::os::unix::fs::PermissionsExt as _;
+
+  let tmp = TempDir::new().expect("tempdir");
+  let parent = tmp.path().join("unwritable");
+  fs::create_dir(&parent).expect("create the parent");
+  fs::set_permissions(&parent, fs::Permissions::from_mode(0o500))
+    .expect("drop write on the parent");
+  let restore = || {
+    fs::set_permissions(&parent, fs::Permissions::from_mode(0o700))
+      .expect("restore write so the TempDir can clean itself up");
+  };
+
+  // Root ignores the mode bits, so there would be no refusal to observe.
+  if fs::create_dir(parent.join("root-probe")).is_ok() {
+    restore();
+    return;
+  }
+
+  let state_dir = parent.join("state");
+  let err = SourcesLock::acquire(
+    &state_dir,
+    &impatient(ActorName::Sync, "xi system sources sync"),
+    &Sink::capture(),
+  )
+  .expect_err("an unwritable parent cannot hold a state dir");
+  restore();
+
+  assert!(
+    matches!(err, LockError::Io { .. }),
+    "expected Io, got {err:?}"
+  );
+  assert!(
+    err.to_string().contains(&state_dir.display().to_string()),
+    "the error must name the directory it could not create, got: {err}"
+  );
+}
