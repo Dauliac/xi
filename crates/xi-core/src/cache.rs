@@ -29,7 +29,7 @@ use xi_view::{
 
 use crate::{
   args::{CacheArgs, CacheCredentials, CacheTarget},
-  sources::credentials::Secret,
+  sources::credentials::{REDACTED, Secret},
 };
 
 /// The one spelling of the advice for a queued cache push.
@@ -531,7 +531,11 @@ fn drain_outcomes() -> Vec<DrainOutcome> {
 
     if !notif.success {
       if !notif.stderr.is_empty() {
-        debug!("[cache] push stderr for {}: {}", notif.label, notif.stderr);
+        debug!(
+          "[cache] push stderr for {}: {}",
+          notif.label,
+          redact_store_urls(&notif.stderr, None)
+        );
       }
       // Enqueue for retry so async failures aren't silently lost.
       if !notif.store_path.is_empty() {
@@ -897,7 +901,10 @@ fn push_via_nix_copy(
   url: &str,
   out_path: &Path,
 ) -> Result<()> {
-  info!("[cache] pushing to {}", optimize_store_uri(url));
+  // The tuned URI used to be printed here in full. `url` can be the
+  // decrypted `push_url_file` value, and this line runs at default
+  // verbosity: see `redact_store_url`.
+  info!("[cache] pushing to {}", redact_store_url(url));
 
   match signing_posture(target) {
     SigningPosture::Signed(ref key) => {
@@ -938,7 +945,12 @@ fn push_via_nix_copy(
     Ok(())
   } else {
     let stderr = String::from_utf8_lossy(&output.stderr);
-    let stderr = stderr.trim();
+    // `nix copy` echoes its own `--to` argument back on failure, so the
+    // replay is a second copy of the same secret - redacted here, at the
+    // one place the message is built, so the warning below, the error
+    // every caller formats, and `queue.json`'s `last_error` all carry the
+    // redacted form.
+    let stderr = redact_store_urls(stderr.trim(), Some(url));
     let msg = if stderr.is_empty() {
       format!("nix copy exited with status {}", output.status)
     } else {
@@ -973,7 +985,10 @@ fn push_via_command(push_command: &[String], out_path: &Path) -> Result<()> {
     Ok(())
   } else {
     let stderr = String::from_utf8_lossy(&output.stderr);
-    let stderr = stderr.trim();
+    // An external pusher (cachix, attic) echoes URLs of its own, and this
+    // one is replayed at default verbosity too. No `known` value: the
+    // command's arguments came from `config.toml`, not from a secret file.
+    let stderr = redact_store_urls(stderr.trim(), None);
     let msg = if stderr.is_empty() {
       format!("{cmd} exited with status {}", output.status)
     } else {
@@ -1556,6 +1571,93 @@ fn write_cached_pub_key(cache_path: &Path, mtime_secs: u64, pub_key: &str) {
   }
 }
 
+/// What may be said about a store URL: its scheme and its host, and
+/// nothing else.
+///
+/// Deliberately not a blocklist of parameter names. A push URL can carry
+/// a credential in a query parameter (`?secret-key=…`, which is where
+/// `nix copy`'s S3 store actually takes one), in userinfo
+/// (`user:pass@host`), or in a path segment, so everything past the host
+/// goes. Scheme and host are kept because they are what separates "wrong
+/// endpoint" from "refused key" when reading a failure, and because the
+/// target's own `name`  -  already on every other line this module
+/// prints  -  is what identifies *which* push this was. The host of an
+/// `s3://bucket?…` URL is the bucket name: that is the one part of a
+/// `push_url_file` value this still prints, and it is the part that
+/// cannot authenticate anybody.
+///
+/// Fails closed: a value with no parseable `scheme://host` is redacted
+/// whole rather than passed through, since a `push_url_file` that did
+/// not decrypt is exactly the value that will not parse.
+fn redact_store_url(url: &str) -> String {
+  let Some((scheme, rest)) = url.split_once("://") else {
+    return REDACTED.to_owned();
+  };
+  let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+  // userinfo is everything up to the last '@'.
+  let host = authority.rsplit('@').next().unwrap_or_default();
+  let scheme_known = !scheme.is_empty()
+    && scheme
+      .chars()
+      .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'));
+  if !scheme_known || host.is_empty() {
+    return REDACTED.to_owned();
+  }
+  if host.len() == rest.len() {
+    format!("{scheme}://{host}")
+  } else {
+    format!("{scheme}://{host}/{REDACTED}")
+  }
+}
+
+/// [`redact_store_url`] applied to text xi did not author: a child's
+/// stderr, or an error on its way to a log line and to `queue.json`.
+///
+/// Every URL-shaped token goes, not a known set: `nix` echoes the
+/// destination store in its own messages in its own spelling, and a
+/// substitution keyed on what xi passed would miss a normalised one.
+/// `known` is the decrypted URL when the caller holds it, scrubbed
+/// verbatim as well, because a value that is not URL-shaped cannot be
+/// found by shape at all  -  that is the fail-closed half of
+/// [`redact_store_url`] reaching text.
+pub(crate) fn redact_store_urls(text: &str, known: Option<&str>) -> String {
+  let scrubbed = match known {
+    Some(url) if !url.is_empty() => text.replace(url, REDACTED),
+    _ => text.to_owned(),
+  };
+
+  let mut out = String::with_capacity(scrubbed.len());
+  let mut rest = scrubbed.as_str();
+  while let Some(sep) = rest.find("://") {
+    // The scheme is the run of scheme-legal characters right before it.
+    let start = rest[..sep]
+      .char_indices()
+      .rev()
+      .take_while(|&(_, c)| {
+        c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')
+      })
+      .last()
+      .map_or(sep, |(at, _)| at);
+    let tail = &rest[sep + 3..];
+    let end = sep
+      + 3
+      + tail
+        .find(|c: char| {
+          c.is_whitespace() || matches!(c, '"' | '\'' | '`' | '<' | '>' | '|')
+        })
+        .unwrap_or(tail.len());
+    // Sentence punctuation after a URL is not part of the URL.
+    let token = rest[start..end].trim_end_matches(|c| {
+      matches!(c, '.' | ',' | ';' | ':' | '!' | '?' | ')' | ']' | '}')
+    });
+    out.push_str(&rest[..start]);
+    out.push_str(&redact_store_url(token));
+    rest = &rest[start + token.len()..];
+  }
+  out.push_str(rest);
+  out
+}
+
 /// Auto-tune a Nix store URI for better push performance.
 fn optimize_store_uri(url: &str) -> String {
   let mut uri = url.to_string();
@@ -1823,7 +1925,70 @@ mod parallel_push_tests {
 #[cfg(test)]
 #[expect(clippy::unwrap_used, reason = "Fine in tests")]
 mod tests {
-  use super::{optimize_store_uri, shell_escape};
+  use super::{
+    optimize_store_uri,
+    redact_store_url,
+    redact_store_urls,
+    shell_escape,
+  };
+
+  /// Where a store URL can hide a credential, as the cases that must all
+  /// come out the same way. Not a parameter blocklist: the query form is
+  /// only one of three.
+  #[test]
+  fn redaction_keeps_the_scheme_and_the_host_and_drops_the_rest() {
+    assert_eq!(
+      redact_store_url("s3://my-cache?secret-key=SUPERSECRET123"),
+      "s3://my-cache/<redacted>"
+    );
+    assert_eq!(
+      redact_store_url("https://user:SUPERSECRET123@cache.example"),
+      "https://cache.example/<redacted>"
+    );
+    assert_eq!(
+      redact_store_url("ssh://host/srv/SUPERSECRET123/cache"),
+      "ssh://host/<redacted>"
+    );
+    // Nothing to drop, nothing claimed to have been dropped.
+    assert_eq!(redact_store_url("s3://my-cache"), "s3://my-cache");
+  }
+
+  #[test]
+  fn redaction_fails_closed_on_what_it_cannot_parse() {
+    for value in [
+      "not-a-url-SUPERSECRET123",
+      "://SUPERSECRET123",
+      "s3://",
+      "a b://SUPERSECRET123",
+    ] {
+      let redacted = redact_store_url(value);
+      assert!(
+        !redacted.contains("SUPERSECRET"),
+        "{value} passed through as {redacted}"
+      );
+    }
+  }
+
+  #[test]
+  fn text_redaction_finds_the_url_nix_echoed_back() {
+    let said = "error: unable to upload to \
+                's3://my-cache?secret-key=SUPERSECRET123', retrying";
+    assert_eq!(
+      redact_store_urls(said, None),
+      "error: unable to upload to 's3://my-cache/<redacted>', retrying"
+    );
+  }
+
+  /// The half shape cannot reach: a value that is not a URL at all, which
+  /// is what an undecrypted `push_url_file` looks like.
+  #[test]
+  fn text_redaction_scrubs_the_known_value_verbatim() {
+    let said = "unknown store 'not-a-url-SUPERSECRET123'";
+    assert_eq!(
+      redact_store_urls(said, Some("not-a-url-SUPERSECRET123")),
+      "unknown store '<redacted>'"
+    );
+  }
 
   #[test]
   fn adds_zstd_compression_to_bare_s3_url() {
