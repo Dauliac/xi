@@ -155,7 +155,7 @@ nothing signs the pushed paths.
       (`crates/xi-core/src/sources/deployment.rs:286`): same four-way resolution
       over two independent signals, same shared warning text so `status` and the
       decision site cannot drift, same surfacing before the decision.
-- [ ] 8.2 `status` names the substituter and both sources.
+- [x] 8.2 `status` names the substituter and both sources.
 - [x] 8.3 `prestage` refuses to duplicate, with a remedy naming `unstage`,
       following `cache_posthook::AmendError::ExistingHook`'s precedent.
 - [x] 8.4 BDD: overlap reported; duplicate prestage refused without a write.
