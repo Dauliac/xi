@@ -672,6 +672,185 @@ fn sk15_a_path_that_cannot_be_resolved_is_withheld() {
   );
 }
 
+/// Pin the older end of the two-way leg at the sources dir's current
+/// HEAD.
+///
+/// `World::new` records the base commit, which holds no secret, so a
+/// move or a deletion of one would arrive on the leg as a plain
+/// addition. The four criteria below are about what a *second* commit
+/// does to a file the first one already had.
+fn leg_starts_at_head(world: &World) {
+  write_state_file(&world.state_dir, "remote-head", &head(&world.sources_dir))
+    .expect("write remote-head");
+}
+
+/// `git mv key vault/key` in the sources dir, committed.
+fn move_the_secret_into_vault(world: &World) {
+  fs::create_dir_all(world.sources_dir.join("vault")).expect("mkdir vault");
+  git(&world.sources_dir, &["mv", "key", "vault/key"]);
+  git(&world.sources_dir, &[
+    "commit",
+    "-q",
+    "-m",
+    "move the secret",
+  ]);
+}
+
+/// xi-sk15: the secret moved and the stanza updated to its new spelling.
+///
+/// One ordinary operator action, and the one that classifying each
+/// changed path on its own gets wrong: the older commit's name for the
+/// file matches no stanza and no longer exists on disk, so it reads as
+/// an ordinary deletion whose body happens to be the whole plaintext.
+#[test]
+fn sk15_a_renamed_declared_secret_is_withheld_under_its_old_name_too() {
+  let world = World::new();
+  world.commit(&world.sources_dir, "key", PLAINTEXT, "the secret");
+  leg_starts_at_head(&world);
+  move_the_secret_into_vault(&world);
+
+  let rendered = sources_leg(&world, &declaring("./vault/key"));
+  assert!(
+    !rendered.contains(PLAINTEXT.trim()),
+    "the secret printed under the name the older commit had for \
+     it:\n{rendered}"
+  );
+  for name in ["key: body withheld", "vault/key: body withheld"] {
+    assert!(
+      rendered.contains(name),
+      "both names of one file are that file: no '{name}' in:\n{rendered}"
+    );
+  }
+}
+
+/// xi-sk15: the mirror, which is the same arm from the other side. The
+/// secret moved and the stanza has *not* caught up, so it is the new
+/// name that no stanza spells, and the addition carries the plaintext.
+#[test]
+fn sk15_a_secret_added_at_a_path_no_stanza_names_yet_is_withheld() {
+  let world = World::new();
+  world.commit(&world.sources_dir, "key", PLAINTEXT, "the secret");
+  leg_starts_at_head(&world);
+  move_the_secret_into_vault(&world);
+
+  let rendered = sources_leg(&world, &declaring("./key"));
+  assert!(
+    !rendered.contains(PLAINTEXT.trim()),
+    "the secret printed under the name the stanza has not caught up \
+     with:\n{rendered}"
+  );
+  assert!(
+    rendered.contains("vault/key: body withheld"),
+    "the new name inherits the old name's classification:\n{rendered}"
+  );
+}
+
+/// xi-sk15: the declared secret deleted. Its body is the whole of the
+/// deletion hunk, and it is gone from disk, so nothing but the stanza's
+/// own spelling can recognise it.
+#[test]
+fn sk15_a_deleted_declared_secret_is_withheld() {
+  let world = World::new();
+  world.commit(&world.sources_dir, "key", PLAINTEXT, "the secret");
+  leg_starts_at_head(&world);
+  git(&world.sources_dir, &["rm", "-q", "key"]);
+  git(&world.sources_dir, &[
+    "commit",
+    "-q",
+    "-m",
+    "drop the secret",
+  ]);
+
+  let rendered = sources_leg(&world, &declaring("./key"));
+  assert!(
+    !rendered.contains(PLAINTEXT.trim()),
+    "a deleted secret's body is still its body:\n{rendered}"
+  );
+  assert!(
+    rendered.contains("key: body withheld"),
+    "the operator has to be told which path was withheld:\n{rendered}"
+  );
+}
+
+/// xi-sk15: a second copy of the declared secret, the original left
+/// alone. `-C` on its own does not see this one: it only offers a file
+/// as the source of a copy when that file was modified in the same
+/// commit, so `cp` with no edit reports a bare addition.
+#[test]
+fn sk15_a_copy_of_a_declared_secret_is_withheld() {
+  let world = World::new();
+  world.commit(&world.sources_dir, "key", PLAINTEXT, "the secret");
+  leg_starts_at_head(&world);
+  world.commit(&world.sources_dir, "vault/key", PLAINTEXT, "and a copy");
+
+  let rendered = sources_leg(&world, &declaring("./key"));
+  assert!(
+    !rendered.contains(PLAINTEXT.trim()),
+    "the same bytes under a second name are the same secret:\n{rendered}"
+  );
+  assert!(
+    rendered.contains("vault/key: body withheld"),
+    "the copy inherits the original's classification:\n{rendered}"
+  );
+}
+
+/// xi-sk15: one name in two records, which is why withholding is not a
+/// partition. A file both modified and copied comes back as `C100 key
+/// vault/key` *and* `M key`, so `key` is in a withheld group and a
+/// printable one at once, and the printable one must not win.
+#[test]
+fn sk15_a_name_in_two_records_is_withheld_if_either_record_is() {
+  let world = World::new();
+  world.commit(&world.sources_dir, "key", PLAINTEXT, "the secret");
+  leg_starts_at_head(&world);
+  fs::create_dir_all(world.sources_dir.join("vault")).expect("mkdir vault");
+  fs::copy(
+    world.sources_dir.join("key"),
+    world.sources_dir.join("vault/key"),
+  )
+  .expect("copy the secret");
+  world.commit(
+    &world.sources_dir,
+    "key",
+    &format!("{PLAINTEXT}rotated = false\n"),
+    "copy it and edit the original",
+  );
+
+  // The stanza spells the *copy*, so `key` is printable on its own and
+  // only the copy record withholds it.
+  let rendered = sources_leg(&world, &declaring("./vault/key"));
+  assert!(
+    !rendered.contains(PLAINTEXT.trim()),
+    "a name withheld by one record printed through another:\n{rendered}"
+  );
+}
+
+/// xi-sk15: a dangling symlink, which `canonicalize` reports as
+/// `NotFound` exactly like an absent path - and absent has to mean
+/// "nothing to print", or every deletion would redact the whole repo.
+/// A dangling link is not absent: it is there, and what it would have
+/// named is undeterminable, which means secret.
+#[test]
+fn sk15_a_dangling_symlink_is_withheld() {
+  let world = World::new();
+  symlink("gone", world.sources_dir.join("alias")).expect("link the alias");
+  git(&world.sources_dir, &["add", "-A"]);
+  git(&world.sources_dir, &[
+    "commit",
+    "-q",
+    "-m",
+    "a dangling alias",
+  ]);
+
+  // Nothing declared, as in the symlink-loop criterion above: the arm
+  // being proven is the resolution failure, not a stanza match.
+  let rendered = sources_leg(&world, &no_secrets());
+  assert!(
+    rendered.contains("alias: body withheld"),
+    "a path whose resolution fails may not print:\n{rendered}"
+  );
+}
+
 // ---------------------------------------------------------------------------
 // SC-X-007 / SC-X-010 / SC-X-011: `sync_mode`
 // ---------------------------------------------------------------------------

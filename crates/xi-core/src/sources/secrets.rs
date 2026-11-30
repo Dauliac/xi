@@ -461,13 +461,26 @@ enum Behind {
 /// because a path this process cannot resolve is a path it cannot swear
 /// is not a secret.
 ///
+/// A *dangling symlink* is the one case `NotFound` conflates with absence
+/// and must not: the path exists, so this is not "nothing is there", and
+/// the target it spells says nothing about what it would have named. It
+/// is undeterminable, which on this side of the decision means secret -
+/// on both sides of the comparison, so a declared `source` whose symlink
+/// is broken redacts instead of resolving onto nothing.
+///
 /// shortcut: resolving symlinks cannot see a *hard* link, which has no
 /// canonical name; upgrade to a device+inode identity check if a caller
 /// ever discloses paths it did not enumerate itself.
 fn behind(path: &Path) -> Behind {
   match std::fs::canonicalize(path) {
     Ok(real) => Behind::File(real),
-    Err(err) if err.kind() == std::io::ErrorKind::NotFound => Behind::Nothing,
+    Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+      if std::fs::symlink_metadata(path).is_ok() {
+        Behind::Unknown
+      } else {
+        Behind::Nothing
+      }
+    },
     Err(_) => Behind::Unknown,
   }
 }

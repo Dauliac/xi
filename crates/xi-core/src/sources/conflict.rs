@@ -1533,15 +1533,37 @@ fn diff_section(
   // Which paths changed first, then one diff restricted to the paths
   // that may print. The alternative is matching hunk headers in the diff
   // text as it is rendered, and a regex over `git diff` output is not a
-  // security boundary: `--name-only -z` is git's own machine-readable
+  // security boundary: `--name-status -z` is git's own machine-readable
   // answer, NUL-delimited so no path needs quoting or unescaping.
-  // `--no-renames` so every changed path is classified under its own
-  // name, instead of one rename record carrying two of which only one
-  // was compared.
+  //
+  // Rename and copy detection is on *here*, where the classifying
+  // happens, and that is the whole point of this call: it is the only
+  // way to learn that two names in these two commits are the same file.
+  // `git mv` a declared secret and update the stanza to the new
+  // spelling, and the older commit's name for it matches no stanza and
+  // no longer exists on disk, so a per-name classification reads it as
+  // an ordinary deletion and prints the plaintext under the old name --
+  // and the mirror, a secret added at a path the stanza has not caught
+  // up with, prints it under the new one.
+  //
+  // `--find-copies-harder` because `-C` alone only offers a file as the
+  // *source* of a copy if that file was modified in the same commit, so
+  // `cp key vault/key` with the declared `key` left alone comes back as
+  // a bare `A vault/key` with nothing tying it to the stanza. It is
+  // documented as expensive, and the cost is bounded by git's own
+  // `diff.renameLimit`, which is why no `-l` raises it here.
+  //
+  // shortcut: past that limit git falls back to exact detection only, so
+  // a secret moved *and* rewritten in one commit is two unrelated names
+  // again. Byte-identical duplication - a `git mv` or a `cp`, which is
+  // what relocating a secret actually is - is matched by hash and is not
+  // subject to the limit.
   let listed = match git_text(repo, &[
     "diff",
-    "--name-only",
-    "--no-renames",
+    "--name-status",
+    "-M",
+    "-C",
+    "--find-copies-harder",
     "-z",
     from_sha,
     to_sha,
@@ -1552,10 +1574,44 @@ fn diff_section(
     },
   };
 
-  let (shown, withheld): (Vec<&str>, Vec<&str>) = listed
-    .split('\0')
-    .filter(|path| !path.is_empty())
-    .partition(|path| disclosure.may_print(Path::new(path), anchors));
+  // One record is `status NUL path NUL`, except a rename or a copy,
+  // which is `status NUL from NUL to NUL`. The names of one record are
+  // one group, and a group prints only if *every* name in it may: the
+  // two names of a rename are one file, so whichever name a stanza
+  // spells governs both.
+  let mut names = listed.split('\0').filter(|field| !field.is_empty());
+  let mut groups: Vec<Vec<&str>> = Vec::new();
+  while let Some(status) = names.next() {
+    let paths =
+      usize::from(status.starts_with('R') || status.starts_with('C')) + 1;
+    let group: Vec<&str> = names.by_ref().take(paths).collect();
+    if group.is_empty() {
+      break;
+    }
+    groups.push(group);
+  }
+
+  // Withholding wins over showing, rather than the two being a
+  // partition, because one name can be in two records: a file both
+  // modified and copied comes back as `C100 old new` *and* `M old`, so
+  // `old` is in a withheld group and a printable one at once, and a
+  // partition would have put it in the pathspec.
+  let withheld: BTreeSet<&str> = groups
+    .iter()
+    .filter(|group| {
+      !group
+        .iter()
+        .all(|path| disclosure.may_print(Path::new(path), anchors))
+    })
+    .flatten()
+    .copied()
+    .collect();
+  let shown: BTreeSet<&str> = groups
+    .iter()
+    .flatten()
+    .copied()
+    .filter(|path| !withheld.contains(path))
+    .collect();
 
   let mut body = String::new();
   for path in withheld {
@@ -1576,6 +1632,11 @@ fn diff_section(
     // closed: a path this process mangled matches nothing and is simply
     // absent, where a mangled *exclusion* would print the file it failed
     // to name.
+    //
+    // `--no-renames` on *this* call, where detection was on for the
+    // listing one: a pathspec-restricted diff would re-run detection
+    // over the shown names alone, so what prints has to be each name's
+    // own body, which is the thing that was classified.
     //
     // shortcut: tens of thousands of changed paths would overrun the
     // argv limit, which surfaces as this leg's `error` rather than as a
