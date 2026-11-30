@@ -16,6 +16,71 @@
         cargoArtifactsCheck
         ;
 
+      # `deno` is the one formatter this repository configures TWICE.
+      # treefmt hands it an explicit file list and so obeys
+      # `nix/treefmt.nix`, but `just check` (`deno fmt --check`) and
+      # `just fix` (`deno fmt .`) traverse the tree themselves and read
+      # only `deno.json`. Round one of bead `xi-yex5` extended the treefmt
+      # side alone: the treefmt check went green while `just fix` still
+      # reflowed `lab/nix-error-dx/design/xi-design-system.html` from 4924
+      # lines to 10520, which is the file that commit existed to protect.
+      #
+      # Neither side is a literal list, for the reason spelled out on
+      # `member-roots` below: the required set IS the treefmt module
+      # option, and the declared set is a parse of the file `deno fmt`
+      # actually reads.
+      #
+      # Only one direction is asserted. `deno.json` legitimately excludes
+      # paths treefmt handles by other means (`Cargo.lock`, `target/`),
+      # so extras there are not drift.
+      denoExcludeParityScript = pkgs.writeText "xi-deno-exclude-parity.py" ''
+        import json, pathlib, re, sys
+
+        # `deno.json` is JSONC and carries comments; `json.loads` does not.
+        # shortcut: strips whole-line `//` comments, which is all that
+        # file has. Upgrade to a real JSONC parser if a trailing or block
+        # comment ever lands in it.
+        text = re.sub(r"(?m)^\s*//.*$", "", pathlib.Path(sys.argv[1]).read_text())
+        declared = set(json.loads(text)["fmt"]["exclude"])
+        # treefmt-nix merges eleven defaults of its own into
+        # `settings.global.excludes` (`*.lock`, `LICENSE`, `go.mod`,
+        # `package-lock.json`, the VCS ignore files...), and those are
+        # about file KINDS, not about this tree. Every one of them is a
+        # bare filename pattern, and every exclude this repository writes
+        # names a directory, so the slash separates the two sets without a
+        # literal list of either.
+        #
+        # shortcut: a bare-filename exclude added to nix/treefmt.nix on
+        # purpose would not be required of deno.json. Match on the
+        # declaration site instead if that ever matters.
+        required = {
+            line
+            for line in pathlib.Path(sys.argv[2]).read_text().split("\n")
+            if "/" in line
+        }
+
+        missing = sorted(required - declared)
+        if missing:
+            print("", file=sys.stderr)
+            print(
+                "deno.json's fmt.exclude is missing globs nix/treefmt.nix excludes globally.",
+                file=sys.stderr,
+            )
+            print(
+                "`nix fmt` leaves these files alone and `just fix` rewrites them:",
+                file=sys.stderr,
+            )
+            for glob in missing:
+                print("    " + glob, file=sys.stderr)
+            sys.exit(1)
+
+        print(
+            "deno.json's fmt.exclude covers all "
+            + str(len(required))
+            + " of treefmt's global excludes."
+        )
+      '';
+
       # Just the documentation tree. Deliberately narrow: this check has
       # no Rust and no mdBook dependency, so it must not pull the whole
       # source into its closure and must not be rebuilt by a code change.
@@ -244,6 +309,18 @@
           echo "docs/SUMMARY.md links all $pages page(s) under docs/, and nothing else."
           touch $out
         '';
+
+        deno-fmt-excludes =
+          pkgs.runCommandLocal "xi-deno-fmt-excludes-match-treefmt"
+            {
+              nativeBuildInputs = [ pkgs.python3 ];
+              treefmtExcludes = lib.concatStringsSep "\n" config.treefmt.settings.global.excludes;
+              passAsFile = [ "treefmtExcludes" ];
+            }
+            ''
+              python3 ${denoExcludeParityScript} ${../deno.json} "$treefmtExcludesPath"
+              touch $out
+            '';
 
         # The member roots Cargo declares and the member roots the build
         # source stages must be the same set.
