@@ -7,7 +7,7 @@
   inputs.vendored.url = "path:/var/empty/xi-lab-no-such-flake";
 
   outputs =
-    { vendored }:
+    { self, vendored }:
     {
       value = vendored.outPath;
     };
