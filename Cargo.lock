@@ -3655,6 +3655,7 @@ dependencies = [
  "rustix",
  "serde_json",
  "serial_test",
+ "subprocess",
  "tempfile",
  "toml_edit",
  "tracing",

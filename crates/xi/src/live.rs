@@ -669,11 +669,22 @@ impl Driver {
 
 impl Monitor for Driver {
   fn graph(&mut self, graph: DependencyGraph) {
-    // No frame here. `Monitor`'s own rule is that "when a frame is drawn
-    // is not a sentence this trait can say", and a `start` event arrives
-    // without a line of its own: the next `line` commits what this
-    // recorded, under the same interval floor as everything else.
     self.host.drew(graph);
+    // And a frame, because there may never be a next `line`: a build
+    // that succeeds quietly says nothing loud enough for `show` to pass
+    // on, so a region that only committed from `line` wrote not one byte
+    // for the whole run - `c01-success` in the nixlog corpus is six
+    // activities and three `talkative` messages, and bead xi-1c8z is
+    // that silence.
+    //
+    // This is not the trait asking for a repaint, which `Monitor`'s own
+    // rule forbids and nothing here changes: it is the renderer side
+    // repainting state it was handed, the same move `StepDriver` makes
+    // on a transition. `Region::commit` still decides whether the
+    // interval floor allows it, so a build that changes its graph
+    // hundreds of times buys no extra frames - only a different event
+    // winning a slot it was already allowed.
+    self.commit_frame();
   }
 
   fn line(&mut self, text: &str) {
@@ -893,6 +904,9 @@ mod tests {
   // only by these conformance assertions, and a non-test build that
   // imported it would carry an unused import that the Justfile's
   // clippy recipe denies.
+  use std::{fs::File, io::BufReader, path::Path};
+
+  use subprocess::Exec;
   use xi_design_semantic::{AppendOnly, Redraw, Tier};
   use xi_view::Plain;
 
@@ -1236,7 +1250,6 @@ mod tests {
       "the fixture is not a nix event: {classified:?}"
     );
     Monitor::graph(&mut driver, xi_nixlog::graph_view::of(&session));
-    driver.line(&format!("building '{drv}'"));
 
     let painted = sink.captured(Stream::Err);
     // Read with the ink taken off for the facts, because the heading and
@@ -1270,8 +1283,80 @@ mod tests {
     // through the conformance renderer
     assert_ne!(painted, plain, "the frame carries no ink at all");
     // AND the key/value rows are still there, because the graph joined
-    // the band rather than replacing it
-    assert!(painted.contains("1 seen"), "{painted:?}");
+    // the band rather than replacing it.
+    //
+    // `0 seen`, where this read `1 seen` until bead xi-1c8z. The test
+    // used to call `driver.line` after the graph because that was the
+    // only thing that drew a frame; the graph commits its own now, and
+    // that commit is the one the 100ms floor admits, so the counter is
+    // read before any line was shown. Which is honest: none had been.
+    assert!(painted.contains("0 seen"), "{painted:?}");
+  }
+
+  /// Scenario: a build that succeeds quietly still paints a frame.
+  ///
+  /// Bead xi-1c8z. `c01-success` is the corpus's capture of a build with
+  /// nothing to say: nineteen lines, six activities, and three messages
+  /// all at `talkative`, so `show` hands not one of them to
+  /// [`Monitor::line`]. A region that only committed from `line` was
+  /// therefore byte-identical to having no region at all on the outcome
+  /// an operator gets most often - `Unopened::open` writes nothing, and
+  /// `Closing::close` refuses at `height == 0`.
+  ///
+  /// The capture is replayed through the real pump rather than offered to
+  /// the `Driver` by hand, because `show`'s silence is the premise: a
+  /// test that called [`Monitor::graph`] itself would prove the frame and
+  /// assume the thing that makes the frame necessary.
+  ///
+  /// What it does NOT assert is a dependency graph, and that is the
+  /// bead's other half: `graph_view::is_shown` admits `Build`,
+  /// `BuildWaiting` and `Substitute`, and every one of this capture's
+  /// activities is `unknown`, `realise`, `builds` or `copy-paths`, so
+  /// `Host::view` omits the block. A fully warm store has no dependency
+  /// work to draw; what the operator gains here is the band, `doing` and
+  /// the line counter.
+  #[test]
+  fn a_quiet_successful_build_still_paints_a_frame() {
+    let capture = Path::new(env!("CARGO_MANIFEST_DIR"))
+      .join("../xi-nixlog/tests/corpus/c01-success/internal.jsonl");
+
+    // The premise, off the same bytes rather than off a comment: drained
+    // to the appending target, this capture puts nothing at all on the
+    // operator's stream.
+    let mute = Sink::capture();
+    drop(xi_core::nixlog::drain(
+      BufReader::new(File::open(&capture).expect("the capture is committed")),
+      &mute,
+    ));
+    assert_eq!(
+      mute.captured(Stream::Err),
+      "",
+      "the capture is not quiet, so this is not the scenario it names"
+    );
+
+    let sink = Sink::capture();
+    let mut driver = Driver::with(&sink, on_a_terminal())
+      .expect("a tty that can synchronise opens a region");
+    // `>&2` because the pump reads nix's log off stderr. The two
+    // `READABLE_LOG` arguments `drive` appends land as `sh`'s positional
+    // parameters, where they mean nothing.
+    let replay = Exec::cmd("sh")
+      .arg("-c")
+      .arg(format!("cat '{}' >&2", capture.display()));
+    xi_core::nixlog::run_live(replay, &sink, Some(&mut driver))
+      .expect("replaying a successful capture exits zero");
+
+    let painted = sink.captured(Stream::Err);
+    // THEN bytes reached the region, inside a synchronised update
+    let begin = painted.find("\u{1b}[?2026h").expect("begin sync");
+    let end = painted.find("\u{1b}[?2026l").expect("end sync");
+    assert!(begin < end, "the frame is not a transaction: {painted:?}");
+    // AND they are the block rather than only the commit protocol.
+    // `0 seen` is the honest count - no line was ever shown - and the row
+    // being drawn at all is the whole of what this bead asked for.
+    let plain = anstream::adapter::strip_str(&painted).to_string();
+    assert!(plain.contains("0 seen"), "{plain:?}");
+    assert!(plain.contains("building"), "the band is missing: {plain:?}");
   }
 
   /// Scenario: and no graph is drawn before there is one.
