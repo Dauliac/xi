@@ -16,16 +16,34 @@
 //! [`crate::inventory::baseline`]). This is the same shape, with two
 //! deliberate differences, both of which make it stricter:
 //!
-//! * **An entry names the bead that owns it.** The baseline records numbers;
-//!   this records *which piece of work removes this line*. An entry with an
-//!   empty [`Entry::bead`] is itself a failure, so "allowlisted" can never
-//!   decay into "forgotten".
+//! * **An entry names the bead that owns it, and says why.** The baseline
+//!   records numbers; this records *which piece of work removes this line*.
+//!   An entry with an empty [`Entry::bead`] is itself a failure, so
+//!   "allowlisted" can never decay into "forgotten" - and so is one with an
+//!   empty [`Entry::why`], because a reviewer who cannot read the reason
+//!   cannot judge the exception, and that field was declared required and
+//!   then read by no code path for as long as it existed.
 //! * **`--bless` can only ever remove.** The inventory's `--bless` records
 //!   today's counts when they are at or below the ceiling. Here, a *new*
 //!   violation can never be blessed at all: it has to be hand-written into the
 //!   file, with its bead and its reason, which is what makes it visible in
 //!   review. `--bless` prunes entries the tree no longer needs and lowers
-//!   counts that fell. It is the ratchet handle and nothing else.
+//!   counts that fell. It is the ratchet handle and nothing else - and the
+//!   gate FAILS until it has been turned, which is the next section.
+//!
+//! # Why an entry the tree has outgrown fails
+//!
+//! [`Allowlist::stale`] and [`Allowlist::lowered`] were computed, printed
+//! under "ratchet down available" and left out of the verdict, and
+//! `nix/checks.nix` runs the gate without `--bless`. So an allowance
+//! larger than the violation it covers survived every CI run - and an
+//! allowance is forward-looking. One hand-written at a real key with
+//! `"count": 99` was accepted over a file holding a single violation, the
+//! file was then grown to twenty-one, and the gate stayed green: the entry
+//! had pre-authorised ninety-eight violations that did not exist when it
+//! was reviewed. Both now fail. The cost is a `--bless` on the day a
+//! violation shrinks; what it buys is a ceiling that can never be higher
+//! than what somebody actually looked at.
 //!
 //! # The four states of a finding
 //!
@@ -33,8 +51,9 @@
 //! | ---- | ----------- | ------- |
 //! | yes  | no          | **FAIL** - a new violation |
 //! | yes  | over the entry's count | **FAIL** - a rise |
-//! | yes  | at or under | pass, disclosed with its bead |
-//! | no   | yes         | pass, reported as stale: `--bless` removes it |
+//! | yes  | at the entry's count | pass, disclosed with its bead |
+//! | yes  | under it | **FAIL** - too generous, `--bless` lowers it |
+//! | no   | yes         | **FAIL** - stale, `--bless` removes it |
 
 use std::{
   fs,
@@ -68,6 +87,7 @@ pub struct Entry {
   /// violation of this gate in its own right.
   pub bead:  String,
   /// Why it is still here, in one sentence, for a reader of the diff.
+  /// Required, like [`Self::bead`]: see [`Allowlist::unexplained`].
   pub why:   String,
 }
 
@@ -161,6 +181,20 @@ impl Allowlist {
       .collect()
   }
 
+  /// Entries that give no reason. Each is a failure in its own right.
+  ///
+  /// Separate from [`Self::beadless`] rather than folded into it, because
+  /// the two are different kinds of nobody: a missing bead is work nobody
+  /// owns, a missing reason is a judgement nobody can review.
+  #[must_use]
+  pub fn unexplained(&self) -> Vec<&Entry> {
+    self
+      .entries
+      .iter()
+      .filter(|entry| entry.why.trim().is_empty())
+      .collect()
+  }
+
   /// Findings the allowlist does not cover, or covers too little of.
   ///
   /// These are the ones that fail the build.
@@ -185,7 +219,8 @@ impl Allowlist {
       .collect()
   }
 
-  /// Entries the tree no longer needs, in file order.
+  /// Entries the tree no longer needs, in file order. Each fails the gate
+  /// until `--bless` drops it.
   #[must_use]
   pub fn stale(&self, findings: &[Finding]) -> Vec<&Entry> {
     self
@@ -200,6 +235,8 @@ impl Allowlist {
   }
 
   /// Entries whose count the tree has fallen below, as `(entry, live)`.
+  /// Each fails the gate until `--bless` lowers it: a ceiling above the
+  /// measured value allows violations nobody has reviewed.
   #[must_use]
   pub fn lowered(&self, findings: &[Finding]) -> Vec<(&Entry, usize)> {
     self
@@ -262,8 +299,28 @@ const NOTE: &[&str] = &[
   "`cargo run -p xtask -- arch --bless` only ever REMOVES. It drops entries \
    the tree no longer needs and lowers counts that fell, and it refuses \
    outright while any finding is unallowed.",
+  "AN ENTRY THE TREE HAS OUTGROWN FAILS, so the ratchet is not advisory. A \
+   stale entry, or one whose count is above what the tree holds, fails this \
+   gate until somebody runs --bless. It did not, and nix/checks.nix runs the \
+   gate without --bless, so a count of 99 at a real key was accepted and the \
+   file then grown from one violation to twenty-one with exit 0. A ceiling \
+   above the measured value pre-authorises violations nobody reviewed.",
+  "`why` is required too, and for the same reason as `bead`: no code path \
+   read it for as long as it existed, so an entry with an empty one passed \
+   silently, and a reviewer who cannot read the reason cannot judge the \
+   exception.",
   "`bead` is required. An entry without one is a failure in its own right, so \
    an allowlisted violation can never decay into a forgotten one.",
+  "IT IS NOT CHECKED THAT THE BEAD EXISTS OR IS OPEN. Nothing in \
+   crates/xtask consults bd, so a typo, \"TODO\" and a closed id all pass. \
+   Six of these entries named a CLOSED bead while their violations were \
+   live, and the report printed them under \"each owned by a bead\" \
+   (bd:xi-f1rn); they were re-pointed by hand at bd:xi-21dt, bd:xi-4tkn and \
+   bd:xi-um7w. Automating it where this gate RUNS is not available: \
+   nix/checks.nix builds xi-arch in a sandbox over the git-tracked source, \
+   .beads/ is gitignored and bd is in no closure, so a bead-status check \
+   would have to be a separate unsandboxed job rather than a line in this \
+   file.",
   "What each class checks, by what method, and what it cannot see: \
    crates/xtask/src/arch/{edges,presentation,facts,streams,layers,formatting,\
    submission}.rs. This line named three of them while five were running, \

@@ -972,9 +972,15 @@ fn blessing_prunes_what_the_tree_no_longer_needs() {
   );
 
   // WHEN the ratchet is turned
+  // THEN it was FAILING until it was. This asserted a pass, and that is
+  // the hole: `nix/checks.nix` runs the gate without `--bless`, so a stale
+  // entry and a count above what the tree holds both survived every CI run
+  // while the report advised. The second is the dangerous one - an entry at
+  // a real key with a count of 99 pre-authorises 98 violations nobody has
+  // reviewed.
   let (before_code, before) = run(&fixture.root, &[]);
-  assert_eq!(before_code, 0, "{before}");
-  assert!(before.contains("ratchet down available"), "{before}");
+  assert_eq!(before_code, 1, "{before}");
+  assert!(before.contains("FAILING, ratchet not turned"), "{before}");
   let (code, text) = run(&fixture.root, &["--bless"]);
 
   // THEN the stale entry is dropped and the fallen count is lowered - and
@@ -987,6 +993,35 @@ fn blessing_prunes_what_the_tree_no_longer_needs() {
   assert!(after.contains("\"count\": 1"), "{after}");
   assert!(after.contains("xi-rs49"), "{after}");
   assert!(after.contains("three of the four are gone"), "{after}");
+
+  // AND the gate is green again, so the failure above is a demand for the
+  // ratchet and not a wall.
+  let (after_code, after_text) = run(&fixture.root, &[]);
+  assert_eq!(after_code, 0, "{after_text}");
+}
+
+#[test]
+fn an_entry_that_gives_no_reason_fails_the_gate() {
+  // GIVEN an entry that names its bead and says nothing a reviewer can read
+  let fixture = Fixture::new("unexplained");
+  fixture.krate("xi-repl", "[dependencies]\nyansi = \"1\"\n");
+  fixture.allowlist(
+    r#"{ "class": "presentation-above-facade", "key": "xi-repl -> yansi",
+         "count": 1, "bead": "xi-bi97", "why": "   " }"#,
+  );
+
+  // WHEN the gate runs
+  let (code, payload) = run_json(&fixture.root);
+
+  // THEN it fails, like a missing bead. `why` was declared required and
+  // then read by no code path, so an empty one passed silently for as long
+  // as the field existed.
+  assert_eq!(code, 1, "{payload:#}");
+  assert_eq!(
+    payload["allowlist"]["unexplained"],
+    serde_json::json!(["xi-repl -> yansi"]),
+    "{payload:#}"
+  );
 }
 
 #[test]
@@ -1176,9 +1211,11 @@ fn every_live_finding_names_a_bead() {
 
 #[test]
 fn the_live_tree_still_carries_the_nu_ansi_term_finding() {
-  // GIVEN bead xi-56va: nu-ansi-term is declared at
+  // GIVEN bead xi-21dt: nu-ansi-term is declared at
   // crates/xi-repl/Cargo.toml, forced by reedline's Highlighter trait, and
-  // was in no banned list anywhere
+  // was in no banned list anywhere. xi-56va is what made the gate SEE it,
+  // and it closed with the placement unmade and this entry pointing at it,
+  // which is bd:xi-f1rn
   let (_, payload) = run_json(&workspace_root());
 
   // WHEN the presentation class runs over this tree
@@ -1191,7 +1228,7 @@ fn the_live_tree_still_carries_the_nu_ansi_term_finding() {
   // THEN the gate sees it. It is allowlisted, not silenced: the day the
   // dependency goes, the entry becomes stale and --bless removes it.
   let found = found.expect("the nu-ansi-term finding is visible");
-  assert_eq!(found["bead"], "xi-56va", "{found}");
+  assert_eq!(found["bead"], "xi-21dt", "{found}");
   assert_eq!(found["origin"], "crates/xi-repl/Cargo.toml", "{found}");
 }
 

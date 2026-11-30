@@ -179,6 +179,7 @@ pub fn run(root: &Path, json: bool, bless: bool) -> Result<bool, String> {
   let known = Allowlist::read(&path)?;
   let rises = known.rises(&findings);
   let beadless = known.beadless();
+  let unexplained = known.unexplained();
   for found in &mut findings {
     found.bead = known
       .entry(found.class, &found.key)
@@ -198,7 +199,18 @@ pub fn run(root: &Path, json: bool, bless: bool) -> Result<bool, String> {
         .any(|rise| rise.class == found.class && rise.key == found.key)
     })
     .collect();
-  let passes = violations.is_empty() && beadless.is_empty();
+  // Stale and lowered entries were advisory, and `nix/checks.nix` runs
+  // this without `--bless`, so an allowance wider than the violation it
+  // covers outlived every CI run and pre-authorised the violations that
+  // grew into it. See `allowlist`, "Why an entry the tree has outgrown
+  // fails".
+  let stale = known.stale(&findings);
+  let lowered = known.lowered(&findings);
+  let passes = violations.is_empty()
+    && beadless.is_empty()
+    && unexplained.is_empty()
+    && stale.is_empty()
+    && lowered.is_empty();
 
   if json {
     let payload = serde_json::json!({
@@ -214,10 +226,19 @@ pub fn run(root: &Path, json: bool, bless: bool) -> Result<bool, String> {
         "path": allowlist::RELATIVE_PATH,
         "entries": known.entries.len(),
         "beadless": beadless.iter().map(|e| &e.key).collect::<Vec<_>>(),
-        "stale": known
-          .stale(&findings)
+        "unexplained": unexplained
+          .iter()
+          .map(|e| &e.key)
+          .collect::<Vec<_>>(),
+        "stale": stale
           .iter()
           .map(|e| format!("{} {}", e.class, e.key))
+          .collect::<Vec<_>>(),
+        "lowered": lowered
+          .iter()
+          .map(|(e, live)| {
+            format!("{} {}: {} -> {live}", e.class, e.key, e.count)
+          })
           .collect::<Vec<_>>(),
       },
       "renderers_present": &edges.renderers_present,
@@ -268,6 +289,7 @@ pub fn run(root: &Path, json: bool, bless: bool) -> Result<bool, String> {
       &findings,
       &known,
       &violations,
+      passes,
     );
   }
 
@@ -451,6 +473,7 @@ fn print_report(
   findings: &[Finding],
   known: &Allowlist,
   violations: &[&Finding],
+  passes: bool,
 ) {
   println!("xi architecture gate (tasks 15.2, 15.5 and 3.2)\n");
   println!(
@@ -586,13 +609,29 @@ fn print_report(
     }
   }
 
+  let unexplained = known.unexplained();
+  if !unexplained.is_empty() {
+    println!(
+      "\nallowlist entries that give no reason (also a failure on its own: \
+       the field was declared required and read by nothing, so a reviewer \
+       had no way to judge the exception):"
+    );
+    for entry in &unexplained {
+      println!("  {} {}", entry.class, entry.key);
+    }
+  }
+
   let owned: Vec<&Finding> = findings
     .iter()
     .filter(|found| found.bead.is_some())
     .collect();
   if !owned.is_empty() {
     println!(
-      "\nknown, allowlisted in {}, each owned by a bead:",
+      // NAMING, not owned. Six entries named a bead that had closed with
+      // the violation still live, and this heading is what said they were
+      // in hand (bd:xi-f1rn). Nothing here resolves an id.
+      "\nknown, allowlisted in {}, each NAMING a bead - an id this gate \
+       does not resolve:",
       allowlist::RELATIVE_PATH
     );
     for found in owned {
@@ -609,7 +648,9 @@ fn print_report(
   let lowered = known.lowered(findings);
   if !stale.is_empty() || !lowered.is_empty() {
     println!(
-      "\nratchet down available - `cargo run -p xtask -- arch --bless`:"
+      "\nFAILING, ratchet not turned - `cargo run -p xtask -- arch --bless`. \
+       An entry wider than the violation it covers allows the ones that grow \
+       into it:"
     );
     for entry in &stale {
       println!("  gone:  {} {} ({})", entry.class, entry.key, entry.bead);
@@ -693,7 +734,7 @@ fn print_report(
     println!("  {line}");
   }
 
-  if violations.is_empty() && beadless.is_empty() {
+  if passes {
     println!(
       "\nPASS: no edge runs from a consumer to a renderer, no presentation \
        crate sits\nabove the facade, no crate but the fact store names the \
@@ -701,15 +742,19 @@ fn print_report(
        value tier is not re-exported, no presentation byte is\nwritten \
        outside the design system and no nix build is submitted by a file \
        that\nnames no monitor, except the {} finding(s) the allowlist \
-       names, each owned\nby a bead.",
+       names, each naming\na bead and giving a reason.",
       findings.len()
     );
   } else {
     println!(
       "\nFAIL: {} finding(s) the allowlist does not cover, {} entry(ies) \
-       naming no bead.",
+       naming no bead, {} giving no reason, {} the tree no longer needs and \
+       {} allowing more than the tree holds.",
       violations.len(),
-      beadless.len()
+      beadless.len(),
+      unexplained.len(),
+      stale.len(),
+      lowered.len()
     );
   }
 }
