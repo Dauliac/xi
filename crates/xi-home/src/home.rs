@@ -156,12 +156,10 @@ impl HomeRebuildArgs {
     if let Some(build_host) = self.build_host {
       info!("Building Home-Manager configuration");
 
-      // Released, not threaded: `xi-remote` drives `nix` over ssh and
-      // has no parsed stream to feed a region with. The release is by
-      // hand for the reason `Build::run`'s elevated path spells out.
-      if let Some(monitor) = monitor {
-        monitor.finish(false);
-      }
+      // Not threaded: `xi-remote` drives `nix` over ssh and has no
+      // parsed stream to feed a region with. The region is simply
+      // dropped unfed, which costs nothing - see `Build::run`'s
+      // elevated path for why.
 
       let config = RemoteBuildConfig {
         build_host,

@@ -105,23 +105,6 @@ impl DevelopArgs {
     }
   }
 
-  /// Whether this invocation submits a `nix build`, and so has a
-  /// dependency graph for a live region to draw.
-  ///
-  /// Only the bare verb does. Every subcommand of [`DevelopArgs::run`]
-  /// either reports state or hands bytes to a shell; none spawns nix.
-  ///
-  /// The composition root asks this *before* opening a region, which
-  /// matters because `xi::live::Driver` has no `Drop`: `Monitor::finish`
-  /// is the only thing that gives the reserved rows and the displaced
-  /// cursor back. A region opened for an arm that can never feed or
-  /// finish one is not an error, it is simply blank rows left on the
-  /// terminal, so nothing else would report it.
-  #[must_use]
-  pub const fn builds(&self) -> bool {
-    self.action.is_none()
-  }
-
   fn resolve_flake(&self) -> String {
     self.flake.clone().unwrap_or_else(|| ".".to_string())
   }

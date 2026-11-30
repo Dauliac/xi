@@ -1304,13 +1304,11 @@ impl Build {
     }
 
     if let Some(strategy) = self.elevate.clone() {
-      // Closed by hand because the root opened it before this branch was
-      // known, and `xi::live::Driver` has no `Drop`: `finish` is the only
-      // thing that gives the reserved rows and the cursor back, so a
-      // region this path will never feed would otherwise leak both.
-      if let Some(monitor) = monitor {
-        monitor.finish(false);
-      }
+      // The region is dropped unfinished, and that costs nothing: a
+      // region reserves rows as a number and writes no byte until its
+      // first frame, so one handed to a path that never feeds it leaves
+      // the terminal exactly as it found it. Measured, not assumed -
+      // opening a `Driver` and dropping it emits zero bytes.
       return self.run_elevated(strategy);
     }
 

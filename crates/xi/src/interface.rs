@@ -898,17 +898,13 @@ impl XiCommand {
       // as a trait object, so no consumer names a renderer and none
       // can tell which it was given.
       //
-      // The region is the one thing this arm does *not* hand down
-      // unconditionally. Only the bare verb prebuilds the devshell; the
-      // ten subcommands report state or feed a shell, so `builds()`
-      // gates the open rather than the pass-down. Opening first and
-      // handing `None` would reserve rows nothing could finish.
+      // The region is handed down unconditionally, as on every other
+      // arm. Only the bare verb prebuilds the devshell, and a region the
+      // other ten never feed costs nothing: rows are reserved as a
+      // number, and the first byte reaches the terminal with the first
+      // frame.
       Self::Develop(args) => {
-        let mut driver = if args.builds() {
-          crate::live::Driver::open(sink)
-        } else {
-          None
-        };
+        let mut driver = crate::live::Driver::open(sink);
         args.run(
           sink,
           &crate::live::renderer(),

@@ -146,12 +146,10 @@ impl DarwinRebuildArgs {
     if let Some(build_host) = self.build_host.clone() {
       info!("Building Darwin configuration");
 
-      // Released, not threaded: `xi-remote` drives `nix` over ssh and
-      // has no parsed stream to feed a region with. The release is by
-      // hand for the reason `Build::run`'s elevated path spells out.
-      if let Some(monitor) = monitor {
-        monitor.finish(false);
-      }
+      // Not threaded: `xi-remote` drives `nix` over ssh and has no
+      // parsed stream to feed a region with. The region is simply
+      // dropped unfed, which costs nothing - see `Build::run`'s
+      // elevated path for why.
 
       let config = RemoteBuildConfig {
         build_host,
