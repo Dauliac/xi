@@ -72,7 +72,17 @@
             RUSTFMT = "${rustfmtNightly}/bin/rustfmt";
           };
 
-          shellHook = config.xi.shellHookScript;
+          # `craneLib.devShell` puts its own toolchain - including the
+          # STABLE `pkgs.rustfmt` - ahead of `packages` on PATH, so a bare
+          # `rustfmt` resolved to the stable binary, which drops all 18
+          # unstable options in `.rustfmt.toml` with a warning each and
+          # reformats 2376 files. `RUSTFMT` above only covers `cargo fmt`;
+          # this covers everything that spawns the binary by name (an
+          # editor's format-on-save, a hand invocation). Bead xi-r030.
+          shellHook = ''
+            PATH="${rustfmtNightly}/bin:$PATH"
+            ${config.xi.shellHookScript}
+          '';
         };
     };
 }
