@@ -42,6 +42,7 @@ impl CacheProxy {
         Ok(())
       },
       CacheCommand::Doctor => doctor(sink),
+      CacheCommand::Key(ref args) => key(args.target.as_deref(), sink),
       CacheCommand::Posthook(PosthookCommand::Enable) => posthook_enable(sink),
       CacheCommand::Posthook(PosthookCommand::Disable) => {
         posthook_disable(sink)
@@ -1707,6 +1708,31 @@ mod doctor_tests {
       cache::unsigned_push_warning("r2").contains(KEY_VERB),
       "{}",
       cache::unsigned_push_warning("r2")
+    );
+  }
+
+  // A remedy is only a remedy if the binary accepts it. `KEY_VERB` is a
+  // string and the CLI is a separate parser, so nothing but a real parse
+  // keeps the two honest - and for a while they were not: the verb body
+  // existed, `KEY_VERB` named it, and `CacheCommand` had no `Key`
+  // variant, so the doctor sent the operator to a command that exited 2.
+  #[test]
+  fn the_verb_the_doctor_sends_the_operator_to_parses() {
+    use clap::Parser as _;
+
+    let parsed =
+      crate::interface::Main::try_parse_from(KEY_VERB.split_whitespace())
+        .expect("the doctor's remedy has to be a command xi accepts");
+
+    assert!(
+      matches!(
+        parsed.command,
+        crate::interface::XiCommand::Cache(crate::cache::args::CacheProxy {
+          command: super::args::CacheCommand::Key(_),
+        })
+      ),
+      "`{KEY_VERB}` has to reach the key verb, not merely parse: {:?}",
+      parsed.command
     );
   }
 

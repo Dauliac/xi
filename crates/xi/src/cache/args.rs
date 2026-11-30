@@ -18,6 +18,11 @@ pub enum CacheCommand {
   /// Diagnose every configured `[cache.<name>]` target before a real
   /// push or pull hits the same problem.
   Doctor,
+  /// Generate the signing key a `[cache.<name>]` target pushes with and
+  /// record its path, so a puller that requires signatures accepts what
+  /// this machine pushed. This is the verb `xi cache doctor` sends the
+  /// operator to.
+  Key(KeyArgs),
   /// Register/unregister xi as the Nix daemon's `post-build-hook`, so
   /// every build on the machine  -  not only ones run through an `xi`
   /// subcommand  -  gets pushed through the configured `[cache.*]`
@@ -39,6 +44,15 @@ pub enum PosthookCommand {
   /// Undo `enable`: remove the generated script and the `nix.conf`
   /// line, if xi is the one that added them.
   Disable,
+}
+
+#[derive(Debug, Clone, Args)]
+pub struct KeyArgs {
+  /// Which `[cache.<name>]` to key.
+  ///
+  /// Omitted means every configured target, which is idempotent for the
+  /// ones already keyed - so it is also what the doctor's remedy names.
+  pub target: Option<String>,
 }
 
 #[derive(Debug, Clone, Args)]

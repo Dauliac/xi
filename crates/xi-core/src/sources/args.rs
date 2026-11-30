@@ -651,6 +651,16 @@ impl CacheStatusArgs {
     } else {
       sink.line(Stream::Out, "cache prestage inactive for this scope");
     }
+
+    // The duplicate is the one thing a reader of this verb cannot infer
+    // from the lines above: the substituter count says nothing about
+    // which of them `nix.conf` already declares on its own. Printed
+    // verbatim because `SubstituterOverlap::warning` is the shared
+    // wording the JSON envelope carries, and two spellings of one
+    // duplicate read as two duplicates.
+    for overlap in &report.overlaps {
+      sink.line(Stream::Out, &overlap.warning);
+    }
     Ok(())
   }
 }
