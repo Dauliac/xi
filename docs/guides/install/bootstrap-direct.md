@@ -14,29 +14,30 @@ zero-to-Nix flow.
 
 ## Pick a scope
 
-- **User scope** (`xi home switch`): your dotfiles, no root needed.
-- **System scope** (`xi system switch`): host-wide, via NixOS, nix-darwin, or
-  system-manager on non-NixOS Linux. Needs elevation for the final activation
-  step only.
+- **User scope** (`xi deploy --scope user`): your dotfiles, no root needed.
+- **System scope** (`xi deploy`, the default scope): host-wide, via NixOS,
+  nix-darwin, or system-manager on non-NixOS Linux. Needs elevation for the
+  final activation step only.
 
 Both take the same shape.
 
 ## Adopt and switch in one step
 
 ```sh
-xi home switch --branch main git@github.com:you/dotfiles.git
+xi deploy --scope user --adopt --branch main git@github.com:you/dotfiles.git
 ```
 
 ```sh
-xi system switch --branch main git@github.com:you/dotfiles.git
+xi deploy --adopt --branch main git@github.com:you/dotfiles.git
 ```
 
-Xi auto-detects a `git@host:path`, `ssh://`, or `https://` URL as a config repo
-to adopt rather than a flake installable. A bare local path is ambiguous with a
-flake directory, so name it explicitly:
+`--adopt` reads the positional as a config repo to adopt rather than as a flake
+installable to build. Without it `xi deploy` looks for an already-adopted remote
+for this scope and refuses when there is none. A local mirror takes the same
+shape:
 
 ```sh
-xi system switch --branch main --adopt /srv/mirror/dotfiles
+xi deploy --adopt --branch main /srv/mirror/dotfiles
 ```
 
 This clones the remote into xi's own sources directory, records it, and builds
@@ -47,7 +48,7 @@ call: there is no `.xi.toml` yet to read it from.
 
 ## If system scope refuses to run
 
-`xi system switch` refuses outright if you run it as root: it elevates
+`xi deploy` refuses outright if you run it as root: it elevates
 internally only for the steps that need it (writing `/etc`, activating the new
 generation), using `--elevation-strategy` (`pkexec` by default). Run it as
 yourself.
@@ -79,7 +80,7 @@ answered each config key.
 Once adopted, drop the remote:
 
 ```sh
-xi system switch
+xi deploy
 ```
 
 This re-resolves from what was recorded on the first call. Passing the remote

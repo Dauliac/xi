@@ -8,7 +8,7 @@
 # binary, so a bare machine and a managed one take the same command:
 #
 #   curl -sSf -L https://install.xi.dev \
-#     | sh -s -- system switch https://git.example/dotfiles
+#     | sh -s -- deploy --mechanism system-manager --adopt https://git.example/dotfiles
 #
 # Spec: openspec/changes/xi-sources-bootstrap/specs/xi-sources-bootstrap/spec.md
 #

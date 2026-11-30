@@ -237,7 +237,7 @@ pub fn generate(out_dir: &str) -> Result<(), String> {
   let examples = [
     (
       "Switch to a new NixOS configuration",
-      "xi os switch --hostname myhost --specialisation dev",
+      "xi deploy --mechanism nixos",
     ),
     (
       "Rollback to a previous NixOS generation",
@@ -245,7 +245,7 @@ pub fn generate(out_dir: &str) -> Result<(), String> {
     ),
     (
       "Switch to a home-manager configuration",
-      "xi home switch --configuration alice@work",
+      "xi deploy --scope user",
     ),
     (
       "Build a home-manager configuration with backup",
@@ -253,7 +253,7 @@ pub fn generate(out_dir: &str) -> Result<(), String> {
     ),
     (
       "Switch to a darwin configuration",
-      "xi darwin switch --hostname mymac",
+      "xi deploy --mechanism darwin",
     ),
     ("Search for ripgrep", "xi search ripgrep"),
     (
