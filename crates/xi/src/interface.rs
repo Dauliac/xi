@@ -817,16 +817,54 @@ impl XiCommand {
       // The renderer is built here for the same reason every arm below
       // builds it here, and `xi-nixos` no longer constructs a `Plain`
       // for a terminal whose capabilities were already measured.
-      Self::Os(args) => args.run(elevation, sink, &crate::live::renderer()),
-      Self::Home(args) => args.run(sink),
-      Self::Darwin(args) => args.run(elevation, sink),
+      //
+      // The second thing handed down here is the live region, for the
+      // same reason and by the same rule: `xi os`, `xi home` and
+      // `xi darwin` each submit the `nix build` that realises a system
+      // closure, which is the same submission `xi build` draws, so they
+      // draw it the same way rather than each inventing a surface.
+      Self::Os(args) => {
+        let mut driver = crate::live::Driver::open(sink);
+        args.run(
+          elevation,
+          sink,
+          &crate::live::renderer(),
+          driver
+            .as_mut()
+            .map(|d| d as &mut dyn xi_core::nixlog::Monitor),
+        )
+      },
+      Self::Home(args) => {
+        let mut driver = crate::live::Driver::open(sink);
+        args.run(
+          sink,
+          driver
+            .as_mut()
+            .map(|d| d as &mut dyn xi_core::nixlog::Monitor),
+        )
+      },
+      Self::Darwin(args) => {
+        let mut driver = crate::live::Driver::open(sink);
+        args.run(
+          elevation,
+          sink,
+          driver
+            .as_mut()
+            .map(|d| d as &mut dyn xi_core::nixlog::Monitor),
+        )
+      },
+      // No region, and the omission is measured rather than forgotten:
+      // this head's build is elevated unconditionally
+      // (`crates/xi/src/system/mod.rs`), so `Build::run` returns into
+      // `sudo` and never reaches the parsed stream a region reads. Bead
+      // xi-jyx8 owns that path.
       Self::System(args) => args.run(elevation, sink),
-      // `build` and `check` are the two verbs wired to the live region -
-      // the two that submit a `nix` build and so have a dependency graph
-      // to draw. The region is opened here, at the composition root,
-      // because `xi-live` is a renderer and no other crate may name one.
-      // `Driver::open` returns `None` on a pipe, a file or a CI log, and
-      // that path is byte-for-byte what these arms did before.
+      // The verbs that submit a `nix` build and so have a dependency
+      // graph to draw. The region is opened here, at the composition
+      // root, because `xi-live` is a renderer and no other crate may
+      // name one. `Driver::open` returns `None` on a pipe, a file or a
+      // CI log, and that path is byte-for-byte what these arms did
+      // before.
       Self::Build(args) => {
         let mut driver = crate::live::Driver::open(sink);
         args.run_live(

@@ -1267,16 +1267,21 @@ impl Build {
   /// The stream is **parsed**, not forwarded: bead xi-w0ie. Task 10.1 took
   /// the `nom` pipe out and left this site streaming raw nix at the
   /// terminal, which made `xi-nixlog` a model of a stream no invocation
-  /// read. [`crate::nixlog::run`] is the reader; nix's message blocks go
+  /// read. [`crate::nixlog::run_live`] is the reader; nix's message blocks go
   /// through it byte-exact and everything else becomes a
   /// [`Session`](xi_nixlog::Session).
   ///
-  /// The session is dropped here. The surface that would draw it is the
-  /// live region in `xi-live`, and `xi-live` is a renderer: only the
-  /// composition root may name one, and the architecture gate has no role
-  /// for the root yet. Returning it from this signature instead would be a
-  /// public type on a path with no consumer, so the honest shape is the
-  /// one that says the reading landed and the drawing did not.
+  /// `monitor` is the live region, and it arrives from the composition
+  /// root rather than being built here: `xi-live` is a renderer, so only
+  /// the root may name one, and `xi os`, `xi home` and `xi darwin` thread
+  /// it down to this call. `None` is the pipe, the file and the CI log,
+  /// and that path appends through `sink` byte-for-byte as it did before
+  /// there was a region.
+  ///
+  /// The session is still dropped, and now for a reason that holds: what
+  /// draws is the monitor, fed line by line as the stream arrives, so a
+  /// [`Session`](xi_nixlog::Session) handed back after the build ended
+  /// would reach nothing the monitor had not already been told.
   ///
   /// **The elevated path is not parsed**, and that is unchanged rather
   /// than overlooked. [`Self::run_elevated`] hands the invocation to
@@ -1289,12 +1294,23 @@ impl Build {
   /// # Errors
   ///
   /// Returns an error if the build command fails to execute.
-  pub fn run(&self, sink: &Sink) -> Result<()> {
+  pub fn run(
+    &self,
+    sink: &Sink,
+    monitor: Option<&mut dyn crate::nixlog::Monitor>,
+  ) -> Result<()> {
     if let Some(m) = &self.message {
       info!("{m}");
     }
 
     if let Some(strategy) = self.elevate.clone() {
+      // Closed by hand because the root opened it before this branch was
+      // known, and `xi::live::Driver` has no `Drop`: `finish` is the only
+      // thing that gives the reserved rows and the cursor back, so a
+      // region this path will never feed would otherwise leak both.
+      if let Some(monitor) = monitor {
+        monitor.finish(false);
+      }
       return self.run_elevated(strategy);
     }
 
@@ -1314,7 +1330,7 @@ impl Build {
     //
     // What replaced it is xi reading the stream itself, which is the
     // other half of that decision: "One process can be the reader."
-    let _session = crate::nixlog::run(base_command, sink)?;
+    crate::nixlog::run_live(base_command, sink, monitor)?;
 
     Ok(())
   }

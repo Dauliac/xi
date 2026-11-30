@@ -324,7 +324,7 @@ fn dispatch_local(
   };
 
   match scope {
-    Scope::User => home_args(args, installable).run(sink),
+    Scope::User => home_args(args, installable).run(sink, None),
     Scope::System => {
       match mechanism {
         // The renderer is the second caller of `OsArgs::run` paying
@@ -334,15 +334,23 @@ fn dispatch_local(
         // `crate::live::renderer()` is the one answer this process has to
         // "how should output look", and a second spelling here would be a
         // second answer.
+        //
+        // The monitor is `None` for the opposite reason: `xi os` opens
+        // its region in `interface.rs`, which is the one site allowed to
+        // name `xi-live`, and this verb reaches the same build without
+        // passing through that match. Wiring a region here is a decision
+        // about what `xi deploy` draws for a whole fleet, not a
+        // consequence of this parameter existing.
         Some(DeployMechanism::Nixos) => {
           os_args(args, installable).run(
             elevation,
             sink,
             &crate::live::renderer(),
+            None,
           )
         },
         Some(DeployMechanism::Darwin) => {
-          darwin_args(args, installable).run(elevation, sink)
+          darwin_args(args, installable).run(elevation, sink, None)
         },
         Some(DeployMechanism::SystemManager) => {
           system_args(args, installable).run(elevation, sink)

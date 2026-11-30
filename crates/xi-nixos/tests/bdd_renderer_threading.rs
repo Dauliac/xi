@@ -67,7 +67,7 @@
 use std::{fs, path::PathBuf};
 
 use color_eyre::Result;
-use xi_core::{command::ElevationStrategy, sink::Sink};
+use xi_core::{command::ElevationStrategy, nixlog::Monitor, sink::Sink};
 use xi_nixos::args::OsArgs;
 use xi_view::Renderer;
 
@@ -118,8 +118,8 @@ fn code_of_each_source() -> Vec<(PathBuf, String)> {
 ///
 /// GIVEN `OsArgs::run`, the only way into this crate's `os` family
 /// WHEN its signature is named in full
-/// THEN it accepts a `&dyn Renderer` alongside the sink and the
-/// elevation strategy.
+/// THEN it accepts a `&dyn Renderer` and a `Monitor` alongside the sink
+/// and the elevation strategy.
 ///
 /// A compile-time scenario with no body worth running: the assertion is
 /// that `threaded` type-checks. `OsArgs::run` is the single caller of
@@ -135,7 +135,12 @@ fn code_of_each_source() -> Vec<(PathBuf, String)> {
 ///
 /// Delete the `renderer` parameter and this file fails to compile,
 /// naming the call. Reorder the parameters and it fails too, which is
-/// the point of spelling all four.
+/// the point of spelling all five.
+///
+/// The fifth is the live region, threaded by bead xi-u3kj for the same
+/// reason as the renderer: a build this family submits is drawn by a
+/// `Monitor` the root opened, and nothing below the root may construct
+/// one either.
 #[test]
 fn the_entry_point_takes_the_composition_roots_renderer() {
   fn threaded(
@@ -143,8 +148,9 @@ fn the_entry_point_takes_the_composition_roots_renderer() {
     elevation: ElevationStrategy,
     sink: &Sink,
     renderer: &dyn Renderer,
+    monitor: Option<&mut dyn Monitor>,
   ) -> Result<()> {
-    args.run(elevation, sink, renderer)
+    args.run(elevation, sink, renderer, monitor)
   }
 
   // Never called: a NixOS profile is not available here, and the claim
@@ -152,7 +158,13 @@ fn the_entry_point_takes_the_composition_roots_renderer() {
   // time this runs. The cast is the assertion - it is what fails when
   // the parameter list changes.
   let _ = threaded
-    as fn(OsArgs, ElevationStrategy, &Sink, &dyn Renderer) -> Result<()>;
+    as fn(
+      OsArgs,
+      ElevationStrategy,
+      &Sink,
+      &dyn Renderer,
+      Option<&mut dyn Monitor>,
+    ) -> Result<()>;
 }
 
 /// Scenario: no source file in this crate builds a renderer.

@@ -13,6 +13,7 @@ use xi_core::{
   args::DiffType,
   command::{Command, ElevationStrategy},
   installable::{CommandContext, Installable, resolve_toplevel},
+  nixlog::Monitor,
   prompt::Confirmation,
   sink::Sink,
   update::update,
@@ -31,6 +32,10 @@ impl DarwinArgs {
   ///
   /// * `self` - The Darwin operation arguments
   /// * `elevation` - The privilege elevation strategy (sudo/doas/none)
+  /// * `sink` - Where every stream write of this subcommand goes
+  /// * `monitor` - The composition root's live region, reached by the two arms
+  ///   that submit a `nix build`. `None` is the pipe and the CI log, and `repl`
+  ///   and `sources` build nothing, so neither takes it.
   ///
   /// # Returns
   ///
@@ -44,15 +49,22 @@ impl DarwinArgs {
   /// - Remote operations encounter network or SSH issues
   /// - Nix evaluation or building fails
   /// - File system operations fail
-  pub fn run(self, elevation: ElevationStrategy, sink: &Sink) -> Result<()> {
+  pub fn run(
+    self,
+    elevation: ElevationStrategy,
+    sink: &Sink,
+    monitor: Option<&mut dyn Monitor>,
+  ) -> Result<()> {
     use DarwinRebuildVariant::{Build, Switch};
     match self.subcommand {
-      DarwinSubcommand::Switch(args) => args.rebuild(&Switch, elevation, sink),
+      DarwinSubcommand::Switch(args) => {
+        args.rebuild(&Switch, elevation, sink, monitor)
+      },
       DarwinSubcommand::Build(args) => {
         if args.common.ask || args.common.dry {
           warn!("`--ask` and `--dry` have no effect for `xi darwin build`");
         }
-        args.rebuild(&Build, elevation, sink)
+        args.rebuild(&Build, elevation, sink, monitor)
       },
       DarwinSubcommand::Repl(args) => args.run(),
       // Same drop as `crates/xi-nixos/src/nixos.rs` had, same fix:
@@ -77,6 +89,7 @@ impl DarwinRebuildArgs {
     variant: &DarwinRebuildVariant,
     elevation: ElevationStrategy,
     sink: &Sink,
+    monitor: Option<&mut dyn Monitor>,
   ) -> Result<()> {
     use DarwinRebuildVariant::{Build, Switch};
 
@@ -133,6 +146,13 @@ impl DarwinRebuildArgs {
     if let Some(build_host) = self.build_host.clone() {
       info!("Building Darwin configuration");
 
+      // Released, not threaded: `xi-remote` drives `nix` over ssh and
+      // has no parsed stream to feed a region with. The release is by
+      // hand for the reason `Build::run`'s elevated path spells out.
+      if let Some(monitor) = monitor {
+        monitor.finish(false);
+      }
+
       let config = RemoteBuildConfig {
         build_host,
         target_host: None,
@@ -179,7 +199,7 @@ impl DarwinRebuildArgs {
         .extra_args(&self.extra_args)
         .passthrough(&self.common.passthrough)
         .message("Building Darwin configuration")
-        .run(sink)
+        .run(sink, monitor)
         .wrap_err("Failed to build Darwin configuration");
       if result.is_err()
         && !suggest_ref.is_empty()

@@ -11,6 +11,7 @@ use xi_core::{
   args::DiffType,
   command::{self, Command, ElevationStrategy},
   installable::{CommandContext, Installable, resolve_toplevel},
+  nixlog::Monitor,
   prompt::Confirmation,
   sink::{Sink, Stream},
   sources::switch::PreparedSwitch,
@@ -68,6 +69,11 @@ impl args::OsArgs {
   ///   `OsSubcommand::Info`. It is the one settled surface this family has;
   ///   every other arm here streams a build rather than rendering a view, so
   ///   none of them is handed one.
+  /// * `monitor` - The composition root's live region, reached by every arm
+  ///   that submits a `nix build`. It is the counterpart of `renderer`: a view
+  ///   is rendered once from a finished value, a build is drawn while it
+  ///   streams. `None` is the pipe and the CI log, and `rollback`, `repl`,
+  ///   `info` and `sources` build nothing, so none of them take it.
   ///
   /// # Returns
   ///
@@ -86,29 +92,32 @@ impl args::OsArgs {
     elevation: ElevationStrategy,
     sink: &Sink,
     renderer: &dyn Renderer,
+    monitor: Option<&mut dyn Monitor>,
   ) -> Result<()> {
     use OsRebuildVariant::{Boot, Build, Switch, Test};
     match self.subcommand {
       OsSubcommand::Boot(args) => {
-        args.rebuild_and_activate(&Boot, None, elevation, sink)
+        args.rebuild_and_activate(&Boot, None, elevation, sink, monitor)
       },
       OsSubcommand::Test(args) => {
-        args.rebuild_and_activate(&Test, None, elevation, sink)
+        args.rebuild_and_activate(&Test, None, elevation, sink, monitor)
       },
       OsSubcommand::Switch(args) => {
-        args.rebuild_and_activate(&Switch, None, elevation, sink)
+        args.rebuild_and_activate(&Switch, None, elevation, sink, monitor)
       },
       OsSubcommand::Build(args) => {
         if args.common.ask || args.common.dry {
           warn!("`--ask` and `--dry` have no effect for `xi os build`");
         }
-        args.build_only(&Build, None, &elevation, sink)
+        args.build_only(&Build, None, &elevation, sink, monitor)
       },
-      OsSubcommand::BuildVm(args) => args.build_vm(&elevation, sink),
+      OsSubcommand::BuildVm(args) => args.build_vm(&elevation, sink, monitor),
       OsSubcommand::Repl(args) => args.run(),
       OsSubcommand::Info(args) => args.info(sink, renderer),
       OsSubcommand::Rollback(args) => args.rollback(elevation, sink),
-      OsSubcommand::BuildImage(args) => args.build_image(&elevation, sink),
+      OsSubcommand::BuildImage(args) => {
+        args.build_image(&elevation, sink, monitor)
+      },
       // `elevation` is threaded, not dropped. This arm read
       // `proxy.run(Self::scope(), sink)` while every sibling above
       // passed the strategy on, so `-e, --elevation-strategy` did
@@ -135,7 +144,12 @@ enum OsRebuildVariant {
 }
 
 impl OsBuildVmArgs {
-  fn build_vm(self, elevation: &ElevationStrategy, sink: &Sink) -> Result<()> {
+  fn build_vm(
+    self,
+    elevation: &ElevationStrategy,
+    sink: &Sink,
+    monitor: Option<&mut dyn Monitor>,
+  ) -> Result<()> {
     // Deprecated per [[xi-vm-lifecycle]]: `xi vm build --dev` is the one
     // implementation now; this command is kept fully functional, with
     // this one-line notice, for the deprecation window (SC-VM-009). Not
@@ -177,6 +191,7 @@ impl OsBuildVmArgs {
       Some(&[attr]),
       elevation,
       sink,
+      monitor,
     )?;
 
     // If --run flag is set, execute the VM
@@ -196,6 +211,7 @@ impl OsRebuildActivateArgs {
     final_attrs: Option<&[&str]>,
     elevation: ElevationStrategy,
     sink: &Sink,
+    monitor: Option<&mut dyn Monitor>,
   ) -> Result<()> {
     use OsRebuildVariant::{Build, BuildVm, Switch};
 
@@ -261,7 +277,7 @@ impl OsRebuildActivateArgs {
 
     let actual_store_path = self
       .rebuild
-      .execute_build(toplevel, &out_path, message, sink)?;
+      .execute_build(toplevel, &out_path, message, sink, monitor)?;
 
     // Push to cache after successful build (best-effort)
     if xi_core::cache::is_push_configured(&self.rebuild.common.cache) {
@@ -662,6 +678,7 @@ impl OsRebuildArgs {
     out_path: &Path,
     message: &str,
     sink: &Sink,
+    monitor: Option<&mut dyn Monitor>,
   ) -> Result<Option<PathBuf>> {
     // Extract flake ref and hostname for suggestions on failure
     let (suggest_ref, suggest_hostname) = toplevel.suggestion_context();
@@ -673,6 +690,12 @@ impl OsRebuildArgs {
     // 4. Copy result back (to localhost or target_host)
     if let Some(build_host) = self.build_host.clone() {
       info!("{message}");
+      // Released, not threaded: `xi-remote` drives `nix` over ssh and
+      // has no parsed stream to feed a region with. The release is by
+      // hand for the reason `Build::run`'s elevated path spells out.
+      if let Some(monitor) = monitor {
+        monitor.finish(false);
+      }
       let config = RemoteBuildConfig {
         build_host,
         target_host: self.target_host.clone(),
@@ -719,7 +742,7 @@ impl OsRebuildArgs {
         .extra_args(&self.extra_args)
         .passthrough(&self.common.passthrough)
         .message(message)
-        .run(sink)
+        .run(sink, monitor)
         .wrap_err("Failed to build configuration");
 
       if result.is_err()
@@ -798,6 +821,7 @@ impl OsRebuildArgs {
     final_attrs: Option<&[&str]>,
     elevation: &ElevationStrategy,
     sink: &Sink,
+    monitor: Option<&mut dyn Monitor>,
   ) -> Result<()> {
     use OsRebuildVariant::{Build, BuildIso, BuildVm};
 
@@ -835,7 +859,7 @@ impl OsRebuildArgs {
     };
 
     let actual_store_path =
-      self.execute_build(toplevel, &out_path, message, sink)?;
+      self.execute_build(toplevel, &out_path, message, sink, monitor)?;
 
     // Push to cache after successful build (best-effort)
     if xi_core::cache::is_push_configured(&self.common.cache) {
@@ -1025,6 +1049,7 @@ impl OsBuildImageArgs {
     self,
     elevation: &ElevationStrategy,
     sink: &Sink,
+    monitor: Option<&mut dyn Monitor>,
   ) -> Result<()> {
     let (_, target_hostname) = self.common.setup_build_context(elevation)?;
 
@@ -1075,6 +1100,7 @@ impl OsBuildImageArgs {
       Some(&attrs),
       elevation,
       sink,
+      monitor,
     )?;
 
     Ok(())
