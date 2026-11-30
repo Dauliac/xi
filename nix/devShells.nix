@@ -37,11 +37,22 @@
         let
           rustfmtNightly = pkgs.rustfmt.override { asNightly = true; };
         in
-        craneLib.devShell {
+        # `craneLib.devShell` prepends its own toolchain - including the
+        # STABLE `pkgs.rustfmt` - to `packages`, so a bare `rustfmt`
+        # resolved to the stable binary, which drops all 18 unstable
+        # options in `.rustfmt.toml` with a warning each and would rewrite
+        # 2376 hunks across 397 distinct files. `RUSTFMT` below only covers
+        # `cargo fmt`; the `nativeBuildInputs` prepend at the end covers
+        # everything that spawns the binary by name (an editor's
+        # format-on-save, a hand invocation). It has to be at the
+        # derivation level, not in `shellHook`, because `xi develop` takes
+        # PATH from `nix print-dev-env --json`, which is pre-hook - it runs
+        # the hook in a throwaway child, and not at all for `--command`.
+        # Bead xi-r030.
+        (craneLib.devShell {
           checks = config.checks;
 
           packages = [
-            rustfmtNightly
             pkgs.rust-analyzer-unwrapped
             pkgs.clippy
             pkgs.taplo
@@ -72,17 +83,10 @@
             RUSTFMT = "${rustfmtNightly}/bin/rustfmt";
           };
 
-          # `craneLib.devShell` puts its own toolchain - including the
-          # STABLE `pkgs.rustfmt` - ahead of `packages` on PATH, so a bare
-          # `rustfmt` resolved to the stable binary, which drops all 18
-          # unstable options in `.rustfmt.toml` with a warning each and
-          # reformats 2376 files. `RUSTFMT` above only covers `cargo fmt`;
-          # this covers everything that spawns the binary by name (an
-          # editor's format-on-save, a hand invocation). Bead xi-r030.
-          shellHook = ''
-            PATH="${rustfmtNightly}/bin:$PATH"
-            ${config.xi.shellHookScript}
-          '';
-        };
+          shellHook = config.xi.shellHookScript;
+        }).overrideAttrs
+          (o: {
+            nativeBuildInputs = [ rustfmtNightly ] ++ o.nativeBuildInputs;
+          });
     };
 }
