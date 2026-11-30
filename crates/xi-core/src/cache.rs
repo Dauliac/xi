@@ -525,7 +525,15 @@ fn drain_outcomes() -> Vec<DrainOutcome> {
       // Legacy: raw text from a background process old enough to predate
       // the JSON notification. It carries neither a target nor an
       // outcome, so it cannot be a row.
-      outcomes.push(DrainOutcome::Legacy(content.trim().to_owned()));
+      //
+      // Redacted here rather than where it is drawn, so that no
+      // `DrainOutcome` carries a secret at all: `drain_view` renders this
+      // text as a `Note` at default verbosity, the same exposure as the
+      // sibling branch's `stderr` below.
+      outcomes.push(DrainOutcome::Legacy(redact_store_urls(
+        content.trim(),
+        None,
+      )));
       continue;
     };
 
@@ -903,8 +911,13 @@ fn push_via_nix_copy(
 ) -> Result<()> {
   // The tuned URI used to be printed here in full. `url` can be the
   // decrypted `push_url_file` value, and this line runs at default
-  // verbosity: see `redact_store_url`.
-  info!("[cache] pushing to {}", redact_store_url(url));
+  // verbosity: see `redact_store_url`. The name carries the identity the
+  // redacted host used to, and it is a `config.toml` line, not a secret.
+  info!(
+    "[cache] pushing '{}' to {}",
+    target.name,
+    redact_store_url(url)
+  );
 
   match signing_posture(target) {
     SigningPosture::Signed(ref key) => {
@@ -1571,63 +1584,112 @@ fn write_cached_pub_key(cache_path: &Path, mtime_secs: u64, pub_key: &str) {
   }
 }
 
-/// What may be said about a store URL: its scheme and its host, and
-/// nothing else.
+/// What may be said about a store URL: its scheme, and nothing else.
 ///
-/// Deliberately not a blocklist of parameter names. A push URL can carry
-/// a credential in a query parameter (`?secret-key=…`, which is where
-/// `nix copy`'s S3 store actually takes one), in userinfo
-/// (`user:pass@host`), or in a path segment, so everything past the host
-/// goes. Scheme and host are kept because they are what separates "wrong
-/// endpoint" from "refused key" when reading a failure, and because the
-/// target's own `name`  -  already on every other line this module
-/// prints  -  is what identifies *which* push this was. The host of an
-/// `s3://bucket?…` URL is the bucket name: that is the one part of a
-/// `push_url_file` value this still prints, and it is the part that
-/// cannot authenticate anybody.
+/// Deliberately not a blocklist of parameter names, and deliberately not
+/// the host either. A push URL can carry a credential in a query
+/// parameter (`?secret-key=…`, which is where `nix copy`'s S3 store
+/// actually takes one), in userinfo (`user:pass@host`), or in a path
+/// segment  -  and `CacheTarget::push_url_file`'s own doc comment
+/// (`args.rs`) says the whole value is worth encrypting because it "can
+/// embed an account id, a bucket naming scheme". The host of an
+/// `s3://bucket?…` URL *is* that bucket name, so keeping it keeps
+/// exactly the secret the operator put in a file to hide. Nothing from
+/// inside a secret value is kept on the grounds that it looks harmless.
 ///
-/// Fails closed: a value with no parseable `scheme://host` is redacted
-/// whole rather than passed through, since a `push_url_file` that did
-/// not decrypt is exactly the value that will not parse.
+/// The scheme survives because it is not operator data: it is one word
+/// of `nix`'s own store-URL grammar, and it is what separates "tried s3"
+/// from "tried ssh" when reading a failure. What identifies *which* push
+/// this was is the target's own `name`: a `config.toml` line, carried by
+/// the push announcement in `push_via_nix_copy` and by the failure
+/// warning in `push_to_cache_sync`.
+///
+/// Fails closed: a value with no parseable `scheme://` is redacted whole
+/// rather than passed through, since a `push_url_file` that did not
+/// decrypt is exactly the value that will not parse.
 fn redact_store_url(url: &str) -> String {
   let Some((scheme, rest)) = url.split_once("://") else {
     return REDACTED.to_owned();
   };
-  let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
-  // userinfo is everything up to the last '@'.
-  let host = authority.rsplit('@').next().unwrap_or_default();
   let scheme_known = !scheme.is_empty()
     && scheme
       .chars()
       .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'));
-  if !scheme_known || host.is_empty() {
+  if !scheme_known || rest.is_empty() {
     return REDACTED.to_owned();
   }
-  if host.len() == rest.len() {
-    format!("{scheme}://{host}")
-  } else {
-    format!("{scheme}://{host}/{REDACTED}")
+  format!("{scheme}://{REDACTED}")
+}
+
+/// Delimiters of the store-URL grammar: where one component of a URL
+/// ends and the next begins.
+///
+/// `=` and `:` are absent on purpose. Splitting there would make
+/// fragments out of a parameter's name and its value separately
+/// (`region`, `auto`, `https`), each short and generic enough to appear
+/// in a child's prose for reasons of its own, so scrubbing them would
+/// shred the message that carries the diagnosis.
+const URL_DELIMS: [char; 5] = ['/', '?', '#', '&', '@'];
+
+/// Every piece of `known` that a child could echo on its own: the value
+/// whole, plus every run of what follows `scheme://` that is bounded by
+/// [`URL_DELIMS`]. Longest first, so a full echo is replaced once
+/// instead of being reassembled out of its parts.
+///
+/// Fragments come from after the scheme, never from the scheme itself,
+/// for the reason [`redact_store_url`] keeps it: `s3` is grammar, and
+/// scrubbing it would corrupt every other URL in the same message.
+///
+/// shortcut: a parameter's value is only matched inside its whole
+/// `name=value` pair, per the note on [`URL_DELIMS`]. Upgrade it if a
+/// child is ever seen echoing a bare value.
+fn secret_fragments(known: &str) -> Vec<&str> {
+  let body = known.split_once("://").map_or(known, |(_, rest)| rest);
+
+  let mut cuts = vec![0];
+  for (at, c) in body.char_indices() {
+    if URL_DELIMS.contains(&c) {
+      cuts.push(at);
+      cuts.push(at + c.len_utf8());
+    }
   }
+  cuts.push(body.len());
+  cuts.sort_unstable();
+  cuts.dedup();
+
+  let mut fragments = vec![known];
+  for (i, &start) in cuts.iter().enumerate() {
+    for &end in &cuts[i + 1..] {
+      let fragment = &body[start..end];
+      // A run of pure punctuation is grammar, not a component.
+      if !fragment
+        .trim_matches(|c| URL_DELIMS.contains(&c))
+        .is_empty()
+      {
+        fragments.push(fragment);
+      }
+    }
+  }
+
+  fragments.sort_unstable_by_key(|f| core::cmp::Reverse(f.len()));
+  fragments.dedup();
+  fragments
 }
 
 /// [`redact_store_url`] applied to text xi did not author: a child's
 /// stderr, or an error on its way to a log line and to `queue.json`.
 ///
-/// Every URL-shaped token goes, not a known set: `nix` echoes the
-/// destination store in its own messages in its own spelling, and a
-/// substitution keyed on what xi passed would miss a normalised one.
-/// `known` is the decrypted URL when the caller holds it, scrubbed
-/// verbatim as well, because a value that is not URL-shaped cannot be
-/// found by shape at all  -  that is the fail-closed half of
-/// [`redact_store_url`] reaching text.
+/// Two passes, because a destination reaches a child's output in two
+/// shapes. By shape first: every URL-shaped token goes, not a known set,
+/// since `nix` echoes the destination store in its own normalised
+/// spelling and a substitution keyed on what xi passed would miss it.
+/// Then by component, when the caller holds the decrypted value: `nix`
+/// and the AWS SDK under it name a destination they could not reach as a
+/// bare bucket, with no scheme in front of it, which the shape pass
+/// cannot see and a whole-value substitution does not match either.
 pub(crate) fn redact_store_urls(text: &str, known: Option<&str>) -> String {
-  let scrubbed = match known {
-    Some(url) if !url.is_empty() => text.replace(url, REDACTED),
-    _ => text.to_owned(),
-  };
-
-  let mut out = String::with_capacity(scrubbed.len());
-  let mut rest = scrubbed.as_str();
+  let mut out = String::with_capacity(text.len());
+  let mut rest = text;
   while let Some(sep) = rest.find("://") {
     // The scheme is the run of scheme-legal characters right before it.
     let start = rest[..sep]
@@ -1655,7 +1717,16 @@ pub(crate) fn redact_store_urls(text: &str, known: Option<&str>) -> String {
     rest = &rest[start + token.len()..];
   }
   out.push_str(rest);
-  out
+
+  match known {
+    Some(url) if !url.is_empty() => {
+      for fragment in secret_fragments(url) {
+        out = out.replace(fragment, REDACTED);
+      }
+      out
+    },
+    _ => out,
+  }
 }
 
 /// Auto-tune a Nix store URI for better push performance.
@@ -1934,23 +2005,27 @@ mod tests {
 
   /// Where a store URL can hide a credential, as the cases that must all
   /// come out the same way. Not a parameter blocklist: the query form is
-  /// only one of three.
+  /// only one of four, and the fourth is the host.
   #[test]
-  fn redaction_keeps_the_scheme_and_the_host_and_drops_the_rest() {
+  fn redaction_keeps_the_scheme_and_drops_the_rest() {
     assert_eq!(
       redact_store_url("s3://my-cache?secret-key=SUPERSECRET123"),
-      "s3://my-cache/<redacted>"
+      "s3://<redacted>"
     );
     assert_eq!(
       redact_store_url("https://user:SUPERSECRET123@cache.example"),
-      "https://cache.example/<redacted>"
+      "https://<redacted>"
     );
     assert_eq!(
       redact_store_url("ssh://host/srv/SUPERSECRET123/cache"),
-      "ssh://host/<redacted>"
+      "ssh://<redacted>"
     );
-    // Nothing to drop, nothing claimed to have been dropped.
-    assert_eq!(redact_store_url("s3://my-cache"), "s3://my-cache");
+    // The host alone, which `push_url_file`'s doc comment calls secret:
+    // "an account id, a bucket naming scheme".
+    assert_eq!(
+      redact_store_url("s3://acme-7741-SUPERSECRET123-nix"),
+      "s3://<redacted>"
+    );
   }
 
   #[test]
@@ -1975,7 +2050,7 @@ mod tests {
                 's3://my-cache?secret-key=SUPERSECRET123', retrying";
     assert_eq!(
       redact_store_urls(said, None),
-      "error: unable to upload to 's3://my-cache/<redacted>', retrying"
+      "error: unable to upload to 's3://<redacted>', retrying"
     );
   }
 
@@ -1988,6 +2063,31 @@ mod tests {
       redact_store_urls(said, Some("not-a-url-SUPERSECRET123")),
       "unknown store '<redacted>'"
     );
+  }
+
+  /// How `nix` and the AWS SDK under it actually name a destination they
+  /// could not reach: the bucket, with no scheme in front of it. Neither a
+  /// pass over URL-shaped tokens nor a substitution of the whole URL can
+  /// see this, so each of these is a component of `known` on its own.
+  #[test]
+  fn text_redaction_scrubs_a_scheme_less_echo_of_the_destination() {
+    let known = "s3://acme-7741-SUPERSECRET123-nix?secret-key=TOPSECRET";
+    for said in [
+      "error: bucket 'acme-7741-SUPERSECRET123-nix?secret-key=TOPSECRET' is \
+       not accessible",
+      "error: bucket 'acme-7741-SUPERSECRET123-nix' is not accessible",
+      "error: rejected secret-key=TOPSECRET",
+    ] {
+      let redacted = redact_store_urls(said, Some(known));
+      assert!(
+        !redacted.contains("SUPERSECRET123") && !redacted.contains("TOPSECRET"),
+        "{said}\n came out as\n{redacted}"
+      );
+      assert!(
+        redacted.contains("error: "),
+        "the message itself must survive: {redacted}"
+      );
+    }
   }
 
   #[test]

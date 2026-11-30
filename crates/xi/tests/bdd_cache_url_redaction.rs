@@ -34,6 +34,12 @@ const SECRET_URL: &str = "s3://my-cache?endpoint=https://minio.example&\
                           secret-key=SUPERSECRET123&region=auto";
 /// The substring whose appearance anywhere is the leak.
 const SECRET: &str = "SUPERSECRET123";
+/// A push URL whose secret is the HOST itself. That is the case
+/// `CacheTarget::push_url_file`'s own doc comment names when it says a push
+/// URL is worth encrypting because it "can embed an account id, a bucket
+/// naming scheme" (crates/xi-core/src/args.rs:100-101), so a redaction that
+/// keeps the host keeps the secret.
+const SECRET_HOST_URL: &str = "s3://acme-7741-SUPERSECRET123-nix";
 
 /// The fixture itself, because every other assertion in this file is an
 /// *absence*: a `SECRET_URL` that stopped carrying `SECRET`  -  a typo, a
@@ -148,7 +154,7 @@ fn the_push_announcement_does_not_name_the_decrypted_url() {
   });
 
   assert!(
-    logs.contains("[cache] pushing to"),
+    logs.contains("[cache] pushing 'secret-cache' to"),
     "the announcement must still happen, got: {logs}"
   );
   assert!(
@@ -248,5 +254,64 @@ fn the_retry_queue_does_not_persist_the_decrypted_url() {
     !persisted.contains(SECRET),
     "{} persisted the decrypted push URL: {persisted}",
     queue.display()
+  );
+}
+
+/// The host is not a safe thing to keep. Measured on a SUCCESSFUL push at
+/// default verbosity, which is the path an operator never asked to see.
+#[test]
+#[serial]
+fn the_push_announcement_does_not_name_the_host_either() {
+  let dir = tempfile::tempdir().expect("tempdir");
+  let target = target_with_url_file(dir.path(), SECRET_HOST_URL);
+  let out_path = dir.path().join("result");
+  std::fs::write(&out_path, "store path\n").expect("write out path");
+
+  let logs = with_shim(dir.path(), "0", || {
+    let (logs, _guard) = capture_logs();
+    xi_core::cache::push_single_target(&target, &out_path)
+      .expect("the shim exits 0, so the push succeeds");
+    logs.contents()
+  });
+
+  assert!(
+    logs.contains("[cache] pushing 'secret-cache' to s3://"),
+    "the target and the scheme must still be said, got: {logs}"
+  );
+  assert!(
+    !logs.contains(SECRET),
+    "a successful push named the bucket at default verbosity: {logs}"
+  );
+}
+
+/// A notification file too old to be JSON is replayed verbatim as prose, at
+/// default verbosity, in the same loop whose sibling branch was already
+/// redacted. The text is a child's stderr, so it carries whatever the child
+/// echoed.
+#[test]
+#[serial]
+fn a_legacy_notification_does_not_replay_the_url_it_carries() {
+  let dir = tempfile::tempdir().expect("tempdir");
+  let state_home = dir.path().join("state");
+  let notif_dir = state_home.join("xi/cache");
+  std::fs::create_dir_all(&notif_dir).expect("create notification dir");
+  std::fs::write(
+    notif_dir.join("notification-secret-cache"),
+    format!("error: unable to upload to '{SECRET_URL}'\n"),
+  )
+  .expect("write legacy notification");
+
+  let drained = with_shim(&state_home, "0", || {
+    xi_core::cache::drain_notification()
+      .expect("one notification file was there to drain")
+  });
+
+  assert!(
+    drained.contains("unable to upload"),
+    "the legacy text must still be reported, got: {drained}"
+  );
+  assert!(
+    !drained.contains(SECRET),
+    "a legacy notification replayed the decrypted push URL: {drained}"
   );
 }
