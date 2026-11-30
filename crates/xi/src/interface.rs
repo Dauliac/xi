@@ -961,7 +961,22 @@ impl XiCommand {
           &crate::live::capability_report(&crate::live::environment()),
         )
       },
-      Self::Deploy(args) => crate::deploy::run(&args, &elevation, sink),
+      // The same region the `Os`, `Home` and `Darwin` arms get, because
+      // `xi deploy --local` dispatches those same `Switch` subcommands
+      // and so reaches the same `execute_build`. Opened here rather than
+      // in `crate::deploy` for the usual reason: `xi-live` is a renderer
+      // and only this file may name one.
+      Self::Deploy(args) => {
+        let mut driver = crate::live::Driver::open(sink);
+        crate::deploy::run(
+          &args,
+          &elevation,
+          sink,
+          &mut driver
+            .as_mut()
+            .map(|d| d as &mut dyn xi_core::nixlog::Monitor),
+        )
+      },
       Self::Agent(args) => xi_agent::run(args, sink),
       Self::Search(args) => args.run(sink),
       Self::Repl(args) => args.run(sink),

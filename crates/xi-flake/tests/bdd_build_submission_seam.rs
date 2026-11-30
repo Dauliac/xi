@@ -412,23 +412,35 @@ fn the_aggregate_submission_asks_for_the_lock_warning_filter() {
 /// task 2.5, because an unfed region is an empty region rather than an
 /// error.
 ///
+/// Four spellings for three sites, because `xi check unit` - a bare
+/// attribute name, which is the spelling this bead's own reproduction
+/// used - reaches the `nix build` site by a route no other entry takes:
+/// `is_flake_ref` rejects it, so it is rewritten to the local flake's
+/// `.#checks.<system>.unit`. Nothing else here exercises
+/// `(".".to_string(), Some(target))`, and measured by mutating that arm
+/// to `(target, None)`, nothing else notices: the three entries this
+/// scenario shipped with all stayed green while `xi check unit`
+/// submitted `nix flake check unit` and silently gained the
+/// incompatible-systems suppression that only a real check may have.
+///
 /// The predicate is asserted beside the monitor because the two travel
 /// together through one call now. The check sites must keep suppressing
-/// the incompatible-systems warning, and the `ref#attr` site must NOT:
-/// that one is a plain build of the author's own flake, and a filter
-/// reachable from it would hide warnings they wanted to read.
+/// the incompatible-systems warning, and the two `nix build` spellings
+/// must NOT: those are plain builds of the author's own flake, and a
+/// filter reachable from them would hide warnings they wanted to read.
 ///
-/// No store, no flake, no network. The two targets are remote refs so
+/// No store, no flake, no network. Two targets are remote refs so
 /// `resolve_local_flake_dir` returns `None` and the lock steps return
-/// early; the bare spelling resolves `.`, which is this package's own
-/// directory and holds no `flake.nix`, so `ensure_flake_locked` returns
-/// before it can spawn anything.
+/// early; the bare verb and the bare name both resolve `.`, which is
+/// this package's own directory and holds no `flake.nix`, so
+/// `ensure_flake_locked` returns before it can spawn anything.
 #[test]
 fn every_spelling_of_check_hands_the_region_to_its_submission() {
   for (target, verb, suppresses_noise) in [
     (None, "flake", true),
     (Some(REMOTE.to_owned()), "flake", true),
     (Some(format!("{REMOTE}#unit")), "build", false),
+    (Some("unit".to_owned()), "build", false),
   ] {
     // GIVEN a composition root that opened a region
     let mut region = CountingMonitor::default();
