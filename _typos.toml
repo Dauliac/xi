@@ -1,7 +1,8 @@
 # Words this repository misspells ON PURPOSE, so `typos` stops correcting them.
 #
 # `typos` runs as part of `nix/treefmt.nix` and has now corrupted test data
-# twice (bead `xi-nrwd.17`, then again in the test sources themselves):
+# three times (bead `xi-nrwd.17`, then the test sources themselves, then the
+# `xi-nixlog` golden in `a4960e6`):
 #
 #   `buidl` is the deliberate typo in the parse-error and probe suites. The
 #   whole point of those cases is that an operator typed it and xi suggests
@@ -12,9 +13,26 @@
 #   `formatt` is a word truncated by an elision marker in an insta snapshot,
 #   not a misspelling. Clipping its final `t` changes recorded output.
 #
+#   `adress` is the misspelled half of `bindAdress`, the attribute name in the
+#   `e04-missing-attribute` capture. nix emitted that error BECAUSE the name
+#   was misspelled, and the same capture holds its "Did you mean bindAddress?"
+#   suggestion; correcting it describes an attribute that resolves.
+#
+#   `mport` and `abd` are not words at all. `mport` is the `m` terminating an
+#   SGR sequence followed by `port` inside the `e10-arity-mismatch` capture;
+#   `abd` is what a backspace leaves behind in the `ansi::render` assertion.
+#   Both are byte-exact recordings that a correction would silently change.
+#
+# `61094c3` restored five such captures without declaring any of these words,
+# which is why the next formatter run reached the golden that records them. A
+# restore without an exception only buys time.
+#
 # A path exclude is the wrong instrument for these: it would also stop
 # rustfmt touching the same files. The words are the exception, so the words
 # are what gets declared.
 [default.extend-words]
+abd = "abd"
+adress = "adress"
 buidl = "buidl"
 formatt = "formatt"
+mport = "mport"
