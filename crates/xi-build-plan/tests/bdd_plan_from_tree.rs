@@ -779,9 +779,9 @@ fn the_aggregates_installable_cannot_tell_two_targets_apart() {
   assert_eq!(one[0], "build", "{one:?}");
   assert_eq!(
     one[1], two[1],
-    "the installable varied with the target, so the premise this guard \
-     exists for has changed and `Recipe::FlakeSource`'s contract has to \
-     be re-read before anything keys on it: {one:?} vs {two:?}"
+    "the installable varied with the target, so the premise this guard exists \
+     for has changed and `Recipe::FlakeSource`'s contract has to be re-read \
+     before anything keys on it: {one:?} vs {two:?}"
   );
   assert!(
     !one[1].contains("project-a"),
