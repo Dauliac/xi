@@ -450,17 +450,17 @@ fn a_caret_lands_in_a_display_column() {
   let bytes = render(
     Report::new().with(Block::Frame(
       Frame::at(Location::on_disk("flake.nix", 1, None))
-      .showing(Listing::all(vec![SourceLine {
-        number: 1,
-        text:   source.to_owned(),
-      }]))
-      // The six characters before `builtins` occupy nine columns.
-      .underlining(Span {
-        line:    1,
-        start:   6,
-        width:   8,
-        message: "no such attribute".to_owned(),
-      }),
+        .showing(Listing::all(vec![SourceLine {
+          number: 1,
+          text:   source.to_owned(),
+        }]))
+        // The six characters before `builtins` occupy nine columns.
+        .underlining(Span {
+          line:    1,
+          start:   6,
+          width:   8,
+          message: "no such attribute".to_owned(),
+        }),
     )),
   );
 

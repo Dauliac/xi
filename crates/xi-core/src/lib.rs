@@ -70,13 +70,13 @@ pub use nix_flake_output as flake_output;
 /// sides. Two invariants pin it here, and both are asserted by tests
 /// rather than merely documented:
 ///
-/// - `nix-flake-output` is publishable and must name no `xi-*`
-///   consumer, so the mapping cannot sit on `FlakeOutputKind` where it
-///   used to. That is what the extraction was for.
+/// - `nix-flake-output` is publishable and must name no `xi-*` consumer, so the
+///   mapping cannot sit on `FlakeOutputKind` where it used to. That is what the
+///   extraction was for.
 /// - `xi-view` is a zero-dependency facade, asserted by
 ///   `the_facade_declares_no_dependency_at_all`, so it cannot name
-///   `nix-flake-output` either. Putting the mapping there was tried and
-///   that gate refused it.
+///   `nix-flake-output` either. Putting the mapping there was tried and that
+///   gate refused it.
 ///
 /// `xi-core` already depends on both, so the function moves rather than
 /// the dependency edges.

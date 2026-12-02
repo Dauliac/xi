@@ -219,8 +219,8 @@ fn the_two_runtimes_answer_in_shapes_that_are_not_the_same_shape() {
   assert_eq!(
     LIX_REPLY.last(),
     Some(&b'\n'),
-    "and Lix ends its output with a newline too, so a decode must not \
-     depend on the absence of one"
+    "and Lix ends its output with a newline too, so a decode must not depend \
+     on the absence of one"
   );
 }
 

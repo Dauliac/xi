@@ -65,18 +65,18 @@
 //!
 //! The four properties of the manifest:
 //!
-//! * every declared dependency is one that was argued for IN THE TABLE it
-//!   is declared in, which is the catch-all and the thing that keeps
-//!   [`ALLOWED`] honest;
+//! * every declared dependency is one that was argued for IN THE TABLE it is
+//!   declared in, which is the catch-all and the thing that keeps [`ALLOWED`]
+//!   honest;
 //! * no `xi-*` crate and no name in [`FORBIDDEN`] appears in any dependency
-//!   table, which is checked INDEPENDENTLY of [`ALLOWED`] because a list can
-//!   be edited by whoever wants the edge, and this half may not be;
+//!   table, which is checked INDEPENDENTLY of [`ALLOWED`] because a list can be
+//!   edited by whoever wants the edge, and this half may not be;
 //! * [`ALLOWED`] argues for nothing this manifest does not declare, the one
 //!   rule here that reads the list in the other direction. `crates/nix-facts`
 //!   records what its absence cost: four entries "warmed" for types that had
-//!   not landed, one of which was still unused when they did and was deleted
-//!   a bead later (bd:xi-yrrm). It is also this file's non-vacuity anchor -
-//!   it cannot pass over a manifest the reader failed to read;
+//!   not landed, one of which was still unused when they did and was deleted a
+//!   bead later (bd:xi-yrrm). It is also this file's non-vacuity anchor - it
+//!   cannot pass over a manifest the reader failed to read;
 //! * the crate is publishable on its own, which is what makes naming no xi
 //!   crate mean something rather than being a habit.
 //!
@@ -84,35 +84,34 @@
 //! today if the reader were broken, and which are therefore the only
 //! evidence that the four above read anything at all:
 //!
-//! * [`ALLOWED`] records WHICH table argued for a name, so a name argued for
-//!   as a test helper is refused in a shipped table. In this crate that is
-//!   not hypothetical: `tempfile` is argued for in `[dev-dependencies]`
-//!   because the materialised arm writes a real file into a real directory,
-//!   and `tempfile` in `[dependencies]` would be a published crate shipping
-//!   a test helper. `crates/nix-facts` shipped a flat list for twelve rounds
-//!   and bd:xi-2xli is what split it;
-//! * a forbidden consumer is REFUSED, in three spellings per name, which is
-//!   the non-vacuity proof for the rule that matters most: a refusal rule
-//!   over a manifest that declares three innocent names refuses nothing, and
-//!   would look identical if it could refuse nothing;
+//! * [`ALLOWED`] records WHICH table argued for a name, so a name argued for as
+//!   a test helper is refused in a shipped table. In this crate that is not
+//!   hypothetical: `tempfile` is argued for in `[dev-dependencies]` because the
+//!   materialised arm writes a real file into a real directory, and `tempfile`
+//!   in `[dependencies]` would be a published crate shipping a test helper.
+//!   `crates/nix-facts` shipped a flat list for twelve rounds and bd:xi-2xli is
+//!   what split it;
+//! * a forbidden consumer is REFUSED, in three spellings per name, which is the
+//!   non-vacuity proof for the rule that matters most: a refusal rule over a
+//!   manifest that declares three innocent names refuses nothing, and would
+//!   look identical if it could refuse nothing;
 //! * the reader sees a dependency in every table and every spelling TOML
 //!   allows, including three that were MEASURED as live bypasses of a
-//!   hand-rolled reader in `crates/nix-facts`, with `cargo tree` printing
-//!   the edge while the suite stayed green;
+//!   hand-rolled reader in `crates/nix-facts`, with `cargo tree` printing the
+//!   edge while the suite stayed green;
 //! * a RENAME cannot hide a consumer, in five local spellings and three
 //!   inherited ones. The inherited ones are the live case here: all three of
-//!   this manifest's entries are spelled `<name>.workspace = true`, which
-//!   holds no occurrence of the package it resolves to, so a root entry
-//!   renaming an already-argued-for key would otherwise bypass both rules at
-//!   once;
+//!   this manifest's entries are spelled `<name>.workspace = true`, which holds
+//!   no occurrence of the package it resolves to, so a root entry renaming an
+//!   already-argued-for key would otherwise bypass both rules at once;
 //! * an inherited rename OUTRANKS a member's own `package =`, which pins a
-//!   measurement of cargo rather than a description of it. All three readers
-//!   of these manifests in this workspace had that precedence backwards for
-//!   twelve rounds (bd:xi-1hxb);
+//!   measurement of cargo rather than a description of it. All three readers of
+//!   these manifests in this workspace had that precedence backwards for twelve
+//!   rounds (bd:xi-1hxb);
 //! * the reader's blind spots are the ones it DECLARES, and text it cannot
-//!   decide is a refusal rather than an empty answer. That is the descendant
-//!   of the hand-rolled reader's `unreadable_constructs`, and it is what
-//!   stops a guard reporting green over a file it never read.
+//!   decide is a refusal rather than an empty answer. That is the descendant of
+//!   the hand-rolled reader's `unreadable_constructs`, and it is what stops a
+//!   guard reporting green over a file it never read.
 //!
 //! # Why the reader is hand-rolled, and what that costs
 //!
@@ -152,28 +151,27 @@
 //! toward PASSING.
 //!
 //! * **Whether an edge is USED.** An unused dependency satisfies everything
-//!   here. `crates/nix-facts` declared `nix-command` and called it from
-//!   nothing but two doc comments until bd:xi-yrrm measured it. Clippy and
-//!   review catch that, not this file.
+//!   here. `crates/nix-facts` declared `nix-command` and called it from nothing
+//!   but two doc comments until bd:xi-yrrm measured it. Clippy and review catch
+//!   that, not this file.
 //! * **A transitive path.** Only this manifest's direct edges are read, and
 //!   `Cargo.lock` is not read at all.
-//! * **A `[patch]` table or a `.cargo/config.toml` redirect**, either of
-//!   which can make one package name resolve to a different crate. The
-//!   architecture gate declares the same hole in the same words.
+//! * **A `[patch]` table or a `.cargo/config.toml` redirect**, either of which
+//!   can make one package name resolve to a different crate. The architecture
+//!   gate declares the same hole in the same words.
 //! * **A fourth dependency table** in a future cargo schema, which would be
-//!   invisible here and equally invisible to
-//!   `crates/xtask/src/arch/graph.rs`, which names the same three.
+//!   invisible here and equally invisible to `crates/xtask/src/arch/graph.rs`,
+//!   which names the same three.
 //! * **What the crate DOES.** This crate performs IO now - task 5.3's
-//!   materialisation writes `flake.nix` into a cache directory - so "no IO"
-//!   is not a property a manifest rule could hold here even in principle.
-//!   What a manifest CAN hold is that the IO is a file write and never a
-//!   process: [`FORBIDDEN`] names `nix-command`, and `subprocess`,
-//!   `std::process` and a second runner would each need an [`ALLOWED`] entry
-//!   first.
+//!   materialisation writes `flake.nix` into a cache directory - so "no IO" is
+//!   not a property a manifest rule could hold here even in principle. What a
+//!   manifest CAN hold is that the IO is a file write and never a process:
+//!   [`FORBIDDEN`] names `nix-command`, and `subprocess`, `std::process` and a
+//!   second runner would each need an [`ALLOWED`] entry first.
 //! * **A target the build never uses.** `[target.'cfg(windows)'.dependencies]`
-//!   counts as an edge here whatever the host is. That is deliberate: the
-//!   rule is about what the manifest DECLARES, and a crate that is
-//!   xi-agnostic only on Linux is not xi-agnostic.
+//!   counts as an edge here whatever the host is. That is deliberate: the rule
+//!   is about what the manifest DECLARES, and a crate that is xi-agnostic only
+//!   on Linux is not xi-agnostic.
 
 #![allow(
   clippy::unwrap_used,
@@ -197,34 +195,33 @@ use std::{
 /// nothing about shipping one, which is the asymmetry bd:xi-2xli exists
 /// to restore.
 ///
-/// * `nix-flake-output`, SHIPPED - the generated category list IS the
-///   taxonomy. `src/generate.rs` reads `FlakeOutput::DISPLAY_ORDER` for the
-///   order the list is written in and `is_per_system` for each entry's
-///   `perSystem` field, and keeps no second opinion about either. This is
-///   the edge task 5.1 extracted that crate out of `xi-core` to make
-///   possible: "a generator cannot depend on `xi-core` without pulling in
-///   the world". It is a workspace member and it is deliberately not spelled
-///   `xi-*`, which is the whole reason the extraction happened.
-/// * `blake3`, SHIPPED - task 5.3's materialisation keys the cache
-///   directory by the content hash of the mirror text, which is what makes
-///   staleness unrepresentable off the Nix-packaged path, where Nix's own
-///   content addressing supplies the same property. A hash function is the
-///   one thing in that module worth taking from outside: `std`'s
-///   `DefaultHasher` is documented as unstable across releases, so it would
-///   silently re-key the whole cache on a rustc bump, and hand-rolling a
-///   hash in a crate that does not otherwise hash is worse than either. It
-///   is already a workspace dependency (`xi-develop`) and already in
-///   `Cargo.lock`, so this is an edge in the graph and nothing new in the
-///   build.
+/// * `nix-flake-output`, SHIPPED - the generated category list IS the taxonomy.
+///   `src/generate.rs` reads `FlakeOutput::DISPLAY_ORDER` for the order the
+///   list is written in and `is_per_system` for each entry's `perSystem` field,
+///   and keeps no second opinion about either. This is the edge task 5.1
+///   extracted that crate out of `xi-core` to make possible: "a generator
+///   cannot depend on `xi-core` without pulling in the world". It is a
+///   workspace member and it is deliberately not spelled `xi-*`, which is the
+///   whole reason the extraction happened.
+/// * `blake3`, SHIPPED - task 5.3's materialisation keys the cache directory by
+///   the content hash of the mirror text, which is what makes staleness
+///   unrepresentable off the Nix-packaged path, where Nix's own content
+///   addressing supplies the same property. A hash function is the one thing in
+///   that module worth taking from outside: `std`'s `DefaultHasher` is
+///   documented as unstable across releases, so it would silently re-key the
+///   whole cache on a rustc bump, and hand-rolling a hash in a crate that does
+///   not otherwise hash is worse than either. It is already a workspace
+///   dependency (`xi-develop`) and already in `Cargo.lock`, so this is an edge
+///   in the graph and nothing new in the build.
 /// * `tempfile`, TEST-ONLY - the materialised arm writes a real file into a
-///   real directory, so the scenarios that drive it need a real directory
-///   that cleans itself up. `cache_root` being a PARAMETER rather than
-///   something this crate computes is what lets a test point it at a
-///   temporary one, which is also why no `serial_test` is needed: neither
-///   arm mutates process state. This table was empty until task 5.3, and its
-///   emptiness was a claim - that everything here was a pure function from
-///   the taxonomy to text - so the entry arriving is the claim being
-///   withdrawn in the commit that withdrew it.
+///   real directory, so the scenarios that drive it need a real directory that
+///   cleans itself up. `cache_root` being a PARAMETER rather than something
+///   this crate computes is what lets a test point it at a temporary one, which
+///   is also why no `serial_test` is needed: neither arm mutates process state.
+///   This table was empty until task 5.3, and its emptiness was a claim - that
+///   everything here was a pure function from the taxonomy to text - so the
+///   entry arriving is the claim being withdrawn in the commit that withdrew
+///   it.
 const ALLOWED: &[(&str, Table)] = &[
   ("nix-flake-output", Table::Normal),
   ("blake3", Table::Normal),
@@ -244,27 +241,26 @@ const ALLOWED: &[(&str, Table)] = &[
 const FORBIDDEN: &[(&str, &str)] = &[
   (
     "xi",
-    "the composition root, which is not spelled `xi-*` and is the one \
-     crate that names everything. It is also the crate that is supposed \
-     to call `Mirror::prepare(cache_root)` and hand over the cache root, \
-     so an edge in this direction would close a loop the design draws \
-     open on purpose.",
+    "the composition root, which is not spelled `xi-*` and is the one crate \
+     that names everything. It is also the crate that is supposed to call \
+     `Mirror::prepare(cache_root)` and hand over the cache root, so an edge \
+     in this direction would close a loop the design draws open on purpose.",
   ),
   (
     "xtask",
-    "the workspace's own tooling, including the architecture gate that \
-     is supposed to be checking this. A crate that names its own \
-     checker is not publishable and not checkable.",
+    "the workspace's own tooling, including the architecture gate that is \
+     supposed to be checking this. A crate that names its own checker is not \
+     publishable and not checkable.",
   ),
   (
     "nix-command",
-    "the runner, and the single worst edge this crate could grow. The \
-     mirror decides WHAT to submit and where the expression lives; \
-     submitting it is the composition root's job, and `Invocation` \
-     returns argv precisely so that nothing here has to run anything. \
-     The architecture gate bans this crate outside the fact store's \
-     homes under `nix-command-outside-facts`, and this crate is not in \
-     that class's scope, so this list is what holds it.",
+    "the runner, and the single worst edge this crate could grow. The mirror \
+     decides WHAT to submit and where the expression lives; submitting it is \
+     the composition root's job, and `Invocation` returns argv precisely so \
+     that nothing here has to run anything. The architecture gate bans this \
+     crate outside the fact store's homes under `nix-command-outside-facts`, \
+     and this crate is not in that class's scope, so this list is what holds \
+     it.",
   ),
 ];
 
@@ -382,21 +378,19 @@ fn without_comments(manifest: &str) -> String {
   assert!(
     !manifest.contains('\\'),
     "a manifest carries a backslash, which this reader cannot decode: it \
-     compares the TEXT of a value, so an escaped package name would get \
-     past every rule in this file. The file is either this crate's \
-     `Cargo.toml` or the WORKSPACE root, which this reader also opens in \
-     order to resolve inherited renames - check both. Swap the reader \
-     for `toml_edit` (which \
-     `crates/nix-facts/tests/bdd_manifest_discipline.rs` already uses) \
-     rather than deleting this assertion."
+     compares the TEXT of a value, so an escaped package name would get past \
+     every rule in this file. The file is either this crate's `Cargo.toml` or \
+     the WORKSPACE root, which this reader also opens in order to resolve \
+     inherited renames - check both. Swap the reader for `toml_edit` (which \
+     `crates/nix-facts/tests/bdd_manifest_discipline.rs` already uses) rather \
+     than deleting this assertion."
   );
   assert!(
     !manifest.contains("\"\"\""),
-    "a manifest carries a multi-line basic string, whose quotes this \
-     reader's comment stripper tracks per LINE and therefore cannot \
-     decide. The file is either this crate's `Cargo.toml` or the \
-     WORKSPACE root. Swap the reader for `toml_edit` rather than \
-     deleting this assertion."
+    "a manifest carries a multi-line basic string, whose quotes this reader's \
+     comment stripper tracks per LINE and therefore cannot decide. The file \
+     is either this crate's `Cargo.toml` or the WORKSPACE root. Swap the \
+     reader for `toml_edit` rather than deleting this assertion."
   );
   let mut out = String::new();
   for line in manifest.lines() {
@@ -432,11 +426,11 @@ fn without_comments(manifest: &str) -> String {
 #[expect(
   clippy::match_same_arms,
   reason = "the quoted arm and the plain arm push the same character for \
-            opposite reasons: inside a string every character is \
-            literal, INCLUDING a bracket, and that is precisely why the \
-            depth arms below are gated on an unquoted state. Merged \
-            into one catch-all the behaviour is identical and the reason \
-            the gating exists is gone."
+            opposite reasons: inside a string every character is literal, \
+            INCLUDING a bracket, and that is precisely why the depth arms \
+            below are gated on an unquoted state. Merged into one catch-all \
+            the behaviour is identical and the reason the gating exists is \
+            gone."
 )]
 fn logical_lines(text: &str) -> Vec<String> {
   let mut out = Vec::new();
@@ -537,10 +531,10 @@ fn unquote(value: &str) -> String {
 /// `features = ["a", "b"]` beside the key this file cares about.
 #[expect(
   clippy::match_same_arms,
-  reason = "as in `logical_lines`: the quoted arm and the plain arm push \
-            the same character for opposite reasons, and merging them \
-            deletes the record of why the depth and comma arms are gated \
-            on an unquoted state."
+  reason = "as in `logical_lines`: the quoted arm and the plain arm push the \
+            same character for opposite reasons, and merging them deletes the \
+            record of why the depth and comma arms are gated on an unquoted \
+            state."
 )]
 fn inline_fields(value: &str) -> Vec<(String, String)> {
   let trimmed = value.trim();
@@ -696,9 +690,10 @@ fn workspace_renames(root: &str) -> BTreeMap<String, String> {
 /// `package = "real"`), because each line is decided on its own. That
 /// can only refuse more than cargo would, never less, and the inline
 /// spelling - the one a rename is actually written in - resolves to
-/// exactly one name. [`an_inherited_rename_outranks_a_members_own_package_field`]
-/// is where that resolution is pinned against a measurement of cargo
-/// rather than against a description of it.
+/// exactly one name.
+/// [`an_inherited_rename_outranks_a_members_own_package_field`] is where that
+/// resolution is pinned against a measurement of cargo rather than against a
+/// description of it.
 fn declared_dependencies(
   manifest: &str,
   root: &str,
@@ -728,10 +723,12 @@ fn declared_dependencies(
         let tail: Vec<&str> =
           path[at + 2..].iter().map(String::as_str).collect();
         let (inherits, renamed) = match tail.as_slice() {
-          [] => (
-            inline_field(&value, "workspace").as_deref() == Some("true"),
-            inline_field(&value, "package").map(|field| unquote(&field)),
-          ),
+          [] => {
+            (
+              inline_field(&value, "workspace").as_deref() == Some("true"),
+              inline_field(&value, "package").map(|field| unquote(&field)),
+            )
+          },
           ["workspace"] => (value.trim() == "true", None),
           ["package"] => (false, Some(unquote(&value))),
           _ => (false, None),
@@ -756,13 +753,15 @@ fn declared_dependencies(
 /// difference between this reader and TOML rather than a finding about
 /// the manifest.
 fn package_field(manifest: &str, name: &str) -> Option<String> {
-  entries(manifest).into_iter().find_map(|entry| match entry {
-    Entry::Field(path, value)
-      if path.len() == 2 && path[0] == "package" && path[1] == name =>
-    {
-      Some(unquote(&value))
-    },
-    _ => None,
+  entries(manifest).into_iter().find_map(|entry| {
+    match entry {
+      Entry::Field(path, value)
+        if path.len() == 2 && path[0] == "package" && path[1] == name =>
+      {
+        Some(unquote(&value))
+      },
+      _ => None,
+    }
   })
 }
 
@@ -895,18 +894,17 @@ fn the_mirror_declares_only_the_dependencies_it_argued_for() {
   let unargued = unargued_edges(&declared);
   assert!(
     unargued.is_empty(),
-    "{} edge(s) this crate did not argue for: {}\n\nThis crate is the \
-     thing xi depends ON: it generates the consumer flake from the \
-     taxonomy, rewrites overrides into the `flake/` namespace, and \
-     decides where the expression lives. Every one of those is a fact \
-     about Nix. Add the name to `ALLOWED` WITH THE TABLE it belongs in, \
-     and a sentence saying what it is for, in this commit, or drop the \
-     edge.\n\nIf an entry says a name is argued for in another table, \
-     that is the rule working: `tempfile` drives the materialised arm's \
-     scenarios and ships in nothing.\n\nIf the thing you need is a way \
-     to RUN what this crate generated, it is not an edge here: that is \
-     the composition root's job, and `Invocation` returns argv so that \
-     nothing here has to.",
+    "{} edge(s) this crate did not argue for: {}\n\nThis crate is the thing \
+     xi depends ON: it generates the consumer flake from the taxonomy, \
+     rewrites overrides into the `flake/` namespace, and decides where the \
+     expression lives. Every one of those is a fact about Nix. Add the name \
+     to `ALLOWED` WITH THE TABLE it belongs in, and a sentence saying what it \
+     is for, in this commit, or drop the edge.\n\nIf an entry says a name is \
+     argued for in another table, that is the rule working: `tempfile` drives \
+     the materialised arm's scenarios and ships in nothing.\n\nIf the thing \
+     you need is a way to RUN what this crate generated, it is not an edge \
+     here: that is the composition root's job, and `Invocation` returns argv \
+     so that nothing here has to.",
     unargued.len(),
     unargued.join("; ")
   );
@@ -942,15 +940,14 @@ fn the_mirror_names_no_xi_crate_in_any_dependency_table() {
   let forbidden = forbidden_crates(&declared);
   assert!(
     forbidden.is_empty(),
-    "this crate names {} consumer(s): {:?}\n\nThe repair is the one \
-     task 5.1 made for `FlakeOutputKind::into_view`, which imported \
-     `xi_view` and was the single method that stopped the taxonomy's \
-     extraction compiling: a thing that needs BOTH sides belongs to \
-     whoever depends on both, which is the composition root. Two \
-     specific temptations and their answers: the cache root is a \
-     PARAMETER, so `xi_core::dirs::xdg_cache_dir` is the caller's call \
-     and not an edge; and the lock-warning filter of task 5.5 lives \
-     with whoever reads Nix's stderr, which is not this crate.",
+    "this crate names {} consumer(s): {:?}\n\nThe repair is the one task 5.1 \
+     made for `FlakeOutputKind::into_view`, which imported `xi_view` and was \
+     the single method that stopped the taxonomy's extraction compiling: a \
+     thing that needs BOTH sides belongs to whoever depends on both, which is \
+     the composition root. Two specific temptations and their answers: the \
+     cache root is a PARAMETER, so `xi_core::dirs::xdg_cache_dir` is the \
+     caller's call and not an edge; and the lock-warning filter of task 5.5 \
+     lives with whoever reads Nix's stderr, which is not this crate.",
     forbidden.len(),
     forbidden
   );
@@ -980,14 +977,14 @@ fn the_argued_for_set_records_which_table_argued_for_a_name() {
   assert_eq!(
     unargued.len(),
     1,
-    "`tempfile` in `[dependencies]` is not refused, so arguing for a \
-     test helper argues for a published edge: {unargued:?}"
+    "`tempfile` in `[dependencies]` is not refused, so arguing for a test \
+     helper argues for a published edge: {unargued:?}"
   );
   assert!(
     unargued[0].contains("[dev-dependencies]"),
-    "the refusal does not say which table argued for the name, which is \
-     the half that tells a reader whether they moved an entry or added \
-     one: {unargued:?}"
+    "the refusal does not say which table argued for the name, which is the \
+     half that tells a reader whether they moved an entry or added one: \
+     {unargued:?}"
   );
 
   // AND the same name in the table it WAS argued for is accepted, so
@@ -996,8 +993,8 @@ fn the_argued_for_set_records_which_table_argued_for_a_name() {
   let dev = "[dev-dependencies]\ntempfile = \"3\"\n";
   assert!(
     unargued_edges(&declared_dependencies(dev, "")).is_empty(),
-    "`tempfile` in the table it is argued for is refused too, so this \
-     rule refuses everything and proves nothing"
+    "`tempfile` in the table it is argued for is refused too, so this rule \
+     refuses everything and proves nothing"
   );
 }
 
@@ -1043,10 +1040,9 @@ fn the_argued_for_set_holds_no_permission_this_manifest_does_not_use() {
   assert!(
     stale.is_empty(),
     "`ALLOWED` argues for {}, which this manifest does not declare: \
-     {}\n\nEither the edge was dropped and the sentence should go with \
-     it, or the reader is not reading this manifest - and if it is the \
-     second, every other scenario in this file is green over nothing. \
-     Declared: {declared:?}",
+     {}\n\nEither the edge was dropped and the sentence should go with it, or \
+     the reader is not reading this manifest - and if it is the second, every \
+     other scenario in this file is green over nothing. Declared: {declared:?}",
     stale.len(),
     stale.join("; ")
   );
@@ -1087,8 +1083,8 @@ fn a_forbidden_consumer_is_refused_however_it_is_spelled() {
     assert_eq!(
       forbidden_crates(&declared_dependencies(&prefixed, "")),
       vec![name.to_owned()],
-      "the `xi-*` prefix rule does not fire on `{name}`, so the only \
-       thing refusing that edge is a list somebody can add a line to"
+      "the `xi-*` prefix rule does not fire on `{name}`, so the only thing \
+       refusing that edge is a list somebody can add a line to"
     );
   }
 
@@ -1098,9 +1094,9 @@ fn a_forbidden_consumer_is_refused_however_it_is_spelled() {
   let innocent = "[dependencies]\nnix-flake-output.workspace = true\n";
   assert!(
     forbidden_crates(&declared_dependencies(innocent, "")).is_empty(),
-    "this crate's one argued-for shipped edge is refused by the \
-     consumer rule, which means that rule answers yes to everything and \
-     the scenarios above prove nothing"
+    "this crate's one argued-for shipped edge is refused by the consumer \
+     rule, which means that rule answers yes to everything and the scenarios \
+     above prove nothing"
   );
 }
 
@@ -1137,20 +1133,19 @@ fn the_mirror_is_publishable_on_its_own() {
   assert_eq!(
     package_field(&manifest, "publish").as_deref(),
     Some("true"),
-    "`publish` is not written as `true`. `design.md` requires all three \
-     new crates to be publishable on their own; a crate that cannot \
-     leave the workspace is xi-agnostic only by habit, and every other \
-     scenario in this file would stay green while that was lost."
+    "`publish` is not written as `true`. `design.md` requires all three new \
+     crates to be publishable on their own; a crate that cannot leave the \
+     workspace is xi-agnostic only by habit, and every other scenario in this \
+     file would stay green while that was lost."
   );
 
   // AND its version is its own, not the workspace's
   let version = version_of(&manifest);
   assert!(
     matches!(version, Version::Own(_)),
-    "the version is {version:?}. It should be this crate's own literal, \
-     as `crates/nix-command`'s 0.2.3 is: taken from the workspace, \
-     every xi release becomes a release of this crate whether or not it \
-     changed."
+    "the version is {version:?}. It should be this crate's own literal, as \
+     `crates/nix-command`'s 0.2.3 is: taken from the workspace, every xi \
+     release becomes a release of this crate whether or not it changed."
   );
 }
 
@@ -1199,8 +1194,8 @@ fn the_reader_sees_every_table_a_dependency_could_hide_in() {
     assert_eq!(
       seen,
       vec![*kind],
-      "the reader is blind to [{table}], or files it under the wrong \
-       kind: {declared:?}"
+      "the reader is blind to [{table}], or files it under the wrong kind: \
+       {declared:?}"
     );
   }
 
@@ -1246,21 +1241,21 @@ fn the_reader_sees_every_table_a_dependency_could_hide_in() {
         "] }\n",
         "xi-view = \"1\"\n",
       ),
-      "an entry AFTER an inline table whose array value spans lines. \
-       MEASURED accepted by cargo 1.95.0, which reports both `decoy` \
-       and the entry below it. This row does NOT by itself kill a \
-       physical-line reader - a mutation that treated every newline as \
-       a line ending passed it, and the two continuation-line rename \
-       rows in `a_rename_cannot_hide_a_consumer` are what killed that \
-       mutant - so it is kept as coverage and not as evidence",
+      "an entry AFTER an inline table whose array value spans lines. MEASURED \
+       accepted by cargo 1.95.0, which reports both `decoy` and the entry \
+       below it. This row does NOT by itself kill a physical-line reader - a \
+       mutation that treated every newline as a line ending passed it, and \
+       the two continuation-line rename rows in \
+       `a_rename_cannot_hide_a_consumer` are what killed that mutant - so it \
+       is kept as coverage and not as evidence",
     ),
   ] {
     let declared = declared_dependencies(fixture, "");
     assert!(
       declared.contains_key("xi-view"),
-      "the reader is blind to {spelling}, so every rule in this file \
-       could pass over a manifest that declares a consumer:\n\
-       {fixture}\nsaw {declared:?}"
+      "the reader is blind to {spelling}, so every rule in this file could \
+       pass over a manifest that declares a consumer:\n{fixture}\nsaw \
+       {declared:?}"
     );
   }
 
@@ -1283,9 +1278,9 @@ fn the_reader_sees_every_table_a_dependency_could_hide_in() {
   let declared = declared_dependencies(metadata, "");
   assert!(
     declared.is_empty(),
-    "`package.metadata.dependencies` is not a cargo dependency table, \
-     and reading it as one is the false positive a text comparison \
-     carries: {declared:?}"
+    "`package.metadata.dependencies` is not a cargo dependency table, and \
+     reading it as one is the false positive a text comparison carries: \
+     {declared:?}"
   );
 }
 
@@ -1311,8 +1306,8 @@ fn a_rename_cannot_hide_a_consumer() {
     ),
     (
       "[dependencies]\nrepr.package = \"xi-view\"\nrepr.version = \"1\"\n",
-      "a fully dotted rename, the spelling that reached nix-facts's \
-       reader while the inline one did not",
+      "a fully dotted rename, the spelling that reached nix-facts's reader \
+       while the inline one did not",
     ),
     (
       "[dependencies.repr]\npackage = \"xi-view\"\nversion = \"1\"\n",
@@ -1333,13 +1328,13 @@ fn a_rename_cannot_hide_a_consumer() {
         "package = \"xi-view\" }\n",
       ),
       "a rename on the CONTINUATION LINE of a multi-line inline table. \
-       MEASURED accepted by cargo 1.95.0: `cargo metadata --no-deps` \
-       reports one dependency, name `serde`, rename `repr`, for the same \
-       manifest with `serde` in place of `xi-view`. A reader of PHYSICAL \
-       lines sees `repr = { version = \"1\",` - no closing brace, so no \
-       inline field - and then reads `package = \"xi-view\" }` as an \
-       entry of its own whose KEY is `package`, which declares a \
-       package named `package` and loses the consumer entirely",
+       MEASURED accepted by cargo 1.95.0: `cargo metadata --no-deps` reports \
+       one dependency, name `serde`, rename `repr`, for the same manifest \
+       with `serde` in place of `xi-view`. A reader of PHYSICAL lines sees \
+       `repr = { version = \"1\",` - no closing brace, so no inline field - \
+       and then reads `package = \"xi-view\" }` as an entry of its own whose \
+       KEY is `package`, which declares a package named `package` and loses \
+       the consumer entirely",
     ),
     (
       concat!(
@@ -1347,17 +1342,16 @@ fn a_rename_cannot_hide_a_consumer() {
         "repr = { version = \"1\", features = [\n",
         "], package = \"xi-view\" }\n",
       ),
-      "a rename after an ARRAY that spans lines, also MEASURED accepted \
-       by cargo, where the continuation line begins with the bracket \
-       that closes the array",
+      "a rename after an ARRAY that spans lines, also MEASURED accepted by \
+       cargo, where the continuation line begins with the bracket that closes \
+       the array",
     ),
   ] {
     let declared = declared_dependencies(fixture, "");
     assert!(
       declared.contains_key("xi-view"),
-      "the reader resolves {spelling} to its KEY, so a consumer can be \
-       named under any already-argued-for name:\n{fixture}\n\
-       saw {declared:?}"
+      "the reader resolves {spelling} to its KEY, so a consumer can be named \
+       under any already-argued-for name:\n{fixture}\nsaw {declared:?}"
     );
   }
 
@@ -1398,8 +1392,8 @@ fn a_rename_cannot_hide_a_consumer() {
   let declared = declared_dependencies(own, RENAMING_ROOT);
   assert!(
     declared.contains_key("repr") && !declared.contains_key("xi-view"),
-    "a member's own entry is being resolved through the root's rename, \
-     which it does not inherit: {declared:?}"
+    "a member's own entry is being resolved through the root's rename, which \
+     it does not inherit: {declared:?}"
   );
 }
 
@@ -1422,24 +1416,23 @@ fn a_rename_cannot_hide_a_consumer() {
 /// question directly. Six cases, and all six are rows below or reasons
 /// a row is absent:
 ///
-/// 1. root `repr = { package = "serde" }`, member
-///    `repr = { workspace = true, package = "zzz-nothing" }` - resolves to
-///    name `serde`, rename `repr`. The root wins and the local field is
-///    discarded;
+/// 1. root `repr = { package = "serde" }`, member `repr = { workspace = true,
+///    package = "zzz-nothing" }` - resolves to name `serde`, rename `repr`. The
+///    root wins and the local field is discarded;
 /// 2. the same root, member `repr = { workspace = true }` - identical answer,
 ///    so the local field changes nothing;
-/// 3. IDENTITY root `serde = { version = "1" }`, member
-///    `serde = { workspace = true, package = "zzz-nothing" }` - resolves to
-///    `serde`, the KEY. This is why the inheriting branch of
-///    [`declared_dependencies`] answers the key when the root holds no
-///    rename, instead of falling back to the local value;
-/// 4. the rename root with a member declaring its OWN
-///    `repr = { version = "1" }` - resolves to `repr`. A member that is not
-///    inheriting resolves by its own text;
-/// 5. `workspace = false` - cargo REFUSES the manifest: "`workspace` cannot
-///    be false";
-/// 6. `workspace = true` with no entry in the root for that key - cargo
-///    refuses to load the member at all.
+/// 3. IDENTITY root `serde = { version = "1" }`, member `serde = { workspace =
+///    true, package = "zzz-nothing" }` - resolves to `serde`, the KEY. This is
+///    why the inheriting branch of [`declared_dependencies`] answers the key
+///    when the root holds no rename, instead of falling back to the local
+///    value;
+/// 4. the rename root with a member declaring its OWN `repr = { version = "1"
+///    }` - resolves to `repr`. A member that is not inheriting resolves by its
+///    own text;
+/// 5. `workspace = false` - cargo REFUSES the manifest: "`workspace` cannot be
+///    false";
+/// 6. `workspace = true` with no entry in the root for that key - cargo refuses
+///    to load the member at all.
 ///
 /// So the pair has exactly one live combination and it is the one
 /// pinned. One claim is NOT reproduced here and is left attributed:
@@ -1480,8 +1473,8 @@ fn an_inherited_rename_outranks_a_members_own_package_field() {
   let declared = declared_dependencies(both, identity);
   assert!(
     declared.contains_key("repr") && !declared.contains_key("zzz"),
-    "an inherited entry with no rename resolves to its key, not to the \
-     local `package =` cargo discards: {declared:?}"
+    "an inherited entry with no rename resolves to its key, not to the local \
+     `package =` cargo discards: {declared:?}"
   );
 }
 
@@ -1520,7 +1513,7 @@ fn the_readers_blind_spots_are_the_ones_it_declares() {
   let refused = std::panic::catch_unwind(|| declared_dependencies(escaped, ""));
   assert!(
     refused.is_err(),
-    "an escaped package name is text this reader decides WRONGLY, so it \
-     has to be refused rather than read: {escaped}"
+    "an escaped package name is text this reader decides WRONGLY, so it has \
+     to be refused rather than read: {escaped}"
   );
 }
