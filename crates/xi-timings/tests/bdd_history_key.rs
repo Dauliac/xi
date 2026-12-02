@@ -187,6 +187,44 @@ fn a_path_with_no_store_hash_yields_no_key() {
   }
 }
 
+/// xi's own aggregate derivation is not a package, so it is not filed.
+///
+/// `Plan::Aggregate` submits one derivation that depends on every
+/// buildable output, and nix builds that derivation too: a measured ten
+/// leaves produced eleven `actBuild` events. The eleventh is xi's
+/// scaffolding, so filing it would add a row the operator has to learn
+/// to ignore, under a pname that means nothing, with a duration that is
+/// always near zero and therefore drags any statistic over the whole
+/// history down.
+///
+/// The versioned case is asserted beside it because the refusal is
+/// deliberately the exact unversioned spelling `mirror.nix` declares,
+/// and not a prefix: a real third-party package is not xi's to hide.
+#[test]
+fn the_aggregate_derivation_is_not_filed_and_a_package_still_is() {
+  const HASH: &str = "/nix/store/0123456789abcdfghijklmnpqrsvwxyz-";
+
+  for aggregate in [
+    format!("{HASH}flake-mirror.drv"),
+    format!("{HASH}flake-mirror"),
+  ] {
+    assert_eq!(Pname::of_derivation(&aggregate), None, "{aggregate}");
+    assert_eq!(
+      HistoryKey::of_derivation(&aggregate, system(), Origin::Local),
+      None,
+      "{aggregate}",
+    );
+  }
+
+  for (path, expected) in [
+    (format!("{HASH}flake-mirror-1.0.drv"), "flake-mirror"),
+    (format!("{HASH}hello-2.12.1.drv"), "hello"),
+  ] {
+    let pname = Pname::of_derivation(&path).expect("a package keeps its name");
+    assert_eq!(pname.as_str(), expected, "{path}");
+  }
+}
+
 /// A system that is not one word is not a system.
 #[test]
 fn a_system_is_one_word_or_nothing() {
