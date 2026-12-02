@@ -469,7 +469,7 @@
 //!
 //! # What is refused rather than made unspellable
 //!
-//! Two rules could not be put in the type system, so they are
+//! Three rules could not be put in the type system, so they are
 //! constructor refusals and are tested as such:
 //!
 //! - **A key component that is not one filing component.** `..`, `.`, a path
@@ -481,6 +481,10 @@
 //!   and the store must be absolute, or [`HistoryHome::under`] returns nothing.
 //!   A relative store makes the component comparison match nothing at all,
 //!   which is how a history inside the store would otherwise be reached.
+//! - **xi's own aggregate derivation.** [`Pname::of_derivation`] refuses the
+//!   name xi gives the aggregate it submits for `--all` and `ci`. That
+//!   derivation is built like any other node in the goal graph, so it would
+//!   otherwise file a history of its own under a name nobody asked to build.
 //!
 //! # Building a key
 //!
