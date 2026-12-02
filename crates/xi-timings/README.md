@@ -203,7 +203,7 @@ means no estimate" needs to be able to tell apart.
 | a store pointed at a bare path                | `HistoryStore::at` takes a `HistoryHome`, the type that already refused to resolve inside the nix store, and holds it rather than copying the path out                                                                                                      |
 | a clamped duration filed as measured          | a duration too large for the format is `Unwritten::Unmeasurable` and the whole write is abandoned, because a clamped duration is a number no run took                                                                                                       |
 
-Two further rules could not be put in the type system and are constructor
+Three further rules could not be put in the type system and are constructor
 refusals instead, each with its own test:
 
 - a key component that is not **one filing component** (`..`, `.`, a separator,
@@ -212,7 +212,10 @@ refusals instead, each with its own test:
   whose name component is exactly two dots;
 - a state home or a store that is **not absolute** is refused, because the
   component comparison that keeps this crate out of the store matches nothing
-  against a relative store.
+  against a relative store;
+- xi's own **aggregate derivation** is refused by name, because it is built like
+  any other node in the goal graph and would otherwise file a history of its own
+  under a name nobody asked to build.
 
 ## Where the history lives
 

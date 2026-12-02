@@ -39,6 +39,36 @@ const NIX_BASE32: &str = "0123456789abcdfghijklmnpqrsvwxyz";
 /// How many of those characters a store hash is.
 const HASH_LEN: usize = 32;
 
+/// The derivation xi builds to submit a whole flake in one evaluation.
+///
+/// `crates/flake-mirror/mirror.nix` declares `name = "flake-mirror";` on
+/// its aggregate, and that aggregate is itself BUILT: a measured ten
+/// leaves emit eleven `actBuild` events, one per leaf plus the
+/// aggregate. So without this refusal xi's own scaffolding accumulates a
+/// history under a name nobody asked to build, looking like a package
+/// that always finishes instantly, and skewing every statistic taken
+/// over the whole history.
+///
+/// # Why the refusal is here rather than separable
+///
+/// For the reason [`is_one_filing_component`] gives: an invariant that
+/// holds at the first writer has to be re-established at the second.
+/// Nothing in the workspace calls into this crate yet, so a predicate a
+/// caller could opt out of would be a knob with no caller, and the only
+/// thing it would buy is a second answer to "is this a package".
+///
+/// # Why the name is written twice in the workspace
+///
+/// Because both manifest gates refuse the edge that would let one copy
+/// serve: `tests/bdd_manifest_discipline.rs` allows `xi-view` and
+/// nothing else in ANY table here, and `flake-mirror`'s gate forbids
+/// everything spelled `xi-*`. The two are siblings by design and the
+/// composition root is what joins them. What keeps the copies honest is
+/// `crates/flake-mirror/tests/bdd_consumer_flake_text.rs`, which pins
+/// the skeleton's spelling and names this constant as what a rename
+/// there breaks here.
+const XI_AGGREGATE: &str = "flake-mirror";
+
 /// A package's name, with its store hash and its version discarded.
 ///
 /// There is no constructor taking a bare name, because every name this
@@ -71,11 +101,30 @@ impl Pname {
   /// quiet. Silence that a caller can observe is the designed failure
   /// mode of this crate; silence that pretends to be a working history
   /// is not.
+  ///
+  /// # Why one name yields nothing whatever its shape
+  ///
+  /// [`XI_AGGREGATE`] is xi's own aggregate derivation. It is built like
+  /// any other node of the goal graph, so it arrives here as a build of
+  /// its own, and it is not a package anybody asked for.
   #[must_use]
   pub fn of_derivation(path: &str) -> Option<Self> {
     let component = path.rsplit('/').next().unwrap_or(path);
     let named = component.strip_suffix(".drv").unwrap_or(component);
     let without_hash = strip_store_hash(named)?;
+    // Matched BEFORE the version split and against the whole name, so
+    // the refusal is exactly the spelling the skeleton declares. The
+    // aggregate carries no version; splitting first would have refused a
+    // third-party `flake-mirror-1.0` along with it, which is a package
+    // and does deserve a history.
+    //
+    // shortcut: an unversioned third-party derivation named exactly
+    // `flake-mirror` is refused too, upgrade when a collection site
+    // exists in the composition root, which may name both sides and can
+    // therefore recognise the aggregate by its store path.
+    if without_hash == XI_AGGREGATE {
+      return None;
+    }
     let pname = split_version(without_hash);
     is_one_filing_component(pname).then(|| Self(pname.to_owned()))
   }

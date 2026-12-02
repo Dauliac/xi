@@ -338,3 +338,23 @@ fn the_generated_text_names_every_buildable_category_and_no_other() {
     "one category record per buildable category and not one more: {text}"
   );
 }
+
+/// The aggregate's name is the one `xi-timings` refuses to file.
+///
+/// The aggregate is built like any other node, so it reaches the
+/// duration history as a build of its own, and `XI_AGGREGATE` in
+/// `crates/xi-timings/src/key.rs` is a second copy of this string that
+/// drops it. The copy is not avoidable: that crate's manifest gate
+/// allows `xi-view` and nothing else in any table, and this crate's gate
+/// forbids everything spelled `xi-*`, so neither can read the other's
+/// constant. This assertion is what makes a rename here fail loudly
+/// instead of going quiet there.
+#[test]
+fn the_aggregate_is_named_what_xi_timings_refuses_to_file() {
+  assert!(
+    SKELETON.contains("name = \"flake-mirror\";"),
+    "renaming the aggregate means renaming `XI_AGGREGATE` in \
+     `crates/xi-timings/src/key.rs` in the same commit, or xi's own \
+     scaffolding starts accumulating a timing history"
+  );
+}
