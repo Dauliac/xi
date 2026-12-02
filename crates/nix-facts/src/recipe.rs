@@ -129,12 +129,24 @@ pub enum Recipe {
   /// hard as one keyed on the wrapper's hash. A `FlakeSource` question
   /// has to name the target in both slots or in neither.
   ///
-  /// Nothing has to be invented to obey this. `xi_build_plan::Plan`'s
-  /// `Aggregate` variant already carries the target in a field of its
-  /// own, documented there as recorded rather than spliced, precisely
-  /// because the argv it submits is about the wrapper;
-  /// `crates/xi-build-plan/tests/bdd_plan_from_tree.rs` pins the gap
-  /// that field exists to span.
+  /// WHERE THE TARGET IS, which is not where it looks.
+  /// `xi_build_plan::Plan`'s `Aggregate` variant has a `target` field,
+  /// and reading it is the mistake this paragraph exists to prevent. The
+  /// only production `Request` in the workspace is built inside
+  /// `expected_outputs` in `crates/xi-flake/src/ci.rs`, which asks the
+  /// planner for its expectation and never for its words, and therefore
+  /// hands over an empty flake ref on purpose. So `target` is `""` for
+  /// every project on the machine, and a key built from it collides
+  /// exactly as hard as one built from the wrapper's own hash, for a
+  /// different reason and with the same symptom.
+  ///
+  /// The submitted target is `build_all_for_flake_ref`'s `flake_ref`
+  /// parameter in `crates/xi-flake/src/lib.rs`, which the `--all` and
+  /// `ci` verbs call and which is the only value in that path that
+  /// varies per project. `crates/xi-build-plan/tests/bdd_plan_from_tree.rs`
+  /// pins that the aggregate's installable cannot tell two targets
+  /// apart. It does NOT pin that anything populates `target`, because
+  /// in production nothing does.
   FlakeSource,
   /// A derivation, as the `.drv` path from
   /// `nix eval --raw <attr>.drvPath`, with the existence of the output
