@@ -36,6 +36,7 @@
 
 use std::{fs, path::PathBuf};
 
+use nix_flake_output::FlakeOutput;
 use serde_json::Value;
 use xi_build_plan::{
   Aggregate,
@@ -48,6 +49,7 @@ use xi_build_plan::{
   Systems,
   Tree,
   plan,
+  realisation_suffix,
 };
 
 // ---------------------------------------------------------------------
@@ -637,6 +639,84 @@ fn a_tree_that_is_not_an_object_is_refused() {
   assert!(Tree::read(&Value::Null).is_none());
   assert!(Tree::read(&serde_json::json!([1, 2])).is_none());
   assert!(Tree::read(&serde_json::json!({})).is_some());
+}
+
+// ---------------------------------------------------------------------
+// systemConfigs: nix will not force it, and it is realised bare
+// ---------------------------------------------------------------------
+
+/// Scenario: `systemConfigs` is unforceable, and carries no suffix.
+///
+/// GIVEN the verbatim `nix flake show --json` reply for a flake whose
+/// `systemConfigs.default` is a plain `builtins.derivation`
+/// WHEN the plan is resolved
+/// THEN the category is reported unenumerated and never expected
+/// AND its realisation suffix is empty rather than NixOS-shaped
+///
+/// Both halves are measured on bead `xi-9lgm`, and each contradicts
+/// something this workspace asserted.
+///
+/// Nix reports the whole category as `{"type":"unknown"}` and never
+/// recurses, because it is not a standard flake output. That is why
+/// `flake-mirror`'s aggregate can depend on `systemConfigs.<name>`
+/// (its arm landed in 1537fd0) while `expected` stays silent about
+/// it: a real gap, pinned here so the next reader finds it stated
+/// rather than inferred.
+///
+/// And `realisation_suffix` used to answer `.config.system.build.
+/// toplevel` here, which THROWS: that attrset is EMPTY on
+/// system-manager, and both `xi-deploy`'s discovery and `xi system
+/// switch` already used the bare attribute.
+#[test]
+fn system_configs_is_unforceable_and_realised_bare() {
+  // GIVEN the probe's reply, verbatim.
+  let json = serde_json::json!({
+    "packages": {
+      "x86_64-linux": { "hello": { "name": "hello", "type": "derivation" } }
+    },
+    "systemConfigs": { "type": "unknown" }
+  });
+  let tree = Tree::read(&json).expect("the probe reply is an object");
+
+  // WHEN
+  let plan = plan(&everything(".", Systems::All), &tree);
+  let Plan::Aggregate {
+    ref unenumerated, ..
+  } = plan
+  else {
+    panic!("--all resolves to the aggregate: {plan:#?}");
+  };
+
+  // THEN
+  assert!(
+    unenumerated
+      .iter()
+      .any(|u| u.path == "systemConfigs" && u.reason == Reason::NotForced),
+    "nix left systemConfigs unforced and the walk did not say so: \
+     {unenumerated:#?}"
+  );
+
+  let attrs = attributes(&plan);
+  assert!(
+    !attrs.iter().any(|a| a.starts_with("systemConfigs")),
+    "systemConfigs was expected although nix never enumerated it: {attrs:#?}"
+  );
+  // The control: the walk did find something, so the assertion above
+  // is not passing on an empty set.
+  assert!(attrs.iter().any(|a| a == "packages.x86_64-linux.hello"));
+
+  // AND
+  assert_eq!(
+    realisation_suffix(FlakeOutput::SystemConfigs),
+    "",
+    "a systemConfigs entry IS the derivation; config.system.build is empty on \
+     system-manager, so any suffix here throws"
+  );
+  // The control for THAT: the NixOS-shaped categories still carry it.
+  assert_eq!(
+    realisation_suffix(FlakeOutput::NixosConfigurations),
+    ".config.system.build.toplevel"
+  );
 }
 
 // ---------------------------------------------------------------------

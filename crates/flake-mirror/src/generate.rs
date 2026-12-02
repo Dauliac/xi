@@ -146,10 +146,10 @@ impl Category {
 #[expect(
   clippy::match_same_arms,
   reason = "three arms return None and each returns it for a DIFFERENT reason \
-            - a trap, an absence of anything to build, and an unmeasured \
-            shape. Merging them would delete the only place those three \
-            reasons are written down, which is the whole value of spelling \
-            the match out"
+            - a trap, an absence of anything to build, and a shape this \
+            Category model cannot express. Merging them would delete the only \
+            place those three reasons are written down, which is the whole \
+            value of spelling the match out"
 )]
 pub const fn buildable(output: FlakeOutput) -> Option<Category> {
   let (depth, path): (Depth, &'static [&'static str]) = match output {
@@ -220,9 +220,9 @@ pub const fn buildable(output: FlakeOutput) -> Option<Category> {
     // "not yet measured".
     | FlakeOutput::DiskoConfigurations => return None,
 
-    // MEASURED against real third-party flakes on Nix 2.34.7, and
-    // almost everything the previous version of this comment said was
-    // wrong. The findings are recorded on bead `xi-9lgm`.
+    // MEASURED against real third-party flakes, and almost everything
+    // an earlier version of this comment said was wrong. The findings
+    // are recorded on bead `xi-9lgm`.
     //
     // THE STATED DANGER WAS WRONG. This comment used to say "a wrong
     // attribute path here does not skip an output, it throws inside the
@@ -233,29 +233,33 @@ pub const fn buildable(output: FlakeOutput) -> Option<Category> {
     // milder than a throw and differently bad: a category could be
     // listed and contribute nothing, with no error anywhere.
     //
-    // DISCOVERY CANNOT SEE ANY OF THEM, which is the finding that
-    // matters most and which no brief asked for. `nix flake show --json`
-    // reports all three as `{"type":"unknown"}` and never recurses,
-    // because none is a standard flake output. So `xi-build-plan`'s
-    // `Tree` walk cannot enumerate them either way, and they arrive as
-    // `Unenumerated` rather than as expectations. An arm here would make
-    // the aggregate BUILD them while `Plan::Aggregate`'s `expected` set
-    // stayed silent about them.
+    // DISCOVERY CANNOT SEE THESE TWO, and cannot see `SystemConfigs`
+    // above either. `nix flake show --json` reports all three as
+    // `{"type":"unknown"}` and never recurses, because none of them is
+    // a standard flake output: re-measured on Lix 2.95.2 over a flake
+    // whose `systemConfigs.default` is a plain `builtins.derivation`,
+    // and `unknown` is still what comes back. So `xi-build-plan`'s
+    // `Tree` walk files them as `Unenumerated` with `Reason::NotForced`
+    // rather than as expectations.
     //
-    // Per category, as measured:
+    // For `SystemConfigs` that is now a LIVE mismatch rather than a
+    // reason to wait: its arm is above, so the aggregate depends on
+    // `systemConfigs.<name>` while `Plan::Aggregate`'s `expected` says
+    // nothing about it. Survivable, because `expected` travels beside
+    // `unenumerated` and is documented as the incomplete list it is -
+    // but a caller attributing per-derivation outcomes to `expected`
+    // alone credits that build to nobody. The fix cannot live here:
+    // `nix flake show` will not force the attribute whatever this match
+    // says, so closing the gap is the walk's problem, tracked on
+    // `xi-17be`.
     //
-    // * `systemConfigs` - the premise's path is REDUNDANT, not required.
-    //   `systemConfigs.<name>` is itself the derivation
-    //   (`type == "derivation"`, concrete `drvPath`).
-    //   `config.build.toplevel` resolves to the SAME derivation via
-    //   passthru, and `config.system.build` exists but is EMPTY, so the
-    //   NixOS-shaped path throws. This is the one category whose arm
-    //   would be a one-liner: `(Depth::Set, &[])`.
+    // The two below stay out, each for a reason that is not blindness:
+    //
     // * `deploy` - the `Category` model CANNOT EXPRESS IT. The path
     //   `nodes.<n>.profiles.<p>.path` needs two dynamic levels, node and
     //   then profile, and `Depth::Set` gives exactly one before applying
     //   a fixed path. So this is structural rather than unmeasured, and
-    //   it is the correction of a claim I made in d92de65: a synthetic
+    //   it is the correction of a claim made in d92de65: a synthetic
     //   probe "proving the path resolves" proved nothing, because no
     //   shape this model can emit reaches it. `deploy.groups` is also a
     //   LIST sibling of `deploy.nodes`, and deploy-rs permits generic
@@ -277,11 +281,6 @@ pub const fn buildable(output: FlakeOutput) -> Option<Category> {
     //   `meta.nixpkgs`, so folding them into an aggregate on a darwin or
     //   aarch64 builder pulls x86_64-linux system closures regardless of
     //   the local system.
-    //
-    // No arms added. `systemConfigs` is ready and the other two are not,
-    // and adding one category while discovery still cannot see it buys a
-    // build nobody asked for plus an `expected` set that disagrees with
-    // it. `xi-9lgm` carries the decision.
     FlakeOutput::Deploy | FlakeOutput::ColmenaHive => return None,
   };
 
