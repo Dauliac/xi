@@ -330,11 +330,10 @@ pub const fn realisable(kind: FlakeOutputKind) -> bool {
 
 /// The attribute a category's entries are realised **through**.
 ///
-/// A host is not itself a derivation; its `toplevel` is. These four
+/// A host is not itself a derivation; its `toplevel` is. These
 /// spellings are not invented here - they are the ones
-/// `crates/xi-deploy/src/push/discover.rs` already builds at lines 158,
-/// 162, 175 and 180, and `crates/xi-deploy/src/backend/builtin.rs:104`
-/// repeats one of them.
+/// `crates/xi-deploy/src/push/discover.rs` already builds, and
+/// `crates/xi-deploy/src/backend/builtin.rs:104` repeats one of them.
 ///
 /// That duplication is the argument for this function existing, and
 /// arguably for it living one crate further down in
@@ -342,12 +341,25 @@ pub const fn realisable(kind: FlakeOutputKind) -> bool {
 /// there by this task: that file belongs to task 5.1, which has landed,
 /// and widening its interface is a separate change with its own
 /// consumers to update.
+///
+/// `SystemConfigs` is NOT among them, and used to be: it claimed
+/// `.config.system.build.toplevel`, which nothing else in this
+/// workspace agrees with. `discover.rs` builds the bare
+/// `systemConfigs.<name>` under a comment saying the entry evaluates
+/// directly to the toplevel, `crates/xi/src/system/mod.rs` passes an
+/// empty `build_path` to `resolve_toplevel` for it, and the measurement
+/// on bead `xi-9lgm` found `config.system.build` EMPTY on
+/// `github:numtide/system-manager`, so the suffix removed here THROWS
+/// rather than resolving. Unreachable today, because `nix flake show`
+/// reports `systemConfigs` as an unforced leaf and the walk never gets
+/// this far; but this function is `pub`, and a wrong exported answer
+/// waiting for its first caller is worse than no answer.
 #[must_use]
 pub const fn realisation_suffix(output: FlakeOutput) -> &'static str {
   match output {
-    FlakeOutput::NixosConfigurations
-    | FlakeOutput::DarwinConfigurations
-    | FlakeOutput::SystemConfigs => ".config.system.build.toplevel",
+    FlakeOutput::NixosConfigurations | FlakeOutput::DarwinConfigurations => {
+      ".config.system.build.toplevel"
+    },
     FlakeOutput::HomeConfigurations => ".activationPackage",
     _ => "",
   }
