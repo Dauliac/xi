@@ -251,7 +251,7 @@ pub const fn buildable(output: FlakeOutput) -> Option<Category> {
     // alone credits that build to nobody. The fix cannot live here:
     // `nix flake show` will not force the attribute whatever this match
     // says, so closing the gap is the walk's problem, tracked on
-    // `xi-9lgm`.
+    // `xi-17be`.
     //
     // The two below stay out, each for a reason that is not blindness:
     //
