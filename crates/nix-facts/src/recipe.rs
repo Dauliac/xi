@@ -101,6 +101,40 @@ pub enum Recipe {
   ///
   /// It is also blind to `lastModified` moving on its own, which on
   /// the git fetcher needs a commit.
+  ///
+  /// WHICH FLAKE `<root>` IS, which is the half of this recipe that can
+  /// serve one project another project's answer. It is the TARGET
+  /// flake, never whatever flake was handed to the `nix` whose answer is
+  /// being keyed. For a plain `xi build` those are one flake and the
+  /// distinction costs nothing; they diverge on every `--all` and `ci`
+  /// run, and there the divergence is total. That path submits ONE
+  /// aggregate derivation out of xi's own vendored wrapper,
+  /// `crates/flake-mirror/mirror.nix`, with the target arriving as
+  /// `--override-input flake <target>`, so the flake nix is invoked on
+  /// is the wrapper and the target is merely an input of it.
+  ///
+  /// The wrapper's `narHash` is a CONSTANT. It ships inside xi and does
+  /// not move between targets, so a key built from it is the same key
+  /// for every project on the machine. The failure is not a wrong hash,
+  /// it is a collision, and a collision here presents as a stale answer
+  /// and never as an error: the operator sees a build decided by a flake
+  /// they are not in. That is why this is written at the recipe rather
+  /// than left to the bead that obtains the value, which is the one
+  /// place with no reason to suspect the two flakes differ at all.
+  ///
+  /// The same constancy reaches the DISCRIMINANT, which is the trap
+  /// behind the obvious one. Under the aggregate the installable is
+  /// `<packaged mirror>#default` for every target too, so a question
+  /// that distinguishes itself by what was SUBMITTED collides exactly as
+  /// hard as one keyed on the wrapper's hash. A `FlakeSource` question
+  /// has to name the target in both slots or in neither.
+  ///
+  /// Nothing has to be invented to obey this. `xi_build_plan::Plan`'s
+  /// `Aggregate` variant already carries the target in a field of its
+  /// own, documented there as recorded rather than spliced, precisely
+  /// because the argv it submits is about the wrapper;
+  /// `crates/xi-build-plan/tests/bdd_plan_from_tree.rs` pins the gap
+  /// that field exists to span.
   FlakeSource,
   /// A derivation, as the `.drv` path from
   /// `nix eval --raw <attr>.drvPath`, with the existence of the output

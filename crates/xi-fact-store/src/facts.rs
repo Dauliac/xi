@@ -406,6 +406,15 @@ impl Facts {
   /// forget its way past: it has to produce the output before it can
   /// produce a key.
   ///
+  /// WHICH flake that value is about is not this function's to decide
+  /// and is not obvious, so the bead that fills the slot has to read
+  /// [`Recipe::FlakeSource`]'s own doc first: under the aggregate the
+  /// flake nix was invoked on is xi's vendored wrapper and NOT the
+  /// target, and the wrapper's hash is the same on every project. The
+  /// contract is stated there once rather than restated here, because
+  /// four-way drift of a key rule is a defect this module has already
+  /// paid for.
+  ///
   /// # Six components, and the one that is NOT here
   ///
   /// The tuple is six long and the recipe's NAME is not one of the six.

@@ -638,3 +638,73 @@ fn a_tree_that_is_not_an_object_is_refused() {
   assert!(Tree::read(&serde_json::json!([1, 2])).is_none());
   assert!(Tree::read(&serde_json::json!({})).is_some());
 }
+
+// ---------------------------------------------------------------------
+// The flake nix is aimed at is not the flake the plan is about
+// ---------------------------------------------------------------------
+
+/// Scenario: the aggregate's installable cannot tell two targets apart,
+/// and `target` is the only thing that can.
+///
+/// GIVEN two unrelated flakes, each resolved to the aggregate
+/// WHEN the two plans are compared
+/// THEN they record different targets
+/// AND the installable nix is handed is the same word for both
+///
+/// A guard for a crate that is not written yet, which is why it is
+/// worded as the hazard rather than as a property. Bead `xi-7xin`: a Nix
+/// fact is keyed on `locked.narHash` of a flake
+/// (`crates/nix-facts/src/recipe.rs`, `Recipe::FlakeSource`), and under
+/// the aggregate the flake nix is INVOKED on is xi's packaged wrapper,
+/// whose hash ships inside xi and is identical on every project. A key
+/// taken from what was submitted is therefore one key for every flake on
+/// the machine, and the symptom is one project being served another's
+/// answer rather than any kind of error.
+///
+/// `target` is the field that spans that gap, and it has no production
+/// reader today, which is exactly why it needs a scenario: a tidying
+/// pass deletes an unread field, and the bead that then has to key a
+/// `FlakeSource` fact finds nothing left but the argv. Deleting it fails
+/// this file to COMPILE, which is the loudest a guard gets.
+///
+/// LIMIT, because this file may not name `flake-mirror` (task 5.4): the
+/// identical installable is `mirror_fragment`'s and not the real
+/// mirror's. What makes the stand-in faithful is that the packaged
+/// mirror is one store path per xi build, so it cannot vary with a
+/// target it does not know about. The helper's own doc is where that
+/// contract is argued.
+#[test]
+fn the_aggregates_installable_cannot_tell_two_targets_apart() {
+  let json = fixture();
+  let tree = Tree::read(&json).expect("the capture is an object");
+
+  // GIVEN two unrelated projects.
+  let first = plan(&everything("path:/tmp/project-a", Systems::All), &tree);
+  let second = plan(&everything("path:/tmp/project-b", Systems::All), &tree);
+
+  let Plan::Aggregate { target: ref a, .. } = first else {
+    panic!("--all resolves to the aggregate, per task 2.13: {first:#?}");
+  };
+  let Plan::Aggregate { target: ref b, .. } = second else {
+    panic!("--all resolves to the aggregate, per task 2.13: {second:#?}");
+  };
+
+  // THEN the plan keeps them apart.
+  assert_eq!(a, "path:/tmp/project-a");
+  assert_eq!(b, "path:/tmp/project-b");
+
+  // AND what nix is aimed at does not. `argv[0]` is the subcommand and
+  // `argv[1]` is the installable; the override and the flags follow it.
+  let (one, two) = (first.argv(), second.argv());
+  assert_eq!(one[0], "build", "{one:?}");
+  assert_eq!(
+    one[1], two[1],
+    "the installable varied with the target, so the premise this guard \
+     exists for has changed and `Recipe::FlakeSource`'s contract has to \
+     be re-read before anything keys on it: {one:?} vs {two:?}"
+  );
+  assert!(
+    !one[1].contains("project-a"),
+    "the installable names the target after all: {one:?}"
+  );
+}
