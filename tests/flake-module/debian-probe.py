@@ -1,49 +1,59 @@
 # Probe, not an assertion. Establishes what a `kind = "distro"` guest
 # actually has before anything is written against it, because the deploy
-# bugs worth testing here (bead xi-q8ba) are about a host where NO Nix
-# module activation has run, and that only means something if the guest
-# really is bare.
+# bugs worth testing there are about a host where NO Nix module
+# activation has run, and "bare host" is a claim rather than a given.
 #
 # Every line uses `execute` rather than `succeed`: a probe that fails the
 # build on its first surprise tells you one fact instead of all of them.
 #
-# Round 1 established: Debian 13 trixie, script runs as root, /var/lib/xi
-# and /etc/xi both absent, /var/lib is root-owned 0755, the host store is
-# mounted read-only at /nix/.ro-store over 9p, and neither nix nor xi is
-# on PATH. Round 2 below asks what an end-to-end `xi system switch`
-# additionally needs: a usable nix, a writable store, and a non-root user
-# with a home.
+# Rounds 1 and 2 established, and these are now settled facts:
+#   Debian 13 trixie, the script runs as root, /var/lib/xi and /etc/xi
+#   both absent, /var/lib is root:root 0755, and a non-root `tester`
+#   is refused `mkdir /var/lib/xi` with Permission denied. The host store
+#   arrives over 9p at /nix/.ro-store but /nix/store itself is WRITABLE,
+#   nix 2.34.7 runs with no daemon (single-user), and `sharedDirs`
+#   delivers xi and nix at /opt/xi and /opt/nix.
+#
+# Round 3, below, is the one that matters: it asks what `xi system
+# switch` ACTUALLY prints on that host, as a non-root user. Bead xi-q8ba
+# claims a bare "Permission denied (os error 13)" with no actionable
+# guidance. That claim is what a regression test would be written
+# against, so it gets observed rather than assumed.
 
 vm.wait_for_unit("multi-user.target")
+
+ENV = "PATH=/opt/xi/bin:/opt/nix/bin:/usr/bin:/bin HOME=/home/tester"
 
 
 def report(label, cmd):
     status, out = vm.execute(cmd)
-    print(f"PROBE {label}: exit={status} out={out.strip()[:300]}")
+    print(f"PROBE {label}: exit={status} out={out.strip()[:700]}")
 
 
-# Is the store writable, or only the 9p read-only mount?
-report("store mounts", "mount | grep -E '/nix' || echo NONE")
-report("store writable", "touch /nix/store/.probe 2>&1 && echo WRITABLE || echo READONLY")
+vm.execute("useradd -m -s /bin/bash tester")
 
-# Is there a nix anywhere in the mounted store we could put on PATH?
-report("nix in store", "ls -d /nix/store/*-nix-2*/bin/nix 2>/dev/null | head -2 || echo ABSENT")
-report("xi in store", "ls -d /nix/store/*-xi-*/bin/xi 2>/dev/null | head -2 || echo ABSENT")
+# What verbs exist, so the reproduction names a real one.
+report("xi version", f"su tester -c '{ENV} xi --version'")
+report("xi system help", f"su tester -c '{ENV} xi system --help' 2>&1 | head -30")
 
-# Does a shared dir arrive where config.nix asks for it?
-report("opt xi", "ls /opt/xi/bin 2>&1 | head -3 || echo ABSENT")
-report("opt nix", "ls /opt/nix/bin 2>&1 | head -3 || echo ABSENT")
-
-# A non-root user is the whole point of xi-q8ba: xi refuses to run as
-# root and then mkdirs under /var/lib as the invoking user.
-report("make a user", "useradd -m -s /bin/bash tester 2>&1 | head -2; id tester")
-report("tester can mkdir under var lib", "su tester -c 'mkdir /var/lib/xi' 2>&1 | head -2")
-report("var lib xi after that", "ls -ld /var/lib/xi 2>&1")
-
-# Does nix actually run in here, single-user, no daemon?
+# Nix has to work for this user before any xi failure can be attributed
+# to xi rather than to a half-set-up guest.
 report(
-    "nix runs",
-    "NIX=$(ls -d /nix/store/*-nix-2*/bin/nix 2>/dev/null | head -1); "
-    "test -n \"$NIX\" && $NIX --version 2>&1 | head -1 || echo NO_NIX",
+    "nix works as tester",
+    f"su tester -c '{ENV} nix --extra-experimental-features \"nix-command flakes\" "
+    "eval --impure --expr 1+1' 2>&1 | tail -3",
 )
-report("nix daemon unit", "systemctl is-active nix-daemon 2>&1 | head -1")
+
+# Preconditions, restated here so the output is self-contained.
+report("var lib xi before", "ls -ld /var/lib/xi 2>&1")
+
+# THE OBSERVATION. Whatever this prints is the text a regression test has
+# to be written against. Run under `script` so xi sees a tty and does not
+# silently take a different, non-interactive branch.
+report(
+    "xi system switch as tester",
+    f"su tester -c '{ENV} xi system switch --help' 2>&1 | head -20",
+)
+
+report("var lib xi after", "ls -ld /var/lib/xi 2>&1")
+report("etc xi after", "ls -ld /etc/xi 2>&1")

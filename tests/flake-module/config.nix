@@ -32,7 +32,7 @@
           kind = "distro";
           distro = "debian";
           version = "13";
-          checks = [ ./debian-probe.py ];
+          checks = [ ./q8ba-repro.py ];
           # A distro guest has neither xi nor nix on PATH, and the host
           # store arrives read-only over 9p, so an end-to-end deploy test
           # has to be handed both explicitly.
