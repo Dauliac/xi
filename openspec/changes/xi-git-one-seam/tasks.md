@@ -133,11 +133,11 @@ Pure refactor: same binary, same arguments, different resolution and placement.
 
 ## 10. Fix what this change exposes (P2)
 
-- [ ] 10.1 `xi-sources-bootstrap` tasks 2.4 and 6.2 say
+- [x] 10.1 `xi-sources-bootstrap` tasks 2.4 and 6.2 say
       `exec xi system switch <remote-url>`. That verb is gone; it is
       `xi deploy`. On a bare host the stale spelling fails as a parse error
       that does not look like one.
-- [ ] 10.2 State the git precondition in `xi-sources-bootstrap`'s spec, which
+- [x] 10.2 State the git precondition in `xi-sources-bootstrap`'s spec, which
       today says "git clone the remote URL" with no precondition at all.
 - [ ] 10.3 Write the allowed-host-binary policy where a reader will find it:
       nix, `sh` and `curl`, and nothing else. `installer_script` shells out to
