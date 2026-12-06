@@ -604,6 +604,11 @@ in
             # 10.0.2.15. Removes a wait, not the slirp transport (task 5.2).
             networking.dhcpcd.wait = "background";
 
+            # xi-j055.4.1: the nixpkgs default msize of 16384 made stage-1's
+            # 9p store mount a third of the boot. 512 KiB is the virtio-9p
+            # client's effective ceiling.
+            virtualisation.msize = 524288;
+
             programs.xi = {
               enable = true;
               sources = {

@@ -41,6 +41,12 @@ let
       inherit modules;
     };
 
+  # 9p transfer unit for the host nix-store mount. The nixpkgs default
+  # of 16384 made stage-1's store mount a third of the measured boot
+  # (xi-j055.4.1). 512 KiB is the Linux virtio-9p client's effective
+  # ceiling, so this is the largest value that actually takes effect.
+  msize = 524288;
+
   mkNixosOutputs =
     name: entry:
     let
@@ -58,6 +64,7 @@ let
           {
             virtualisation.vmVariant.virtualisation = {
               inherit (entry) cores memorySize diskSize;
+              inherit msize;
               # Display mode is an eval input: headless drops the display
               # devices and the tty0 console from the built guest, so the
               # headless and graphical VMs are different store paths. The
@@ -116,6 +123,7 @@ let
               # `system.build.vm` is rendered from the vmVariant.
               virtualisation = {
                 inherit (entry) cores memorySize diskSize;
+                inherit msize;
               };
             };
             testScript =
