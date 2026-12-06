@@ -639,6 +639,14 @@ impl CacheStatusArgs {
       return Ok(());
     }
 
+    Self::render_human(&report, sink);
+    Ok(())
+  }
+
+  /// The terminal rendering, split from [`CacheStatusArgs::run`] so a
+  /// test can hand it a constructed report: `run` resolves the live
+  /// scope paths internally and offers nothing to inject.
+  fn render_human(report: &cache_prestage::CacheStatusReport, sink: &Sink) {
     if report.active {
       sink.line(
         Stream::Out,
@@ -651,7 +659,15 @@ impl CacheStatusArgs {
     } else {
       sink.line(Stream::Out, "cache prestage inactive for this scope");
     }
-    Ok(())
+    // Task 8.2 (xi-binary-cache-conf-owner): the envelope carried the
+    // overlaps while this renderer dropped them, so the double
+    // declaration was visible to `--json` and invisible to the terminal
+    // that asked. The warning text already names the substituter, both
+    // files and the remedy - it is the SHARED text the detection site
+    // warns with, which is what keeps the two from drifting.
+    for overlap in &report.overlaps {
+      sink.line(Stream::Err, &overlap.warning);
+    }
   }
 }
 
@@ -1269,5 +1285,59 @@ mod tests {
       ),
       WritePrivilege::Missing
     );
+  }
+
+  /// Task 8.2 (xi-binary-cache-conf-owner): the terminal rendering of
+  /// `cache status` names an overlapping substituter and both files.
+  /// The envelope always carried `overlaps`; this is the line the
+  /// human renderer used to drop.
+  #[test]
+  fn cache_status_renders_the_overlap_warning() {
+    use crate::sources::cache_prestage::{
+      CacheSettings,
+      CacheStatusReport,
+      SubstituterDeclaration,
+      SubstituterOverlap,
+    };
+
+    let report = CacheStatusReport {
+      schema_version:  crate::sources::SOURCES_SCHEMA_VERSION,
+      scope:           Scope::User,
+      active:          true,
+      nix_conf:        PathBuf::from("/home/op/.config/nix/nix.conf"),
+      xi_conf:         PathBuf::from("/home/op/.config/nix/xi.conf"),
+      include_present: true,
+      xi_conf_present: true,
+      receipt_present: true,
+      settings:        CacheSettings {
+        substituters:        vec!["https://cache.example.org".to_owned()],
+        trusted_public_keys: Vec::new(),
+      },
+      attr_path:       None,
+      prestaged_at:    None,
+      overlaps:
+        vec![
+          SubstituterOverlap {
+            substituter: "https://cache.example.org".to_owned(),
+            declaration: SubstituterDeclaration::Both,
+            warning:     "https://cache.example.org is declared in nix.conf \
+                          and                       in xi.conf; run unstage \
+                          to drop one"
+              .to_owned(),
+          },
+        ],
+    };
+
+    let sink = Sink::capture();
+    CacheStatusArgs::render_human(&report, &sink);
+    let out = sink.captured(Stream::Out);
+    let err = sink.captured(Stream::Err);
+    assert!(out.contains("cache prestage active"), "{out}");
+    for needle in ["cache.example.org", "nix.conf", "xi.conf", "unstage"] {
+      assert!(
+        err.contains(needle),
+        "the overlap line must carry '{needle}':\nout={out}\nerr={err}"
+      );
+    }
   }
 }
