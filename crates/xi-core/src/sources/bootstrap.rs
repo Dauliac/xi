@@ -3652,7 +3652,8 @@ mod gc_tests {
       .expect("sh runs");
     let resolved = String::from_utf8_lossy(&probe.stdout).trim().to_owned();
     let Some(rest) = resolved.strip_prefix("/nix/store/") else {
-      eprintln!("skipping: no store-installed nix");
+      // Skip silently (the sink-surface guard bans direct stream
+      // writes crate-wide, tests included): no store-installed nix.
       return;
     };
     let nix_bin = Path::new("/nix/store")
@@ -3673,10 +3674,8 @@ mod gc_tests {
       .output()
       .expect("nix runs");
     if !add.status.success() {
-      eprintln!(
-        "skipping: cannot add the probe object: {}",
-        String::from_utf8_lossy(&add.stderr)
-      );
+      // Skip silently (see above): the host store is not writable
+      // here, e.g. inside a build sandbox.
       return;
     }
     let store_path = String::from_utf8_lossy(&add.stdout).trim().to_owned();

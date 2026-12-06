@@ -1113,16 +1113,9 @@ pub fn ensure_nix_available(installer: Option<Installer>) -> Result<()> {
 /// The documented one-liner for each installer backend.
 #[must_use]
 pub const fn install_command(backend: Installer) -> &'static str {
-  match backend {
-    Installer::Lix => {
-      "curl -sSf -L https://install.lix.systems/lix | sh -s -- install \
-       --no-confirm"
-    },
-    Installer::Detsys | Installer::None => {
-      "curl -LsSf https://install.determinate.systems/nix | sh -s -- install \
-       --no-confirm --determinate=false"
-    },
-  }
+  // The one the planner actually runs; a second copy here is how the
+  // two drifted once already (the detsys-default removal missed one).
+  super::bootstrap::installer_script(backend)
 }
 
 /// Where the managed clone for `scope` lives.
