@@ -2089,3 +2089,78 @@ fn sk15_unrelated_options_and_prose_do_not_withhold() {
      leg:\n{rendered}"
   );
 }
+
+/// Wave 11's adversary, the three spellings that beat a
+/// shape-of-the-text rule. Each is ordinary Nix, none is contrived.
+#[test]
+fn sk15_the_module_declaration_survives_real_nix_syntax() {
+  for (label, module) in [
+    // A sibling attribute puts a `;` INSIDE the option path, which is
+    // simply how one writes two settings in the same attrset.
+    (
+      "sibling attribute",
+      "{\n  xi.sources = {\n    sync-mode = \"auto\";\n    secrets.deploy = \
+       {\n      source = ./cred;\n    };\n  };\n}\n",
+    ),
+    // A flake ref carries a `#` fragment, and a `#` inside a string is
+    // not a comment - cutting the line there took the declaration
+    // that followed with it.
+    (
+      "hash inside a string",
+      "{ config, lib, ... }:\n{\n  xi.sources = lib.mkIf (config.xi.flake == \
+       \"github:me/cfg#laptop\") {\n    secrets.deploy = { source = ./cred; \
+       };\n  };\n}\n",
+    ),
+    // An unterminated block comment ate to end of file. The file does
+    // not lex, so what it declares has no answer, which withholds.
+    (
+      "unterminated comment",
+      "{\n  /* a note someone forgot to close\n  xi.sources.secrets.deploy = \
+       {\n    source = ./cred;\n  };\n}\n",
+    ),
+  ] {
+    let world = World::new();
+    world.commit(&world.sources_dir, "cred", PLAINTEXT, "the secret");
+    leg_starts_at_head(&world);
+    world.commit(
+      &world.sources_dir,
+      "cred",
+      "ROTATED-NEVER-PRINT-b9cc\n",
+      "rotate it",
+    );
+    world.commit(&world.sources_dir, "hosts/laptop.nix", module, "declare it");
+
+    let rendered = sources_leg(&world, &no_secrets());
+    assert!(
+      !rendered.contains("PLAINTEXT-NEVER-PRINT")
+        && !rendered.contains("ROTATED-NEVER-PRINT"),
+      "the {label} spelling hid the declaration:\n{rendered}"
+    );
+  }
+}
+
+/// The false-positive control wave 11's adversary wrote independently,
+/// kept here because the order-only rule is looser than what it
+/// replaced and this is what stops it becoming a word search: `xi` in
+/// a package list and another project's `secrets` option, with no
+/// `sources` between them, still prints.
+#[test]
+fn sk15_a_package_list_and_another_projects_secrets_still_print() {
+  let world = World::new();
+  world.commit(&world.sources_dir, "notes.txt", "first\n", "notes");
+  leg_starts_at_head(&world);
+  world.commit(&world.sources_dir, "notes.txt", "second\n", "edit");
+  world.commit(
+    &world.sources_dir,
+    "hosts/laptop.nix",
+    "{ pkgs, ... }:\n{\n  environment.systemPackages = with pkgs; [ xi \
+     nix-output-monitor ];\n  age.secrets.wifi.file = ./wifi.age;\n}\n",
+    "unrelated options",
+  );
+
+  let rendered = sources_leg(&world, &no_secrets());
+  assert!(
+    rendered.contains("second"),
+    "a package list naming xi must not withhold the leg:\n{rendered}"
+  );
+}

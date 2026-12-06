@@ -1587,43 +1587,51 @@ fn declares_secrets_via_module(repo: &Path, sha: &str) -> bool {
   })
 }
 
-/// Whether `text` names the `xi.sources.secrets` option, however the
-/// module that sets it is written.
+/// Whether `text` might set the `xi.sources.secrets` option.
 ///
-/// The three identifiers must appear in order with NO attribute-set
-/// terminator between them - no `;` ending a definition and no `}`
-/// closing a block. Everything a module legitimately puts inside one
-/// attribute path survives that rule: plain dots, nesting at any
-/// depth, and the wrapper functions that gate a block on a flag, which
-/// is where a glue-character rule broke (wave 9's adversary):
+/// MIGHT, and the word is load-bearing: this is a text match over Nix
+/// source, and deciding whether an expression sets an option by
+/// looking at its text is parsing. It answers a yes/no that only ever
+/// gates FAIL-CLOSED behaviour - a `true` withholds the leg - so it is
+/// built to over-match rather than under-match, and its misses are
+/// documented below rather than implied.
+///
+/// The rule is the three identifiers in order, each a whole
+/// identifier, with any text between them. Nothing about the shape of
+/// what sits between survives contact with real modules: wave 9's
+/// adversary broke a glue-character rule with nested attrsets, wave
+/// 10's with `lib.mkIf`, and wave 11's with a sibling attribute,
+/// because `xi.sources = { sync-mode = "auto"; secrets.deploy = ...; }`
+/// puts a `;` inside the path and is simply how one writes two
+/// settings.
+///
+/// KNOWN MISS, found while writing this and not by an attack, so that
+/// it is a documented limit rather than a future surprise: a
+/// let-binding reverses the order.
 ///
 /// ```nix
-/// xi.sources = lib.mkIf cfg.enable { secrets.deploy = { ... }; };
+/// let mine = { secrets.deploy = { source = ./cred; }; };
+/// in { xi.sources = mine; }
 /// ```
 ///
-/// `lib.mkIf cfg.enable` is not glue, and `mkMerge`, `mkDefault`,
-/// `mkForce` and `optionalAttrs` all read the same way - far more
-/// common in real module code than the alias and `with` cases the
-/// previous version named as its limits, and in Nix you cannot set an
-/// option through an alias at all, so those limits were mostly
-/// theoretical while this one is ordinary NixOS.
-///
-/// Comments are stripped first. That is safe in the direction that
-/// matters: a declaration inside a comment is not a declaration, so
-/// removing them cannot hide one, while leaving them in makes a line
-/// of prose that happens to say `xi ... sources ... secrets` withhold
-/// a whole leg.
-///
-/// STATED LIMITS: an option set by a module imported from ANOTHER
-/// repository is invisible here, as is one whose attribute name is
-/// computed. Both are declarations this diff cannot see by any textual
-/// means; neither is made worse by this function.
+/// `secrets` appears BEFORE `xi`, so no ordered match exists and this
+/// function answers `false`. An option set by a module imported from
+/// another repository, and one whose attribute name is computed, are
+/// invisible for the same reason. Each is a declaration no text rule
+/// can see; the sound fix is to stop deriving the answer from the
+/// repository's text at all, which is bead xi-3kz6.
 fn mentions_module_secrets(text: &str) -> bool {
   fn is_ident(c: char) -> bool {
     c.is_alphanumeric() || matches!(c, '-' | '_' | '\'')
   }
 
-  let stripped = strip_nix_comments(text);
+  // An unterminated comment or string means this file does not parse
+  // as Nix, so what it declares is unknowable - which withholds, the
+  // same answer every other unreadable declaration gets.
+  let Some(stripped) = strip_nix_comments(text) else {
+    return true;
+  };
+
   stripped.match_indices("xi").any(|(start, _)| {
     // `xi` has to be the whole identifier, not the tail of `maxims`.
     if stripped[..start].chars().next_back().is_some_and(is_ident) {
@@ -1631,21 +1639,18 @@ fn mentions_module_secrets(text: &str) -> bool {
     }
     let mut rest = &stripped[start + "xi".len()..];
     for needle in ["sources", "secrets"] {
-      let Some(at) = rest.find(needle) else {
-        return false;
-      };
-      // Anything that ENDS an attribute definition breaks the chain,
-      // which is what keeps this from being a word search: two
-      // unrelated options in one file always have a `;` between them.
-      if rest[..at].contains(';') || rest[..at].contains('}') {
-        return false;
+      loop {
+        let Some(at) = rest.find(needle) else {
+          return false;
+        };
+        let starts_identifier =
+          !rest[..at].chars().next_back().is_some_and(is_ident);
+        rest = &rest[at + needle.len()..];
+        if starts_identifier {
+          break;
+        }
+        // `my-sources` is not `sources`; keep looking in what is left.
       }
-      // The identifier has to start where it appears to, so
-      // `my-sources` is not `sources`.
-      if rest[..at].chars().next_back().is_some_and(is_ident) {
-        return false;
-      }
-      rest = &rest[at + needle.len()..];
     }
     // And the path continues, rather than this being a word that
     // merely starts with `secrets`.
@@ -1653,56 +1658,87 @@ fn mentions_module_secrets(text: &str) -> bool {
   })
 }
 
-/// `text` with Nix comments removed.
+/// `text` with Nix comments removed, or `None` if it does not lex.
 ///
-/// Line comments (`#` to end of line) and block comments (`/* ... */`).
-/// A `#` inside a string literal truncates that line early, which can
-/// only ever REMOVE text from the match above - and the match's job is
-/// to find a declaration, so losing text can only cost a detection on
-/// a line that both contains a `#` in a string and continues into an
-/// option path, which no module is written like.
-fn strip_nix_comments(text: &str) -> String {
+/// Strings are tracked, not just comments, because a `#` inside one is
+/// not a comment: a flake ref carries a `#` fragment
+/// (`"github:me/cfg#laptop"`), and cutting the line there took the
+/// declaration that followed it with it (wave 11's adversary). Both
+/// Nix string forms are handled - `"..."` with backslash escapes and
+/// `''...''` without them - and an unterminated string or block
+/// comment returns `None`, because a file that does not lex does not
+/// evaluate either, so "what does it declare" has no answer.
+fn strip_nix_comments(text: &str) -> Option<String> {
   let mut out = String::with_capacity(text.len());
-  let mut rest = text;
-  loop {
-    let line_at = rest.find('#');
-    let block_at = rest.find("/*");
-    match (line_at, block_at) {
-      (None, None) => {
-        out.push_str(rest);
-        return out;
-      },
-      (Some(i), None) => {
-        out.push_str(&rest[..i]);
-        let Some(nl) = rest[i..].find('\n') else {
-          return out;
-        };
-        rest = &rest[i + nl..];
-      },
-      (None, Some(j)) => {
-        out.push_str(&rest[..j]);
-        let Some(close) = rest[j..].find("*/") else {
-          return out;
-        };
-        rest = &rest[j + close + 2..];
-      },
-      (Some(i), Some(j)) => {
-        if i < j {
-          out.push_str(&rest[..i]);
-          let Some(nl) = rest[i..].find('\n') else {
-            return out;
-          };
-          rest = &rest[i + nl..];
-        } else {
-          out.push_str(&rest[..j]);
-          let Some(close) = rest[j..].find("*/") else {
-            return out;
-          };
-          rest = &rest[j + close + 2..];
+  let mut chars = text.char_indices().peekable();
+  while let Some((i, c)) = chars.next() {
+    match c {
+      '#' => {
+        // To end of line, which is a comment even at the very end of
+        // the file.
+        for (_, c) in chars.by_ref() {
+          if c == '\n' {
+            out.push('\n');
+            break;
+          }
         }
+      },
+      '/' if matches!(chars.peek(), Some((_, '*'))) => {
+        chars.next();
+        let mut closed = false;
+        while let Some((_, c)) = chars.next() {
+          if c == '*' && matches!(chars.peek(), Some((_, '/'))) {
+            chars.next();
+            closed = true;
+            break;
+          }
+        }
+        if !closed {
+          return None;
+        }
+      },
+      '\'' if matches!(chars.peek(), Some((_, '\''))) => {
+        // `''...''`: no backslash escapes, ends at the next `''`.
+        chars.next();
+        let mut closed = false;
+        while let Some((_, c)) = chars.next() {
+          if c == '\'' && matches!(chars.peek(), Some((_, '\''))) {
+            chars.next();
+            closed = true;
+            break;
+          }
+        }
+        if !closed {
+          return None;
+        }
+        // The body is dropped, but a space keeps the identifiers on
+        // either side from being joined into one word.
+        out.push(' ');
+      },
+      '"' => {
+        let mut closed = false;
+        while let Some((_, c)) = chars.next() {
+          if c == '\\' {
+            chars.next();
+            continue;
+          }
+          if c == '"' {
+            closed = true;
+            break;
+          }
+        }
+        if !closed {
+          return None;
+        }
+        out.push(' ');
+      },
+      _ => {
+        let _ = i;
+        out.push(c);
       },
     }
   }
+  Some(out)
 }
 
 /// Every sha between the two endpoints at which `.xi.toml` changed.
