@@ -54,6 +54,12 @@ pub fn remedy_for(code: &str) -> Option<Remedy> {
     "input-freshness" => {
       Some(Remedy::always("xi update", "refresh the stale inputs"))
     },
+    "require-signed-unenforced" => {
+      Some(Remedy::always(
+        "programs.xi.sources.gitops.enable = true",
+        "run the gitops daemon, the only path that verifies signatures",
+      ))
+    },
     _ => None,
   }
 }

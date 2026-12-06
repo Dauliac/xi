@@ -206,21 +206,22 @@ fn a_finding_is_a_note_where_it_was_a_138_column_value() {
   );
 
   let observed = status_view::Observed {
-    version:    "4.5.0 (unknown)".to_owned(),
-    scope:      "user".to_owned(),
-    reach:      "per-user".to_owned(),
-    deployment: "system-manager".to_owned(),
-    delivery:   status_view::Delivery::Manual {
+    version:            "4.5.0 (unknown)".to_owned(),
+    scope:              "user".to_owned(),
+    reach:              "per-user".to_owned(),
+    deployment:         "system-manager".to_owned(),
+    delivery:           status_view::Delivery::Manual {
       why: "the gitops daemon is not running".to_owned(),
     },
-    local_path: None,
-    workdir:    None,
-    overlap:    Some(
+    local_path:         None,
+    workdir:            None,
+    overlap:            Some(
       "home-manager-op.service embeds this scope's activation; a standalone \
        `xi home switch` here runs independently of it"
         .to_owned(),
     ),
-    sources:    status_view::Sources::Missing,
+    signing_unenforced: false,
+    sources:            status_view::Sources::Missing,
   };
   let after = Plain::bare().render_to_string(&status_view::view(&observed));
 

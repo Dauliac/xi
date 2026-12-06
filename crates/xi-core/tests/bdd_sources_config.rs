@@ -1117,3 +1117,37 @@ fn status_of(paths: &ScopePaths) -> SourcesStatus {
     .expect("load context")
     .status(&GitopsHealth::Disabled)
 }
+
+// -- Requirement: [SS-002] A requirement that cannot be enforced warns ------
+// (openspec/changes/xi-signed-sources)
+
+/// Scenario: The operator is told the setting is not being honoured.
+///
+/// The detection itself, in all three daemon states: an inactive daemon
+/// (`Some(false)`) and a host with no systemd to ask (`None`) both leave
+/// the requirement unenforced, because the daemon tick is the only
+/// caller of `verify_tip`. Only an actively running daemon (`Some(true)`)
+/// enforces it, and a scope that never set the key has nothing to warn
+/// about.
+#[test]
+fn require_signed_with_no_active_daemon_is_unenforced() {
+  let layers = Layers {
+    toml: toml_layer("[sources]\nrequire-signed = true\n"),
+    ..Layers::default()
+  };
+  let resolved = layers.resolve();
+
+  assert!(resolved.signing_unenforced(Some(false)));
+  assert!(
+    resolved.signing_unenforced(None),
+    "no systemd means no daemon, which means nothing enforces"
+  );
+  assert!(
+    !resolved.signing_unenforced(Some(true)),
+    "a running daemon is the one path that does enforce"
+  );
+  assert!(
+    !Layers::default().resolve().signing_unenforced(Some(false)),
+    "an absent requirement cannot be unenforced"
+  );
+}

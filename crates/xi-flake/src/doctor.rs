@@ -1353,6 +1353,10 @@ pub fn run_health_checks(
 
   results.extend(check_active_overrides(flake_dir));
 
+  // Host-state check, not a flake check: it rides along here so the
+  // `[doctor.rules]` override machinery below applies to it too.
+  results.extend(check_signed_sources_enforced());
+
   Ok(apply_rule_overrides(config, results))
 }
 
@@ -1468,6 +1472,54 @@ fn check_active_overrides(flake_dir: &Path) -> Vec<CheckResult> {
       }
     })
     .collect()
+}
+
+/// Warn when a scope sets `require-signed = true` and nothing enforces it.
+///
+/// Host state rather than flake state, but `xi doctor` is where this
+/// repository puts actionable diagnostics, and the operator who set the
+/// key is the operator reading this. `verify_tip` has one caller, the
+/// gitops daemon's tick, so with the daemon not running the requirement
+/// gates nothing (xi-signed-sources SS-002).
+fn check_signed_sources_enforced() -> Vec<CheckResult> {
+  use xi_core::sources::{
+    Scope,
+    args::resolve_layers,
+    config::{ScopePaths, SourcesConfig},
+    deployment::gitops_daemon_active,
+  };
+
+  [Scope::System, Scope::User]
+    .into_iter()
+    .filter_map(|scope| {
+      let paths = ScopePaths::resolve(scope);
+      // A malformed sources config is its own, already-reported failure;
+      // this check only answers for a config that resolved.
+      let resolved = resolve_layers(SourcesConfig::default(), &paths).ok()?;
+      if !resolved.require_signed {
+        return None;
+      }
+      signed_sources_result(
+        scope.as_str(),
+        resolved.signing_unenforced(gitops_daemon_active(scope)),
+      )
+    })
+    .collect()
+}
+
+/// The pure half of [`check_signed_sources_enforced`].
+fn signed_sources_result(scope: &str, unenforced: bool) -> Option<CheckResult> {
+  unenforced.then(|| {
+    CheckResult {
+      code:   "require-signed-unenforced",
+      name:   "Signed sources unenforced",
+      status: CheckStatus::Warn(format!(
+        "the {scope} scope sets require-signed = true, but only the gitops \
+         daemon verifies signatures and it is not running; a manual push or \
+         switch activates without any signature check"
+      )),
+    }
+  })
 }
 
 // ---------------------------------------------------------------------------
@@ -2863,5 +2915,33 @@ mod tests {
       1,
       "the {STALE_INPUTS} stale inputs are one finding:\n{rendered}"
     );
+  }
+
+  /// xi-60j6.1.3: the inert signing requirement is a doctor finding
+  /// with a remedy, keyed on a stable `[doctor.rules]` code.
+  #[test]
+  fn an_unenforced_signing_requirement_warns_with_a_remedy() {
+    let result = signed_sources_result("system", true)
+      .expect("an unenforced requirement is a finding");
+    assert_eq!(result.code, "require-signed-unenforced");
+    assert!(matches!(result.status, CheckStatus::Warn(_)));
+    let CheckStatus::Warn(msg) = &result.status else {
+      unreachable!()
+    };
+    assert!(
+      msg.contains("require-signed") && msg.contains("system"),
+      "the message names the knob and the scope: {msg:?}"
+    );
+    assert!(
+      crate::doctor_view::remedy_for(result.code).is_some(),
+      "the finding carries a remedy"
+    );
+  }
+
+  /// An enforced requirement is not a finding at all, so the warning
+  /// cannot become noise an operator learns to skip.
+  #[test]
+  fn an_enforced_signing_requirement_is_silent() {
+    assert!(signed_sources_result("system", false).is_none());
   }
 }
