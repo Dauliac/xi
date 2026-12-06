@@ -1506,6 +1506,18 @@ fn declared_in_commit(
   repo: &Path,
   sha: &str,
 ) -> Result<BTreeMap<String, super::secrets::SecretSpec>, String> {
+  // A symlinked `.xi.toml` first: `git show <sha>:.xi.toml` returns the
+  // link's TARGET STRING, not the file behind it, so parsing what show
+  // returns would either fail (sentencing the leg for the wrong
+  // reason) or - worse - succeed on a crafted target and silently
+  // declare nothing (wave 8's adversary, break 4). Declarations behind
+  // a link are declarations this function cannot read.
+  if let Ok(listing) = git_text(repo, &["ls-tree", sha, "--", ".xi.toml"])
+    && listing.starts_with("120000")
+  {
+    return Err(format!("{sha}'s .xi.toml is a symlink, which cannot be read                         at a commit"));
+  }
+
   let Ok(raw) = git_text(repo, &["show", &format!("{sha}:.xi.toml")]) else {
     // No `.xi.toml` in this tree. Git conflates "no such file" with
     // other failures here, but the shas were object-checked above and
@@ -1527,6 +1539,39 @@ fn declared_in_commit(
       })
       .collect(),
   )
+}
+
+/// Whether `sha`'s tree declares secrets in the Nix-module spelling.
+///
+/// `xi.sources.secrets.<name>` is the documented module option
+/// (xi-sources-nix-modules), rendered into a config OUTSIDE the repo -
+/// so no `.xi.toml` exists for [`declared_in_commit`] to read and the
+/// declarations are structurally unreadable from here: parsing Nix is
+/// not on the table. Textual detection is the honest alternative, and a
+/// hit means the leg's declarations are UNKNOWN, which fails closed
+/// (wave 8's adversary, break 2).
+fn declares_secrets_via_module(repo: &Path, sha: &str) -> bool {
+  // `git grep` exits non-zero on no match, which `git_text` reads as
+  // an error; both arms land on false, which is correct for "no hit".
+  git_text(repo, &["grep", "-l", "-e", "xi.sources.secrets", sha])
+    .is_ok_and(|hits| !hits.trim().is_empty())
+}
+
+/// Every sha in `from..to` at which `.xi.toml` changed.
+///
+/// Stanzas change only where the file does, so visiting these commits
+/// plus the two endpoints is the exact union over the whole range
+/// (wave 8's adversary, break 3: a stanza added AND removed strictly
+/// inside the range is invisible at both endpoints).
+fn config_touches(repo: &Path, from_sha: &str, to_sha: &str) -> Vec<String> {
+  git_text(repo, &[
+    "rev-list",
+    &format!("{from_sha}..{to_sha}"),
+    "--",
+    ".xi.toml",
+  ])
+  .map(|out| out.lines().map(str::to_owned).collect())
+  .unwrap_or_default()
 }
 
 fn diff_section(
@@ -1643,7 +1688,25 @@ fn diff_section(
   // of nothing: unknown declarations fail closed, and the sentinel's
   // dangling source makes the notice below say so.
   let mut leg_declared = disclosure.declared.clone();
-  for sha in [from_sha, to_sha] {
+
+  // "Declarations unknown" is a verdict on the WHOLE LEG, not a stanza.
+  // A sentinel stanza covering nothing only flipped the
+  // only-modifications switch while M bodies - the one record that
+  // still prints - stayed completely unprotected, with the notice
+  // sitting two lines above the plaintext (wave 8's adversary, break
+  // 1: "the fail-closed sentinel does not fail closed"). Unknown means
+  // every body on this leg is withheld.
+  let mut declarations_unknown: Option<String> = None;
+
+  // The whole range, not the two endpoints: a stanza added AND removed
+  // strictly inside the span is invisible at both (break 3), which a
+  // daemon fetching a range hits routinely. `.xi.toml` is the only
+  // file that can carry a stanza, so the commits that touch it, plus
+  // the endpoints, are the exact union over the range.
+  let mut range_shas: Vec<String> =
+    vec![from_sha.to_owned(), to_sha.to_owned()];
+  range_shas.extend(config_touches(repo, from_sha, to_sha));
+  for sha in &range_shas {
     match declared_in_commit(repo, sha) {
       Ok(declared) => {
         for (name, spec) in declared {
@@ -1651,22 +1714,32 @@ fn diff_section(
         }
       },
       Err(reason) => {
-        leg_declared
-          .entry(format!("unreadable .xi.toml@{sha}"))
-          .or_insert_with(|| {
-            super::secrets::SecretSpec {
-              name:        reason,
-              source:      PathBuf::from("/nonexistent/unreadable-xi-toml"),
-              destination: PathBuf::from("/nonexistent/unreadable-xi-toml"),
-              owner:       String::new(),
-              group:       None,
-              mode:        String::new(),
-              upload_at:   super::secrets::UploadAt::default(),
-            }
-          });
+        declarations_unknown = Some(reason);
+        break;
       },
     }
   }
+
+  // The Nix-module spelling (`xi.sources.secrets.*`) renders its config
+  // OUTSIDE the repo, so a tree using it has declarations no commit
+  // read can reach and parsing Nix is not on the table (break 2).
+  // Detected textually at the endpoints; a hit means unknown, which
+  // withholds. STATED LIMIT: an interior-only module declaration is
+  // not detected, where the `.xi.toml` spelling is covered across the
+  // whole range above.
+  if declarations_unknown.is_none()
+    && [from_sha, to_sha]
+      .iter()
+      .any(|sha| declares_secrets_via_module(repo, sha))
+  {
+    declarations_unknown = Some(
+      "this range declares secrets through the Nix module \
+       (xi.sources.secrets.*), whose rendered config lives outside the repo \
+       and cannot be read at a commit"
+        .to_owned(),
+    );
+  }
+
   let disclosure = DiffDisclosure {
     declared:   &leg_declared,
     config_dir: disclosure.config_dir,
@@ -1694,7 +1767,8 @@ fn diff_section(
   let mut withheld: BTreeSet<&str> = groups
     .iter()
     .filter(|(status, group)| {
-      (only_modifications && !status.starts_with('M'))
+      declarations_unknown.is_some()
+        || (only_modifications && !status.starts_with('M'))
         || !group
           .iter()
           .all(|path| disclosure.may_print(Path::new(path), anchors))
@@ -1745,6 +1819,13 @@ fn diff_section(
   // diff would print in full with no hint that a declared secret went
   // unrecognised. The notice converts a silent misconfiguration into a
   // visible one; it names the stanza, never the content.
+  if let Some(reason) = &declarations_unknown {
+    let _ = writeln!(
+      body,
+      "every body on this leg is withheld: {reason}, so this diff cannot tell \
+       a declared secret from an ordinary file"
+    );
+  }
   for (name, spec) in disclosure.declared {
     let source = spec.source_from(disclosure.config_dir);
     if !source.exists() {

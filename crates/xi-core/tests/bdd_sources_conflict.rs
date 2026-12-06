@@ -1666,3 +1666,184 @@ fn sk15_a_stanza_name_cannot_forge_notice_lines() {
     "the name still appears, quoted and inert:\n{rendered}"
   );
 }
+
+/// Wave 8's adversary, break 1: an unparseable `.xi.toml` contributed a
+/// sentinel stanza that covered no path, so it only switched the
+/// only-modifications rule on while M bodies - the one record that
+/// still prints - stayed unprotected, with the notice two lines above
+/// the plaintext. "Declarations unknown" is now a verdict on the leg.
+#[test]
+fn sk15_an_unparseable_config_withholds_every_body() {
+  let world = World::new();
+  world.commit(&world.sources_dir, "cred", PLAINTEXT, "the secret");
+  leg_starts_at_head(&world);
+  world.commit(
+    &world.sources_dir,
+    "cred",
+    "ROTATED-NEVER-PRINT-31bb\n",
+    "rotate it",
+  );
+  world.commit(
+    &world.sources_dir,
+    ".xi.toml",
+    "[sources.secrets.deploy\nthis is not valid toml\n",
+    "a broken config",
+  );
+
+  let rendered = sources_leg(&world, &no_secrets());
+  assert!(
+    !rendered.contains("PLAINTEXT-NEVER-PRINT")
+      && !rendered.contains("ROTATED-NEVER-PRINT"),
+    "an unreadable config must withhold the M body too:\n{rendered}"
+  );
+  assert!(
+    rendered.contains("every body on this leg is withheld"),
+    "the operator has to be told the leg is unclassifiable:\n{rendered}"
+  );
+}
+
+/// Wave 8's adversary, break 4: `git show <sha>:.xi.toml` returns a
+/// symlink's TARGET STRING, so the stanzas behind the link were never
+/// read - and a target that happened to parse as TOML would have
+/// declared nothing, silently.
+#[test]
+fn sk15_a_symlinked_config_withholds_every_body() {
+  let world = World::new();
+  world.commit(&world.sources_dir, "cred", PLAINTEXT, "the secret");
+  world.commit(
+    &world.sources_dir,
+    "real.toml",
+    "[sources.secrets.deploy]\nsource = \"./cred\"\ndestination = \
+     \"/run/xi/deploy\"\n",
+    "the real config",
+  );
+  leg_starts_at_head(&world);
+  world.commit(
+    &world.sources_dir,
+    "cred",
+    "ROTATED-NEVER-PRINT-42cc\n",
+    "rotate it",
+  );
+  symlink("real.toml", world.sources_dir.join(".xi.toml"))
+    .expect("link the config");
+  git(&world.sources_dir, &["add", "-A"]);
+  git(&world.sources_dir, &[
+    "commit",
+    "-q",
+    "-m",
+    "link the config",
+  ]);
+
+  let rendered = sources_leg(&world, &no_secrets());
+  assert!(
+    !rendered.contains("PLAINTEXT-NEVER-PRINT")
+      && !rendered.contains("ROTATED-NEVER-PRINT"),
+    "declarations behind a symlink are unreadable, so nothing may \
+     print:\n{rendered}"
+  );
+  assert!(
+    rendered.contains("symlink"),
+    "the reason names the symlink:\n{rendered}"
+  );
+}
+
+/// Wave 8's adversary, break 3: the union read the two endpoints, so a
+/// stanza added AND removed strictly inside the span was invisible at
+/// both - which a daemon fetching a range hits routinely. The union now
+/// covers every commit that touches `.xi.toml`.
+#[test]
+fn sk15_a_stanza_living_only_inside_the_range_still_withholds() {
+  let world = World::new();
+  world.commit(&world.sources_dir, "cred", PLAINTEXT, "the secret");
+  leg_starts_at_head(&world);
+  world.commit(
+    &world.sources_dir,
+    ".xi.toml",
+    "[sources.secrets.deploy]\nsource = \"./cred\"\ndestination = \
+     \"/run/xi/deploy\"\n",
+    "declare it",
+  );
+  world.commit(
+    &world.sources_dir,
+    "cred",
+    "ROTATED-NEVER-PRINT-53dd\n",
+    "rotate it",
+  );
+  fs::remove_file(world.sources_dir.join(".xi.toml")).expect("drop stanza");
+  git(&world.sources_dir, &["add", "-A"]);
+  git(&world.sources_dir, &["commit", "-q", "-m", "undeclare it"]);
+
+  // Neither endpoint declares it and today's machine does not either.
+  let rendered = sources_leg(&world, &no_secrets());
+  assert!(
+    !rendered.contains("PLAINTEXT-NEVER-PRINT")
+      && !rendered.contains("ROTATED-NEVER-PRINT"),
+    "an interior-only stanza still governs the range it lived in:\n{rendered}"
+  );
+  assert!(
+    rendered.contains("cred: body withheld"),
+    "and the withholding is announced:\n{rendered}"
+  );
+}
+
+/// Wave 8's adversary, break 2: the Nix-module spelling renders its
+/// config outside the repo, so a tree using it has declarations no
+/// commit read can reach. Unreadable means withheld, not absent.
+#[test]
+fn sk15_the_nix_module_spelling_withholds_every_body() {
+  let world = World::new();
+  world.commit(&world.sources_dir, "cred", PLAINTEXT, "the secret");
+  leg_starts_at_head(&world);
+  world.commit(
+    &world.sources_dir,
+    "cred",
+    "ROTATED-NEVER-PRINT-64ee\n",
+    "rotate it",
+  );
+  world.commit(
+    &world.sources_dir,
+    "hosts/laptop.nix",
+    "{\n  xi.sources.secrets.deploy = {\n    source = ./cred;\n    \
+     destination = \"/run/xi/deploy\";\n  };\n}\n",
+    "declare through the module",
+  );
+
+  let rendered = sources_leg(&world, &no_secrets());
+  assert!(
+    !rendered.contains("PLAINTEXT-NEVER-PRINT")
+      && !rendered.contains("ROTATED-NEVER-PRINT"),
+    "a module-declared secret is still a declared secret:\n{rendered}"
+  );
+  assert!(
+    rendered.contains("Nix module"),
+    "the reason names the spelling it cannot read:\n{rendered}"
+  );
+}
+
+/// The control for all four: a leg whose configs are readable and whose
+/// commits declare nothing still prints its modification bodies. Without
+/// it, "fail closed" could be satisfied by withholding everything
+/// always, which is the outcome the parent commit argued against.
+#[test]
+fn sk15_a_readable_leg_declaring_nothing_still_prints() {
+  let world = World::new();
+  world.commit(&world.sources_dir, "notes.txt", "first\n", "notes");
+  world.commit(
+    &world.sources_dir,
+    ".xi.toml",
+    "[sources]\npoll-interval = \"60s\"\n",
+    "a valid config with no secrets",
+  );
+  leg_starts_at_head(&world);
+  world.commit(&world.sources_dir, "notes.txt", "second\n", "edit notes");
+
+  let rendered = sources_leg(&world, &no_secrets());
+  assert!(
+    rendered.contains("second"),
+    "a readable leg with nothing declared stays a full diff:\n{rendered}"
+  );
+  assert!(
+    !rendered.contains("every body on this leg is withheld"),
+    "and must not claim it cannot classify:\n{rendered}"
+  );
+}
