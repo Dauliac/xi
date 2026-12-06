@@ -65,6 +65,12 @@ sub-bullets, so a bead's title reads on its own.
   - The headless build's QEMU invocation must contain no `virtio-keyboard`, no
     `-usb` and no `usb-tablet`, and no `tty0` console on the kernel command
     line.
+  - Accepted residue (verified after e679341): `-usb` and `usb-tablet` remain in
+    the headless invocation. nixpkgs' qemu-vm.nix appends them through an
+    unconditional `mkIf isx86` inside `virtualisation.qemu.options` with no
+    gating option, and a `mkForce` clobber or a qemu-vm.nix fork stays
+    forbidden. `virtio-keyboard` and `tty0` are confirmed gone. Upstream gating
+    option tracked by bead xi-e0un.
 - [ ] 3.4 Confirm connect still works on a headless dev VM
   - `xi vm start --headless` then `xi vm connect`, reaching a shell as
     `sshUser`.
