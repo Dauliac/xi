@@ -118,9 +118,9 @@ nothing signs the pushed paths.
       command instead of raising `EACCES` from inside `write_atomic`.
 - [x] 6.4 Assert the read-path rule in tests: `xi build` requests no elevation
       and writes no system path when pull config is absent.
-- [ ] 6.5 BDD: unprivileged system prestage with `--elevation-strategy none`
+- [x] 6.5 BDD: unprivileged system prestage with `--elevation-strategy none`
       prints plan plus command, modifies nothing, surfaces no write error.
-- [ ] 6.6 BDD: with an available strategy, the write goes through it.
+- [x] 6.6 BDD: with an available strategy, the write goes through it.
 
 ## 7. Module half (`xi-binary-cache-conf-owner`)
 
