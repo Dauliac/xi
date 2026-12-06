@@ -145,7 +145,7 @@ Pure refactor: same binary, same arguments, different resolution and placement.
 
 ## 11. Verification (P1)
 
-- [ ] 11.1 The bare-host test: no nix, no git, bootstrap succeeds and the clone
+- [x] 11.1 The bare-host test: no nix, no git, bootstrap succeeds and the clone
       used a store git. GS-005. Needs the distro VM, so it needs `xi-laj7`
       fixed first, since a `kind = "distro"` check currently builds a driver
       and never boots the guest.
