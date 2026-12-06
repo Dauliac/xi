@@ -1045,7 +1045,7 @@ fn ensure_git_available(paths: &ScopePaths) -> Result<xi_git::Git> {
   let store_path = super::bootstrap::stamped_git_path()?;
   super::bootstrap::obtain_git_via(
     &super::bootstrap::SystemRunner,
-    store_path,
+    &store_path,
     &root,
   )?;
   Ok(xi_git::Git::at(root.join("bin/git")))

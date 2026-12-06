@@ -55,7 +55,7 @@ only part that can fail in a way that changes the design.
 - [x] 4.2 Measure the closure delta on a packaged xi. Commit 2067c95 exists
       because `nix-fast-build` sat in every xi's closure for a tool nothing
       invoked, so the precedent for caring is in the history.
-- [ ] 4.3 Confirm an installed xi resolves git without an ambient search.
+- [x] 4.3 Confirm an installed xi resolves git without an ambient search.
 
 ## 5. Move the call sites (P1)
 

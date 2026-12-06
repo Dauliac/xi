@@ -1809,16 +1809,28 @@ pub const STAMPED_GIT_PATHS: &[(&str, &str)] = &[
 
 /// The stamped git path for this host's system.
 ///
+/// `XI_OBTAIN_GIT_PATH` overrides the stamp. It carries the same trust
+/// as the existing `XI_GIT_BIN` rung - whoever sets the process
+/// environment already chooses the git - and exists for the two callers
+/// that cannot use the stamp: the release pipeline templating a fresh
+/// path, and the sandboxed VM test, whose guest has no network to
+/// substitute the stamped one.
+///
 /// # Errors
 ///
 /// Returns [`BootstrapError::GitUnstamped`] on a system the release did
 /// not stamp, which is also the supported-systems list.
-pub fn stamped_git_path() -> Result<&'static str, BootstrapError> {
+pub fn stamped_git_path() -> Result<String, BootstrapError> {
+  if let Ok(path) = std::env::var("XI_OBTAIN_GIT_PATH")
+    && !path.is_empty()
+  {
+    return Ok(path);
+  }
   let system = format!("{}-{}", std::env::consts::ARCH, host_os());
   STAMPED_GIT_PATHS
     .iter()
     .find(|(stamped, _)| *stamped == system)
-    .map(|(_, path)| *path)
+    .map(|(_, path)| (*path).to_owned())
     .ok_or(BootstrapError::GitUnstamped { system })
 }
 
@@ -3531,5 +3543,189 @@ mod tests {
         .argv(dir, Some("mac"))
         .contains(&"darwin-rebuild".to_owned())
     );
+  }
+}
+
+#[cfg(test)]
+mod gc_tests {
+  #![expect(clippy::expect_used, reason = "Fine in tests")]
+
+  use std::{io, path::Path, process::Command};
+
+  use tempfile::TempDir;
+
+  use super::{CommandOutcome, Runner, obtain_git_via};
+
+  /// A [`Runner`] that redirects the obtain's exact commands into a
+  /// scratch store, so a REAL `nix-store --gc` can be run against the
+  /// root they create without touching the host store (task 11.3).
+  /// Only the store is redirected; the subcommands, the `--add-root`
+  /// argument shape and the root link are the production ones.
+  struct ScratchStoreRunner {
+    store:   String,
+    /// `<nix package>/bin`, absolute: the nextest environment has no
+    /// nix on PATH, so `nix`/`nix-store` resolve through it.
+    nix_bin: std::path::PathBuf,
+  }
+
+  impl ScratchStoreRunner {
+    fn exec(&self, argv: &[String]) -> io::Result<CommandOutcome> {
+      let rewritten: Vec<String> = if argv[0] == "nix" && argv[1] == "copy" {
+        // The production `--from <substituter>` becomes `--to <scratch>`:
+        // the path is already valid on the host, so the copy is local.
+        vec![
+          "nix".into(),
+          "copy".into(),
+          "--no-check-sigs".into(),
+          "--to".into(),
+          self.store.clone(),
+          argv[4].clone(),
+        ]
+      } else {
+        let mut v = vec![argv[0].clone(), "--store".into(), self.store.clone()];
+        v.extend(argv[1..].iter().cloned());
+        v
+      };
+      let out = Command::new(self.nix_bin.join(&rewritten[0]))
+        .args(&rewritten[1..])
+        .output()?;
+      Ok(CommandOutcome {
+        code:   out.status.code().unwrap_or(1),
+        stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
+        stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+      })
+    }
+  }
+
+  impl Runner for ScratchStoreRunner {
+    fn has_program(&self, _program: &str) -> bool {
+      true
+    }
+
+    fn run(&self, argv: &[String]) -> io::Result<CommandOutcome> {
+      self.exec(argv)
+    }
+
+    fn run_streaming(&self, argv: &[String]) -> io::Result<CommandOutcome> {
+      self.exec(argv)
+    }
+
+    fn run_shell(&self, _script: &str) -> io::Result<CommandOutcome> {
+      unreachable!("the obtain never shells out")
+    }
+  }
+
+  /// A file with fixed content, so `add-path` is idempotent.
+  fn tmp_payload() -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join("xi-gc-probe-payload");
+    std::fs::create_dir_all(&dir).expect("payload dir");
+    let file = dir.join("probe");
+    std::fs::write(&file, "xi-gc-probe-v1\n").expect("payload");
+    dir
+  }
+
+  fn gc(nix_bin: &Path, store: &str) {
+    let out = Command::new(nix_bin.join("nix-store"))
+      .args(["--store", store, "--gc"])
+      .output()
+      .expect("nix-store --gc should run");
+    assert!(
+      out.status.success(),
+      "gc failed: {}",
+      String::from_utf8_lossy(&out.stderr)
+    );
+  }
+
+  /// GS-006 against a real garbage collector: the obtained path
+  /// survives a GC while the root link stands, and is collected once
+  /// the link - exactly what the recorded reversal removes - is gone.
+  #[test]
+  fn an_obtained_path_survives_gc_until_its_root_is_removed() {
+    // The nix binaries, absolute: the nextest environment has no PATH
+    // entry for them.
+    let probe = Command::new("sh")
+      .args([
+        "-c",
+        "readlink -f ${XI_NIX_BIN:-$(command -v nix)} 2>/dev/null",
+      ])
+      .output()
+      .expect("sh runs");
+    let resolved = String::from_utf8_lossy(&probe.stdout).trim().to_owned();
+    let Some(rest) = resolved.strip_prefix("/nix/store/") else {
+      eprintln!("skipping: no store-installed nix");
+      return;
+    };
+    let nix_bin = Path::new("/nix/store")
+      .join(rest.split('/').next().expect("store path component"))
+      .join("bin");
+
+    // The path under test is a fixed-content probe object, NOT a real
+    // package: the collector treats any store path mapped by a running
+    // process as a runtime root, so a binary something on the host
+    // executes (nix itself, git's glibc) can never be collected and
+    // would fail this test's second half for reasons outside it.
+    // Fixed content keeps the host-store side-effect to one tiny
+    // idempotent entry.
+    let payload = tmp_payload();
+    let add = Command::new(nix_bin.join("nix"))
+      .args(["store", "add-path", "--name", "xi-gc-probe"])
+      .arg(&payload)
+      .output()
+      .expect("nix runs");
+    if !add.status.success() {
+      eprintln!(
+        "skipping: cannot add the probe object: {}",
+        String::from_utf8_lossy(&add.stderr)
+      );
+      return;
+    }
+    let store_path = String::from_utf8_lossy(&add.stdout).trim().to_owned();
+
+    let tmp = TempDir::new().expect("tempdir");
+    let store = format!("local?root={}", tmp.path().display());
+    let root_link = tmp.path().join("git-root");
+
+    obtain_git_via(
+      &ScratchStoreRunner {
+        store:   store.clone(),
+        nix_bin: nix_bin.clone(),
+      },
+      &store_path,
+      &root_link,
+    )
+    .expect("the obtain succeeds against the scratch store");
+
+    let in_scratch = tmp.path().join(store_path.trim_start_matches('/'));
+    assert!(in_scratch.exists(), "the copy landed in the scratch store");
+    assert!(root_link.exists(), "the root link exists");
+
+    gc(&nix_bin, &store);
+    assert!(
+      in_scratch.exists(),
+      "a rooted path must survive garbage collection (GS-006)"
+    );
+
+    // The reversal removes exactly the link; after it, GC may collect.
+    std::fs::remove_file(&root_link).expect("remove root link");
+    gc(&nix_bin, &store);
+    assert!(
+      !in_scratch.exists(),
+      "an unrooted path must be collectable, or the reversal would leak"
+    );
+  }
+
+  /// Compile-time coupling: the production reversal is RemovePath on
+  /// the same link this test removed by hand.
+  #[test]
+  fn the_recorded_reversal_is_the_root_link_removal() {
+    let link = Path::new("/tmp/example-root");
+    let reversal = super::Reversal::RemovePath {
+      path: link.to_path_buf(),
+    };
+    match reversal {
+      super::Reversal::RemovePath { path } => assert_eq!(path, link),
+      #[expect(unreachable_patterns, reason = "future variants")]
+      _ => panic!("ObtainGit's reversal must stay RemovePath"),
+    }
   }
 }
