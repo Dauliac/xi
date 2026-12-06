@@ -49,9 +49,13 @@ that no build consumes MUST NOT exist.
 
 ### Requirement: Headless is decided when the VM is evaluated
 
-`display = "headless"` and `--headless` MUST produce a VM built without display
-hardware, not a VM built with display hardware whose window is suppressed at
-launch.
+The manifest's `display` value MUST decide whether the guest is built with
+display hardware; `display = "headless"` produces a VM built without it, not a
+VM whose window is suppressed at launch. The `--graphical`/`--headless` runner
+flags MUST only control the launch window: `--headless` on a graphical build
+hides the window (and logs that the guest still carries display hardware), while
+`--graphical` on a headless build MUST fail with an error naming the manifest
+edit required, because the built guest has no display hardware to show.
 
 #### Scenario: A headless VM carries no display devices
 
@@ -66,8 +70,8 @@ launch.
 
 #### Scenario: A graphical VM is the explicit opt-in
 
-- **GIVEN** an `xi.vm.demo` entry with `display = "graphical"` set, the
-  explicit opt-in now that the default is headless
+- **GIVEN** an `xi.vm.demo` entry with `display = "graphical"` set, the explicit
+  opt-in now that the default is headless
 - **WHEN** its `--dev` artifact is built
 - **THEN** the guest is configured exactly as a graphical VM was before this
   change, display hardware included
@@ -78,6 +82,14 @@ launch.
 - **WHEN** the runner script is launched
 - **THEN** `QEMU_OPTS` still carries `-nographic`
 - **AND** no window is opened
+
+#### Scenario: A window cannot be requested from a headless build
+
+- **GIVEN** an `xi.vm.demo` entry whose `display` resolves to headless
+- **WHEN** `xi vm start demo --graphical` runs
+- **THEN** it fails before launching the runner
+- **AND** the error says the build is headless and names setting
+  `display = "graphical"` on the `xi.vm.demo` entry as the fix
 
 #### Scenario: Connecting to a headless dev VM still works
 
