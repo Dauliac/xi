@@ -317,8 +317,7 @@ fn state_dir_env_override_applies_at_both_scopes() {
 /// `<file>:<line>: unknown key 'frobnicate' in [sources]`
 #[test]
 fn unknown_key_errors_with_location() {
-  let raw =
-    "# a comment\n[sources]\nremote = \"https://git.example/x\"\nfrobnicate = \
+  let raw = "# a comment\n[sources]\nremote = \"https://git.example/x\"\nfrobnicate = \
      true\n";
   let err = SourcesConfig::from_toml_str(&PathBuf::from("/tmp/.xi.toml"), raw)
     .expect_err("an unknown key must be rejected");

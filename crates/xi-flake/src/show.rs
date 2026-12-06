@@ -758,8 +758,7 @@ const fn empty_entry() -> OutputEntry {
 /// Returns `null` for leaf values (functions, derivations, evaluated module
 /// sets, and module definitions with `imports`). Returns nested objects for
 /// namespace containers.
-pub const DISCOVER_ATTRS_NIX: &str =
-  "x: let go = d: v: if d == 0 then null else if !(builtins.isAttrs v) then \
+pub const DISCOVER_ATTRS_NIX: &str = "x: let go = d: v: if d == 0 then null else if !(builtins.isAttrs v) then \
    null else let names = builtins.attrNames v; in if builtins.elem \"config\" \
    names && builtins.elem \"options\" names then null else if builtins.elem \
    \"imports\" names then null else if builtins.elem \"outPath\" names || \
@@ -779,8 +778,7 @@ pub const DISCOVER_ATTRS_NIX: &str =
 /// import-from-derivation and would silently force a full build of every
 /// package just to run `xi doctor`, defeating the point of a fast health
 /// check.
-pub const PACKAGE_META_NIX: &str =
-  "pkgs: builtins.mapAttrs (name: pkg: let meta = pkg.meta or {}; in { \
+pub const PACKAGE_META_NIX: &str = "pkgs: builtins.mapAttrs (name: pkg: let meta = pkg.meta or {}; in { \
    hasDescription = (meta.description or null) != null; hasLicense = \
    (meta.license or null) != null; maintainersCount = builtins.length \
    (meta.maintainers or []); hasPlatforms = (meta.platforms or null) != null; \

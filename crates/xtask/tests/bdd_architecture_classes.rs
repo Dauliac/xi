@@ -1183,18 +1183,18 @@ fn the_two_gates_agree_about_which_crates_write() {
       ))
     })
     .collect();
-  let arch_streams: BTreeMap<String, u64> = payload["reported_not_gated"]
-    ["stream_exemptions"]
-    .as_array()
-    .expect("this gate sizes every exemption")
-    .iter()
-    .filter_map(|entry| {
-      Some((
-        entry["what"].as_str()?.to_owned(),
-        entry["writes"].as_u64()?,
-      ))
-    })
-    .collect();
+  let arch_streams: BTreeMap<String, u64> =
+    payload["reported_not_gated"]["stream_exemptions"]
+      .as_array()
+      .expect("this gate sizes every exemption")
+      .iter()
+      .filter_map(|entry| {
+        Some((
+          entry["what"].as_str()?.to_owned(),
+          entry["writes"].as_u64()?,
+        ))
+      })
+      .collect();
 
   let mut compared = 0_usize;
   let mut non_zero = 0_usize;

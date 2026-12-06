@@ -1481,16 +1481,14 @@ mod tests {
       },
       attr_path:       None,
       prestaged_at:    None,
-      overlaps:        vec![
-          SubstituterOverlap {
-            substituter: "https://cache.example.org".to_owned(),
-            declaration: SubstituterDeclaration::Both,
-            warning:     "https://cache.example.org is declared in nix.conf \
+      overlaps:        vec![SubstituterOverlap {
+        substituter: "https://cache.example.org".to_owned(),
+        declaration: SubstituterDeclaration::Both,
+        warning:     "https://cache.example.org is declared in nix.conf \
                           and                       in xi.conf; run unstage \
                           to drop one"
-              .to_owned(),
-          },
-        ],
+          .to_owned(),
+      }],
     };
 
     let sink = Sink::capture();

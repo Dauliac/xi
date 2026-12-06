@@ -2023,10 +2023,19 @@ mod tests {
       _target: &TargetAddr,
       _cmd: &RemoteCommand,
     ) -> Result<Outcome> {
-      Ok(Outcome::ok(
-        "ActiveState=inactive\nSubState=dead\nExecMainStatus=0\\
-         nExecMainCode=1\n",
-      ))
+      // One short piece per line, joined by `concat!`, because this
+      // fixture is `systemctl show` output and a reply whose
+      // `ExecMainCode=` line does not START a line is refused by
+      // `reattach.rs`. Written as one long literal it was wrapped
+      // across the `\n` before `ExecMainCode`, which deleted the key
+      // and failed this test at every HEAD until bead xi-la10 - and no
+      // piece here is long enough to be wrapped at all.
+      Ok(Outcome::ok(concat!(
+        "ActiveState=inactive\n",
+        "SubState=dead\n",
+        "ExecMainStatus=0\n",
+        "ExecMainCode=1\n",
+      )))
     }
 
     fn copy_closure(
