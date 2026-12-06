@@ -54,7 +54,7 @@ the one this repo already hit.
 ## Decision 2: headless is a configuration, not a flag
 
 Today `DisplayMode::Headless` appends `-nographic` to `QEMU_OPTS`
-(`crates/xi-vm/src/runtime.rs:257-262`). The guest is still built with
+(`crates/xi-vm/src/runtime.rs:197-200`). The guest is still built with
 `graphics = true`, so it still carries `-device virtio-keyboard`, `-usb`,
 `-device usb-tablet,bus=usb-bus.0` and `console=tty0`. `-nographic` hides the
 window; it does not remove the devices or the second console.
@@ -174,8 +174,8 @@ default guest, sharing the store to shrink the stage1 squashfs, and eight
 hypervisors. It is also positioned by its own documentation as "a more isolated
 alternative to `nixos-container`", it has no `nixosTest` integration, and
 `xi vm start` would not find its runner: it installs `bin/microvm-run`, and
-`find_runner_script` globs `run-*-vm` (`crates/xi-vm/src/runtime.rs:66`) while
-`find_driver_script` wants a lone entry or one named `*driver*` (`:101`).
+`find_runner_script` globs `run-*-vm` (`crates/xi-vm/src/runtime.rs:83`),
+which does not match.
 
 That is a `kind = "microvm"` backend, which is a feature with its own proposal,
 not a latency fix. Writing it here would have produced a new flake input and a
@@ -198,7 +198,7 @@ would flap. The proportions are stable; the seconds are not.
    explains why it is computed against `base`. A new module added to the wrong
    list changes what that check can observe.
 3. **The two existing `runNixOSTest` checks still pass**
-   (`nix/sources-checks.nix:596`, `:650`), on their existing assertions, with no
+   (`nix/sources-checks.nix:596`, `:674`), on their existing assertions, with no
    assertion weakened to accommodate a faster boot.
 4. **`xi vm connect` still works after the headless change.** The guest account
    and its authorized key come from `vm-guest.nix`, which is in the

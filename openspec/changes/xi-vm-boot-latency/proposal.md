@@ -108,8 +108,13 @@ always `10.0.2.15`.
   runner and the un-nested spelling for the `runNixOSTest` nodes.
 - **`display = "headless"` sets `virtualisation.graphics = false`** instead of
   only appending `-nographic` through `QEMU_OPTS`
-  (`crates/xi-vm/src/runtime.rs:257-262`). That removes three devices and the
-  `tty0` console rather than hiding the window they feed.
+  (`crates/xi-vm/src/runtime.rs:197-200`). That removes `virtio-keyboard` and
+  demotes the `tty0` console to secondary, rather than hiding the window they
+  feed. Accepted residue: nixpkgs' `qemu-vm.nix` appends `-usb` and
+  `usb-tablet` on x86, and `usb-ehci`, `usb-kbd` and `usb-tablet` on aarch64,
+  through unconditional per-arch `mkIf` blocks with no gating option; those
+  survive a headless build. An upstream gating option is tracked by bead
+  xi-e0un.
 - **The store mount stops being a third of the boot.** Raise `msize` from the
   16384-byte default, and evaluate `useNixStoreImage` against it. Both are
   existing nixpkgs options.
@@ -132,9 +137,9 @@ Written down because the next phase will otherwise build them.
 - **No `microvm.nix` input.** Its stated purpose is "a more isolated alternative
   to `nixos-container`", meaning long-lived service VMs. Nothing in its
   documentation mentions `nixosTest`, `runNixOSTest` or `system.build.vm`, and
-  its runner installs `bin/microvm-run`, which matches neither
-  `find_runner_script`'s `run-*-vm` glob (`crates/xi-vm/src/runtime.rs:66`) nor
-  `find_driver_script`'s rules (`:101`). It may become a `kind = "microvm"`
+  its runner installs `bin/microvm-run`, which `find_runner_script`'s
+  `run-*-vm` glob (`crates/xi-vm/src/runtime.rs:83`) does not match. It may
+  become a `kind = "microvm"`
   backend later; it is not how this boot gets faster.
 - **No fork of `qemu-vm.nix` or `test-instrumentation.nix`.** Maintaining two
   nixpkgs modules is the price of the machine-type swap, and the swap does not
@@ -146,8 +151,9 @@ Written down because the next phase will otherwise build them.
   `openspec/changes/xi-vm-dogfood-lab/design.md` exists to avoid needing root
   for a bridge. Dropping the DHCP _wait_ does not touch the _transport_.
 - **No change to xi-vm's Rust runtime shape.** The registry, the port resolver
-  and the detach path are not in scope. The only Rust touched is how `display`
-  becomes configuration.
+  and the detach path are not in scope. The only Rust touched is
+  `DisplayMode::resolve`'s flag handling (725aeff); `display` becomes
+  configuration on the nix side.
 - **No boot-time budget enforced in CI.** The host variance measured here is a
   factor of several from load alone, which would make that gate flap. The
   measurement is recorded in the bead, not asserted in a check.
@@ -159,8 +165,13 @@ Written down because the next phase will otherwise build them.
 - `modules/flake-parts/vm.nix` - `mkNixosOutputs` (`:44-93`) gains the
   virtualisation module; `testDerivation` (`:75-81`) gains the un-nested
   spelling.
-- `crates/xi-vm/src/runtime.rs:257-262` - the headless branch.
-- `nix/sources-checks.nix:596` and `:650` - the two `runNixOSTest` nodes.
+- `crates/xi-vm/src/runtime.rs` - the headless build input needed no runtime
+  change; what landed instead (725aeff) is the flag honesty in
+  `DisplayMode::resolve` (`:36-63`): `--graphical` on a headless build fails
+  with an error naming the `display = "graphical"` manifest edit, and
+  `--headless` on a graphical build warns that only the window is hidden.
+  The `-nographic` window suppression (`:197-200`) is unchanged.
+- `nix/sources-checks.nix:596` and `:674` - the two `runNixOSTest` nodes.
 - A new nix-level check for the regression guard.
 
 ## Found while measuring, filed separately
@@ -168,7 +179,7 @@ Written down because the next phase will otherwise build them.
 `xi-sources-daemon.service` fails on every boot of the `xi-sources-nixos`
 fixture, with an error saying the sources directory is not a git clone yet, and
 the check does not notice, because it only greps `ExecStart`
-(`nix/sources-checks.nix:638-645`). A unit that exits 1 at boot is currently
+(`nix/sources-checks.nix:660-665` and `:738-743`). A unit that exits 1 at boot is currently
 invisible to both VM checks. That is a correctness gap, not a latency one, and
 it belongs in its own bead.
 

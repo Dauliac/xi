@@ -62,8 +62,11 @@ edit required, because the built guest has no display hardware to show.
 - **GIVEN** an `xi.vm.demo` entry resolved to headless
 - **WHEN** its `--dev` artifact is built
 - **THEN** the guest is configured with graphics disabled
-- **AND** the QEMU invocation contains no `virtio-keyboard`, no `-usb` and no
-  `usb-tablet`
+- **AND** the QEMU invocation contains no `virtio-keyboard`
+- **AND** the accepted residue is the USB hardware nixpkgs' `qemu-vm.nix`
+  appends per arch through unconditional `mkIf` blocks with no gating option:
+  `-usb` and `usb-tablet` on x86, `usb-ehci`, `usb-kbd` and `usb-tablet` on
+  aarch64. An upstream gating option is tracked by bead xi-e0un
 - **AND** the guest kernel's primary console is the arch's serial device
   (`ttyS0` on x86, `ttyAMA0` on aarch64), with `tty0` demoted to a secondary
   console rather than removed
@@ -128,7 +131,9 @@ wait on a DHCP lease.
 
 - **GIVEN** a `runNixOSTest` node with the default slirp network
 - **WHEN** its unit graph is evaluated
-- **THEN** reaching `multi-user.target` does not require `network-online.target`
+- **THEN** `networking.dhcpcd.wait = "background"` keeps `network-online.target`
+  in the unit graph but lets it resolve immediately, before any lease is granted
+- **AND** reaching `multi-user.target` therefore does not wait on a DHCP lease
 - **AND** the test script's `wait_for_unit("multi-user.target")` returns without
   a lease having been granted
 
