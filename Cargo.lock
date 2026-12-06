@@ -3869,6 +3869,7 @@ dependencies = [
 name = "xi-git"
 version = "4.5.0"
 dependencies = [
+ "serial_test",
  "tempfile",
  "thiserror 2.0.19",
  "xi-view",

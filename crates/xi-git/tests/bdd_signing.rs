@@ -226,3 +226,108 @@ fn gpg_signed_tip_verifies_against_an_imported_public_key() {
   let result = verify(repo_dir.path(), &sha, None, Some(&public_key_path));
   assert_eq!(result, RootCheck::Valid, "expected valid, got {result:?}");
 }
+
+/// Scenario (SS-007 / task 9.2): the trust root is exactly what was
+/// configured. The operator's own keyring - injected here as the
+/// process `GNUPGHOME`, which every child git and gpg would inherit -
+/// trusts the signing key; the CONFIGURED root is a different key's
+/// export. If verification consulted the operator keyring, this tip
+/// would verify; the scratch `GNUPGHOME` built per check is what makes
+/// it refuse instead.
+#[test]
+#[serial_test::serial]
+fn the_operator_keyring_is_never_the_trust_root() {
+  fn gpg(home: &Path, args: &[&str]) -> Vec<u8> {
+    let out = Command::new("gpg")
+      .env("GNUPGHOME", home)
+      .args(args)
+      .output()
+      .expect("gpg should run");
+    assert!(out.status.success(), "gpg {args:?} failed: {out:?}");
+    out.stdout
+  }
+  fn generate(home: &Path, who: &str) {
+    gpg(home, &[
+      "--batch",
+      "--quiet",
+      "--passphrase",
+      "",
+      "--quick-generate-key",
+      who,
+      "ed25519",
+      "sign",
+      "0",
+    ]);
+  }
+
+  // The signer's key lives in what will play the operator keyring.
+  let operator_home = TempDir::new().expect("tempdir");
+  generate(operator_home.path(), "signer@example.com");
+
+  // The configured trust root is a DIFFERENT key's export.
+  let other_home = TempDir::new().expect("tempdir");
+  generate(other_home.path(), "other@example.com");
+  let configured_root = other_home.path().join("other.asc");
+  fs::write(
+    &configured_root,
+    gpg(other_home.path(), &[
+      "--batch",
+      "--armor",
+      "--export",
+      "other@example.com",
+    ]),
+  )
+  .expect("write configured root");
+
+  // A commit signed by the operator-keyring key.
+  let repo = TempDir::new().expect("tempdir");
+  git(repo.path(), &["init", "-q", "-b", "main"]);
+  git(repo.path(), &["config", "user.email", "signer@example.com"]);
+  git(repo.path(), &["config", "user.name", "Signer"]);
+  git(repo.path(), &[
+    "config",
+    "user.signingkey",
+    "signer@example.com",
+  ]);
+  fs::write(repo.path().join("file.txt"), "hi").expect("write");
+  git(repo.path(), &["add", "-A"]);
+  let commit = Command::new("git")
+    .env("GNUPGHOME", operator_home.path())
+    .arg("-C")
+    .arg(repo.path())
+    .args(["commit", "-q", "-S", "-m", "signed"])
+    .status()
+    .expect("git commit should run");
+  assert!(commit.success(), "signed commit failed");
+  let sha = {
+    let out = Command::new("git")
+      .arg("-C")
+      .arg(repo.path())
+      .args(["rev-parse", "HEAD"])
+      .output()
+      .expect("rev-parse");
+    String::from_utf8_lossy(&out.stdout).trim().to_owned()
+  };
+
+  // The operator keyring is what every child process would inherit.
+  // SAFETY: serialised by `#[serial]`, and restored before return.
+  let previous = std::env::var("GNUPGHOME").ok();
+  unsafe {
+    std::env::set_var("GNUPGHOME", operator_home.path());
+  }
+
+  let result = verify(repo.path(), &sha, None, Some(&configured_root));
+
+  // SAFETY: see above.
+  unsafe {
+    match previous {
+      Some(value) => std::env::set_var("GNUPGHOME", value),
+      None => std::env::remove_var("GNUPGHOME"),
+    }
+  }
+
+  assert!(
+    !matches!(result, RootCheck::Valid),
+    "a key only the operator keyring trusts must not verify: {result:?}"
+  );
+}

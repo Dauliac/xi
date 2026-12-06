@@ -106,5 +106,5 @@ The smallest useful piece. Land it before the rest.
 - [x] 9.2 Confirm the trust root is exactly the configured one, by verifying
       against an operator keyring that trusts a key the configuration does not
       list. SS-007.
-- [ ] 9.3 Confirm the existing daemon verdicts are byte-identical after the
+- [x] 9.3 Confirm the existing daemon verdicts are byte-identical after the
       change, so this is additive rather than a rewrite of what worked.
