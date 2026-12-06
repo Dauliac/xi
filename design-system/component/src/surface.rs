@@ -3,8 +3,10 @@
 //! # What a surface is
 //!
 //! Everything a renderer needs that is **not** the view model: what the
-//! terminal can be asked to do, which way round its background is, how
-//! wide it is, and whether its ambiguous characters are one cell or two.
+//! terminal can be asked to do, which way round its background is - or
+//! that nobody knows, which is a third answer and not a missing one -
+//! how wide it is, and whether its ambiguous characters are one cell or
+//! two.
 //! All four come from `xi-design-semantic`, all four are values, and none is
 //! read from the process. A [`Surface`] built in a test is indistinguishable
 //! from one built at the composition root, which is what lets every
@@ -30,6 +32,7 @@ use xi_design_semantic::{
   ComponentToken,
   Gap,
   GlyphRole,
+  Ground,
   Indent,
   Measure,
   Scheme,
@@ -45,19 +48,36 @@ use crate::{glyphs, prose::Fitted, sgr};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Surface {
   capabilities: Capabilities,
-  scheme:       Scheme,
+  ground:       Ground,
   measure:      Measure,
   policy:       AmbiguousPolicy,
 }
 
 impl Surface {
-  /// A surface with resolved capabilities, on a dark ground, at the
-  /// fallback measure, with ambiguous characters at one cell.
+  /// A surface with resolved capabilities, on the ground those
+  /// capabilities resolved, at the fallback measure, with ambiguous
+  /// characters at one cell.
+  ///
+  /// # What this used to do, which was the whole of bead xi-1kf8
+  ///
+  /// `scheme: Scheme::Dark`, hardcoded, and the light half of the design
+  /// system was complete, contrast-measured, tested and unreachable
+  /// because of this one line. Every production construction in the
+  /// workspace is `Surface::new(...)` with no `.on(...)`, so the default
+  /// at the bottom of the stack was the only answer any operator ever
+  /// got: ink chosen to be legible against `p-grey-900` (`#0F1A18`),
+  /// emitted onto whatever the reader's terminal actually is.
+  ///
+  /// The ground now travels inside [`Capabilities`], which is what makes
+  /// this a one-line change rather than four. A constructor that still
+  /// decided would be the composition root's decision taken at the bottom
+  /// of the stack, which is the shape `xi-output-architecture` forbids and
+  /// the reason the capabilities are passed in at all.
   #[must_use]
   pub const fn new(capabilities: Capabilities) -> Self {
     Self {
       capabilities,
-      scheme: Scheme::Dark,
+      ground: capabilities.ground(),
       measure: Measure::FALLBACK,
       policy: AmbiguousPolicy::OneCell,
     }
@@ -71,9 +91,23 @@ impl Surface {
   }
 
   /// This surface on the stated ground.
+  ///
+  /// Kept, and kept taking a [`Scheme`] rather than a [`Ground`], because
+  /// naming a scheme *is* declaring a ground: there is no third thing a
+  /// caller could mean by it. [`Ground::declared`] is the conversion, and
+  /// an override therefore resolves at full depth - a caller who said
+  /// which way round the ground is has answered the question the cap
+  /// exists to work around.
+  ///
+  /// This is the seam the scheme tests already use, and the one place a
+  /// scheme may still be named. The guard in
+  /// `xi-design-semantic`'s `tests/bdd_scheme_has_one_producer.rs` asserts
+  /// that no non-test source names a scheme *variant*; the parameter type
+  /// here is not a selection and is deliberately not what that guard
+  /// looks at.
   #[must_use]
   pub const fn on(mut self, scheme: Scheme) -> Self {
-    self.scheme = scheme;
+    self.ground = Ground::declared(scheme);
     self
   }
 
@@ -95,6 +129,17 @@ impl Surface {
   #[must_use]
   pub const fn capabilities(self) -> Capabilities {
     self.capabilities
+  }
+
+  /// Which way round the ground is.
+  ///
+  /// This surface's own answer and not `capabilities().ground()`, which
+  /// are the same value until [`on`](Self::on) has been called and must
+  /// not be confused afterwards: an override that the capabilities
+  /// overruled would not be an override.
+  #[must_use]
+  pub const fn ground(self) -> Ground {
+    self.ground
   }
 
   /// What the terminal can be asked to do, as a tier.
@@ -345,8 +390,9 @@ impl<'a> Pen<'a> {
   ///
   /// Propagates whatever the underlying writer returns.
   pub fn inked(&mut self, token: ComponentToken, text: &str) -> fmt::Result {
-    let ink = token.intention().ink(self.surface.scheme);
-    sgr::inked(self.out, self.surface.capabilities, ink, text)
+    let (scheme, depth) = self.surface.ground.resolution();
+    let ink = token.intention().ink(scheme);
+    sgr::inked(self.out, self.surface.capabilities, depth, ink, text)
   }
 
   /// Write `text` in the ink `role` resolves, without the glyph.
@@ -369,8 +415,9 @@ impl<'a> Pen<'a> {
   ///
   /// Propagates whatever the underlying writer returns.
   pub fn roled(&mut self, role: GlyphRole, text: &str) -> fmt::Result {
-    let ink = role.intention().ink(self.surface.scheme);
-    sgr::inked(self.out, self.surface.capabilities, ink, text)
+    let (scheme, depth) = self.surface.ground.resolution();
+    let ink = role.intention().ink(scheme);
+    sgr::inked(self.out, self.surface.capabilities, depth, ink, text)
   }
 
   /// Write the glyph that carries `role`, in the ink that role resolves.
@@ -399,9 +446,10 @@ impl<'a> Pen<'a> {
     }
     // The ink is still the token's: a hyperlink changes how the bytes
     // are delimited, never what the value means.
-    let ink = token.intention().ink(self.surface.scheme);
+    let (scheme, depth) = self.surface.ground.resolution();
+    let ink = token.intention().ink(scheme);
     let mut inner = String::new();
-    sgr::inked(&mut inner, self.surface.capabilities, ink, text)?;
+    sgr::inked(&mut inner, self.surface.capabilities, depth, ink, text)?;
     sgr::linked(self.out, self.surface.capabilities, uri, &inner)
   }
 

@@ -236,10 +236,22 @@ fn ci_is_coloured_and_append_only() {
 /// which is a tier fact rather than a colour one, does not.
 #[test]
 fn no_color_changes_the_ink_and_not_the_shape() {
-  let mut quiet = Environment::tty("xterm-kitty");
-  quiet.no_color = true;
-  let coloured =
-    render(&Environment::tty("xterm-kitty"), Block::Frame(frame()));
+  // Both environments declare a ground, which is what makes the
+  // assertion below about the COLOUR axis. Without it the pair would
+  // differ on the ground axis too: an undeclared ground caps the depth,
+  // and `38;5;` is then absent from the coloured rendering for a reason
+  // that has nothing to do with `NO_COLOR`. That the cap behaves that
+  // way is `bdd_ground_depth.rs`; what this scenario pins is that
+  // `NO_COLOR` takes the ink and leaves the layout and the hyperlink.
+  let lit = Environment {
+    xi_theme: Some("dark".to_owned()),
+    ..Environment::tty("xterm-kitty")
+  };
+  let quiet = Environment {
+    no_color: true,
+    ..lit.clone()
+  };
+  let coloured = render(&lit, Block::Frame(frame()));
   let plain = render(&quiet, Block::Frame(frame()));
 
   assert!(coloured.contains("\u{1b}[38;5;"), "{coloured:?}");

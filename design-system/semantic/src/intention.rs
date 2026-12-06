@@ -202,9 +202,15 @@ impl Intention {
   }
 
   /// Resolve to ink. This is the only direction that exists.
+  ///
+  /// [`is_hue`](Self::is_hue) travels with the entry, because a renderer
+  /// handed an [`Ink`] has to know whether the entry's 16-colour index is
+  /// a ground-correct representation of it and the answer is exactly this
+  /// classification. Carried rather than recomputed: a second answer to
+  /// "is this a hue" is a second answer, whichever is right.
   #[must_use]
   pub const fn ink(self, scheme: Scheme) -> Ink {
-    Ink::of(self.primitive(scheme))
+    Ink::of(self.primitive(scheme), self.is_hue())
   }
 
   /// The palette entry, which no caller outside this crate can hold.

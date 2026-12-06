@@ -37,8 +37,30 @@ use xi_view::{
   ViewName,
 };
 
+/// The rows as a terminal that declares a dark ground receives them.
+///
+/// The declaration is what the ground axis made necessary, and it is the
+/// old hardcode written down rather than a new condition: `Surface::new`
+/// used to answer `Scheme::Dark` for every surface in the workspace, so
+/// this fixture asks for exactly what every scenario below has always
+/// been measuring. It has to ask, because under an *unknown* ground a
+/// recession level is emitted as the reader's own foreground and carries
+/// no sequence at all - and almost every fact on an inventory row is a
+/// recession level, so [`sgr_before`] would have nothing to compare.
+///
+/// That the cap behaves that way is asserted on this same view by
+/// [`the_facts_recede_to_the_readers_own_foreground_when_the_ground_is_unknown`],
+/// and on the bytes by `bdd_ground_depth.rs`.
 fn render(items: Vec<InventoryItem>, term: &str) -> String {
-  let capabilities = Capabilities::detect(&Environment::tty(term));
+  drawn(items, &Environment {
+    xi_theme: Some("dark".to_owned()),
+    ..Environment::tty(term)
+  })
+}
+
+/// The same rows on whatever surface `environment` resolves.
+fn drawn(items: Vec<InventoryItem>, environment: &Environment) -> String {
+  let capabilities = Capabilities::detect(environment);
   let line = Line::on(Surface::new(capabilities));
   line.render_to_string(&View::report(
     ViewName::InventoryList,
@@ -221,6 +243,61 @@ fn the_facts_are_inked_where_colour_is_permitted() {
       "{fact} is not preceded by an SGR, so it took whatever ink was already \
        set:\n{bytes:?}"
     );
+  }
+}
+
+///  Scenario: and when the ground is unknown, the row keeps its one hue
+///  and loses the rest of its colour.
+///
+///  Task 4.3's audit, as a scenario rather than as a note. Every
+///  assertion above is about a fact that resolves to a recession level,
+///  and `openspec/changes/xi-output-scheme-axis` says a recession level
+///  has no ground-independent index: the light half puts `ink-1` and
+///  `ink-2` both on index 0 and the dark half on 15 and 7, so either set
+///  makes body text invisible against one of the two grounds. An
+///  inventory row is therefore the clearest place the cap is visible -
+///  almost every fact on it recedes.
+///
+///  `dirty` is the exception and the reason this is a reduction in
+///  fidelity rather than in meaning: `at-flag-dirty` is a WARNING, which
+///  is a hue, and an index IS what the reader's own theme calls that
+///  colour. So the one fact on the row that says something went
+///  differently keeps saying it.
+#[test]
+fn the_facts_recede_to_the_readers_own_foreground_when_the_ground_is_unknown() {
+  // GIVEN the same row on a terminal that declares nothing about its
+  // ground, which is the ordinary case
+  let bytes = drawn(
+    vec![
+      InventoryItem::described("devshell", "Everything to build xi")
+        .of_kind(OutputKind::Shell)
+        .defaulted()
+        .from_dirty_tree(),
+    ],
+    &Environment::tty("xterm-kitty"),
+  );
+
+  // THEN no fact on it carries a 256-colour sequence
+  assert!(
+    !bytes.contains("38;5;"),
+    "the depth cap did not reach an inventory row:\n{bytes:?}"
+  );
+
+  // AND exactly one run is coloured at all - the warning - which is two
+  // escape bytes, its own and the reset that closes it.
+  assert_eq!(
+    bytes.matches('\u{1b}').count(),
+    2,
+    "a recession level kept an escape under an unknown ground, which is black \
+     on black or white on white depending on a ground nobody knew:\n{bytes:?}"
+  );
+  let run = sgr_before(&bytes, "dirty");
+  assert!(!run.contains("38;5;"), "{run:?}");
+
+  // AND every fact is still on the page: the colour receded, the text
+  // did not.
+  for fact in ["devshell", "default", "dirty", "nix-shell", "Everything"] {
+    assert!(bytes.contains(fact), "{fact} left the row:\n{bytes:?}");
   }
 }
 

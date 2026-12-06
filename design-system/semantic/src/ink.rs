@@ -57,12 +57,13 @@ pub struct Rgb {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Ink {
   primitive: Primitive,
+  is_hue:    bool,
 }
 
 impl Ink {
   /// Resolve a primitive. Crate-private: see the module documentation.
-  pub(crate) const fn of(primitive: Primitive) -> Self {
-    Self { primitive }
+  pub(crate) const fn of(primitive: Primitive, is_hue: bool) -> Self {
+    Self { primitive, is_hue }
   }
 
   /// The 24-bit value.
@@ -87,9 +88,53 @@ impl Ink {
   /// Lossy, and knowingly: two recession levels collapse onto bright
   /// black. Tier 0 already has to carry the whole message with no colour
   /// at all, so a tier that carries most of it is not a regression.
+  ///
+  /// **Correct only where [`is_hue`](Self::is_hue) is true.** See that
+  /// method; a renderer that emits this index for a recession level
+  /// writes black on black or white on white, and which of the two
+  /// depends on a ground nobody knew.
   #[must_use]
   pub const fn ansi_16(self) -> u8 {
     self.primitive.ansi_16
+  }
+
+  /// Whether this ink carries severity rather than recession.
+  ///
+  /// [`Intention::is_hue`](crate::Intention::is_hue)'s answer, carried
+  /// down rather than recomputed, so the two cannot disagree. It is on
+  /// [`Ink`] for exactly one caller and one question: whether
+  /// [`ansi_16`](Self::ansi_16) is a *ground-correct* representation of
+  /// this ink, which is what a renderer has to know when the ground is
+  /// unknown.
+  ///
+  /// # Why the answer is not "yes, it is an index, indices are fine"
+  ///
+  /// An ANSI index is ground-correct for a hue because the reader's own
+  /// theme defines what `red` is, and it is a question their
+  /// configuration has already answered against their own background.
+  /// Recession is not like that. It means *nearer the ground*, and
+  /// indices 0 and 15 **are** the two grounds.
+  ///
+  /// Measured in `xi-design-primitive`'s palette: the light resolution
+  /// lands `ink-1` and `ink-2` both on index 0, which is black, and the
+  /// dark resolution lands them on 15 and 7, which are bright white and
+  /// white. `ink-1` is body text. Emitting either set under an unknown
+  /// ground makes body text invisible against one of the two grounds -
+  /// the light set on a dark terminal, the dark set on the light CI log
+  /// viewer the ground axis exists for - so the choice between the two
+  /// resolutions is not the question. The question is whether an index
+  /// is the right answer for a recession level at all, and it is not.
+  ///
+  /// So `xi-design-component`'s `sgr::inked` writes no colour sequence
+  /// for a recession level under a capped depth, leaving the reader's own
+  /// default foreground, which is the one ink whose relationship to the
+  /// ground they have already configured. The four levels collapse to
+  /// one; that is the Tier 0 compromise applied one tier up, and the same
+  /// argument the palette already makes for `ink-3` and `ink-4`
+  /// collapsing onto bright black.
+  #[must_use]
+  pub const fn is_hue(self) -> bool {
+    self.is_hue
   }
 
   /// The name of the palette entry this resolved to.

@@ -51,6 +51,8 @@ use xi_design_semantic::{
   Colour,
   ColourSuppressed,
   Environment,
+  Ground,
+  GroundUnknown,
   Measure,
   Redraw,
   Tier,
@@ -128,6 +130,15 @@ fn read(
         _ => None,
       }
     }),
+    // Raw, both of them, and that is the division of labour this
+    // function exists for. `XI_LIVE` above is interpreted here because
+    // its three states are a property of the variable rather than of the
+    // cascade; a ground is a property of the cascade, and
+    // `Capabilities::ground_of` owns reading `light` out of one and a
+    // background index out of the other. A pre-parsed field would put
+    // the precedence rule in the one function no test can control.
+    xi_theme: var("XI_THEME"),
+    colorfgbg: var("COLORFGBG"),
   }
 }
 
@@ -212,6 +223,8 @@ pub fn capability_report(env: &Environment) -> View {
   let record = KeyVal::new()
     .with("TERM", named(env.term.as_ref(), "unset"))
     .with("TERM_PROGRAM", named(env.term_program.as_ref(), "unset"))
+    .with("XI_THEME", named(env.xi_theme.as_ref(), "unset"))
+    .with("COLORFGBG", named(env.colorfgbg.as_ref(), "unset"))
     .with("XI_LIVE", match env.live {
       Some(true) => Value::Text("1, forcing a region".to_owned()),
       Some(false) => Value::Text("0, forcing append-only".to_owned()),
@@ -230,7 +243,8 @@ pub fn capability_report(env: &Environment) -> View {
     )
     .with("tier", Value::Text(tier_said(caps.tier()).to_owned()))
     .with("colour", colour_said(caps.colour()))
-    .with("redraw", redraw_said(caps.redraw()));
+    .with("redraw", redraw_said(caps.redraw()))
+    .with("ground", ground_said(caps.ground()));
 
   let report = Report::new()
     .about(Subject::new(SubjectKind::Command, "xi"))
@@ -296,6 +310,40 @@ fn redraw_said(redraw: Redraw) -> Value {
     },
     Redraw::AppendOnly(AppendOnly::Requested) => {
       Value::Absent(Absence::new("Requested: XI_LIVE=0 asked for append-only"))
+    },
+  }
+}
+
+/// The ground answer, with its reason variant spelled out when there is
+/// one.
+///
+/// The reason and not a paraphrase, for [`colour_said`]'s stated reason:
+/// `NothingDeclared` and `DeclarationUnparsable` are two different
+/// diagnoses and they have two different remedies. The first means "set
+/// `XI_THEME` if you want full-depth colour"; the second means "something
+/// in your environment is lying, and here is the value it said", which an
+/// operator cannot act on at all if both render as "unknown".
+///
+/// The unknown cases are [`Value::Absent`] rather than text, which is the
+/// same choice [`colour_said`] and [`redraw_said`] make: an axis that did
+/// not resolve has no value to report, and saying so through the absence
+/// type keeps it visibly different from one that resolved to something
+/// quiet.
+fn ground_said(ground: Ground) -> Value {
+  match ground {
+    Ground::Dark => Value::Text("dark, at full depth".to_owned()),
+    Ground::Light => Value::Text("light, at full depth".to_owned()),
+    Ground::Unknown(GroundUnknown::NothingDeclared) => {
+      Value::Absent(Absence::new(
+        "NothingDeclared: neither XI_THEME nor COLORFGBG is set, so colour is \
+         capped to the 16 indices your own theme resolves",
+      ))
+    },
+    Ground::Unknown(GroundUnknown::DeclarationUnparsable) => {
+      Value::Absent(Absence::new(
+        "DeclarationUnparsable: a ground was declared and could not be read, \
+         so colour is capped to the 16 indices your own theme resolves",
+      ))
     },
   }
 }
@@ -1044,6 +1092,63 @@ mod tests {
   }
 
   #[test]
+  fn the_report_says_which_unknown_ground_applied() {
+    // The scenario bead xi-1kf8.2.3 exists for: two unknowns with two
+    // different remedies, which are indistinguishable to a reader who is
+    // only told "unknown".
+
+    // GIVEN nothing declared at all, which is the ordinary case
+    let nothing = reported(&with(&[("TERM", "xterm-ghostty")], true));
+    assert!(
+      nothing.contains("NothingDeclared"),
+      "the ordinary unknown did not name itself: {nothing:?}"
+    );
+
+    // AND the inputs are reported beside the answer, absent rather than
+    // empty, for the reason the TERM_PROGRAM row already establishes.
+    for named in ["XI_THEME", "COLORFGBG", "ground"] {
+      assert!(
+        nothing.contains(named),
+        "{named:?} is absent from {nothing:?}"
+      );
+    }
+
+    // GIVEN a ground declared and unreadable - the stale inherited
+    // `COLORFGBG` a multiplexer carries across a theme change
+    let stale = reported(&with(
+      &[
+        ("TERM", "xterm-ghostty"),
+        ("COLORFGBG", "default;rebeccapurple"),
+      ],
+      true,
+    ));
+    assert!(
+      stale.contains("DeclarationUnparsable"),
+      "a declared-and-unreadable ground reported the wrong reason: {stale:?}"
+    );
+    assert!(
+      !stale.contains("NothingDeclared"),
+      "both reasons were reported at once: {stale:?}"
+    );
+    // AND the value it could not read is on the page, because that is
+    // the half an operator can act on.
+    assert!(stale.contains("rebeccapurple"), "{stale:?}");
+
+    // GIVEN a ground that resolves, the row says so and names no reason
+    let known = reported(&with(
+      &[("TERM", "xterm-ghostty"), ("XI_THEME", "light")],
+      true,
+    ));
+    assert!(known.contains("light"), "{known:?}");
+    for absent in ["NothingDeclared", "DeclarationUnparsable"] {
+      assert!(
+        !known.contains(absent),
+        "a resolved ground reported a reason: {known:?}"
+      );
+    }
+  }
+
+  #[test]
   fn forcing_the_region_off_is_honoured_and_on_cannot_beat_a_pipe() {
     // The override applied through the cascade, over environments the
     // root actually builds, which is what distinguishes this from the
@@ -1144,7 +1249,15 @@ mod tests {
     // under any gate, here or in CI, and "the region opens and paints"
     // would rest on an absence assertion plus an inference.
     let sink = Sink::capture();
-    let mut driver = Driver::with(&sink, on_a_terminal())
+    // A declared ground, because the assertion below spells exact
+    // 256-colour bytes: under an unknown ground the rule's recession ink
+    // is legally bare (xi-output-scheme-axis), which would turn this test
+    // about `Line` into a test about ground detection.
+    let grounded = Capabilities::detect(&with(
+      &[("TERM", "xterm-kitty"), ("XI_THEME", "dark")],
+      true,
+    ));
+    let mut driver = Driver::with(&sink, grounded)
       .expect("a tty that can synchronise opens a region");
 
     driver.line("building derivation hello");
@@ -1559,7 +1672,13 @@ mod tests {
     let mut dark = Environment::tty("xterm-kitty");
     dark.no_color = true;
     let dark = Capabilities::detect(&dark);
-    let piped = Capabilities::detect(&Environment::piped());
+    // The pipe declares its ground: this test is about the colour and
+    // redraw axes staying independent, and an undeclared pipe would drag
+    // in the ground axis, whose own rule (recession bare under an unknown
+    // ground) empties this block of SGR for an unrelated reason.
+    let mut piped_env = Environment::piped();
+    piped_env.xi_theme = Some("dark".to_owned());
+    let piped = Capabilities::detect(&piped_env);
 
     // A capable terminal whose operator asked for no colour: redraw
     // allowed, colour not. A selection keyed on the tier would emit SGR

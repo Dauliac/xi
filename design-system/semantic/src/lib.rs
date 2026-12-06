@@ -221,7 +221,10 @@ pub use capability::{
   Capabilities,
   Colour,
   ColourSuppressed,
+  Depth,
   Environment,
+  Ground,
+  GroundUnknown,
   Redraw,
   Tier,
 };
