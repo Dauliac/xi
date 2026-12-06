@@ -127,6 +127,13 @@ let
       checks = lib.optionalAttrs (testDerivation != null) {
         "xi-vm-${name}-test" = testDerivation;
       };
+      # Read back off `base.config`, never off `entry`: this is what the
+      # rendered VM build actually carries, so `nix/vm-checks.nix`'s
+      # regression guard diverges when the vmVariant threading module
+      # above is deleted or its values replaced by constants.
+      resources = {
+        inherit (base.config.virtualisation.vmVariant.virtualisation) cores memorySize diskSize;
+      };
     };
 
   mkDistroOutputs =
@@ -247,7 +254,12 @@ in
     rendered = lib.mkOption {
       type = lib.types.raw;
       internal = true;
-      description = "Per-VM { packages; checks; } attrsets, keyed by VM name.";
+      description = ''
+        Per-VM { packages; checks; } attrsets, keyed by VM name. `kind =
+        "nixos"` entries also carry `resources`, the vmVariant resource
+        values read back off the rendered eval for `nix/vm-checks.nix`'s
+        regression guard.
+      '';
     };
     manifest = lib.mkOption {
       type = lib.types.raw;
