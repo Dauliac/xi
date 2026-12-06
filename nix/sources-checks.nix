@@ -692,6 +692,10 @@ in
             # xi-j055.5.1: same as xi-sources-nixos  -  no DHCP-lease wait.
             networking.dhcpcd.wait = "background";
 
+            # xi-j055.4.1: same as xi-sources-nixos  -  the default msize of
+            # 16384 made stage-1's 9p store mount a third of the boot.
+            virtualisation.msize = 524288;
+
             programs.xi = {
               enable = true;
               sources = {
