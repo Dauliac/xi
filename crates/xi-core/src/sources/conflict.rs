@@ -1587,53 +1587,122 @@ fn declares_secrets_via_module(repo: &Path, sha: &str) -> bool {
   })
 }
 
-/// Whether `text` names the `xi.sources.secrets` option, through any
-/// nesting of the attribute path.
+/// Whether `text` names the `xi.sources.secrets` option, however the
+/// module that sets it is written.
 ///
-/// The three identifiers must appear in order with nothing between them
-/// but attrset glue - whitespace, `.`, `=`, `{` - which is exactly the
-/// set of characters Nix allows between the parts of one attribute
-/// path, however the author chose to nest it. Arbitrary text between
-/// them breaks the chain, so a file mentioning `age.secrets` and the
-/// word `sources` in unrelated places does not match.
+/// The three identifiers must appear in order with NO attribute-set
+/// terminator between them - no `;` ending a definition and no `}`
+/// closing a block. Everything a module legitimately puts inside one
+/// attribute path survives that rule: plain dots, nesting at any
+/// depth, and the wrapper functions that gate a block on a flag, which
+/// is where a glue-character rule broke (wave 9's adversary):
 ///
-/// STATED LIMITS, because a text matcher cannot have none: an alias
-/// (`let s = xi.sources; in s.secrets`), a `with` binding, a computed
-/// attribute name, and an option set by an imported module in another
-/// repository are all invisible here. Each is a declaration this diff
-/// cannot see; none is made worse by this function.
+/// ```nix
+/// xi.sources = lib.mkIf cfg.enable { secrets.deploy = { ... }; };
+/// ```
+///
+/// `lib.mkIf cfg.enable` is not glue, and `mkMerge`, `mkDefault`,
+/// `mkForce` and `optionalAttrs` all read the same way - far more
+/// common in real module code than the alias and `with` cases the
+/// previous version named as its limits, and in Nix you cannot set an
+/// option through an alias at all, so those limits were mostly
+/// theoretical while this one is ordinary NixOS.
+///
+/// Comments are stripped first. That is safe in the direction that
+/// matters: a declaration inside a comment is not a declaration, so
+/// removing them cannot hide one, while leaving them in makes a line
+/// of prose that happens to say `xi ... sources ... secrets` withhold
+/// a whole leg.
+///
+/// STATED LIMITS: an option set by a module imported from ANOTHER
+/// repository is invisible here, as is one whose attribute name is
+/// computed. Both are declarations this diff cannot see by any textual
+/// means; neither is made worse by this function.
 fn mentions_module_secrets(text: &str) -> bool {
-  /// Characters Nix permits between the parts of one attribute path.
-  const fn is_glue(c: char) -> bool {
-    c.is_whitespace() || matches!(c, '.' | '=' | '{')
-  }
   fn is_ident(c: char) -> bool {
     c.is_alphanumeric() || matches!(c, '-' | '_' | '\'')
   }
 
-  text.match_indices("xi").any(|(start, _)| {
+  let stripped = strip_nix_comments(text);
+  stripped.match_indices("xi").any(|(start, _)| {
     // `xi` has to be the whole identifier, not the tail of `maxims`.
-    if text[..start].chars().next_back().is_some_and(is_ident) {
+    if stripped[..start].chars().next_back().is_some_and(is_ident) {
       return false;
     }
-    let mut rest = &text[start + "xi".len()..];
+    let mut rest = &stripped[start + "xi".len()..];
     for needle in ["sources", "secrets"] {
-      let glue = rest.find(|c| !is_glue(c)).unwrap_or(rest.len());
-      if glue == 0 {
-        // Nothing separated the identifiers, so this is one longer
-        // word (`xisources`), not an attribute path.
-        return false;
-      }
-      rest = &rest[glue..];
-      let Some(after) = rest.strip_prefix(needle) else {
+      let Some(at) = rest.find(needle) else {
         return false;
       };
-      rest = after;
+      // Anything that ENDS an attribute definition breaks the chain,
+      // which is what keeps this from being a word search: two
+      // unrelated options in one file always have a `;` between them.
+      if rest[..at].contains(';') || rest[..at].contains('}') {
+        return false;
+      }
+      // The identifier has to start where it appears to, so
+      // `my-sources` is not `sources`.
+      if rest[..at].chars().next_back().is_some_and(is_ident) {
+        return false;
+      }
+      rest = &rest[at + needle.len()..];
     }
     // And the path continues, rather than this being a word that
     // merely starts with `secrets`.
     !rest.chars().next().is_some_and(is_ident)
   })
+}
+
+/// `text` with Nix comments removed.
+///
+/// Line comments (`#` to end of line) and block comments (`/* ... */`).
+/// A `#` inside a string literal truncates that line early, which can
+/// only ever REMOVE text from the match above - and the match's job is
+/// to find a declaration, so losing text can only cost a detection on
+/// a line that both contains a `#` in a string and continues into an
+/// option path, which no module is written like.
+fn strip_nix_comments(text: &str) -> String {
+  let mut out = String::with_capacity(text.len());
+  let mut rest = text;
+  loop {
+    let line_at = rest.find('#');
+    let block_at = rest.find("/*");
+    match (line_at, block_at) {
+      (None, None) => {
+        out.push_str(rest);
+        return out;
+      },
+      (Some(i), None) => {
+        out.push_str(&rest[..i]);
+        let Some(nl) = rest[i..].find('\n') else {
+          return out;
+        };
+        rest = &rest[i + nl..];
+      },
+      (None, Some(j)) => {
+        out.push_str(&rest[..j]);
+        let Some(close) = rest[j..].find("*/") else {
+          return out;
+        };
+        rest = &rest[j + close + 2..];
+      },
+      (Some(i), Some(j)) => {
+        if i < j {
+          out.push_str(&rest[..i]);
+          let Some(nl) = rest[i..].find('\n') else {
+            return out;
+          };
+          rest = &rest[i + nl..];
+        } else {
+          out.push_str(&rest[..j]);
+          let Some(close) = rest[j..].find("*/") else {
+            return out;
+          };
+          rest = &rest[j + close + 2..];
+        }
+      },
+    }
+  }
 }
 
 /// Every sha between the two endpoints at which `.xi.toml` changed.

@@ -2010,3 +2010,82 @@ fn sk15_a_gitlink_config_withholds_every_body() {
     "the reason names the entry kind:\n{rendered}"
   );
 }
+
+/// Wave 9's adversary, the wrapper-function break: gating a block on
+/// an enable flag is ordinary NixOS, and `lib.mkIf cfg.enable` sits
+/// between `sources` and `secrets` where a glue-character rule expected
+/// only dots and braces. `mkMerge`, `mkDefault`, `mkForce` and
+/// `optionalAttrs` read the same way.
+#[test]
+fn sk15_a_wrapper_function_cannot_hide_the_module_declaration() {
+  for (label, module) in [
+    (
+      "mkIf",
+      "{ config, lib, ... }:\nlet cfg = config.xi; in\n{\n  xi.sources = \
+       lib.mkIf cfg.enable {\n    secrets.deploy = {\n      source = \
+       ./cred;\n    };\n  };\n}\n",
+    ),
+    (
+      "mkMerge",
+      "{ lib, ... }:\n{\n  xi = lib.mkMerge [\n    { sources.secrets.deploy = \
+       { source = ./cred; }; }\n  ];\n}\n",
+    ),
+    (
+      "optionalAttrs",
+      "{ lib, ... }:\n{\n  xi.sources = lib.optionalAttrs true {\n    \
+       secrets.deploy.source = ./cred;\n  };\n}\n",
+    ),
+    (
+      "deeply nested",
+      "{\n  xi = {\n    sources = {\n      secrets = {\n        deploy = {\n \
+       source = ./cred;\n        };\n      };\n    };\n  };\n}\n",
+    ),
+  ] {
+    let world = World::new();
+    world.commit(&world.sources_dir, "cred", PLAINTEXT, "the secret");
+    leg_starts_at_head(&world);
+    world.commit(
+      &world.sources_dir,
+      "cred",
+      "ROTATED-NEVER-PRINT-a8bb\n",
+      "rotate it",
+    );
+    world.commit(&world.sources_dir, "hosts/laptop.nix", module, "declare it");
+
+    let rendered = sources_leg(&world, &no_secrets());
+    assert!(
+      !rendered.contains("PLAINTEXT-NEVER-PRINT")
+        && !rendered.contains("ROTATED-NEVER-PRINT"),
+      "the {label} spelling hid the declaration:\n{rendered}"
+    );
+  }
+}
+
+/// The negative control for the widened rule, modelled on the one wave
+/// 9's adversary wrote independently: another project's secrets option,
+/// the word `sources` in a comment, and `xi.enable` in the same file.
+/// Two unrelated options always have a `;` between them, which is what
+/// keeps "no terminator in between" from being a word search - and the
+/// comment is stripped before matching, so prose cannot withhold a leg.
+#[test]
+fn sk15_unrelated_options_and_prose_do_not_withhold() {
+  let world = World::new();
+  world.commit(&world.sources_dir, "notes.txt", "first\n", "notes");
+  leg_starts_at_head(&world);
+  world.commit(&world.sources_dir, "notes.txt", "second\n", "edit");
+  world.commit(
+    &world.sources_dir,
+    "hosts/laptop.nix",
+    "{\n  age.secrets.wifi.file = ./wifi.age;\n  nix.settings.substituters = \
+     [ ];\n  # xi reads its sources to find secrets, says this comment\n  \
+     xi.enable = true;\n}\n",
+    "unrelated options and prose",
+  );
+
+  let rendered = sources_leg(&world, &no_secrets());
+  assert!(
+    rendered.contains("second"),
+    "unrelated options and a prose comment must not withhold the \
+     leg:\n{rendered}"
+  );
+}
