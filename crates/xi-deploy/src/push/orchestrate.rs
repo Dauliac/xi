@@ -702,6 +702,51 @@ fn delegate(
   crate::detect_and_deploy(&deploy_args, sink)
 }
 
+/// Arms `--fail-fast` while an apply permit is still held.
+///
+/// COVERAGE is the observer's job in [`execute`], which stores the flag
+/// for any failing target and therefore cannot miss an error path.
+/// ORDERING is this type's, and the two are different properties: the
+/// observer runs after `push_one` has returned, so the permit is
+/// already released and a target waiting on it can acquire, re-check
+/// and see nothing - measured as a 1-in-3 flake the moment the
+/// per-branch stores were removed. Declared AFTER the permit in each
+/// block, so it drops BEFORE the permit and the next target sees the
+/// failure the instant it acquires.
+///
+/// A block that forgets to disarm reports a failure that did not
+/// happen; a block that forgets to arm loses ordering but not
+/// coverage. The second is the safer way to be wrong, which is why
+/// arming is the default and disarming is the explicit act.
+struct ArmOnError<'a> {
+  aborted:   &'a AtomicBool,
+  fail_fast: bool,
+  armed:     bool,
+}
+
+impl<'a> ArmOnError<'a> {
+  const fn new(fail_fast: bool, aborted: &'a AtomicBool) -> Self {
+    Self {
+      aborted,
+      fail_fast,
+      armed: true,
+    }
+  }
+
+  /// The guarded block finished its work; take the arming off.
+  fn disarm(mut self) {
+    self.armed = false;
+  }
+}
+
+impl Drop for ArmOnError<'_> {
+  fn drop(&mut self) {
+    if self.armed && self.fail_fast {
+      self.aborted.store(true, Ordering::SeqCst);
+    }
+  }
+}
+
 /// Push one target through preflight, build-or-sync, activate, secrets
 /// and (optionally) the magic-rollback confirmation window.
 ///
@@ -732,6 +777,18 @@ fn push_one(
   origin_host: &str,
   aborted: &AtomicBool,
 ) -> Result<()> {
+  // COVERAGE for `--fail-fast` (bead xi-qubg.4): armed here, over the
+  // whole function, and disarmed only where it returns `Ok`. The flag
+  // used to be stored branch by branch, which honoured six error paths
+  // and silently skipped five - every one of them a bare `?` - so a
+  // push whose secret upload or local build failed let every queued
+  // target proceed as if nothing had happened. A guard cannot miss a
+  // path, and an error path added later inherits the rule instead of
+  // having to remember it. The per-permit guards below add ORDERING on
+  // top of this; see [`ArmOnError`] for why the two are different
+  // properties.
+  let arm_all = ArmOnError::new(args.fail_fast, aborted);
+
   // Checked again just after every `apply` permit acquisition below: a
   // thread can reach this first check before an earlier target (holding
   // the only `--parallel 1` apply slot) has failed and set the flag.
@@ -772,9 +829,6 @@ fn push_one(
 
   let report = preflight::run(transport, target, args.interactive_sudo)?;
   if !report.ok() {
-    if args.fail_fast {
-      aborted.store(true, Ordering::SeqCst);
-    }
     bail!(
       "preflight failed on {}: {}",
       target.addr.name,
@@ -795,8 +849,9 @@ fn push_one(
   match mode {
     PushMode::Sources => {
       let _permit = limits.apply.acquire();
+      let arm = ArmOnError::new(args.fail_fast, aborted);
       check_aborted()?;
-      if let Err(e) = mode_sources::sync(
+      mode_sources::sync(
         transport,
         &target.addr,
         &context.sources_dir,
@@ -814,15 +869,12 @@ fn push_one(
           origin_host,
           retry_attempts,
         )
-      }) {
-        if args.fail_fast {
-          aborted.store(true, Ordering::SeqCst);
-        }
-        return Err(e);
-      }
+      })?;
+      arm.disarm();
     },
     PushMode::TargetPull => {
       let _permit = limits.apply.acquire();
+      let arm = ArmOnError::new(args.fail_fast, aborted);
       check_aborted()?;
       let to_sha = shadow::head_sha(&context.sources_dir).map_err(|e| {
         eyre!(
@@ -830,17 +882,13 @@ fn push_one(
           target.addr.name
         )
       })?;
-      if let Err(e) = mode_target_pull::advance(
+      mode_target_pull::advance(
         transport,
         &target.addr,
         args.sources_scope(),
         to_sha,
-      ) {
-        if args.fail_fast {
-          aborted.store(true, Ordering::SeqCst);
-        }
-        return Err(e);
-      }
+      )?;
+      arm.disarm();
     },
     PushMode::Closure => {
       let store_path = if let Some(store_path) = prebuilt {
@@ -851,18 +899,14 @@ fn push_one(
       };
 
       let _permit = limits.apply.acquire();
+      let arm = ArmOnError::new(args.fail_fast, aborted);
       check_aborted()?;
-      if let Err(e) = transport.copy_closure(
+      transport.copy_closure(
         &target.addr,
         &store_path,
         args.copy_via,
         retry_attempts,
-      ) {
-        if args.fail_fast {
-          aborted.store(true, Ordering::SeqCst);
-        }
-        return Err(e);
-      }
+      )?;
 
       let script = activation_script(target, &store_path, origin_host);
       let outcome = transport.run(
@@ -871,15 +915,13 @@ fn push_one(
           .non_retryable(),
       )?;
       if !outcome.success {
-        if args.fail_fast {
-          aborted.store(true, Ordering::SeqCst);
-        }
         bail!(
           "activation failed on {}: {}",
           target.addr.name,
           outcome.message()
         );
       }
+      arm.disarm();
     },
   }
 
@@ -895,6 +937,7 @@ fn push_one(
 
   if args.magic_rollback > 0 {
     let _permit = limits.apply.acquire();
+    let arm = ArmOnError::new(args.fail_fast, aborted);
     check_aborted()?;
     let outcome = rollback::confirm(
       transport,
@@ -905,17 +948,16 @@ fn push_one(
       retry_attempts,
     )?;
     if outcome == rollback::RollbackOutcome::RolledBack {
-      if args.fail_fast {
-        aborted.store(true, Ordering::SeqCst);
-      }
       bail!(
         "activation on {} did not confirm within {}s; rolled back",
         target.addr.name,
         args.magic_rollback
       );
     }
+    arm.disarm();
   }
 
+  arm_all.disarm();
   Ok(())
 }
 
@@ -1239,12 +1281,18 @@ mod tests {
   /// fixture shape `bdd_push_builtin.rs` uses.
   #[derive(Default)]
   struct FixtureTransport {
-    run_calls:        Mutex<Vec<RemoteCommand>>,
-    copy_calls:       Mutex<Vec<(String, String)>>,
-    secret_calls:     Mutex<Vec<String>>,
-    sync_calls:       Mutex<Vec<String>>,
-    advance_calls:    Mutex<Vec<String>>,
-    activation_fails: bool,
+    run_calls:         Mutex<Vec<RemoteCommand>>,
+    copy_calls:        Mutex<Vec<(String, String)>>,
+    secret_calls:      Mutex<Vec<String>>,
+    sync_calls:        Mutex<Vec<String>>,
+    advance_calls:     Mutex<Vec<String>>,
+    activation_fails:  bool,
+    /// The activation's `transport.run` returns `Err` rather than a
+    /// failed `Outcome` - a LOCAL spawn failure, the ssh binary gone
+    /// or unrunnable, as against the remote command exiting non-zero.
+    /// The two sit on adjacent lines in `push_one` and only one of
+    /// them used to arm `--fail-fast` (bead xi-qubg.4).
+    activation_errors: bool,
   }
 
   impl Transport for FixtureTransport {
@@ -1271,6 +1319,9 @@ mod tests {
       }
       if cmd.script.starts_with("command -v") {
         return Ok(Outcome::ok(""));
+      }
+      if cmd.script.contains("xi deploy --local") && self.activation_errors {
+        bail!("failed to spawn ssh");
       }
       if cmd.script.contains("xi deploy --local") && self.activation_fails {
         return Ok(Outcome::failed("switch-to-configuration failed"));
@@ -2514,6 +2565,189 @@ mod tests {
           .contains("skipped")
       }),
       "with --parallel 1 the second target must observe the first's failure: \
+       {:?}",
+      report.results
+    );
+  }
+
+  /// Bead xi-qubg.4, the COVERAGE half, asserted where it can be
+  /// asserted without a race: `push_one` arms the flag for a failure
+  /// on a path that holds no apply permit.
+  ///
+  /// Driven directly rather than through `execute`, deliberately. A
+  /// pre-permit phase runs concurrently for every target, so "the
+  /// other target was skipped" is not a property any amount of
+  /// `--parallel 1` makes deterministic there - what IS deterministic,
+  /// and what the contract actually says, is that the failing target
+  /// sets the flag. The ordering half has its own test above, at the
+  /// one phase where ordering is meaningful.
+  #[test]
+  fn a_failure_outside_any_permit_still_arms_fail_fast() {
+    let nix = FixtureNix {
+      outputs:     Vec::new(),
+      built:       Mutex::new(Vec::new()),
+      // The local build runs before any apply permit.
+      build_fails: true,
+    };
+    let transport = FixtureTransport::default();
+    let (root, context) = fixture_context();
+    let secrets = BTreeMap::new();
+    let mut push_args = args(PushMode::Closure);
+    push_args.fail_fast = true;
+    let target = PushTarget {
+      addr:         TargetAddr {
+        name:     "web1".to_owned(),
+        ssh_host: "web1".to_owned(),
+        ssh_opts: Vec::new(),
+      },
+      source:       super::discover::TargetSource::NixosConfigurations,
+      tags:         Vec::new(),
+      installable:  ".#nixosConfigurations.web1.config.system.build.toplevel"
+        .to_owned(),
+      kind:         crate::ProfileKind::NixOS,
+      profile_path: super::discover::SYSTEM_PROFILE.to_owned(),
+      rebuild_tool: "nixos-rebuild",
+    };
+    let aborted = AtomicBool::new(false);
+
+    let outcome = push_one(
+      &nix,
+      &transport,
+      &PhaseLimits::new(1),
+      &target,
+      &push_args,
+      &context,
+      &secrets,
+      &PushConfig::default(),
+      None,
+      None,
+      "origin",
+      &aborted,
+    );
+
+    assert!(outcome.is_err(), "the build fails, so the target fails");
+    assert!(
+      aborted.load(Ordering::SeqCst),
+      "a failure with no permit held must still arm --fail-fast, or every \
+       queued target proceeds as if nothing happened"
+    );
+    let _ = root;
+  }
+
+  /// The control: a target that SUCCEEDS must not arm the flag. The
+  /// guard is armed by construction and disarmed by the `Ok` exit, so
+  /// this is the assertion that keeps a forgotten `disarm` from
+  /// reporting failures that never happened.
+  #[test]
+  fn a_successful_target_does_not_arm_fail_fast() {
+    let nix = FixtureNix {
+      outputs:     Vec::new(),
+      built:       Mutex::new(Vec::new()),
+      build_fails: false,
+    };
+    let transport = FixtureTransport::default();
+    let (root, context) = fixture_context();
+    let secrets = BTreeMap::new();
+    let mut push_args = args(PushMode::Closure);
+    push_args.fail_fast = true;
+    let target = PushTarget {
+      addr:         TargetAddr {
+        name:     "web1".to_owned(),
+        ssh_host: "web1".to_owned(),
+        ssh_opts: Vec::new(),
+      },
+      source:       super::discover::TargetSource::NixosConfigurations,
+      tags:         Vec::new(),
+      installable:  ".#nixosConfigurations.web1.config.system.build.toplevel"
+        .to_owned(),
+      kind:         crate::ProfileKind::NixOS,
+      profile_path: super::discover::SYSTEM_PROFILE.to_owned(),
+      rebuild_tool: "nixos-rebuild",
+    };
+    let aborted = AtomicBool::new(false);
+
+    let outcome = push_one(
+      &nix,
+      &transport,
+      &PhaseLimits::new(1),
+      &target,
+      &push_args,
+      &context,
+      &secrets,
+      &PushConfig::default(),
+      None,
+      None,
+      "origin",
+      &aborted,
+    );
+
+    assert!(
+      outcome.is_ok(),
+      "nothing fails in this fixture: {outcome:?}"
+    );
+    assert!(
+      !aborted.load(Ordering::SeqCst),
+      "a successful target must leave --fail-fast unarmed"
+    );
+    let _ = root;
+  }
+
+  /// Bead xi-qubg.4: `--fail-fast` has to arm on EVERY failing path,
+  /// not the six that remembered to store the flag.
+  ///
+  /// This drives the LOCAL SPAWN failure - `transport.run` returning
+  /// `Err` because the ssh binary could not be run at all - which sat
+  /// on the line above the remote-command-failed `bail!` and did not
+  /// arm the flag, while its neighbour did. Same phase, same apply
+  /// permit, one honoured and one skipped, which is what made the
+  /// omission invisible: the companion test above drives the
+  /// neighbour and passes against the old code too.
+  #[test]
+  fn fail_fast_arms_when_the_activation_cannot_even_be_spawned() {
+    let nix = FixtureNix {
+      outputs:     vec![(
+        ".#nixosConfigurations",
+        serde_json::json!(["web1", "web2"]),
+      )],
+      built:       Mutex::new(Vec::new()),
+      build_fails: false,
+    };
+    let transport = FixtureTransport {
+      activation_errors: true,
+      ..FixtureTransport::default()
+    };
+    let (root, context) = fixture_context();
+    let secrets = BTreeMap::new();
+    let mut push_args = args(PushMode::Closure);
+    push_args.targets = Vec::new();
+    push_args.fail_fast = true;
+    // One apply permit, so the second target cannot reach its own
+    // activation until the first has released it - which is what makes
+    // the skip deterministic rather than a race.
+    push_args.parallel = 1;
+
+    let report = execute(
+      &push_args,
+      &context,
+      ".",
+      &secrets,
+      &PushConfig::default(),
+      None,
+      None,
+      &root.path().join(".xi.toml"),
+      &nix,
+      &transport,
+      &Sink::capture(),
+    )
+    .expect("executes");
+
+    assert!(!report.ok(), "the activation could not be spawned");
+    assert!(
+      report.failures().iter().any(|r| {
+        format!("{}", r.outcome.as_ref().expect_err("a fail-fast failure"))
+          .contains("skipped")
+      }),
+      "a local spawn failure must arm --fail-fast for the queued target: \
        {:?}",
       report.results
     );
