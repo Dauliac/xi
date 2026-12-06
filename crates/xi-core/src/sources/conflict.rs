@@ -1597,31 +1597,28 @@ fn diff_section(
   }
 
   // The boundary itself, default-deny where disk can no longer answer:
-  // while any secret is declared, no added, deleted or type-changed
-  // body prints. Every leak found against the per-path classifier was
-  // one of these - a deleted, moved-and-rotated, or not-yet-declared
-  // secret has no disk state to classify, and a typechange (`T`, the
-  // secret's path now holds a symlink) prints the OLD blob while the
-  // classifier inspects the new link - so proving such a path secret
-  // is impossible and three attempts at it each opened a new hole.
-  // Modifications keep the classifier: the path exists under its own
-  // stable name and kind, which is the case disk CAN answer. With
-  // nothing declared there is nothing to protect, and `sources diff`
-  // stays a full diff.
-  let deny_unstable_bodies = !disclosure.declared.is_empty();
+  // while any secret is declared, ONLY a plain modification's body
+  // prints. A modification is the one record whose subject exists on
+  // disk under its own stable name and kind, which is the one question
+  // the classifier can answer; everything else prints state that disk
+  // cannot vouch for - an A or D body no longer exists (three
+  // remediations, three leaks), a T body is the OLD blob behind a path
+  // that now holds a symlink, and the two-name records are the escape
+  // hatches wave 6's adversary named: a copy's destination is a newly
+  // added file that `A`-denial never sees, and a rename-with-rewrite's
+  // body is a deletion wearing an R. With nothing declared there is
+  // nothing to protect, and `sources diff` stays a full diff.
+  let only_modifications = !disclosure.declared.is_empty();
 
   // Withholding wins over showing, rather than the two being a
   // partition, because one name can be in two records: a file both
   // modified and copied comes back as `C100 old new` *and* `M old`, so
   // `old` is in a withheld group and a printable one at once, and a
   // partition would have put it in the pathspec.
-  let withheld: BTreeSet<&str> = groups
+  let mut withheld: BTreeSet<&str> = groups
     .iter()
     .filter(|(status, group)| {
-      (deny_unstable_bodies
-        && (status.starts_with('A')
-          || status.starts_with('D')
-          || status.starts_with('T')))
+      (only_modifications && !status.starts_with('M'))
         || !group
           .iter()
           .all(|path| disclosure.may_print(Path::new(path), anchors))
@@ -1629,6 +1626,35 @@ fn diff_section(
     .flat_map(|(_, group)| group)
     .copied()
     .collect();
+  // A pathspec naming a directory selects everything under it:
+  // `:(top,literal)` suppresses globbing, NOT git's leading-directory
+  // match (wave 6's adversary: split a file `vault` into a directory
+  // holding the declared `vault/cred`, and the shown old name's
+  // pathspec re-admitted the withheld body). So a shown path that is a
+  // leading directory of any withheld path joins the withheld set.
+  //
+  // HARDENING, not currently load-bearing, and stated so honestly:
+  // under the only-modifications rule a shown path is a file in BOTH
+  // commits, while a withheld path beneath it needs that same name to
+  // be a directory in one of them, which one tree cannot contain - the
+  // reproduced leaks went through a shown R record that the rule above
+  // now denies first. This filter is what keeps the pathspec semantics
+  // from becoming the hole again the day the deny set is loosened, and
+  // it is complete because the printing diff spans the same two
+  // commits as the listing, so every path a pathspec can match is
+  // already in `groups`.
+  let over_matching: Vec<&str> = groups
+    .iter()
+    .flat_map(|(_, group)| group)
+    .copied()
+    .filter(|path| {
+      !withheld.contains(path)
+        && withheld
+          .iter()
+          .any(|w| w.strip_prefix(path).is_some_and(|r| r.starts_with('/')))
+    })
+    .collect();
+  withheld.extend(over_matching);
   let shown: BTreeSet<&str> = groups
     .iter()
     .flat_map(|(_, group)| group)
@@ -1637,6 +1663,21 @@ fn diff_section(
     .collect();
 
   let mut body = String::new();
+  // The zero-signal hole wave 6's adversary kept short of a verdict: a
+  // stanza whose source resolves to nothing (relocated earlier, rotated
+  // since, repointed outside the repo) matches no changed path, so the
+  // diff would print in full with no hint that a declared secret went
+  // unrecognised. The notice converts a silent misconfiguration into a
+  // visible one; it names the stanza, never the content.
+  for (name, spec) in disclosure.declared {
+    let source = spec.source_from(disclosure.config_dir);
+    if !source.exists() {
+      let _ = writeln!(
+        body,
+        "declared secret '{name}': its source resolves to nothing on this          machine, so this diff cannot recognise it by content; verify the          stanza before trusting the bodies below"
+      );
+    }
+  }
   for path in withheld {
     // The name, and not a digest: in a list of what *changed*, a digest
     // says only what the listing already said, and the model's digest is
@@ -1669,7 +1710,17 @@ fn diff_section(
       .iter()
       .map(|path| format!(":(top,literal){path}"))
       .collect();
-    let mut args = vec!["diff", "--no-renames", from_sha, to_sha, "--"];
+    // `--no-ext-diff`: the machine's `diff.external` (difftastic here)
+    // must not shape a redaction boundary, and the blobs must not be
+    // handed to a third-party binary as temp files.
+    let mut args = vec![
+      "diff",
+      "--no-ext-diff",
+      "--no-renames",
+      from_sha,
+      to_sha,
+      "--",
+    ];
     args.extend(specs.iter().map(String::as_str));
     match git_text(repo, &args) {
       Ok(diff) => body.push_str(&diff),

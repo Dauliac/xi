@@ -1452,3 +1452,105 @@ fn sk15_a_secret_replaced_by_a_symlink_is_withheld() {
     "the operator has to be told which path was withheld:\n{rendered}"
   );
 }
+
+/// Wave 6's adversary, attack B (the realistic shape): a monolithic
+/// `vault` file split into a directory holding the declared secret.
+/// The listing withholds `A vault/cred` and shows the old file's name -
+/// and `:(top,literal)vault` is a pathspec that matches every path
+/// UNDER vault, because `literal` suppresses globbing, not git's
+/// leading-directory semantics. The shown prefix must join the
+/// withheld set instead of re-admitting the body it stands over.
+#[test]
+fn sk15_a_shown_path_cannot_readmit_a_withheld_body_beneath_it() {
+  let world = World::new();
+  world.commit(
+    &world.sources_dir,
+    "vault",
+    "registry = \"ghcr\"\n",
+    "a monolithic vault file",
+  );
+  leg_starts_at_head(&world);
+  fs::remove_file(world.sources_dir.join("vault")).expect("drop the file");
+  fs::create_dir_all(world.sources_dir.join("vault")).expect("mkdir vault");
+  fs::write(
+    world.sources_dir.join("vault/settings.toml"),
+    "registry = \"ghcr\"\n",
+  )
+  .expect("write settings");
+  fs::write(world.sources_dir.join("vault/cred"), PLAINTEXT)
+    .expect("write the secret");
+  git(&world.sources_dir, &["add", "-A"]);
+  git(&world.sources_dir, &[
+    "commit",
+    "-q",
+    "-m",
+    "split into a dir",
+  ]);
+
+  let rendered = sources_leg(&world, &declaring("./vault/cred"));
+  assert!(
+    !rendered.contains(PLAINTEXT.trim()),
+    "the shown directory-name pathspec re-admitted the withheld \
+     body:\n{rendered}"
+  );
+  assert!(
+    rendered.contains("vault/cred: body withheld"),
+    "the secret's own notice:\n{rendered}"
+  );
+}
+
+/// Wave 6's adversary, weakness 3: a copy's destination is a newly
+/// added file that `A`-denial never sees, because the record says
+/// `C100`. Under the only-modifications rule every two-name record is
+/// withheld while a secret is declared, so the copy cannot carry the
+/// mirror leak (a secret at a path the stanza has not caught up with)
+/// back in through the C door.
+#[test]
+fn sk15_a_copy_record_is_not_an_escape_from_the_added_body_rule() {
+  let world = World::new();
+  world.commit(&world.sources_dir, "notes.txt", PLAINTEXT, "will be copied");
+  leg_starts_at_head(&world);
+  world.commit(
+    &world.sources_dir,
+    "vault/copied",
+    PLAINTEXT,
+    "a byte-identical copy",
+  );
+
+  // The declared secret is elsewhere entirely; what must hold is the
+  // structural rule, not a stanza match.
+  let rendered = sources_leg(&world, &declaring("./some/other/secret"));
+  assert!(
+    !rendered.contains(PLAINTEXT.trim()),
+    "a copy destination is an added body and may not print:\n{rendered}"
+  );
+}
+
+/// Wave 6's adversary, weakness 2: a stanza whose source resolves to
+/// nothing matched no changed path and the diff printed IN FULL with
+/// zero signal. The content stays unrecognisable (that is attack D's
+/// nature), but the misconfiguration is now visible.
+#[test]
+fn sk15_a_dangling_stanza_is_announced_in_the_leg() {
+  let world = World::new();
+  world.commit(
+    &world.sources_dir,
+    "hosts/laptop.nix",
+    "{ y = 2; }\n",
+    "edit",
+  );
+  leg_starts_at_head(&world);
+  world.commit(
+    &world.sources_dir,
+    "hosts/laptop.nix",
+    "{ y = 3; }\n",
+    "edit again",
+  );
+
+  let rendered = sources_leg(&world, &declaring("./moved-away/cred"));
+  assert!(
+    rendered.contains("declared secret 'deploy'")
+      && rendered.contains("resolves to nothing"),
+    "a stanza matching nothing must be announced:\n{rendered}"
+  );
+}
