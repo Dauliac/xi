@@ -89,6 +89,19 @@ baseline, and is adopted only if it wins on total wall clock including the image
 build. Both are recorded. Guessing which one wins is exactly the mistake this
 change exists to stop repeating.
 
+**Outcome (beads xi-j055.4.1 and xi-j055.4.2, measured 2026-12-06): `msize`
+adopted at 524288; the image recorded as tried at ~62.3 s.** `msize` boots in
+1 min 12.886 s (initrd 25.489 s). The image boots in 1 min 0.951 s (initrd
+24.855 s) plus ~1.3 s of per-boot image creation, because in nixpkgs d407951
+the start script rebuilds the erofs image into `TMPDIR` at every VM start;
+total ~62.3 s. The image's raw lead does not survive scrutiny: initrd, the
+phase this decision attacks, is a wash, and the entire 11 s gap sits in
+userspace, which the baseline runs already showed is host-load dominated
+(single runs, contended host, TCG fallback). Adopting it would also add a
+`register-nix-paths.service` exiting status=1 on every boot, a red the current
+checks cannot see, and ~1.1 GiB of transient tmpfs per concurrent VM start.
+That is not a demonstrated win on total wall clock, so `msize` stays.
+
 ## Decision 4: drop the DHCP wait, keep the DHCP transport
 
 Measured timeline, from the same run:

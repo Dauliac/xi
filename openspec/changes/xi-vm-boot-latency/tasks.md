@@ -89,6 +89,15 @@ sub-bullets, so a bead's title reads on its own.
   - If the image loses, the proposal keeps `msize` and the image is recorded as
     tried.
   - Do not adopt both.
+  - Adopted (xi-j055.4.3): `msize = 524288`, already landed as 4ec0ecc. The
+    image was tried and lost at ~62.3 s total (60.951 s boot + ~1.3 s per-boot
+    erofs image creation) vs 72.886 s for `msize`: the whole 11 s gap sits in
+    host-load-dominated userspace, measured once on a contended TCG host, while
+    initrd, the phase the store mount owns, is a wash (24.855 s vs 25.489 s).
+    `useNixStoreImage` also adds a `register-nix-paths.service` that exits
+    status=1 on every boot (invisible to the checks' assertions) and re-creates
+    a ~1.1 GiB image in TMPDIR at every VM start. Rationale in `design.md`
+    Decision 3.
 
 ## 5. No DHCP wait in the test fixtures
 
