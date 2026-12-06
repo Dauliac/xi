@@ -7,13 +7,17 @@ license.workspace      = true
 rust-version.workspace = true
 publish                = false
 
-# Two edges, each the smallest that carries its fact.
+# Three edges, each the smallest that carries its fact.
 #
 # `xi-view` is the facade, the one crate a consumer may name: GS-002 says
 # a dirty verdict carries `PathRef`s rather than porcelain text, and
 # `PathRef` is the facade's vocabulary for "a path, with its rooting
 # claim". Without it every caller re-parses porcelain into prose, which
 # is the measured defect this crate removes.
+#
+# `tempfile` is for the scratch `GNUPGHOME` each GPG verification builds
+# (GS-009), so the trust root is exactly the configured keyring file and
+# never the operator's own keyring; `verify.rs` carries the reasoning.
 #
 # `thiserror` because a failed git invocation is a value callers match
 # on, not a report they print; the error carries repo, argv and stderr
@@ -26,6 +30,7 @@ publish                = false
 # GS-003, so the order is explicit rather than whatever `which` does).
 
 [dependencies]
+tempfile.workspace  = true
 thiserror.workspace = true
 xi-view.workspace   = true
 

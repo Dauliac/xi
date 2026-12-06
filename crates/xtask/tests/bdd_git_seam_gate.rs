@@ -32,10 +32,9 @@ use std::{
 };
 
 /// Source files (relative to the workspace root) that named the binary
-/// before the seam existed. Tasks 5.1 to 5.11 drain this list; nothing
-/// may ever be added.
-const GRANDFATHERED_SOURCES: &[&str] =
-  &["crates/xi-sources-daemon/src/signing.rs"];
+/// before the seam existed. Tasks 5.1 to 5.11 and 6.1 drained it to
+/// nothing; nothing may ever be added.
+const GRANDFATHERED_SOURCES: &[&str] = &[];
 
 /// Manifests that declared a git library before the seam existed.
 /// Task 5.11 deleted the one entry there ever was; nothing may ever be

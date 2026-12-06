@@ -26,33 +26,33 @@ only part that can fail in a way that changes the design.
 
 ## 2. The seam (P0)
 
-- [ ] 2.1 `crates/xi-git`, with the intent-named API from design.md §1. No
+- [x] 2.1 `crates/xi-git`, with the intent-named API from design.md §1. No
       argument passthrough, per GS-002.
-- [ ] 2.2 Resolution order per GS-003: override variable, then xi's declared
+- [x] 2.2 Resolution order per GS-003: override variable, then xi's declared
       tool paths, then an ambient search that is reportable. No `#!` rejection
       is needed and the reason is worth a comment, since its absence will look
       like an oversight beside `find_real_nix_binary`.
-- [ ] 2.3 Return types in xi's vocabulary: a dirty verdict carrying `PathRef`s,
+- [x] 2.3 Return types in xi's vocabulary: a dirty verdict carrying `PathRef`s,
       not porcelain text.
-- [ ] 2.4 Manifest discipline: the crate's `Cargo.toml` argued for in its own
+- [x] 2.4 Manifest discipline: the crate's `Cargo.toml` argued for in its own
       table, per the workspace rule.
 
 ## 3. The gate, before any call site moves (P0)
 
-- [ ] 3.1 Rule: no crate outside `crates/xi-git` names the git binary. Model on
+- [x] 3.1 Rule: no crate outside `crates/xi-git` names the git binary. Model on
       `no_consumer_manifest_names_a_renderer` in
       `crates/xtask/tests/bdd_architecture_edges.rs`.
-- [ ] 3.2 Rule: no manifest outside the seam declares a git library. This is
+- [x] 3.2 Rule: no manifest outside the seam declares a git library. This is
       what keeps `git2` from returning.
-- [ ] 3.3 Both rules must fail on a deliberately introduced violation. A gate
+- [x] 3.3 Both rules must fail on a deliberately introduced violation. A gate
       nobody has seen fail is a gate nobody knows works.
 
 ## 4. Declare git in xi's packaging (P1)
 
-- [ ] 4.1 Pass `toolPackages = [ pkgs.git ]` from the places that build the
+- [x] 4.1 Pass `toolPackages = [ pkgs.git ]` from the places that build the
       wrapper. The parameter already exists in
       `modules/shared/lib/wrapper.nix` with zero callers. GS-004.
-- [ ] 4.2 Measure the closure delta on a packaged xi. Commit 2067c95 exists
+- [x] 4.2 Measure the closure delta on a packaged xi. Commit 2067c95 exists
       because `nix-fast-build` sat in every xi's closure for a tool nothing
       invoked, so the precedent for caring is in the history.
 - [ ] 4.3 Confirm an installed xi resolves git without an ambient search.
@@ -61,43 +61,43 @@ only part that can fail in a way that changes the design.
 
 Pure refactor: same binary, same arguments, different resolution and placement.
 
-- [ ] 5.1 `crates/xi-core/src/cache_match.rs`
-- [ ] 5.2 `crates/xi-flake/src/doctor.rs`
-- [ ] 5.3 `crates/xi-agent/src/{context,stage}.rs`
-- [ ] 5.4 `crates/xi-core/src/sources/switch.rs`. Its two tolerant sites (617
+- [x] 5.1 `crates/xi-core/src/cache_match.rs`
+- [x] 5.2 `crates/xi-flake/src/doctor.rs`
+- [x] 5.3 `crates/xi-agent/src/{context,stage}.rs`
+- [x] 5.4 `crates/xi-core/src/sources/switch.rs`. Its two tolerant sites (617
       returns false on any error, 897 gates on `.git` being a directory) now
       sit behind a resolver that reports instead of degrading silently; decide
       per site whether the fallback is still meaningful or is dead code
       implying a condition that cannot occur.
-- [ ] 5.5 `crates/xi-core/src/sources/repair.rs`
-- [ ] 5.6 `crates/xi-core/src/sources/shadow.rs`, including
+- [x] 5.5 `crates/xi-core/src/sources/repair.rs`
+- [x] 5.6 `crates/xi-core/src/sources/shadow.rs`, including
       `clone --local --no-checkout` and the `checkout --force -B` at line 215.
-- [ ] 5.7 `crates/xi-core/src/sources/conflict.rs`. Leave line 249 alone: it is
+- [x] 5.7 `crates/xi-core/src/sources/conflict.rs`. Leave line 249 alone: it is
       a list of subcommand names used to recognise an in-progress git
       operation, not an invocation, and a careless sweep will "fix" it.
-- [ ] 5.8 `crates/xi-sources-daemon/src/{fetch,tick,control}.rs`, including
+- [x] 5.8 `crates/xi-sources-daemon/src/{fetch,tick,control}.rs`, including
       `reset --hard` at `fetch.rs:71`.
-- [ ] 5.9 `crates/xi-deploy/src/push/orchestrate.rs`
-- [ ] 5.10 `crates/xi-core/src/sources/bootstrap.rs`, the https clone.
-- [ ] 5.11 Delete `git2` from `crates/xi-develop/Cargo.toml` and move its usage
+- [x] 5.9 `crates/xi-deploy/src/push/orchestrate.rs`
+- [x] 5.10 `crates/xi-core/src/sources/bootstrap.rs`, the https clone.
+- [x] 5.11 Delete `git2` from `crates/xi-develop/Cargo.toml` and move its usage
       onto the seam. GS-001.
 
 ## 6. Move verification into the seam (P1)
 
-- [ ] 6.1 Move `verify_tip` and its two trust-root checks from
+- [x] 6.1 Move `verify_tip` and its two trust-root checks from
       `crates/xi-sources-daemon/src/signing.rs` into `crates/xi-git`, keeping
       the delegation to `verify-commit` exactly as it is. GS-009.
-- [ ] 6.2 Keep the scratch `GNUPGHOME` per verification. Its point is that the
+- [x] 6.2 Keep the scratch `GNUPGHOME` per verification. Its point is that the
       trust root is exactly the configured file and never the operator's
       keyring, and losing that in a move would silently widen trust.
-- [ ] 6.3 Keep `%G?` used only after `verify-commit` has failed, to distinguish
+- [x] 6.3 Keep `%G?` used only after `verify-commit` has failed, to distinguish
       "no signature" from "bad signature". Using it as the acceptance check is
       the trap: for SSH it does not reflect whether the signer is a listed
       principal.
-- [ ] 6.4 The existing tests move with it unchanged, including
+- [x] 6.4 The existing tests move with it unchanged, including
       `a_signature_from_an_untrusted_key_is_refused_as_signature_invalid`,
       which is the one that would catch the trap in 6.3.
-- [ ] 6.5 This task does NOT change when verification happens. Generalizing it
+- [x] 6.5 This task does NOT change when verification happens. Generalizing it
       is `xi-signed-sources`.
 
 ## 7. Bootstrap flow and ordering (P1)

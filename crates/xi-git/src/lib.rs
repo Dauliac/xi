@@ -40,6 +40,9 @@ use std::{
 
 use xi_view::PathRef;
 
+mod verify;
+pub use verify::{RootCheck, TrustRoots};
+
 /// A commit id, as git prints it.
 ///
 /// A plain alias rather than a newtype: `xi_core::sources::Sha` is
