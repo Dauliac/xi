@@ -49,8 +49,24 @@ answering a yes/no question.
 
 ## 2. `store` - the cache VM
 
-Shape settled by 0.1. Written against `services.rustfs`; if 0.1 said no, this
-group is the garage variant instead and 2.2 changes with it.
+Shape SETTLED by 0.1: `services.rustfs`, answer YES, garage not needed. Four
+things the spike learned that this group must carry, and one blocker:
+
+- BLOCKED on xi-sfpi. The repo's own locked nixpkgs has no `rustfs` attribute at
+  all (`flake.lock` pins a github node from 2026-02-03, while `nixpkgs#rustfs`
+  resolves only on today's channel). Nothing here can import `services.rustfs`
+  until that input is fixed.
+- Endpoint must be a FULL URL: `endpoint=http://10.0.2.2:9000`, never
+  `endpoint=10.0.2.2:9000&scheme=http`.
+- Do NOT copy the spike's `wait_for_unit("rustfs.service", timeout=120)`. It
+  shares its budget with boot, and a forced re-run of the spike failed on
+  exactly that. Give the wait its own budget.
+- Do NOT add a `Type = "simple"` override or a `serviceConfig` patch. rustfs
+  genuinely sd_notifies, witnessed by `strings` on the binary and not only by
+  the unit going active once.
+- The spike ran with `require-sigs = false`, so the fixture signing keypair is
+  UNPROVEN. 2.4 or group 3 has to exercise it, or the lab proves less than it
+  appears to.
 
 - [ ] 2.1 `tests/vm-lab/store.nix`: `services.rustfs` with `environmentFile`
       pointing at the committed fixture credentials, `settings.RUSTFS_VOLUMES`

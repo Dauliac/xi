@@ -100,6 +100,12 @@ create-bucket` oneshot (awscli2 2.36.31 is in the same nixpkgs),
 ordered after the server unit and before nothing - the `host` VM does not wait
 on it.
 
+Write the endpoint as a FULL URL: `endpoint=http://10.0.2.2:9000`, not
+`endpoint=10.0.2.2:9000&scheme=http`. nix 2.35.6 parses a full URL and defaults
+a custom endpoint to path-style addressing; its own
+`src/libstore-tests/s3-url.cc` covers both forms. The spike confirmed the first
+spelling works, and this design previously did not say which to use.
+
 ### `host` - the NixOS consumer
 
 Imports `xi.nixosModules.default` and configures both halves of the cache
@@ -138,21 +144,37 @@ script activates it by store path.
 
 ## Risks
 
-- **"MinIO-API compatible" at 1.0.7 is a claim, not a fact.** Nix's S3 client
-  wants a specific slice of the API (bucket listing, `GetObject`, multipart
-  `PutObject`) and is unforgiving about the parts it uses. If
-  `nix copy --to
-  s3://...` does not round-trip against rustfs, the entire
-  `store`/`host` pair is dead, so this is de-risked first and outside the
-  fixture, exactly like the system-manager question below. It is also a
-  _shallow_ failure: the fallback is garage, which costs the five first-boot
-  commands above and a `host.nix` whose credential file is written by the store
-  VM rather than committed. Nothing else in the design moves.
-- **`systemd` `Type = "notify"` with `TimeoutStartSec = 30s`.** That is what
-  `services.rustfs` generates. If rustfs does not `sd_notify`, the unit fails
-  after 30s regardless of the server being up, and `wait_for_unit` in the check
-  script reports a server problem that is really a packaging problem. Check it
-  in the same spike.
+- ~~**"MinIO-API compatible" at 1.0.7 is a claim, not a fact."**~~ **SETTLED: YES,
+  it round-trips.** The spike (bead xi-20jo.1.3) reached rung 1, a full
+  `runNixOSTest`: `nix copy --to s3://` then `--from` returned the path,
+  `UNIT_ACTIVE=yes`, `ROUND_TRIP=yes`, build exit 0. The round trip is genuine
+  rather than a local-store illusion, because the script does `nix-store
+  --delete` and then `machine.fail("test -e <path>")` before the pull, and the
+  authoritative build log was read back with `nix-store --read-log` rather than
+  trusted from the agent's own excerpt. garage is no longer the fallback; rustfs
+  stays.
+  Proven only for **small paths over loopback**: the payload was 144 bytes
+  compressed, so only single-part `PutObject` ran, and a large closure may take a
+  different rustfs path. Signing was NOT exercised (`require-sigs = false`), so
+  group 3's check still has to prove the fixture keypair end to end.
+- ~~**`systemd` `Type = "notify"` with `TimeoutStartSec = 30s`.**~~ **SETTLED:
+  rustfs genuinely `sd_notify`s**, witnessed twice: the unit reached active in the
+  VM, and `strings` on the packaged binary shows `NOTIFY_SOCKET`, `READY=1`,
+  `RELOADING=1`, `STOPPING=1`, `WATCHDOG=1`. Trust the second one, being
+  timing-free. So do NOT add a `Type = "simple"` override or a `serviceConfig`
+  patch in `tests/vm-lab/`.
+  The spike's own fixture is nevertheless **flaky as written** and must not be
+  copied in: its `wait_for_unit("rustfs.service", timeout=120)` shares its budget
+  with boot, and a forced re-run (test `name` changed, to defeat the cache)
+  failed. The lab's wait must not share a budget with boot.
+- **The repo's own nixpkgs cannot see rustfs at all** (bead xi-sfpi). `flake.lock`
+  pins a github node from 2026-02-03 while `flake.nix` declares the
+  nixos-unstable tarball, and
+  `(getFlake ./.).inputs.nixpkgs...rustfs` errors with "Did you mean one of
+  rustus, restls, rmtfs, russ or rust?" while `nixpkgs#rustfs.version` resolves
+  to 1.0.7. Groups 1 and 2 are blocked on fixing that input. Everything the
+  spike proved was proved against the CHANNEL, not against this repo's locked
+  input.
 - **system-manager inside nix-vm-test is taken as given.** It needs a working
   systemd, a reachable nix store, and `system-manager switch` to run against a
   pre-built configuration rather than evaluating in-guest. This was going to be
@@ -162,9 +184,14 @@ script activates it by store path.
   spent twice. The residual risk is scheduling, not correctness: if it does not
   hold, it is discovered in group 4 rather than group 0, and `store` and `host`
   still do not depend on it.
-- **TCG, not KVM.** `xi-vm-lifecycle`'s own notes record its e2e boots running
-  under QEMU TCG. A three-VM lab is an interactive tool on a machine with
-  `/dev/kvm`; without it, `xi vm check` on one VM at a time is the usable mode.
+- **TCG is the DEFAULT for `xi vm check`, not a conditional risk.** This
+  replaces an earlier guess that a KVM machine would escape it. The nix build
+  sandbox could not open `/dev/kvm` even though the host can, and `/dev/kvm`
+  exists and is writable there: "Could not access KVM kernel module: Permission
+  denied", QEMU fell back to TCG. Boot alone cost 298s of a 540s run. Only an
+  interactive driver run escapes it. Corollary for reading lab output: `aws
+  s3api create-bucket` took 127s and `aws s3 ls` 78s, both awscli2 startup under
+  TCG and not the server, so a slow lab boot is not a rustfs problem.
 - **Port 9000 collides with a lot of software.** The pin fails loudly, which is
   correct, but the lab doc has to say which constant to change and that both VMs
   read it.
