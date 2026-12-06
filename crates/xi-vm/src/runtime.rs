@@ -8,7 +8,7 @@ use std::{
 };
 
 use color_eyre::Result;
-use tracing::info;
+use tracing::{info, warn};
 
 use crate::{
   manifest::{Manifest, VmKind, VmManifestEntry},
@@ -98,6 +98,65 @@ pub fn find_runner_script(vm_store_path: &Path) -> Result<PathBuf> {
   )
 }
 
+/// Find the executable `nix-vm-test`'s `driverInteractive` output puts in
+/// `bin/`.
+///
+/// Discovered rather than named, for the same reason
+/// [`find_runner_script`] globs: the name belongs to the backend, not to
+/// this crate. It is deliberately NOT hardcoded to `nixos-test-driver`
+/// even though that is what the framework currently produces, because a
+/// wrong hardcoded name would fail as "no such file" at exec time, after
+/// a full distro image build, which is the most expensive place in this
+/// flow to learn the name changed.
+///
+/// A single entry is taken whatever it is called. With several, one whose
+/// name contains `driver` wins; the error lists what was actually there
+/// so the next person does not have to go build the image to find out.
+///
+/// # Errors
+///
+/// Returns an error if `bin/` is unreadable, empty, or holds several
+/// candidates with no `driver` among them.
+pub fn find_driver_script(driver_store_path: &Path) -> Result<PathBuf> {
+  let bin = driver_store_path.join("bin");
+  let entries = std::fs::read_dir(&bin).map_err(|e| {
+    color_eyre::eyre::eyre!("failed to read {}: {e}", bin.display())
+  })?;
+  let mut found: Vec<PathBuf> =
+    entries.flatten().map(|entry| entry.path()).collect();
+  found.sort();
+
+  if let Some(driver) = found.iter().find(|path| {
+    path
+      .file_name()
+      .is_some_and(|name| name.to_string_lossy().contains("driver"))
+  }) {
+    return Ok(driver.clone());
+  }
+
+  match found.as_slice() {
+    [only] => Ok(only.clone()),
+    [] => {
+      color_eyre::eyre::bail!("no executable found under {}", bin.display())
+    },
+    several => {
+      color_eyre::eyre::bail!(
+        "cannot tell which of {} entries under {} is the interactive driver: \
+         {}. None is named *driver*; name it explicitly here if the backend \
+         changed.",
+        several.len(),
+        bin.display(),
+        several
+          .iter()
+          .filter_map(|path| path.file_name())
+          .map(|name| name.to_string_lossy().into_owned())
+          .collect::<Vec<_>>()
+          .join(", ")
+      )
+    },
+  }
+}
+
 /// Resolve every port a `--background` (or foreground) start needs:
 /// the implicit SSH forward plus every declared app forward.
 ///
@@ -171,12 +230,35 @@ pub fn start(
     .get(name)
     .ok_or_else(|| color_eyre::eyre::eyre!("no VM named '{name}' in xi.vm"))?;
 
-  if entry.kind != VmKind::Nixos {
+  // `&& background` is load-bearing. Without it this refused EVERY distro
+  // start while telling the operator to "omit --background", which they
+  // already had: the remedy named a change that does nothing. The verb
+  // then had no distro path to fall through to either, so
+  // `attrs::distro_interactive` sat written and unit-tested with zero
+  // callers while `docs/guides/develop/vm.md` promised `start` ran it.
+  if entry.kind != VmKind::Nixos && background {
     color_eyre::eyre::bail!(
       "'{name}' is kind = \"distro\": `start` runs its interactive driver in \
-       the foreground and does not support --background; omit --background to \
-       run it"
+       the foreground (a QEMU window plus a Python console) and cannot \
+       detach; omit --background to run it"
     );
+  }
+
+  if entry.kind == VmKind::Distro {
+    // Flags that only mean something to a `system.build.vm`. Warned about
+    // rather than ignored: a flag silently swallowed is how an operator
+    // ends up believing it took effect (see bead xi-jgqh for the same
+    // class of defect on `xi deploy`).
+    if graphical_flag || headless_flag {
+      warn!(
+        "--graphical/--headless do not apply to kind = \"distro\": its \
+         interactive driver owns the display"
+      );
+    }
+    if with_bootloader {
+      warn!("--with-bootloader does not apply to kind = \"distro\"");
+    }
+    return start_distro(flakeref, manifest, name);
   }
 
   let (_private_key, _public_key) = ssh_key::ensure_keypair(state_dir)?;
@@ -251,6 +333,50 @@ pub fn start(
       runner.display()
     ))
   }
+}
+
+/// `xi vm start <name>` for `kind = "distro"`: build the backend's
+/// `driverInteractive` output and hand the terminal to it.
+///
+/// Foreground only, and not because of a missing feature: the driver is a
+/// QEMU window plus an interactive Python console, so there is nothing to
+/// detach to. `stop` and `connect` refuse this kind for the same reason -
+/// there is no registered instance and no xi-managed SSH keypair, since
+/// the guest is a vendor cloud image rather than a NixOS configuration
+/// extended by `vm-guest.nix`.
+///
+/// Nothing is written to [`crate::registry`] on purpose: a registry entry
+/// implies a pid `status` can probe and `stop` can signal, and a process
+/// this function replaces itself with has neither.
+///
+/// # Errors
+///
+/// Returns an error if the VM is unknown, is not `kind = "distro"`, if the
+/// driver build fails, or if its executable cannot be found or exec'd.
+pub fn start_distro(
+  flakeref: &str,
+  manifest: &Manifest,
+  name: &str,
+) -> Result<()> {
+  let entry = manifest
+    .get(name)
+    .ok_or_else(|| color_eyre::eyre::eyre!("no VM named '{name}' in xi.vm"))?;
+  if entry.kind != VmKind::Distro {
+    color_eyre::eyre::bail!("'{name}' is not kind = \"distro\"");
+  }
+
+  let attr = crate::attrs::distro_interactive(name);
+  info!("Building {flakeref}#{attr}");
+  let driver_path =
+    crate::manifest::build_and_resolve_path(&format!("{flakeref}#{attr}"))?;
+  let driver = find_driver_script(&driver_path)?;
+
+  info!("Starting '{name}' (interactive driver)");
+  let error = Command::new(&driver).exec();
+  Err(color_eyre::eyre::eyre!(
+    "failed to exec {}: {error}",
+    driver.display()
+  ))
 }
 
 /// `xi vm stop <name>`: terminate a backgrounded instance.
@@ -481,5 +607,143 @@ mod tests {
     let dir = tempfile::tempdir().expect("tempdir");
     let err = stop(&manifest, dir.path(), "gary").expect_err("must fail");
     assert!(err.to_string().contains("no registered instance"));
+  }
+
+  fn distro_manifest(name: &str) -> Manifest {
+    let mut manifest = Manifest::new();
+    manifest.insert(name.to_owned(), VmManifestEntry {
+      kind:            VmKind::Distro,
+      display:         crate::manifest::Display::Headless,
+      with_bootloader: false,
+      ssh_user:        "xi".to_owned(),
+      ports:           vec![],
+      distro:          Some("debian".to_owned()),
+      version:         Some("13".to_owned()),
+    });
+    manifest
+  }
+
+  // The regression this bead exists for: the guard was missing
+  // `&& background`, so it fired on a plain `xi vm start <distro>` and told
+  // the operator to omit a flag they had never passed. Asserting on the
+  // ABSENCE of that message, because the message was the symptom.
+  #[test]
+  fn starting_a_distro_vm_without_background_is_not_refused_for_background() {
+    let manifest = distro_manifest("patrick");
+    let dir = tempfile::tempdir().expect("tempdir");
+
+    let err = start(
+      ".",
+      &manifest,
+      dir.path(),
+      "patrick",
+      false,
+      false,
+      false,
+      false,
+      false,
+    )
+    .expect_err("no such flake attr here, so it cannot succeed");
+
+    let message = err.to_string();
+    assert!(
+      !message.contains("--background"),
+      "a start with no --background must not be refused for --background: \
+       {message}"
+    );
+    // Pins the DISPATCH as well as the guard. Without this the test passes
+    // even if the distro branch is deleted, because falling through to the
+    // nixos path also fails without mentioning --background. The attr name
+    // is the cheapest observable proof of which path ran.
+    assert!(
+      message.contains("distro-interactive"),
+      "a distro start must reach the interactive driver, not the nixos \
+       runner: {message}"
+    );
+  }
+
+  // The other half: --background on a distro VM IS still refused, so the
+  // fix did not trade one bug for a silent detach that cannot work.
+  #[test]
+  fn starting_a_distro_vm_with_background_is_still_refused() {
+    let manifest = distro_manifest("patrick");
+    let dir = tempfile::tempdir().expect("tempdir");
+
+    let err = start(
+      ".",
+      &manifest,
+      dir.path(),
+      "patrick",
+      false,
+      false,
+      true,
+      false,
+      false,
+    )
+    .expect_err("must fail");
+
+    assert!(err.to_string().contains("--background"), "{err}");
+  }
+
+  #[test]
+  fn start_distro_rejects_a_nixos_vm() {
+    let mut manifest = Manifest::new();
+    manifest.insert(
+      "gary".to_owned(),
+      entry(crate::manifest::Display::Headless, vec![]),
+    );
+
+    let err = start_distro(".", &manifest, "gary").expect_err("must fail");
+    assert!(err.to_string().contains("not kind = \"distro\""), "{err}");
+  }
+
+  #[test]
+  fn start_distro_rejects_an_unknown_vm() {
+    let manifest = distro_manifest("patrick");
+    let err = start_distro(".", &manifest, "nope").expect_err("must fail");
+    assert!(err.to_string().contains("no VM named"), "{err}");
+  }
+
+  #[test]
+  fn the_driver_script_is_discovered_whatever_it_is_called() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let bin = dir.path().join("bin");
+    std::fs::create_dir_all(&bin).expect("bin");
+    std::fs::write(bin.join("some-unexpected-name"), b"").expect("write");
+
+    let found = find_driver_script(dir.path()).expect("the sole entry wins");
+    assert_eq!(found.file_name().expect("name"), "some-unexpected-name");
+  }
+
+  #[test]
+  fn a_driver_named_entry_wins_over_its_siblings() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let bin = dir.path().join("bin");
+    std::fs::create_dir_all(&bin).expect("bin");
+    for name in ["aaa-helper", "nixos-test-driver", "zzz-helper"] {
+      std::fs::write(bin.join(name), b"").expect("write");
+    }
+
+    let found = find_driver_script(dir.path()).expect("driver wins");
+    assert_eq!(found.file_name().expect("name"), "nixos-test-driver");
+  }
+
+  // Ambiguity is an error naming what was there, rather than a guess: the
+  // alternative is exec'ing the wrong binary after a full image build.
+  #[test]
+  fn several_non_driver_entries_are_an_error_that_lists_them() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let bin = dir.path().join("bin");
+    std::fs::create_dir_all(&bin).expect("bin");
+    for name in ["alpha", "beta"] {
+      std::fs::write(bin.join(name), b"").expect("write");
+    }
+
+    let err = find_driver_script(dir.path()).expect_err("must fail");
+    let message = err.to_string();
+    assert!(
+      message.contains("alpha") && message.contains("beta"),
+      "{message}"
+    );
   }
 }
