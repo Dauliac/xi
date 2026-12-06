@@ -1783,6 +1783,33 @@ pub enum PrestageError {
   #[error("could not read the flake's cache settings: {0}")]
   Reader(String),
 
+  /// The daemon would ignore these substituters for this user, so the
+  /// write is refused rather than performed and silently dropped
+  /// (task 5.2). Each refusal carries both remedies - add the user to
+  /// `trusted-users`, or have an administrator pre-approve the cache in
+  /// `trusted-substituters` - which is task 5.3's contract.
+  #[error(
+    "refusing to write pull config the nix-daemon would ignore:\n  {}",
+    refusals
+      .iter()
+      .flat_map(|r| {
+        let mut lines =
+          vec![format!("{} may not select {}", r.user, r.substituter)];
+        lines.extend(
+          r.remedies()
+            .iter()
+            .map(|remedy| format!("  {} - {}", remedy.command, remedy.what)),
+        );
+        lines
+      })
+      .collect::<Vec<_>>()
+      .join("\n  ")
+  )]
+  Untrusted {
+    /// One per substituter the daemon would drop.
+    refusals: Vec<crate::nix_trust::TrustRefusal>,
+  },
+
   /// At least one declared key could not be tied to a host that vouches
   /// for it. Nothing was written.
   #[error(
@@ -2068,6 +2095,72 @@ pub struct PrestageOptions {
 /// Holding the three traits and the path table together is what lets
 /// the whole capability be driven from a test with no `nix`, no network
 /// and no `/etc`.
+/// Whether the invoking user's pull-config write would be honoured.
+///
+/// Task 5.2 (`xi-binary-cache-privilege`): the nix-daemon silently
+/// ignores `substituters` from an untrusted user's own config, so a
+/// write the gate refuses would succeed on disk and change nothing -
+/// the proposal's reproduced silence. A trait for the same reason
+/// [`AttrReader`] is one: the live answer shells out to
+/// `nix config show` and reads the process's own uid, both of which a
+/// test must never depend on.
+pub trait TrustGate {
+  /// Every substituter in `substituters` the daemon would ignore.
+  ///
+  /// # Errors
+  ///
+  /// Returns the reader's failure when the effective settings cannot
+  /// be read at all: an unreadable trust table must refuse, not wave
+  /// through.
+  fn refusals(
+    &self,
+    scope: Scope,
+    substituters: &[String],
+  ) -> Result<Vec<crate::nix_trust::TrustRefusal>, String>;
+}
+
+/// The live gate: `nix config show` plus the invoking user.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct DaemonTrust;
+
+impl TrustGate for DaemonTrust {
+  fn refusals(
+    &self,
+    scope: Scope,
+    substituters: &[String],
+  ) -> Result<Vec<crate::nix_trust::TrustRefusal>, String> {
+    // The system scope's nix.conf IS the daemon's own config: writing
+    // it already takes root, and the daemon does not second-guess
+    // itself. The per-user trust question only exists at user scope.
+    if scope == Scope::System {
+      return Ok(Vec::new());
+    }
+    let settings =
+      crate::nix_trust::TrustSettings::read(&crate::nix_trust::NixConfigShow)?;
+    let user = crate::nix_trust::InvokingUser::current()?;
+    Ok(
+      crate::nix_trust::gate_write(&user, substituters, &settings)
+        .err()
+        .unwrap_or_default(),
+    )
+  }
+}
+
+/// A gate that trusts everyone, for the fixtures whose scenario is not
+/// about trust.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct TrustingGate;
+
+impl TrustGate for TrustingGate {
+  fn refusals(
+    &self,
+    _scope: Scope,
+    _substituters: &[String],
+  ) -> Result<Vec<crate::nix_trust::TrustRefusal>, String> {
+    Ok(Vec::new())
+  }
+}
+
 pub struct Prestage<'a> {
   /// Which half of the machine.
   pub scope:          Scope,
@@ -2086,6 +2179,8 @@ pub struct Prestage<'a> {
   pub advertiser:     &'a dyn KeyAdvertiser,
   /// How to make the daemon re-read its config.
   pub reload:         &'a dyn DaemonReload,
+  /// Whether the daemon would honour this user's substituters.
+  pub trust:          &'a dyn TrustGate,
 }
 
 impl fmt::Debug for Prestage<'_> {
@@ -2109,6 +2204,7 @@ impl Prestage<'_> {
       advertiser: HttpsKeyAdvertiser,
       systemctl: SystemctlReload,
       no_reload: NoReload,
+      trust: DaemonTrust,
     }
   }
 
@@ -2347,6 +2443,18 @@ impl Prestage<'_> {
     // NixOS host for being correctly configured.
     if owner.ownership() == Ownership::Imperative {
       self.refuse_double_declaration(&found.settings)?;
+
+      // Task 5.2: before the key guard for the usual
+      // cheapest-consequence-first reason (no network), and imperative
+      // only - on a declarative host the module writes the daemon's own
+      // config and the owner below declines this write anyway.
+      let refusals = self
+        .trust
+        .refusals(self.scope, &found.settings.substituters)
+        .map_err(PrestageError::Reader)?;
+      if !refusals.is_empty() {
+        return Err(PrestageError::Untrusted { refusals });
+      }
     }
 
     let waved_through = self.guard_keys(&found.settings, *opts)?;
@@ -2732,6 +2840,7 @@ pub struct LiveParts {
   advertiser:     HttpsKeyAdvertiser,
   systemctl:      SystemctlReload,
   no_reload:      NoReload,
+  trust:          DaemonTrust,
 }
 
 impl LiveParts {
@@ -2749,6 +2858,7 @@ impl LiveParts {
       } else {
         &self.no_reload as &dyn DaemonReload
       },
+      trust:          &self.trust,
     }
   }
 }
@@ -3197,6 +3307,7 @@ mod conf_owner_tests {
     PrestageStatus,
     SYSROOT_ENV,
     Scope,
+    TrustingGate,
     candidate_attr_paths,
     parse_xi_conf,
   };
@@ -3346,6 +3457,7 @@ mod conf_owner_tests {
         reader,
         advertiser,
         reload: &self.reload,
+        trust: &TrustingGate,
       }
     }
 
@@ -3679,6 +3791,7 @@ mod pull_source_tests {
     PrestageStatus,
     PullKeyResolver,
     Scope,
+    TrustingGate,
     candidate_attr_paths,
     parse_xi_conf,
   };
@@ -3802,6 +3915,7 @@ mod pull_source_tests {
         reader,
         advertiser,
         reload: &self.reload,
+        trust: &TrustingGate,
       }
     }
   }
@@ -4030,6 +4144,7 @@ mod double_declaration_tests {
     PrestageOptions,
     Scope,
     SubstituterDeclaration,
+    TrustingGate,
     candidate_attr_paths,
     declared_substituters,
     detect_overlaps,
@@ -4105,6 +4220,7 @@ mod double_declaration_tests {
         reader,
         advertiser,
         reload: &self.reload,
+        trust: &TrustingGate,
       }
     }
   }
@@ -4261,5 +4377,176 @@ mod double_declaration_tests {
 
     assert_eq!(report.settings.substituters, [CACHE]);
     assert!(f.paths.xi_conf.exists());
+  }
+}
+
+#[cfg(test)]
+#[expect(clippy::expect_used, clippy::unwrap_used, reason = "Fine in tests")]
+mod trust_gate_tests {
+  //! Task 5.2 (`xi-binary-cache-privilege`): the pull-config write is
+  //! gated on whether the daemon would honour it. The verdict logic's
+  //! own table is `nix_trust`'s (task 5.4); what these hold is the
+  //! WIRING - a refusing gate stops the write before it happens, and
+  //! the refusal carries task 5.3's two remedies.
+
+  use std::fs;
+
+  use tempfile::TempDir;
+
+  use super::{
+    AttrReader,
+    ConfPaths,
+    KeyAdvertiser,
+    NoReload,
+    Prestage,
+    PrestageError,
+    PrestageOptions,
+    Scope,
+    TrustGate,
+    TrustingGate,
+    candidate_attr_paths,
+  };
+  use crate::{nix_trust::TrustRefusal, sink::Sink};
+
+  const FLAKE: &str = "github:op/config";
+  const CACHE: &str = "https://cache.example.org";
+  const KEY: &str = "cache.example.org-1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+
+  struct Declaring;
+  impl AttrReader for Declaring {
+    fn read(
+      &self,
+      _flake_ref: &str,
+      attr_path: &str,
+    ) -> Result<Option<String>, String> {
+      Ok(if attr_path.ends_with(".substituters") {
+        Some(CACHE.to_owned())
+      } else if attr_path.ends_with(".trusted-public-keys") {
+        Some(KEY.to_owned())
+      } else {
+        None
+      })
+    }
+  }
+
+  struct Vouching;
+  impl KeyAdvertiser for Vouching {
+    fn advertised_keys(&self, _: &str) -> Result<Vec<String>, String> {
+      Ok(vec![KEY.to_owned()])
+    }
+  }
+
+  /// A gate refusing every substituter, as the daemon would for an
+  /// untrusted user with nothing pre-approved.
+  struct RefusingGate;
+  impl TrustGate for RefusingGate {
+    fn refusals(
+      &self,
+      _scope: Scope,
+      substituters: &[String],
+    ) -> Result<Vec<TrustRefusal>, String> {
+      Ok(
+        substituters
+          .iter()
+          .map(|substituter| {
+            TrustRefusal {
+              user:        "op".to_owned(),
+              substituter: substituter.clone(),
+            }
+          })
+          .collect(),
+      )
+    }
+  }
+
+  struct Fixture {
+    _root:     TempDir,
+    state_dir: std::path::PathBuf,
+    paths:     ConfPaths,
+    reload:    NoReload,
+  }
+
+  impl Fixture {
+    fn new() -> Self {
+      let root = TempDir::new().expect("tempdir");
+      let nix_dir = root.path().join("nix");
+      let state_dir = root.path().join("state");
+      for dir in [&nix_dir, &state_dir] {
+        fs::create_dir_all(dir).unwrap();
+      }
+      let paths = ConfPaths::under(&nix_dir, &state_dir);
+      fs::write(&paths.nix_conf, "experimental-features = nix-command\n")
+        .unwrap();
+      Self {
+        _root: root,
+        state_dir,
+        paths,
+        reload: NoReload,
+      }
+    }
+
+    fn prestage<'a>(&'a self, trust: &'a dyn TrustGate) -> Prestage<'a> {
+      Prestage {
+        scope: Scope::User,
+        paths: self.paths.clone(),
+        lock_state_dir: self.state_dir.clone(),
+        reader: &Declaring,
+        advertiser: &Vouching,
+        reload: &self.reload,
+        trust,
+      }
+    }
+  }
+
+  /// The write is refused, nothing lands on disk, and both of 5.3's
+  /// remedies travel in the error.
+  #[test]
+  fn an_untrusted_user_is_refused_before_anything_is_written() {
+    let f = Fixture::new();
+    let before = fs::read_to_string(&f.paths.nix_conf).unwrap();
+
+    let err = f
+      .prestage(&RefusingGate)
+      .run(
+        FLAKE,
+        &candidate_attr_paths("host", "op"),
+        &PrestageOptions::default(),
+        &Sink::capture(),
+      )
+      .expect_err("a write the daemon would ignore is refused");
+
+    let PrestageError::Untrusted { refusals } = &err else {
+      panic!("expected Untrusted, got {err}");
+    };
+    assert_eq!(refusals.len(), 1);
+    let message = err.to_string();
+    for needle in ["trusted-users", "trusted-substituters", CACHE, "op"] {
+      assert!(message.contains(needle), "missing '{needle}':\n{message}");
+    }
+
+    assert!(!f.paths.xi_conf.exists(), "no fragment may be written");
+    assert_eq!(
+      fs::read_to_string(&f.paths.nix_conf).unwrap(),
+      before,
+      "nix.conf stays byte-identical"
+    );
+    assert!(!f.paths.receipt.exists(), "no receipt either");
+  }
+
+  /// The control that keeps the gate from being a block: a trusted
+  /// verdict writes exactly as before.
+  #[test]
+  fn a_trusted_user_still_writes() {
+    let f = Fixture::new();
+    let report = f
+      .prestage(&TrustingGate)
+      .run(
+        FLAKE,
+        &candidate_attr_paths("host", "op"),
+        &PrestageOptions::default(),
+        &Sink::capture(),
+      )
+      .expect("a trusted write goes through");
+    assert!(f.paths.xi_conf.exists(), "the fragment lands: {report:?}");
   }
 }

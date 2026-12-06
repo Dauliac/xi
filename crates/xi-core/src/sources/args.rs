@@ -1083,6 +1083,7 @@ mod tests {
     DaemonReload,
     KeyAdvertiser,
     Prestage,
+    TrustingGate,
   };
 
   /// A flake that declares nothing, which is the "pull config is absent"
@@ -1146,6 +1147,7 @@ mod tests {
       reader:         &reader,
       advertiser:     &advertiser,
       reload:         &reload,
+      trust:          &TrustingGate,
     }
     .status()
     .expect("a read path answers without privilege");
@@ -1315,8 +1317,7 @@ mod tests {
       },
       attr_path:       None,
       prestaged_at:    None,
-      overlaps:
-        vec![
+      overlaps:        vec![
           SubstituterOverlap {
             substituter: "https://cache.example.org".to_owned(),
             declaration: SubstituterDeclaration::Both,

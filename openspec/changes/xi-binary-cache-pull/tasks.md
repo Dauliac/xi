@@ -96,7 +96,7 @@ nothing signs the pushed paths.
 - [x] 5.1 Read the effective `trusted-users` and `trusted-substituters`. Reuse
       the existing nix-settings read path if one exists; otherwise a narrow
       reader behind a trait, for the usual testability reason.
-- [ ] 5.2 Gate every pull-config write on the answer. Refuse rather than write
+- [x] 5.2 Gate every pull-config write on the answer. Refuse rather than write
       config the daemon would ignore.
 - [x] 5.3 The refusal names both remedies: add the user to `trusted-users`, or
       have an administrator list the cache in `trusted-substituters`.
