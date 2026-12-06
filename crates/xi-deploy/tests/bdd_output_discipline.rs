@@ -241,7 +241,11 @@ fn a_receipted_listing_is_plain_text_on_stdout() {
   // GIVEN one receipt on disk
   let state_dir = tempfile::tempdir().expect("tempdir");
   let written = receipt::PushReceipt::new(
-    "web1",
+    &TargetAddr {
+      name:     "web1".to_owned(),
+      ssh_host: "web1".to_owned(),
+      ssh_opts: Vec::new(),
+    },
     "xi-push-web1-1",
     xi_core::sources::Scope::System,
   );

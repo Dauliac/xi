@@ -71,14 +71,9 @@ pub struct ReceiptRow {
 /// [`Outcome`](super::engine::Outcome) and an `Err` (the local `ssh` could not
 /// even be spawned) both read as unreachable: the listing only needs "can I
 /// reach it right now", not why not.
-fn probe_reachable(transport: &dyn Transport, target: &str) -> bool {
-  let addr = TargetAddr {
-    name:     target.to_owned(),
-    ssh_host: target.to_owned(),
-    ssh_opts: Vec::new(),
-  };
+fn probe_reachable(transport: &dyn Transport, receipt: &PushReceipt) -> bool {
   transport
-    .run(&addr, &RemoteCommand::probe("true"))
+    .run(&receipt.dialed(), &RemoteCommand::probe("true"))
     .is_ok_and(|outcome| outcome.success)
 }
 
@@ -97,7 +92,7 @@ pub fn list(
     receipt::list(state_dir)?
       .into_iter()
       .map(|NamedReceipt { push_id, receipt }| {
-        let reachable = probe_reachable(transport, &receipt.target);
+        let reachable = probe_reachable(transport, &receipt);
         ReceiptRow {
           push_id,
           receipt,
@@ -461,11 +456,7 @@ pub fn run(
     bail!("no push receipt found for {id}");
   };
 
-  let addr = TargetAddr {
-    name:     receipt.target.clone(),
-    ssh_host: receipt.target.clone(),
-    ssh_opts: Vec::new(),
-  };
+  let addr = receipt.dialed();
 
   match query_unit(transport, &addr, &receipt.unit_name)? {
     ReattachOutcome::Running => {
@@ -554,6 +545,112 @@ mod tests {
   use super::*;
   use crate::push::engine::Outcome;
 
+  /// A dialed address whose host is just the name, for receipts whose
+  /// scenario does not care about the address (xi-qubg.2's own
+  /// regression test is the one that does).
+  fn named(name: &str) -> TargetAddr {
+    TargetAddr {
+      name:     name.to_owned(),
+      ssh_host: name.to_owned(),
+      ssh_opts: Vec::new(),
+    }
+  }
+
+  /// xi-qubg.2's acceptance: a target whose `[[push.hosts]]` ssh key
+  /// differs from its inventory name is probed at the HOST the push
+  /// dialed, not at whatever plain ssh makes of the name. The transport
+  /// double succeeds only for the configured host, so the listing
+  /// reporting this receipt reachable IS the assertion.
+  #[test]
+  fn reattach_probes_the_dialed_host_not_the_inventory_name() {
+    struct OnlyTheRealHost;
+    impl Transport for OnlyTheRealHost {
+      fn run(
+        &self,
+        target: &TargetAddr,
+        _command: &RemoteCommand,
+      ) -> color_eyre::Result<Outcome> {
+        Ok(Outcome {
+          success: target.ssh_host == "admin@10.0.0.5"
+            && target.ssh_opts == vec!["-p".to_owned(), "2222".to_owned()],
+          stdout:  String::new(),
+          stderr:  String::new(),
+        })
+      }
+
+      fn copy_closure(
+        &self,
+        _target: &TargetAddr,
+        _store_path: &str,
+        _via: super::super::args::CopyVia,
+        _retry_attempts: u32,
+      ) -> color_eyre::Result<()> {
+        unreachable!("a probe never copies")
+      }
+
+      fn upload_secret(
+        &self,
+        _target: &TargetAddr,
+        _local: &std::path::Path,
+        _spec: &xi_core::sources::secrets::SecretSpec,
+        _interactive_sudo: bool,
+        _retry_attempts: u32,
+      ) -> color_eyre::Result<()> {
+        unreachable!("a probe never uploads")
+      }
+
+      fn sync_dir(
+        &self,
+        _target: &TargetAddr,
+        _local: &std::path::Path,
+        _remote: &str,
+        _excludes: &[&str],
+        _interactive_sudo: bool,
+        _retry_attempts: u32,
+      ) -> color_eyre::Result<()> {
+        unreachable!("a probe never syncs")
+      }
+    }
+
+    let state_dir = TempDir::new().expect("tempdir");
+    let receipt = PushReceipt::new(
+      &TargetAddr {
+        name:     "web1".to_owned(),
+        ssh_host: "admin@10.0.0.5".to_owned(),
+        ssh_opts: vec!["-p".to_owned(), "2222".to_owned()],
+      },
+      "xi-push-web1-1",
+      Scope::System,
+    );
+    receipt::write(state_dir.path(), "web1-push", &receipt).expect("write");
+
+    let rows = list(state_dir.path(), &OnlyTheRealHost).expect("list");
+    assert_eq!(rows.len(), 1);
+    assert!(
+      rows[0].reachable,
+      "the probe must dial the recorded ssh_host and ssh_opts"
+    );
+  }
+
+  /// The compatibility half: a receipt written before the address
+  /// fields existed deserializes with them empty, and the dialed
+  /// address falls back to the name - the historical behaviour, kept
+  /// for exactly the receipts it was written for.
+  #[test]
+  fn an_old_receipt_without_an_address_dials_the_name() {
+    let old = serde_json::json!({
+      "target": "web1",
+      "unit_name": "xi-push-web1-1",
+      "started_at": "2026-01-01T00:00:00Z",
+      "scope": "system",
+    });
+    let receipt: PushReceipt =
+      serde_json::from_value(old).expect("an old receipt still deserializes");
+    let addr = receipt.dialed();
+    assert_eq!(addr.ssh_host, "web1");
+    assert!(addr.ssh_opts.is_empty());
+  }
+
   /// A [`Transport`] that answers every probe the same way, and records
   /// which targets it was asked about.
   #[derive(Default)]
@@ -625,9 +722,11 @@ mod tests {
   #[test]
   fn listing_probes_every_receipts_target_and_reports_newest_first() {
     let tmp = TempDir::new().expect("tempdir");
-    let mut older = PushReceipt::new("web1", "xi-push-web1-1", Scope::System);
+    let mut older =
+      PushReceipt::new(&named("web1"), "xi-push-web1-1", Scope::System);
     older.started_at = "2024-01-01T00:00:00Z".to_owned();
-    let mut newer = PushReceipt::new("web2", "xi-push-web2-1", Scope::System);
+    let mut newer =
+      PushReceipt::new(&named("web2"), "xi-push-web2-1", Scope::System);
     newer.started_at = "2024-06-01T00:00:00Z".to_owned();
     receipt::write(tmp.path(), "web1-push", &older).expect("write");
     receipt::write(tmp.path(), "web2-push", &newer).expect("write");
@@ -652,7 +751,8 @@ mod tests {
   #[test]
   fn an_unreachable_target_is_reported_as_such() {
     let tmp = TempDir::new().expect("tempdir");
-    let receipt = PushReceipt::new("web1", "xi-push-web1-1", Scope::System);
+    let receipt =
+      PushReceipt::new(&named("web1"), "xi-push-web1-1", Scope::System);
     receipt::write(tmp.path(), "web1-push", &receipt).expect("write");
 
     let transport = FixtureTransport {
@@ -827,7 +927,8 @@ mod tests {
   #[test]
   fn reattaching_to_a_succeeded_unit_removes_the_receipt() {
     let tmp = TempDir::new().expect("tempdir");
-    let receipt = PushReceipt::new("web1", "xi-push-web1-1", Scope::System);
+    let receipt =
+      PushReceipt::new(&named("web1"), "xi-push-web1-1", Scope::System);
     receipt::write(tmp.path(), "web1-push", &receipt).expect("write");
     let transport = ScriptedTransport(Outcome::ok(
       "ActiveState=inactive\nSubState=dead\nExecMainStatus=0\nExecMainCode=1\n",
@@ -847,11 +948,12 @@ mod tests {
   fn reattaching_to_a_succeeded_unit_runs_notify_exactly_once() {
     let tmp = TempDir::new().expect("tempdir");
     let marker = tmp.path().join("notified");
-    let receipt = PushReceipt::new("web1", "xi-push-web1-1", Scope::System)
-      .with_notify(Some(format!(
-        "touch {}",
-        shell_quote(&marker.display().to_string())
-      )));
+    let receipt =
+      PushReceipt::new(&named("web1"), "xi-push-web1-1", Scope::System)
+        .with_notify(Some(format!(
+          "touch {}",
+          shell_quote(&marker.display().to_string())
+        )));
     receipt::write(tmp.path(), "web1-push", &receipt).expect("write");
     let transport = ScriptedTransport(Outcome::ok(
       "ActiveState=inactive\nSubState=dead\nExecMainStatus=0\nExecMainCode=1\n",
@@ -868,7 +970,8 @@ mod tests {
   #[test]
   fn reattaching_to_a_failed_unit_errors_and_keeps_the_receipt() {
     let tmp = TempDir::new().expect("tempdir");
-    let receipt = PushReceipt::new("web1", "xi-push-web1-1", Scope::System);
+    let receipt =
+      PushReceipt::new(&named("web1"), "xi-push-web1-1", Scope::System);
     receipt::write(tmp.path(), "web1-push", &receipt).expect("write");
     let transport = ScriptedTransport(Outcome::ok(
       "ActiveState=failed\nSubState=failed\nExecMainStatus=1\nExecMainCode=1\n",
@@ -894,11 +997,12 @@ mod tests {
     // stays in place.
     let tmp = TempDir::new().expect("tempdir");
     let marker = tmp.path().join("notified");
-    let receipt = PushReceipt::new("web1", "xi-push-web1-1", Scope::System)
-      .with_notify(Some(format!(
-        "touch {}",
-        shell_quote(&marker.display().to_string())
-      )));
+    let receipt =
+      PushReceipt::new(&named("web1"), "xi-push-web1-1", Scope::System)
+        .with_notify(Some(format!(
+          "touch {}",
+          shell_quote(&marker.display().to_string())
+        )));
     receipt::write(tmp.path(), "web1-push", &receipt).expect("write");
     let transport = ScriptedTransport(Outcome::ok(
       "ActiveState=failed\nSubState=failed\nExecMainStatus=1\nExecMainCode=1\n",
@@ -941,11 +1045,12 @@ mod tests {
     let tmp = TempDir::new().expect("tempdir");
     let fire_count = tmp.path().join("fire-count");
     std::fs::write(&fire_count, "").expect("seed counter file");
-    let receipt = PushReceipt::new("web1", "xi-push-web1-1", Scope::System)
-      .with_notify(Some(format!(
-        "printf x >> {}",
-        shell_quote(&fire_count.display().to_string())
-      )));
+    let receipt =
+      PushReceipt::new(&named("web1"), "xi-push-web1-1", Scope::System)
+        .with_notify(Some(format!(
+          "printf x >> {}",
+          shell_quote(&fire_count.display().to_string())
+        )));
     receipt::write(tmp.path(), "web1-push", &receipt).expect("write");
 
     let state_dir = std::sync::Arc::new(tmp.path().to_owned());
@@ -1087,7 +1192,8 @@ mod tests {
   #[test]
   fn reattaching_to_a_collected_unit_falls_back_to_journalctl_success() {
     let tmp = TempDir::new().expect("tempdir");
-    let receipt = PushReceipt::new("web1", "xi-push-web1-1", Scope::System);
+    let receipt =
+      PushReceipt::new(&named("web1"), "xi-push-web1-1", Scope::System);
     receipt::write(tmp.path(), "web1-push", &receipt).expect("write");
     let transport = RoutedTransport {
       systemctl: Outcome::ok(COLLECTED_SYSTEMCTL),
@@ -1110,7 +1216,8 @@ mod tests {
   #[test]
   fn reattaching_to_a_collected_unit_falls_back_to_journalctl_failure() {
     let tmp = TempDir::new().expect("tempdir");
-    let receipt = PushReceipt::new("web1", "xi-push-web1-1", Scope::System);
+    let receipt =
+      PushReceipt::new(&named("web1"), "xi-push-web1-1", Scope::System);
     receipt::write(tmp.path(), "web1-push", &receipt).expect("write");
     let transport = RoutedTransport {
       systemctl: Outcome::ok(COLLECTED_SYSTEMCTL),
@@ -1138,11 +1245,12 @@ mod tests {
    {
     let tmp = TempDir::new().expect("tempdir");
     let marker = tmp.path().join("notified");
-    let receipt = PushReceipt::new("web1", "xi-push-web1-1", Scope::System)
-      .with_notify(Some(format!(
-        "touch {}",
-        shell_quote(&marker.display().to_string())
-      )));
+    let receipt =
+      PushReceipt::new(&named("web1"), "xi-push-web1-1", Scope::System)
+        .with_notify(Some(format!(
+          "touch {}",
+          shell_quote(&marker.display().to_string())
+        )));
     receipt::write(tmp.path(), "web1-push", &receipt).expect("write");
     let transport = RoutedTransport {
       systemctl: Outcome::ok(COLLECTED_SYSTEMCTL),
@@ -1165,7 +1273,8 @@ mod tests {
   #[test]
   fn reattaching_to_a_collected_unit_with_no_terminal_journal_line_errors() {
     let tmp = TempDir::new().expect("tempdir");
-    let receipt = PushReceipt::new("web1", "xi-push-web1-1", Scope::System);
+    let receipt =
+      PushReceipt::new(&named("web1"), "xi-push-web1-1", Scope::System);
     receipt::write(tmp.path(), "web1-push", &receipt).expect("write");
     let transport = RoutedTransport {
       systemctl: Outcome::ok(COLLECTED_SYSTEMCTL),
@@ -1193,7 +1302,8 @@ mod tests {
   fn reattaching_to_a_running_unit_streams_to_success_and_removes_the_receipt()
   {
     let tmp = TempDir::new().expect("tempdir");
-    let receipt = PushReceipt::new("web1", "xi-push-web1-1", Scope::System);
+    let receipt =
+      PushReceipt::new(&named("web1"), "xi-push-web1-1", Scope::System);
     receipt::write(tmp.path(), "web1-push", &receipt).expect("write");
     let transport = RoutedTransport {
       systemctl: Outcome::ok(RUNNING_SYSTEMCTL),
@@ -1214,7 +1324,8 @@ mod tests {
   #[test]
   fn reattaching_to_a_running_unit_streams_to_failure_and_keeps_the_receipt() {
     let tmp = TempDir::new().expect("tempdir");
-    let receipt = PushReceipt::new("web1", "xi-push-web1-1", Scope::System);
+    let receipt =
+      PushReceipt::new(&named("web1"), "xi-push-web1-1", Scope::System);
     receipt::write(tmp.path(), "web1-push", &receipt).expect("write");
     let transport = RoutedTransport {
       systemctl: Outcome::ok(RUNNING_SYSTEMCTL),
@@ -1241,11 +1352,12 @@ mod tests {
    {
     let tmp = TempDir::new().expect("tempdir");
     let marker = tmp.path().join("notified");
-    let receipt = PushReceipt::new("web1", "xi-push-web1-1", Scope::System)
-      .with_notify(Some(format!(
-        "touch {}",
-        shell_quote(&marker.display().to_string())
-      )));
+    let receipt =
+      PushReceipt::new(&named("web1"), "xi-push-web1-1", Scope::System)
+        .with_notify(Some(format!(
+          "touch {}",
+          shell_quote(&marker.display().to_string())
+        )));
     receipt::write(tmp.path(), "web1-push", &receipt).expect("write");
     let transport = RoutedTransport {
       systemctl: Outcome::ok(RUNNING_SYSTEMCTL),
@@ -1273,11 +1385,12 @@ mod tests {
     let tmp = TempDir::new().expect("tempdir");
     let fire_count = tmp.path().join("fire-count");
     std::fs::write(&fire_count, "").expect("seed counter file");
-    let receipt = PushReceipt::new("web1", "xi-push-web1-1", Scope::System)
-      .with_notify(Some(format!(
-        "printf x >> {}",
-        shell_quote(&fire_count.display().to_string())
-      )));
+    let receipt =
+      PushReceipt::new(&named("web1"), "xi-push-web1-1", Scope::System)
+        .with_notify(Some(format!(
+          "printf x >> {}",
+          shell_quote(&fire_count.display().to_string())
+        )));
     receipt::write(tmp.path(), "web1-push", &receipt).expect("write");
 
     let state_dir = std::sync::Arc::new(tmp.path().to_owned());

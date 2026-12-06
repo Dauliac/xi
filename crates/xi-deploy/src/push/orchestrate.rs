@@ -1009,12 +1009,9 @@ fn switch_with_receipt(
 ) -> Result<()> {
   let push_id = unique_push_id(state_dir, &target.addr.name)?;
   let unit_name = mode_sources::unit_name(&push_id);
-  let receipt = receipt::PushReceipt::new(
-    target.addr.name.clone(),
-    unit_name,
-    args.sources_scope(),
-  )
-  .with_notify(args.notify.clone());
+  let receipt =
+    receipt::PushReceipt::new(&target.addr, unit_name, args.sources_scope())
+      .with_notify(args.notify.clone());
   receipt::write(state_dir, &push_id, &receipt)?;
 
   let outcome = mode_sources::switch(
@@ -1169,6 +1166,17 @@ fn activation_script(
 #[cfg(test)]
 #[expect(clippy::expect_used, reason = "Fine in tests")]
 mod tests {
+
+  /// A dialed address whose host is just the name, for receipts whose
+  /// scenario does not care about the address (xi-qubg.2's own
+  /// regression test is the one that does).
+  fn named(name: &str) -> TargetAddr {
+    TargetAddr {
+      name:     name.to_owned(),
+      ssh_host: name.to_owned(),
+      ssh_opts: Vec::new(),
+    }
+  }
   use std::sync::Mutex;
 
   use tempfile::TempDir;
@@ -2674,7 +2682,7 @@ mod tests {
   fn unique_push_id_regenerates_past_a_colliding_candidate() {
     let tmp = TempDir::new().expect("tempdir");
     let taken = receipt::PushReceipt::new(
-      "web1",
+      &named("web1"),
       "xi-push-web1-1700000000-aaaaaa",
       Scope::System,
     );
@@ -2705,7 +2713,7 @@ mod tests {
     // silently skip `--notify` because the old marker already exists.
     let tmp = TempDir::new().expect("tempdir");
     let receipt = receipt::PushReceipt::new(
-      "web1",
+      &named("web1"),
       "xi-push-web1-1700000000-aaaaaa",
       Scope::System,
     );
@@ -2738,7 +2746,7 @@ mod tests {
   fn unique_push_id_gives_up_after_exhausting_every_attempt() {
     let tmp = TempDir::new().expect("tempdir");
     let taken = receipt::PushReceipt::new(
-      "web1",
+      &named("web1"),
       "xi-push-web1-1700000000-aaaaaa",
       Scope::System,
     );

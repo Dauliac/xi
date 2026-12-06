@@ -19,6 +19,8 @@ use serde::{Deserialize, Serialize};
 use tracing::warn;
 use xi_core::sources::{Scope, atomic::write_atomic, transaction::now_iso8601};
 
+use super::engine::TargetAddr;
+
 /// Directory under a scope's state dir where push receipts live.
 pub const RECEIPTS_DIR: &str = "push-receipts";
 
@@ -27,6 +29,24 @@ pub const RECEIPTS_DIR: &str = "push-receipts";
 pub struct PushReceipt {
   /// The target's flake-attribute / inventory name.
   pub target:     String,
+  /// The `[user@]hostname` the push actually dialed (bead xi-qubg.2).
+  ///
+  /// The receipt is the only thing that survives the disconnect
+  /// `--reattach` exists to recover from, and the name alone is one
+  /// third of an address: `[[push.hosts]]`'s `ssh` key and deploy-rs
+  /// node discovery both rewrite `ssh_host` at push time, so a later
+  /// process guessing the host back from the name dials the wrong
+  /// machine for every target whose name is not literally its host -
+  /// which is the entire documented purpose of setting `ssh`.
+  ///
+  /// `#[serde(default)]`: a receipt written before this field existed
+  /// deserializes with it empty, and [`PushReceipt::dialed`] falls back
+  /// to the name, which is what reattach always did for those.
+  #[serde(default)]
+  pub ssh_host:   String,
+  /// The extra `ssh` options the push dialed with (e.g. `-p 2222`).
+  #[serde(default)]
+  pub ssh_opts:   Vec<String>,
   /// The `systemd-run --unit` name started on `target`.
   pub unit_name:  String,
   /// When this process started the unit, ISO 8601 / RFC 3339 in UTC.
@@ -45,16 +65,40 @@ pub struct PushReceipt {
 }
 
 impl PushReceipt {
+  /// The address this receipt's push actually dialed.
+  ///
+  /// A pre-xi-qubg.2 receipt carries no host, and for those the name
+  /// is the only address there is - the historical behaviour, now
+  /// confined to the receipts it was written for.
+  #[must_use]
+  pub fn dialed(&self) -> TargetAddr {
+    TargetAddr {
+      name:     self.target.clone(),
+      ssh_host: if self.ssh_host.is_empty() {
+        self.target.clone()
+      } else {
+        self.ssh_host.clone()
+      },
+      ssh_opts: self.ssh_opts.clone(),
+    }
+  }
+
   /// A new receipt, stamped now, for a unit this process is about to
-  /// start.
+  /// start on `addr`.
+  ///
+  /// Takes the whole dialed address rather than a name: the receipt
+  /// must record what was DIALED, and a constructor taking only the
+  /// name is how reattach came to dial a guess (bead xi-qubg.2).
   #[must_use]
   pub fn new(
-    target: impl Into<String>,
+    addr: &TargetAddr,
     unit_name: impl Into<String>,
     scope: Scope,
   ) -> Self {
     Self {
-      target: target.into(),
+      target: addr.name.clone(),
+      ssh_host: addr.ssh_host.clone(),
+      ssh_opts: addr.ssh_opts.clone(),
       unit_name: unit_name.into(),
       started_at: now_iso8601(),
       scope,
@@ -328,13 +372,28 @@ pub fn list(state_dir: &Path) -> Result<Vec<NamedReceipt>> {
 #[cfg(test)]
 #[expect(clippy::expect_used, reason = "Fine in tests")]
 mod tests {
+
+  /// A dialed address whose host is just the name, for receipts whose
+  /// scenario does not care about the address (xi-qubg.2's own
+  /// regression test is the one that does).
+  fn named(name: &str) -> TargetAddr {
+    TargetAddr {
+      name:     name.to_owned(),
+      ssh_host: name.to_owned(),
+      ssh_opts: Vec::new(),
+    }
+  }
   use tempfile::TempDir;
 
   use super::*;
   use crate::push::engine::shell_quote;
 
   fn receipt() -> PushReceipt {
-    PushReceipt::new("web1", "xi-push-web1-1700000000-abc123", Scope::System)
+    PushReceipt::new(
+      &named("web1"),
+      "xi-push-web1-1700000000-abc123",
+      Scope::System,
+    )
   }
 
   #[test]
