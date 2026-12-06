@@ -151,5 +151,5 @@ Pure refactor: same binary, same arguments, different resolution and placement.
       and never boots the guest.
 - [x] 11.2 Assert no manifest declares a git library and no crate outside the
       seam names the binary. GS-001.
-- [ ] 11.3 Garbage-collect after a bootstrap and confirm git survives. GS-006.
-- [ ] 11.4 Signature verdicts unchanged after the move. GS-009.
+- [x] 11.3 Garbage-collect after a bootstrap and confirm git survives. GS-006.
+- [x] 11.4 Signature verdicts unchanged after the move. GS-009.
