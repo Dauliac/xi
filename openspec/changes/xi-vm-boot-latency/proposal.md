@@ -76,6 +76,24 @@ The absolute seconds are inflated: the host had roughly 4 GB of 38 GB free and
 nix logged `SQLite database is busy` from a concurrent fetch. The proportions
 are the load-bearing part, and they are what this change acts on.
 
+**Outcome (bead xi-j055.7.1, final re-measure 2026-12-06, all five changes
+landed: resource threading, headless config, DHCP wait removal, guard,
+`msize = 524288`).** Same command, same grep:
+
+```
+systemd[1]: Startup finished in 3.285s (kernel) + 24.490s (initrd)
+            + 43.285s (userspace) = 1min 11.061s
+machine: (finished: waiting for the VM to finish booting, in 74.31 seconds)
+machine: (finished: waiting for unit multi-user.target, in 76.90 seconds)
+```
+
+Against the re-measured baseline of the same day (4.023 s kernel + 58.927 s
+initrd + 1 min 49.301 s userspace = 2 min 52.252 s, driver 164.68 s / 177.75 s):
+kernel -18%, initrd -58%, userspace -60%, total -59%, a 2.4x faster boot on a
+comparably loaded host (14 cores, 38 GiB, load ~6-7 at start both runs, run
+alone). The check still exits 1 on the pre-existing post-boot `stat 700`
+assertion (tasks.md 7.3), not on anything boot-related.
+
 The initrd third is stage-1 mounting the host nix store over 9p with
 `msize = 16384` bytes. The userspace two thirds runs on one vCPU, so systemd has
 nothing to parallelise onto. About 10 s of it is a DHCP wait that the test does
