@@ -8,20 +8,20 @@ site moves.
 Everything else here is a refactor with known behaviour. This section is the
 only part that can fail in a way that changes the design.
 
-- [ ] 1.1 Does `nix copy --from https://cache.nixos.org <store path>` work on a
+- [x] 1.1 Does `nix copy --from https://cache.nixos.org <store path>` work on a
       freshly installed Lix with default substituters and no extra config, with
       no evaluation? This is design.md §2.2 option (a), the preferred one.
-- [ ] 1.2 Stability: bump nixpkgs, confirm the stamped path changes AND that
+- [x] 1.2 Stability: bump nixpkgs, confirm the stamped path changes AND that
       the previous path still substitutes, so a stale xi release keeps working.
-- [ ] 1.3 One path per supported system. Confirm the list against the three
+- [x] 1.3 One path per supported system. Confirm the list against the three
       systems xi actually supports, not four: commit 2bf7e84 gated that list
       and `tests/flake-module`'s own list disagreed with it once already.
-- [ ] 1.4 Record git's closure size, so the operator gets a number rather than
+- [x] 1.4 Record git's closure size, so the operator gets a number rather than
       a surprise.
-- [ ] 1.5 If any of 1.1 to 1.3 fails, fall back to design.md §2.2 option (b),
+- [x] 1.5 If any of 1.1 to 1.3 fails, fall back to design.md §2.2 option (b),
       a pinned `github:NixOS/nixpkgs/<rev>#git`, and record why. One nixpkgs
       evaluation is an acceptable cost; an unpinned registry lookup is not.
-- [ ] 1.6 Write it up as `measurement-obtaining-git.md`, including the options
+- [x] 1.6 Write it up as `measurement-obtaining-git.md`, including the options
       that failed.
 
 ## 2. The seam (P0)
