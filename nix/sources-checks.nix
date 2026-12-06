@@ -599,6 +599,11 @@ in
           nodes.machine = {
             imports = [ self.nixosModules.default ];
 
+            # xi-j055.5.1: dhcpcd backgrounds immediately instead of gating
+            # multi-user.target ~10 s on a lease slirp always answers with
+            # 10.0.2.15. Removes a wait, not the slirp transport (task 5.2).
+            networking.dhcpcd.wait = "background";
+
             programs.xi = {
               enable = true;
               sources = {
@@ -614,6 +619,20 @@ in
 
           testScript = ''
             machine.wait_for_unit("multi-user.target")
+
+            # xi-j055.5.1: `wait = "background"` renders as a `background`
+            # directive in the dhcpcd.conf that ExecStart names; without it,
+            # multi-user.target waits on the lease again.
+            status, _ = machine.execute(
+                "conf=$(systemctl show -p ExecStart dhcpcd.service"
+                " | tr ' ' '\n' | grep -m1 'dhcpcd.conf');"
+                ' grep -qx background "$conf"'
+            )
+            if status != 0:
+                raise Exception(
+                    'networking.dhcpcd.wait = "background" stopped being read: '
+                    "multi-user.target is gated on the DHCP lease again"
+                )
 
             # The dirs are activation output, so they are there before
             # anything xi-related could have created them on demand.
@@ -665,6 +684,9 @@ in
               self.nixosModules.sources
             ];
 
+            # xi-j055.5.1: same as xi-sources-nixos  -  no DHCP-lease wait.
+            networking.dhcpcd.wait = "background";
+
             programs.xi = {
               enable = true;
               sources = {
@@ -678,6 +700,18 @@ in
 
           testScript = ''
             machine.wait_for_unit("multi-user.target")
+
+            # xi-j055.5.1: same guard as xi-sources-nixos.
+            status, _ = machine.execute(
+                "conf=$(systemctl show -p ExecStart dhcpcd.service"
+                " | tr ' ' '\n' | grep -m1 'dhcpcd.conf');"
+                ' grep -qx background "$conf"'
+            )
+            if status != 0:
+                raise Exception(
+                    'networking.dhcpcd.wait = "background" stopped being read: '
+                    "multi-user.target is gated on the DHCP lease again"
+                )
 
             machine.succeed("test -d /var/lib/xi/sources")
             machine.succeed("test -d /var/lib/xi/state")
