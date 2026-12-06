@@ -13,7 +13,7 @@ nothing signs the pushed paths.
 - [x] 1.2 Derive the default key path from the target name under the xi config
       directory. Honour an explicit `signing_key` verbatim, without relocating
       it.
-- [ ] 1.3 A `xi cache key` verb wiring 1.1 and 1.2, taking no arguments in the
+- [x] 1.3 A `xi cache key` verb wiring 1.1 and 1.2, taking no arguments in the
       common case.
 - [x] 1.4 Persist the derived path back into `config.toml` via
       `ConfigStore::save` (`crates/xi/src/config.rs:692`) **only when
@@ -33,7 +33,7 @@ nothing signs the pushed paths.
       no `EROFS`, and output naming the module assignment.
 - [x] 1.5 Unit: key absent creates with `0600`; key present is byte- and
       mtime-identical on a second run.
-- [ ] 1.6 Unit: an explicit `signing_key` is neither written nor relocated.
+- [x] 1.6 Unit: an explicit `signing_key` is neither written nor relocated.
 - [x] 1.7 BDD: a push against a keyless target creates no key and reports its
       paths as unsigned.
 

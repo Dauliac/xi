@@ -18,6 +18,12 @@ pub enum CacheCommand {
   /// Diagnose every configured `[cache.<name>]` target before a real
   /// push or pull hits the same problem.
   Doctor,
+  /// Mint the signing key for each `[cache.<name>]` target that has
+  /// none, idempotently: an existing key is never regenerated, and an
+  /// explicit `signing_key` is honoured verbatim. Without this, pushes
+  /// succeed unsigned and every pull is refused under
+  /// `require-sigs = true`.
+  Key(KeyArgs),
   /// Register/unregister xi as the Nix daemon's `post-build-hook`, so
   /// every build on the machine  -  not only ones run through an `xi`
   /// subcommand  -  gets pushed through the configured `[cache.*]`
@@ -39,6 +45,12 @@ pub enum PosthookCommand {
   /// Undo `enable`: remove the generated script and the `nix.conf`
   /// line, if xi is the one that added them.
   Disable,
+}
+
+#[derive(Debug, Clone, Args)]
+pub struct KeyArgs {
+  /// One target to mint for; every configured target when omitted.
+  pub target: Option<String>,
 }
 
 #[derive(Debug, Clone, Args)]
