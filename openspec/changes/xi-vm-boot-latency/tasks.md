@@ -145,7 +145,20 @@ sub-bullets, so a bead's title reads on its own.
     fixture and neither check notices, because both only grep `ExecStart`
     (`nix/sources-checks.nix:638-645`).
   - Correctness, not latency. Out of scope here; do not fix it in this change.
-- [ ] 7.4 Answer the open question on the display default
+- [x] 7.4 Answer the open question on the display default
   - `design.md`, "Open question for the operator": whether `display`'s default
     flips from `"graphical"` to `"headless"`.
   - Operator decision. Do not flip it unprompted.
+  - Answered 2026-12-06: the operator chose to flip the default to
+    `"headless"`. Implemented in `modules/shared/types/vm.nix` (default now
+    `"headless"`); `"graphical"` is the explicit opt-in. Doc example updated
+    in `docs/guides/develop/vm.md`.
+  - Review escalations landed with the flip: the headless consoles override
+    hardcoded `ttyS0` and left an aarch64 guest (serial device `ttyAMA0`)
+    without a working console, so the override is dropped in favour of
+    qemu-vm.nix's own graphics-derived consoles default (serial primary,
+    `tty0` demoted, not removed); the vmVariant threading now uses
+    `lib.mkDefault` so a guest module's own value overrides the manifest
+    instead of a conflicting-definition error; spec.md and design.md updated
+    to match, and the type's description no longer claims the
+    `--graphical`/`--headless` flags change the build.

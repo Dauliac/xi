@@ -116,10 +116,14 @@ in
             "graphical"
             "headless"
           ];
-          default = "graphical";
+          default = "headless";
           description = ''
-            Default display mode for `xi vm start`. Overridable per
-            invocation by `--graphical`/`--headless`.
+            Display mode of the built guest. Headless (the default) builds
+            the lean guest without display devices; set `"graphical"` to
+            opt in to a QEMU window. The build always follows this
+            setting: `xi vm start`'s `--graphical`/`--headless` flags
+            affect only how the runner launches the already-built guest,
+            not which guest is built.
           '';
         };
 

@@ -14,7 +14,7 @@ perSystem = { config, pkgs, ... }: {
   xi.vm.gary = {
     kind = "nixos"; # the default; "distro" targets non-NixOS images
     modules = [ ./hosts/gary/configuration.nix ];
-    display = "graphical"; # or "headless"
+    display = "graphical"; # opt-in QEMU window; the default is "headless"
     ports = [
       { guestPort = 8080; hostPort = 8080; protocol = "tcp"; }
     ];

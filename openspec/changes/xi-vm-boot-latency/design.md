@@ -68,9 +68,10 @@ correct trade here, because the devices are what cost boot time, and because it
 is the only way the setting can reach the guest's kernel command line. The
 `-nographic` append stays, because the runner still needs to not open a window.
 
-`display`'s default stays `"graphical"` (`modules/shared/types/vm.nix:114-123`).
-Flipping the default is a product decision, not a latency one, and it is left as
-an open question below.
+`display`'s default was left `"graphical"` in this proposal and flipping it was
+raised as an open question below. The operator answered on 2026-12-06: the
+default is now `"headless"` (`modules/shared/types/vm.nix`), and `"graphical"`
+is the explicit opt-in.
 
 ## Decision 3: attack initrd through existing options, measured, one at a time
 
@@ -242,3 +243,5 @@ Decision 2 the graphical build is also the slower build. Flipping the default to
 cost of a behaviour change for anyone relying on the window appearing. Left
 unchanged in this proposal; say so if it should flip, and it becomes one line in
 the type plus a doc update.
+
+Answered 2026-12-06: default flips to headless, operator decision.

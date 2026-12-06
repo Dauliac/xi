@@ -60,14 +60,17 @@ launch.
 - **THEN** the guest is configured with graphics disabled
 - **AND** the QEMU invocation contains no `virtio-keyboard`, no `-usb` and no
   `usb-tablet`
-- **AND** the guest kernel command line does not add a `tty0` console
+- **AND** the guest kernel's primary console is the arch's serial device
+  (`ttyS0` on x86, `ttyAMA0` on aarch64), with `tty0` demoted to a secondary
+  console rather than removed
 
-#### Scenario: A graphical VM is unchanged
+#### Scenario: A graphical VM is the explicit opt-in
 
-- **GIVEN** an `xi.vm.demo` entry resolved to graphical
+- **GIVEN** an `xi.vm.demo` entry with `display = "graphical"` set, the
+  explicit opt-in now that the default is headless
 - **WHEN** its `--dev` artifact is built
-- **THEN** the guest is configured exactly as it is today, display hardware
-  included
+- **THEN** the guest is configured exactly as a graphical VM was before this
+  change, display hardware included
 
 #### Scenario: The runner still suppresses the window
 

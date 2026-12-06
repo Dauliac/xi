@@ -63,22 +63,33 @@ let
         ++ [
           {
             virtualisation.vmVariant.virtualisation = {
-              inherit (entry) cores memorySize diskSize;
+              # mkDefault so a guest module that sets its own value wins
+              # over the manifest instead of hitting a conflicting
+              # definition error.
+              cores = lib.mkDefault entry.cores;
+              memorySize = lib.mkDefault entry.memorySize;
+              diskSize = lib.mkDefault entry.diskSize;
               inherit msize;
               # Display mode is an eval input: headless drops the display
-              # devices and the tty0 console from the built guest, so the
-              # headless and graphical VMs are different store paths. The
-              # runner's -nographic append only hides the window and stays
-              # complementary (crates/xi-vm/src/runtime.rs).
-              graphics = entry.display == "graphical";
-              # qemu-vm.nix gates the virtio keyboard and the tty0 console
-              # on its own qemu.* options, not on `graphics`, so headless
-              # must set both. x86's `-usb`/`usb-tablet` flags have no
-              # gating option at all (an unconditional mkIf isx86 inside
-              # the qemu.options mkMerge) and stay in the invocation.
+              # devices from the built guest, so the headless and graphical
+              # VMs are different store paths. The runner's -nographic
+              # append only hides the window and stays complementary
+              # (crates/xi-vm/src/runtime.rs).
+              graphics = lib.mkDefault (entry.display == "graphical");
+              # No consoles override: qemu-vm.nix computes its consoles
+              # default from `graphics` (qemu-vm.nix:788-797; when false
+              # the serial console moves last, which makes it primary, and
+              # tty0 stays as a demoted secondary), and the serial device
+              # name is per-arch (ttyS0 on x86, ttyAMA0 on aarch64), so a
+              # literal device here would leave an aarch64 guest without a
+              # working console. The virtio keyboard IS gated on
+              # qemu.virtioKeyboard rather than on `graphics`, so headless
+              # must drop it itself. x86's `-usb`/`usb-tablet` flags have
+              # no gating option at all (an unconditional mkIf isx86
+              # inside the qemu.options mkMerge) and stay in the
+              # invocation.
               qemu = lib.mkIf (entry.display != "graphical") {
-                virtioKeyboard = false;
-                consoles = [ "ttyS0,115200n8" ];
+                virtioKeyboard = lib.mkDefault false;
               };
             };
           }
@@ -149,7 +160,12 @@ let
       # regression guard diverges when the vmVariant threading module
       # above is deleted or its values replaced by constants.
       resources = {
-        inherit (base.config.virtualisation.vmVariant.virtualisation) cores memorySize diskSize;
+        inherit (base.config.virtualisation.vmVariant.virtualisation)
+          cores
+          memorySize
+          diskSize
+          graphics
+          ;
       };
     };
 
