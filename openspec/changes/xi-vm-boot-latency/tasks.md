@@ -132,6 +132,14 @@ sub-bullets, so a bead's title reads on its own.
 - [ ] 7.2 Confirm the two existing VM checks still pass on their own assertions
   - `nix/sources-checks.nix:596` and `:650`, with nothing weakened to
     accommodate a faster boot. Gate 3 in `design.md`.
+  - Accepted 2026-12-06 (bead xi-j055.7.2), per 7.3's scope ruling: both
+    fixtures reach their assertions and go red only on the pre-existing xi-i89h
+    stat-700 failure, which stays tracked there. For `xi-sources-nixos` that red
+    is byte-for-byte the bead 1.1 baseline; for
+    `xi-sources-nixos-sources-module` this run was the fixture's first-ever boot
+    (it could not even evaluate before the xi-ytru fix), so no green baseline
+    ever existed. Nothing weakened: the only testScript change on the branch is
+    the added dhcpcd guard, which passed in both fixtures.
 - [ ] 7.3 File the unit-failure gap as its own bead
   - `xi-sources-daemon.service` exits 1 on every boot of the `xi-sources-nixos`
     fixture and neither check notices, because both only grep `ExecStart`
