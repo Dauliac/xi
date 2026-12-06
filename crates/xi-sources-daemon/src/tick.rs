@@ -113,6 +113,8 @@ pub fn run(exec: &dyn Exec, inputs: &TickInputs<'_>) -> TickOutcome {
     return TickOutcome::Degraded(reason);
   }
 
+  warn_on_changed_signer(inputs.state_dir, inputs.sources_dir, &fetched);
+
   let current = current_head(inputs.sources_dir);
 
   let Some(current) = current else {
@@ -141,6 +143,38 @@ pub fn run(exec: &dyn Exec, inputs: &TickInputs<'_>) -> TickOutcome {
         held:     current,
       })
     },
+  }
+}
+
+/// SS-006: say so when the tip's signer differs from the identity a
+/// trust-on-first-use adopt recorded.
+///
+/// A warning, not a refusal, and that is a decision rather than an
+/// accident (task 6.4 of xi-signed-sources): key rotation is a
+/// legitimate operation, and the configured trust roots checked just
+/// above are the enforcement. The record's job is to make the change
+/// observable, so a compromised push is at least a line in the journal
+/// on a machine that never configured verification. Best-effort
+/// throughout: a machine with no record, or no resolvable git, has
+/// nothing to compare.
+fn warn_on_changed_signer(state_dir: &Path, sources_dir: &Path, tip: &Sha) {
+  let Ok(Some(recorded)) =
+    xi_core::sources::read_state_file(state_dir, "adopted-signer")
+  else {
+    return;
+  };
+  let Some(current) = xi_git::Git::resolve()
+    .and_then(|git| git.signature_identity(sources_dir, tip))
+  else {
+    return;
+  };
+  if current != recorded {
+    tracing::warn!(
+      %recorded,
+      %current,
+      "the fetched tip's signer differs from the identity recorded when \
+       this scope was adopted"
+    );
   }
 }
 

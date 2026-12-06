@@ -43,6 +43,7 @@ pub mod receipt;
 pub mod repair;
 pub mod secrets;
 pub mod shadow;
+pub mod signing_gate;
 pub mod status_view;
 pub mod switch;
 pub mod transaction;
@@ -362,6 +363,13 @@ pub const STATE_FILE_NAMES: &[&str] = &[
   "inventory-role",
   "applied-at",
   "verified-at",
+  // `xi-signed-sources` SS-003/SS-006: `adopt-verified-at` marks an
+  // adopt whose tip verified against a supplied trust root;
+  // `adopted-signer` records who signed a trust-on-first-use adopt (or
+  // `unsigned`), so a later change of signer is detectable and `xi
+  // doctor` can report the machine as running from an unverified adopt.
+  "adopt-verified-at",
+  "adopted-signer",
   "pending-activation",
   "lock",
   lock::ALIVE_FILE,

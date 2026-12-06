@@ -1346,9 +1346,10 @@ pub fn run_health_checks(
 
   results.extend(check_active_overrides(flake_dir));
 
-  // Host-state check, not a flake check: it rides along here so the
-  // `[doctor.rules]` override machinery below applies to it too.
+  // Host-state checks, not flake checks: they ride along here so the
+  // `[doctor.rules]` override machinery below applies to them too.
   results.extend(check_signed_sources_enforced());
+  results.extend(check_unverified_adopts());
 
   Ok(apply_rule_overrides(config, results))
 }
@@ -1501,12 +1502,62 @@ fn signed_sources_result(scope: &str, unenforced: bool) -> Option<CheckResult> {
       code:   "require-signed-unenforced",
       name:   "Signed sources unenforced",
       status: CheckStatus::Warn(format!(
-        "the {scope} scope sets require-signed = true, but only the gitops \
-         daemon verifies signatures and it is not running; a manual push or \
-         switch activates without any signature check"
+        "the {scope} scope sets require-signed = true, but the gitops daemon \
+         is not running, and a manual push or switch only warns about an \
+         unverifiable tip during the migration window (xi {} makes it a \
+         refusal)",
+        xi_core::sources::signing_gate::SIGNED_SOURCES_ERROR_RELEASE
       )),
     }
   })
+}
+
+/// A scope running from a trust-on-first-use adopt (xi-signed-sources
+/// SS-006, task 6.3): adopted, and never verified against a trust root.
+///
+/// Reported because an unverified machine is otherwise indistinguishable
+/// from a verified one, which is the silent half of allowing the common
+/// first-run flow to proceed without a root.
+fn check_unverified_adopts() -> Vec<CheckResult> {
+  use xi_core::sources::{Scope, config::ScopePaths, read_state_file};
+
+  [Scope::System, Scope::User]
+    .into_iter()
+    .filter_map(|scope| {
+      let paths = ScopePaths::resolve(scope);
+      let adopted = read_state_file(&paths.state_dir, "remote-url")
+        .ok()
+        .flatten()?;
+      if read_state_file(&paths.state_dir, "adopt-verified-at")
+        .ok()
+        .flatten()
+        .is_some()
+      {
+        return None;
+      }
+      let signer = read_state_file(&paths.state_dir, "adopted-signer")
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| "unknown".to_owned());
+      Some(unverified_adopt_result(scope.as_str(), &adopted, &signer))
+    })
+    .collect()
+}
+
+/// The pure half of [`check_unverified_adopts`].
+fn unverified_adopt_result(
+  scope: &str,
+  remote: &str,
+  signer: &str,
+) -> CheckResult {
+  CheckResult {
+    code:   "unverified-adopt",
+    name:   "Unverified adopt",
+    status: CheckStatus::Warn(format!(
+      "the {scope} scope adopted {remote} on trust; the recorded signer is \
+       {signer}, and no trust root ever verified that adopt"
+    )),
+  }
 }
 
 // ---------------------------------------------------------------------------

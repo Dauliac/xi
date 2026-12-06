@@ -18,7 +18,10 @@ has to sit at activation, not at one particular way of reaching it.
 - **GIVEN** a scope with signed sources required and no gitops daemon running
 - **WHEN** the operator activates from adopted sources directly
 - **THEN** the tip is verified before anything is built or activated
-- **AND** an unverifiable tip refuses the activation
+- **AND** an unverifiable tip refuses the activation (during SS-008's
+  migration window, the configured requirement warns instead; the
+  `--require-signed` flag refuses immediately, having no legacy behaviour to
+  protect)
 
 #### Scenario: The daemon's behaviour is unchanged
 
@@ -164,7 +167,11 @@ world. The repository already carries a test for exactly that mistake.
 
 Extending verification to paths that did not verify before MUST warn for at
 least one release before it refuses, and the release that makes it an error MUST
-be stated.
+be stated. That release is **5.0.0**
+(`xi_core::sources::signing_gate::SIGNED_SOURCES_ERROR_RELEASE` carries the
+same number). The adopt path is exempt from the window whenever a trust root
+is supplied: there is no legacy adopt-with-root behaviour to protect, and the
+adopt is where the exposure is maximal.
 
 Every existing user with an unsigned repository is relying on the current
 behaviour. A requirement that starts refusing without notice converts a working

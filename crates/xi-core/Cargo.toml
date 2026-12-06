@@ -59,6 +59,10 @@ xi-nixlog = { workspace = true }
 # ignorant of xi-core or the seam's callers could not include it.
 xi-git  = { workspace = true }
 xi-view = { workspace = true }
+# Runtime, not only dev: the signing gate materialises an inline trust
+# root into a throw-away allowed_signers file for the verification that
+# gates an adopt (xi-signed-sources SS-004).
+tempfile = { workspace = true }
 
 [dev-dependencies]
 proptest.workspace    = true

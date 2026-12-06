@@ -57,7 +57,13 @@ pub fn remedy_for(code: &str) -> Option<Remedy> {
     "require-signed-unenforced" => {
       Some(Remedy::always(
         "programs.xi.sources.gitops.enable = true",
-        "run the gitops daemon, the only path that verifies signatures",
+        "run the gitops daemon, the one path that refuses today",
+      ))
+    },
+    "unverified-adopt" => {
+      Some(Remedy::always(
+        "xi deploy --adopt <remote-url> --allowed-signer '<ssh public key>'",
+        "re-adopt against an explicit trust root",
       ))
     },
     _ => None,

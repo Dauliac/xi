@@ -133,6 +133,32 @@ pub struct SwitchSourcesArgs {
   /// rather than guessing which tree the operator meant.
   #[arg(long)]
   pub force_working_dir: bool,
+
+  /// Require a verified signature on the tip this invocation activates,
+  /// even where configuration does not.
+  ///
+  /// Strengthen-only, on purpose (xi-signed-sources SS-005): this flag
+  /// can turn verification ON for one invocation, and refuses outright
+  /// on failure. There is deliberately NO flag that turns a configured
+  /// `require-signed = true` off: a switch that disables a security
+  /// gate ends up appended in a script nobody reviews again, while
+  /// relaxing the requirement in configuration is reviewable and
+  /// durable. The asymmetry is not an omission.
+  #[arg(long)]
+  pub require_signed: bool,
+
+  /// Trust exactly this SSH public key, given literally, as the signing
+  /// trust root for this invocation.
+  ///
+  /// By value rather than by path (xi-signed-sources SS-004): the piped
+  /// bootstrap runs on a host where nothing is on disk yet, so a
+  /// path-only option could not gate the one adopt that needs gating
+  /// most. The key is materialised into a throw-away `allowed_signers`
+  /// file and outranks a configured `allowed-signers` for this
+  /// invocation; a malformed value is refused before anything is
+  /// cloned.
+  #[arg(long, value_name = "SSH_PUBLIC_KEY")]
+  pub allowed_signer: Option<String>,
 }
 
 impl SwitchSourcesArgs {
@@ -194,6 +220,14 @@ pub fn prepare(
 
   ensure_nix_available(resolved.installer)?;
 
+  // Resolved here, before any clone, so a malformed --allowed-signer is
+  // refused while nothing has been fetched (SS-004).
+  let signing = super::signing_gate::SigningPolicy::resolve(
+    &resolved,
+    opts.require_signed,
+    opts.allowed_signer.as_deref(),
+  )?;
+
   let working_dir = super::args::working_dir_for(&resolved, &paths);
 
   // Case 1: an explicit remote on the command line.
@@ -207,7 +241,14 @@ pub fn prepare(
     // to be held before the first write, not after it.
     let lock = take_lock(scope, &paths, sink)?;
     warn_on_dirty_adoption(reference, working_dir.as_deref());
-    adopt(scope, reference, &resolved.branch, &paths, opts.force)?;
+    adopt(
+      scope,
+      reference,
+      &resolved.branch,
+      &paths,
+      opts.force,
+      &signing,
+    )?;
     return Ok(PreparedSwitch {
       installable:  sources_installable(&paths.sources_dir, attribute.clone()),
       _lock:        Some(lock),
@@ -247,6 +288,19 @@ pub fn prepare(
       &paths,
       working_dir.as_deref(),
     );
+
+    // SS-001: the manual activation path consults verification, before
+    // anything is evaluated or built. The gate anchors to the adopted
+    // sources tip, which is what the requirement is about; a dirty
+    // working-dir build carries its own refusal and `dirty-source`
+    // marking either way.
+    if signing.required()
+      && let Some(head) = git_head(&paths.sources_dir)?
+      && let Some(warning) =
+        signing.gate_activation(&paths.sources_dir, &head)?
+    {
+      warn!("{warning}");
+    }
 
     let (installable, dirty_source) =
       evaluate_from(scope, &paths, working_dir.as_deref(), opts)?;
@@ -668,6 +722,7 @@ fn adopt(
   branch: &str,
   paths: &ScopePaths,
   force: bool,
+  signing: &super::signing_gate::SigningPolicy,
 ) -> Result<()> {
   super::config::validate_remote_url(remote).map_err(|e| eyre!(e))?;
 
@@ -708,6 +763,34 @@ fn adopt(
   }
   shadow.fetch(remote, branch).map_err(|err| eyre!("{err}"))?;
   let head = shadow.head_sha().ok();
+
+  // SS-003: the adopt that creates the trust relationship is itself
+  // verified, on the shadow clone and before the transaction promotes,
+  // so a refusal propagating through `?` rolls everything back and the
+  // machine is not left partially adopted. With no trust root this is
+  // trust on first use: the signer's identity is recorded (SS-006) so a
+  // later change of signer is detectable and `xi doctor` can report the
+  // adopt as unverified.
+  match &head {
+    Some(head) => {
+      match signing.gate_adopt(shadow.incoming(), head)? {
+        super::signing_gate::AdoptVerdict::Verified => {
+          txn
+            .stage_state("adopt-verified-at", &chrono::Utc::now().to_rfc3339());
+        },
+        super::signing_gate::AdoptVerdict::TrustedOnFirstUse { identity } => {
+          txn.stage_state("adopted-signer", &identity);
+        },
+      }
+    },
+    None if signing.required() || signing.has_root() => {
+      return Err(eyre!(
+        "refusing to adopt {remote}: the fetched clone has no resolvable tip \
+         to verify"
+      ));
+    },
+    None => {},
+  }
 
   txn.stage_state("remote-url", remote);
   // The model says `sources_head` is `None` "only on a freshly-
@@ -1070,6 +1153,17 @@ mod tests {
     String::from_utf8_lossy(&out.stdout).trim().to_owned()
   }
 
+  /// A policy with nothing required and no root: the pre-capability
+  /// behaviour, for tests that are not about signing.
+  fn open_policy() -> crate::sources::signing_gate::SigningPolicy {
+    crate::sources::signing_gate::SigningPolicy::resolve(
+      &crate::sources::config::Layers::default().resolve(),
+      false,
+      None,
+    )
+    .expect("an empty policy resolves")
+  }
+
   #[test]
   fn a_successful_adoption_commits_and_leaves_no_transaction_or_shadow() {
     let tmp = TempDir::new().expect("tempdir");
@@ -1083,6 +1177,7 @@ mod tests {
       "main",
       &paths,
       false,
+      &open_policy(),
     )
     .expect("adopt");
 
@@ -1130,6 +1225,7 @@ mod tests {
       "no-such-branch",
       &paths,
       false,
+      &open_policy(),
     )
     .expect_err("an unknown branch must fail adoption");
     assert!(
@@ -1153,6 +1249,54 @@ mod tests {
       read_state_file(&paths.state_dir, "remote-url").expect("read"),
       None,
       "a failed adoption must not record the remote it never adopted"
+    );
+  }
+
+  /// SS-003 (xi-signed-sources): an adopt refused by the signing gate
+  /// rolls back exactly like a failed fetch. The refusal fires on the
+  /// shadow clone before the transaction promotes, so `?` is the whole
+  /// cleanup: no clone, no shadow, no sentinel, no recorded remote.
+  #[test]
+  fn a_refused_adopt_leaves_no_partial_state() {
+    let tmp = TempDir::new().expect("tempdir");
+    let remote = tmp.path().join("remote");
+    remote_repo(&remote); // its tip is unsigned.
+    let paths = scope_paths(tmp.path());
+
+    let strict = crate::sources::signing_gate::SigningPolicy::resolve(
+      &crate::sources::config::Layers::default().resolve(),
+      true,
+      Some("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGRvbm90dXNlZG9ub3R1c2U t"),
+    )
+    .expect("an inline key resolves");
+
+    let err = adopt(
+      Scope::User,
+      &remote.display().to_string(),
+      "main",
+      &paths,
+      false,
+      &strict,
+    )
+    .expect_err("an unsigned tip must not adopt against a trust root");
+    assert!(err.to_string().contains("refusing to adopt"), "got: {err}");
+
+    assert!(
+      !paths.sources_dir.join(".git").is_dir(),
+      "a refused adoption must not leave a clone"
+    );
+    assert!(
+      !incoming_path(&paths.sources_dir).exists(),
+      "the shadow must be rolled back, not left dangling"
+    );
+    assert!(
+      !paths.state_dir.join(SENTINEL_NAME).exists(),
+      "a rolled-back transaction leaves no sentinel"
+    );
+    assert_eq!(
+      read_state_file(&paths.state_dir, "remote-url").expect("read"),
+      None,
+      "a refused adoption must not record the remote it never adopted"
     );
   }
 

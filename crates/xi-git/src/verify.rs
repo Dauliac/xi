@@ -239,6 +239,69 @@ impl Git {
   }
 }
 
+impl Git {
+  /// The tip's signature identity, for trust-on-first-use records.
+  ///
+  /// Names who signed, never whether that signer is trusted, which only
+  /// [`Git::verify_tip`] may say (SS-006 and SS-007 in
+  /// xi-signed-sources). Presence is read off the raw commit object's
+  /// `gpgsig` header, because `%G?` reports `N` for an SSH signature
+  /// whenever no allowed-signers file is configured - exactly the
+  /// trust-on-first-use situation this exists for. The key is then
+  /// scraped from a probe verification against an EMPTY trust root:
+  /// that verification fails by construction, but git names the signing
+  /// key on the way down ("... key SHA256:..." for SSH, "using ... key
+  /// <id>" for GPG), which is the identity without any trust claim.
+  ///
+  /// `None` when git could not answer; `Some("unsigned")` for a tip
+  /// with no signature at all.
+  #[must_use]
+  pub fn signature_identity(&self, repo: &Path, sha: &str) -> Option<String> {
+    let commit = self.run_in(repo, &["cat-file", "commit", sha]).ok()?;
+    let text = String::from_utf8_lossy(&commit.stdout).into_owned();
+    if !text.contains("\ngpgsig ") {
+      return Some("unsigned".to_owned());
+    }
+
+    let scratch = TempDir::new().ok()?;
+    let config = if text.contains("BEGIN SSH SIGNATURE") {
+      let empty_signers = scratch.path().join("allowed_signers");
+      std::fs::write(&empty_signers, b"").ok()?;
+      vec![
+        "-c".to_owned(),
+        "gpg.format=ssh".to_owned(),
+        "-c".to_owned(),
+        format!("gpg.ssh.allowedSignersFile={}", empty_signers.display()),
+      ]
+    } else {
+      Vec::new()
+    };
+    let env = [("GNUPGHOME", scratch.path().to_string_lossy().into_owned())];
+    let probe = self
+      .verify_invocation(repo, &config, &env, &["verify-commit", sha])
+      .ok()?;
+    let narration = format!(
+      "{}{}",
+      String::from_utf8_lossy(&probe.stdout),
+      String::from_utf8_lossy(&probe.stderr)
+    );
+    Some(
+      key_named_in(&narration)
+        .map_or_else(|| "signed-by-unknown-key".to_owned(), str::to_owned),
+    )
+  }
+}
+
+/// The token following the last `key ` in a verification narration.
+fn key_named_in(narration: &str) -> Option<&str> {
+  let start = narration.rfind("key ")? + "key ".len();
+  let token = narration[start..]
+    .split_whitespace()
+    .next()?
+    .trim_end_matches(['.', ',']);
+  (!token.is_empty()).then_some(token)
+}
+
 /// Turn a `verify-commit` result, plus (only computed when it failed) a
 /// `%G?` letter, into one [`RootCheck`].
 fn classify(

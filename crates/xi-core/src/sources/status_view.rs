@@ -204,10 +204,13 @@ fn report(observed: &Observed) -> Report {
   if observed.signing_unenforced {
     report = report.noting(Note::new(
       Outcome::Warn,
-      "require-signed = true is not enforced: only the gitops daemon verifies \
-       signatures today, and it is not running, so a manual push or switch \
-       activates without any signature check"
-        .to_owned(),
+      format!(
+        "require-signed = true is not enforced: the gitops daemon is not \
+         running, and a manual push or switch only warns about an \
+         unverifiable tip during the migration window (xi {} makes it a \
+         refusal)",
+        super::signing_gate::SIGNED_SOURCES_ERROR_RELEASE
+      ),
     ));
   }
 
