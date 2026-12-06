@@ -1549,8 +1549,120 @@ fn sk15_a_dangling_stanza_is_announced_in_the_leg() {
 
   let rendered = sources_leg(&world, &declaring("./moved-away/cred"));
   assert!(
-    rendered.contains("declared secret 'deploy'")
+    rendered.contains(r#"declared secret "deploy""#)
       && rendered.contains("resolves to nothing"),
     "a stanza matching nothing must be announced:\n{rendered}"
+  );
+}
+
+/// Wave 7's adversary, fixture a2-undeclared-m: the range spans the
+/// commit that REMOVES cred's stanza, so today's config no longer
+/// declares it - and the secret's modification printed under classifier
+/// rules against a map describing a different commit than the one being
+/// diffed. The leg's declared set is now the union with both commits'
+/// own `.xi.toml` stanzas, so the FROM commit's stanza still withholds.
+#[test]
+fn sk15_a_stanza_removed_in_the_spanned_range_still_withholds() {
+  let world = World::new();
+  world.commit(&world.sources_dir, "cred", PLAINTEXT, "the secret");
+  world.commit(
+    &world.sources_dir,
+    ".xi.toml",
+    "[sources.secrets.deploy]\nsource = \"./cred\"\ndestination = \
+     \"/run/xi/deploy\"\n",
+    "declare it",
+  );
+  leg_starts_at_head(&world);
+  world.commit(
+    &world.sources_dir,
+    "cred",
+    "ROTATED-NEVER-PRINT-77aa\n",
+    "rotate",
+  );
+  fs::remove_file(world.sources_dir.join(".xi.toml")).expect("drop stanza");
+  git(&world.sources_dir, &["add", "-A"]);
+  git(&world.sources_dir, &[
+    "commit",
+    "-q",
+    "-m",
+    "stanza removed",
+  ]);
+
+  // Today's machine declares NOTHING - that is the leak's whole shape.
+  let rendered = sources_leg(&world, &no_secrets());
+  assert!(
+    !rendered.contains(PLAINTEXT.trim())
+      && !rendered.contains("ROTATED-NEVER-PRINT"),
+    "a secret the FROM commit declares printed because today's config forgot \
+     it:\n{rendered}"
+  );
+  assert!(
+    rendered.contains("cred: body withheld"),
+    "the withholding is announced:\n{rendered}"
+  );
+}
+
+/// Wave 7's adversary, fixture a2c-not-yet-active: the first secret
+/// arrives in a fetched-but-not-activated commit, so the live map is
+/// empty and nothing at all was withheld. The TO commit's own stanza
+/// now turns the deny rule on for the leg.
+#[test]
+fn sk15_a_secret_introduced_by_the_diffed_commit_is_withheld() {
+  let world = World::new();
+  leg_starts_at_head(&world);
+  world.commit(&world.sources_dir, "cred", PLAINTEXT, "the new secret");
+  world.commit(
+    &world.sources_dir,
+    ".xi.toml",
+    "[sources.secrets.deploy]\nsource = \"./cred\"\ndestination = \
+     \"/run/xi/deploy\"\n",
+    "declare it",
+  );
+
+  let rendered = sources_leg(&world, &no_secrets());
+  assert!(
+    !rendered.contains(PLAINTEXT.trim()),
+    "the ordinary fetch-review-switch sequence printed the incoming \
+     secret:\n{rendered}"
+  );
+}
+
+/// Wave 7's adversary, defect 2: the stanza name is operator-authored
+/// text from the config under review, and interpolated raw it forged
+/// whole lines - a fabricated "body withheld" notice included. Quoted,
+/// a newline stays the two characters `\n`.
+#[test]
+fn sk15_a_stanza_name_cannot_forge_notice_lines() {
+  let world = World::new();
+  world.commit(
+    &world.sources_dir,
+    "hosts/laptop.nix",
+    "{ y = 2; }\n",
+    "edit",
+  );
+  leg_starts_at_head(&world);
+  world.commit(
+    &world.sources_dir,
+    "hosts/laptop.nix",
+    "{ y = 3; }\n",
+    "edit again",
+  );
+
+  let mut declared = declaring("./moved-away/cred");
+  let spec = declared.remove("deploy").expect("the fixture stanza");
+  declared.insert(
+    "x\nforged: body withheld (a declared secret)\nnothing else".to_owned(),
+    spec,
+  );
+
+  let rendered = sources_leg(&world, &declared);
+  assert!(
+    !rendered.contains("\nforged: body withheld"),
+    "an operator-authored stanza name planted a forged notice \
+     line:\n{rendered}"
+  );
+  assert!(
+    rendered.contains("declared secret \"x\\nforged:"),
+    "the name still appears, quoted and inert:\n{rendered}"
   );
 }

@@ -1495,6 +1495,40 @@ pub fn three_way_diff(
   DiffReport { sections }
 }
 
+/// The `[sources.secrets]` stanzas a commit's own `.xi.toml` declares,
+/// with relative sources re-anchored at `repo` so they compare under
+/// the same roof as the clone being diffed.
+///
+/// A commit with no `.xi.toml` declares nothing; a commit whose
+/// `.xi.toml` does not parse is an `Err`, which the caller treats as
+/// "declarations unknown" and fails closed.
+fn declared_in_commit(
+  repo: &Path,
+  sha: &str,
+) -> Result<BTreeMap<String, super::secrets::SecretSpec>, String> {
+  let Ok(raw) = git_text(repo, &["show", &format!("{sha}:.xi.toml")]) else {
+    // No `.xi.toml` in this tree. Git conflates "no such file" with
+    // other failures here, but the shas were object-checked above and
+    // a transient read failure surfaces again on the diff calls.
+    return Ok(BTreeMap::new());
+  };
+  let parsed =
+    super::config::SourcesConfig::from_toml_str(Path::new(".xi.toml"), &raw)
+      .map_err(|e| e.to_string())?;
+  Ok(
+    parsed
+      .secrets
+      .into_iter()
+      .map(|(name, mut spec)| {
+        if spec.source.is_relative() {
+          spec.source = repo.join(&spec.source);
+        }
+        (name, spec)
+      })
+      .collect(),
+  )
+}
+
 fn diff_section(
   repo: &Path,
   label: &str,
@@ -1596,6 +1630,48 @@ fn diff_section(
     groups.push((status, group));
   }
 
+  // THE PROVENANCE FIX (wave 7's adversary: "the one that matters").
+  // `disclosure.declared` describes today's machine, and the commits
+  // being diffed carry their own `[sources.secrets]` in `.xi.toml` -
+  // so a secret whose stanza is REMOVED in the spanned range, or
+  // introduced by a commit fetched but not yet activated, was
+  // classified against a map describing a different commit than the
+  // one printing. The leg's declared set is therefore the union of the
+  // live map with both commits' own stanzas, each tree-declared
+  // relative source re-anchored at this repo. An unparseable
+  // `.xi.toml` in either commit contributes a sentinel stanza instead
+  // of nothing: unknown declarations fail closed, and the sentinel's
+  // dangling source makes the notice below say so.
+  let mut leg_declared = disclosure.declared.clone();
+  for sha in [from_sha, to_sha] {
+    match declared_in_commit(repo, sha) {
+      Ok(declared) => {
+        for (name, spec) in declared {
+          leg_declared.entry(format!("{name}@{sha}")).or_insert(spec);
+        }
+      },
+      Err(reason) => {
+        leg_declared
+          .entry(format!("unreadable .xi.toml@{sha}"))
+          .or_insert_with(|| {
+            super::secrets::SecretSpec {
+              name:        reason,
+              source:      PathBuf::from("/nonexistent/unreadable-xi-toml"),
+              destination: PathBuf::from("/nonexistent/unreadable-xi-toml"),
+              owner:       String::new(),
+              group:       None,
+              mode:        String::new(),
+              upload_at:   super::secrets::UploadAt::default(),
+            }
+          });
+      },
+    }
+  }
+  let disclosure = DiffDisclosure {
+    declared:   &leg_declared,
+    config_dir: disclosure.config_dir,
+  };
+
   // The boundary itself, default-deny where disk can no longer answer:
   // while any secret is declared, ONLY a plain modification's body
   // prints. A modification is the one record whose subject exists on
@@ -1672,9 +1748,17 @@ fn diff_section(
   for (name, spec) in disclosure.declared {
     let source = spec.source_from(disclosure.config_dir);
     if !source.exists() {
+      // `{name:?}`: the stanza name is operator-authored text from the
+      // very config this diff reviews, and interpolated raw it could
+      // plant whole forged lines in the body - a fabricated "body
+      // withheld" notice included, the exact inverse of the leak this
+      // notice guards (wave 7's adversary, defect 2). Debug-quoting
+      // keeps a newline as the two characters `\n`.
       let _ = writeln!(
         body,
-        "declared secret '{name}': its source resolves to nothing on this          machine, so this diff cannot recognise it by content; verify the          stanza before trusting the bodies below"
+        "declared secret {name:?}: its source resolves to nothing on this \
+         machine, so this diff cannot recognise it by content; verify the \
+         stanza before trusting the bodies below"
       );
     }
   }
