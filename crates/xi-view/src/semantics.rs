@@ -145,6 +145,18 @@ impl RowState {
       _ => None,
     }
   }
+
+  /// Whether this row will not change again.
+  ///
+  /// Distinct from [`RowState::outcome`]: a skipped row produced no
+  /// outcome, but it is as final as a settled one. An n-of-m progress
+  /// count reads on THIS quantity (bead xi-kudt) - counting
+  /// outcome-production instead left a successful `xi ci` on a remote
+  /// flake reading 6 of 7 forever, because its health check skips.
+  #[must_use]
+  pub const fn is_final(&self) -> bool {
+    matches!(self, Self::Settled(_) | Self::Skipped(_))
+  }
 }
 
 /// A duration, carrying whether it was measured or predicted.
