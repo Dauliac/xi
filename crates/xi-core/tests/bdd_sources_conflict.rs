@@ -1412,3 +1412,43 @@ fn sc_x_013_there_is_no_working_dir_to_sources_dir_direction() {
     "`git push` is the sanctioned reverse path"
   );
 }
+
+/// xi-sk15, found probing the status alphabet after wave 6: a
+/// typechange. The secret is rotated into the vault and its old path is
+/// left holding a symlink, so git reports `T key` - neither an addition
+/// nor a deletion - and the typechange's diff body is the OLD blob,
+/// while the classifier inspects the NEW link and finds an ordinary
+/// resolvable path. The deny rule has to cover `T` for the same reason
+/// it covers `D`: the printed body is disk state that no longer exists.
+#[test]
+fn sk15_a_secret_replaced_by_a_symlink_is_withheld() {
+  let world = World::new();
+  world.commit(&world.sources_dir, "key", PLAINTEXT, "the secret");
+  leg_starts_at_head(&world);
+  fs::create_dir_all(world.sources_dir.join("vault")).expect("mkdir vault");
+  world.commit(
+    &world.sources_dir,
+    "vault/key",
+    "ROTATED-NEVER-PRINT-4e2d\n",
+    "rotate into the vault",
+  );
+  fs::remove_file(world.sources_dir.join("key")).expect("drop the old file");
+  symlink("flake.nix", world.sources_dir.join("key")).expect("leave a link");
+  git(&world.sources_dir, &["add", "-A"]);
+  git(&world.sources_dir, &[
+    "commit",
+    "-q",
+    "-m",
+    "a link in its place",
+  ]);
+
+  let rendered = sources_leg(&world, &declaring("./vault/key"));
+  assert!(
+    !rendered.contains(PLAINTEXT.trim()),
+    "the old blob printed through the typechange:\n{rendered}"
+  );
+  assert!(
+    rendered.contains("key: body withheld"),
+    "the operator has to be told which path was withheld:\n{rendered}"
+  );
+}

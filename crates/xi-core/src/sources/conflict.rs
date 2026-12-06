@@ -1597,15 +1597,18 @@ fn diff_section(
   }
 
   // The boundary itself, default-deny where disk can no longer answer:
-  // while any secret is declared, no addition or deletion body prints.
-  // Every leak found against the per-path classifier was an `A` or a
-  // `D` - a deleted, moved-and-rotated, or not-yet-declared secret has
-  // no disk state to classify, so proving it secret is impossible and
-  // three attempts at it each opened a new hole. Modifications keep the
-  // classifier: the path exists under its own stable name, which is the
-  // case disk CAN answer. With nothing declared there is nothing to
-  // protect, and `sources diff` stays a full diff.
-  let deny_additions_and_deletions = !disclosure.declared.is_empty();
+  // while any secret is declared, no added, deleted or type-changed
+  // body prints. Every leak found against the per-path classifier was
+  // one of these - a deleted, moved-and-rotated, or not-yet-declared
+  // secret has no disk state to classify, and a typechange (`T`, the
+  // secret's path now holds a symlink) prints the OLD blob while the
+  // classifier inspects the new link - so proving such a path secret
+  // is impossible and three attempts at it each opened a new hole.
+  // Modifications keep the classifier: the path exists under its own
+  // stable name and kind, which is the case disk CAN answer. With
+  // nothing declared there is nothing to protect, and `sources diff`
+  // stays a full diff.
+  let deny_unstable_bodies = !disclosure.declared.is_empty();
 
   // Withholding wins over showing, rather than the two being a
   // partition, because one name can be in two records: a file both
@@ -1615,8 +1618,10 @@ fn diff_section(
   let withheld: BTreeSet<&str> = groups
     .iter()
     .filter(|(status, group)| {
-      (deny_additions_and_deletions
-        && (status.starts_with('A') || status.starts_with('D')))
+      (deny_unstable_bodies
+        && (status.starts_with('A')
+          || status.starts_with('D')
+          || status.starts_with('T')))
         || !group
           .iter()
           .all(|path| disclosure.may_print(Path::new(path), anchors))
@@ -1639,7 +1644,8 @@ fn diff_section(
     let _ = writeln!(
       body,
       "{path}: body withheld (a declared secret, a path that cannot be \
-       classified, or an added/deleted body while secrets are declared)"
+       classified, or an added/deleted/type-changed body while secrets are \
+       declared)"
     );
   }
 
