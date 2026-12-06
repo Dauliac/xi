@@ -947,6 +947,17 @@ pub fn receipt_path(scope: Scope, paths: &ScopePaths) -> PathBuf {
   receipt_dir(scope, paths).join(RECEIPT_FILE)
 }
 
+/// The canonical GC-root link for a git [`Action::ObtainGit`] obtained.
+///
+/// One name, in the scope's state dir, so the plan builder that creates
+/// it and the `xi doctor` check that reports it redundant (once an
+/// activated configuration's wrapper declares a git, GS-006) agree on
+/// where it is without a receipt lookup.
+#[must_use]
+pub fn obtained_git_root(paths: &ScopePaths) -> PathBuf {
+  paths.state_dir.join("git-root")
+}
+
 /// One planner phase, as it appears in the receipt.
 #[derive(
   Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize,
@@ -1829,7 +1840,26 @@ fn obtain_git(
     debug!("a git already resolves; the obtain phase is a no-op");
     return Ok(None);
   }
+  obtain_git_via(runner, store_path, root_link)?;
+  Ok(Some(Reversal::RemovePath {
+    path: root_link.to_path_buf(),
+  }))
+}
 
+/// The obtain itself: substitute the stamped path and root it.
+///
+/// Shared between [`Action::ObtainGit`] (the receipted planner phase)
+/// and the live adopt path's obtain-or-use in `switch`, so the two
+/// flows cannot drift in what "obtain" means.
+///
+/// # Errors
+///
+/// Returns the failing command and its exit code.
+pub(crate) fn obtain_git_via(
+  runner: &dyn Runner,
+  store_path: &str,
+  root_link: &Path,
+) -> Result<(), BootstrapError> {
   info!("obtaining git from {GIT_SUBSTITUTER}");
   let copy = runner.run_streaming(&[
     "nix".to_owned(),
@@ -1860,10 +1890,7 @@ fn obtain_git(
       code:    rooted.code,
     });
   }
-
-  Ok(Some(Reversal::RemovePath {
-    path: root_link.to_path_buf(),
-  }))
+  Ok(())
 }
 
 // ---------------------------------------------------------------------------

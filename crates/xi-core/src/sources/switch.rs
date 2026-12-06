@@ -294,12 +294,21 @@ pub fn prepare(
     // sources tip, which is what the requirement is about; a dirty
     // working-dir build carries its own refusal and `dirty-source`
     // marking either way.
-    if signing.required()
-      && let Some(head) = git_head(&paths.sources_dir)?
-      && let Some(warning) =
-        signing.gate_activation(&paths.sources_dir, &head)?
-    {
-      warn!("{warning}");
+    if signing.required() {
+      // A required check that cannot run must never pass silently: a
+      // managed scope whose git vanished is an error, not a skip.
+      let git = xi_git::Git::resolve().ok_or_else(|| {
+        eyre!(
+          "signed sources are required but no git binary could be resolved \
+           (XI_GIT_BIN, XI_TOOL_PATH, PATH)"
+        )
+      })?;
+      if let Some(head) = git_head(&paths.sources_dir)?
+        && let Some(warning) =
+          signing.gate_activation(&git, &paths.sources_dir, &head)?
+      {
+        warn!("{warning}");
+      }
     }
 
     let (installable, dirty_source) =
@@ -741,6 +750,14 @@ fn adopt(
     create_private_dir(dir)?;
   }
 
+  // GS-005 (xi-git-one-seam): obtain-or-use git, after nix
+  // (`ensure_nix_available` ran in `prepare`) and before the clone that
+  // needs it. On a managed host this is the resolution `prepare`
+  // already trusts; on a bare host it substitutes the stamped store
+  // path and roots it (GS-006), and the handle is threaded explicitly
+  // below because no resolution rung names an obtained git.
+  let git = ensure_git_available(paths)?;
+
   let mut txn = Transaction::begin(
     &paths.state_dir,
     ActorName::Switch.as_str(),
@@ -761,8 +778,10 @@ fn adopt(
   } else {
     info!("cloning {remote} into {}", paths.sources_dir.display());
   }
-  shadow.fetch(remote, branch).map_err(|err| eyre!("{err}"))?;
-  let head = shadow.head_sha().ok();
+  shadow
+    .fetch(&git, remote, branch)
+    .map_err(|err| eyre!("{err}"))?;
+  let head = shadow.tip(&git).ok();
 
   // SS-003: the adopt that creates the trust relationship is itself
   // verified, on the shadow clone and before the transaction promotes,
@@ -773,7 +792,7 @@ fn adopt(
   // adopt as unverified.
   match &head {
     Some(head) => {
-      match signing.gate_adopt(shadow.incoming(), head)? {
+      match signing.gate_adopt(&git, shadow.incoming(), head)? {
         super::signing_gate::AdoptVerdict::Verified => {
           txn
             .stage_state("adopt-verified-at", &chrono::Utc::now().to_rfc3339());
@@ -1000,6 +1019,38 @@ fn create_private_dir(dir: &Path) -> Result<()> {
 // Installer pre-check
 // ---------------------------------------------------------------------------
 
+/// GS-005's obtain-or-use git, on the live adopt path.
+///
+/// Resolution first; a root a previous run obtained second; obtaining
+/// from the binary cache (and rooting, GS-006) last. The obtain runs
+/// through the bootstrap's own helper so the receipted planner phase
+/// and this live path cannot drift in what "obtain" means.
+///
+/// # Errors
+///
+/// Propagates an unstamped system and the obtain's command failures.
+fn ensure_git_available(paths: &ScopePaths) -> Result<xi_git::Git> {
+  if let Some(git) = xi_git::Git::resolve() {
+    return Ok(git);
+  }
+  let root = super::bootstrap::obtained_git_root(paths);
+  let obtained = root.join("bin/git");
+  if obtained.is_file() {
+    debug!(
+      "using the previously obtained git at {}",
+      obtained.display()
+    );
+    return Ok(xi_git::Git::at(obtained));
+  }
+  let store_path = super::bootstrap::stamped_git_path()?;
+  super::bootstrap::obtain_git_via(
+    &super::bootstrap::SystemRunner,
+    store_path,
+    &root,
+  )?;
+  Ok(xi_git::Git::at(root.join("bin/git")))
+}
+
 /// Resolve this scope's `installer` setting and run the pre-check.
 ///
 /// # Errors
@@ -1027,8 +1078,11 @@ pub fn ensure_nix_available_for(scope: Scope) -> Result<()> {
 /// Returns an error naming the exact installer command when Nix is
 /// absent, or naming the `installer` config key when it is `none`.
 pub fn ensure_nix_available(installer: Option<Installer>) -> Result<()> {
-  if which::which("nix").is_ok() {
-    debug!("nix found on PATH; installer pre-check is a no-op");
+  // The checked finder, not `which`: xi's own nix wrapper is a shell
+  // script on PATH, and counting it as nix is the confusion GS-008
+  // exists against.
+  if nix_command::find_real_nix_binary_checked().is_some() {
+    debug!("a real nix resolves; installer pre-check is a no-op");
     return Ok(());
   }
 
@@ -1045,7 +1099,7 @@ pub fn ensure_nix_available(installer: Option<Installer>) -> Result<()> {
     // can paste is honest; running an OS-level installer with no
     // receipt to reverse it would not be.
     chosen => {
-      let backend = chosen.unwrap_or(Installer::Detsys);
+      let backend = chosen.unwrap_or_else(super::bootstrap::default_installer);
       Err(eyre!(
         "nix is not on PATH.\n\nxi can install it for you once \
          xi-sources-bootstrap lands. Until then, run:\n\n  {}\n\nthen re-run \
@@ -1336,7 +1390,11 @@ mod tests {
       ShadowFetch::begin(&paths.sources_dir).expect("begin shadow fetch");
     txn.promote(shadow.incoming(), shadow.target());
     shadow
-      .fetch(&remote.display().to_string(), "main")
+      .fetch(
+        &xi_git::Git::resolve().expect("git on PATH"),
+        &remote.display().to_string(),
+        "main",
+      )
       .expect("fetch");
     txn.stage_state("remote-url", &remote.display().to_string());
     std::mem::forget(txn);

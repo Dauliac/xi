@@ -141,7 +141,12 @@ daemon begins failing on a host that was working.
 - **GIVEN** a configuration that declares xi's own module
 - **WHEN** it is activated
 - **THEN** git is rooted as part of the system closure
-- **AND** the receipt records that xi's transient root is no longer required
+- **AND** diagnostics report xi's transient root as redundant, with the
+  removal left to the operator (the bootstrap receipt already records that
+  the root is xi's, so reversal stays scoped either way; the handover is
+  observed live - a wrapper that resolves a declared git - rather than
+  written into the receipt at activation time, because the receipt is a
+  record of what bootstrap did, not of what later activations changed)
 
 #### Scenario: Reversal removes only what xi rooted
 

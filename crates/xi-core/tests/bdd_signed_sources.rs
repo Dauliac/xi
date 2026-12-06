@@ -128,6 +128,11 @@ fn configured_policy(identity: &SshIdentity) -> SigningPolicy {
     .expect("a configured policy resolves")
 }
 
+/// The seam the gates verify through, from the test environment's PATH.
+fn seam() -> xi_git::Git {
+  xi_git::Git::resolve().expect("the test environment has a git on PATH")
+}
+
 /// A policy requiring signing via the flag, trusting `identity` inline.
 fn flag_policy(identity: &SshIdentity) -> SigningPolicy {
   SigningPolicy::resolve(
@@ -149,7 +154,7 @@ fn a_manual_activation_verifies_a_listed_signature_silently() {
   let identity = SshIdentity::generate();
   let (repo, sha) = repo_with_commit(Some(&identity));
   let verdict = configured_policy(&identity)
-    .gate_activation(repo.path(), &sha)
+    .gate_activation(&seam(), repo.path(), &sha)
     .expect("a listed signature is not a refusal");
   assert_eq!(verdict, None, "a verified tip warns about nothing");
 }
@@ -161,7 +166,7 @@ fn an_unsigned_tip_warns_and_proceeds_during_the_migration_window() {
   let identity = SshIdentity::generate();
   let (repo, sha) = repo_with_commit(None);
   let warning = configured_policy(&identity)
-    .gate_activation(repo.path(), &sha)
+    .gate_activation(&seam(), repo.path(), &sha)
     .expect("the migration window does not refuse")
     .expect("but it must warn");
   assert!(
@@ -182,7 +187,7 @@ fn an_unlisted_signature_warns_with_the_invalid_detail() {
   let stranger = SshIdentity::generate();
   let (repo, sha) = repo_with_commit(Some(&signer));
   let warning = configured_policy(&stranger)
-    .gate_activation(repo.path(), &sha)
+    .gate_activation(&seam(), repo.path(), &sha)
     .expect("the migration window does not refuse")
     .expect("but it must warn");
   assert!(
@@ -202,7 +207,7 @@ fn the_flag_refuses_an_unverifiable_tip_outright() {
   let identity = SshIdentity::generate();
   let (repo, sha) = repo_with_commit(None);
   let err = flag_policy(&identity)
-    .gate_activation(repo.path(), &sha)
+    .gate_activation(&seam(), repo.path(), &sha)
     .expect_err("--require-signed refuses an unsigned tip");
   assert!(
     err.to_string().contains("--require-signed"),
@@ -247,7 +252,7 @@ fn an_adopt_with_a_root_accepts_a_listed_signature() {
   let identity = SshIdentity::generate();
   let (repo, sha) = repo_with_commit(Some(&identity));
   let verdict = configured_policy(&identity)
-    .gate_adopt(repo.path(), &sha)
+    .gate_adopt(&seam(), repo.path(), &sha)
     .expect("a listed signature adopts");
   assert_eq!(verdict, AdoptVerdict::Verified);
 }
@@ -257,7 +262,7 @@ fn an_adopt_with_a_root_refuses_an_unsigned_tip() {
   let identity = SshIdentity::generate();
   let (repo, sha) = repo_with_commit(None);
   let err = configured_policy(&identity)
-    .gate_adopt(repo.path(), &sha)
+    .gate_adopt(&seam(), repo.path(), &sha)
     .expect_err("an unsigned tip must not adopt against a root");
   assert!(err.to_string().contains("refusing to adopt"), "got: {err}");
 }
@@ -268,7 +273,7 @@ fn an_adopt_with_a_root_refuses_an_unlisted_signature() {
   let stranger = SshIdentity::generate();
   let (repo, sha) = repo_with_commit(Some(&signer));
   let err = configured_policy(&stranger)
-    .gate_adopt(repo.path(), &sha)
+    .gate_adopt(&seam(), repo.path(), &sha)
     .expect_err("an unlisted key must not adopt against a root");
   assert!(
     err.to_string().contains("does not verify"),
@@ -287,13 +292,13 @@ fn an_inline_key_is_the_trust_root_for_the_adopt() {
   let identity = SshIdentity::generate();
   let (repo, sha) = repo_with_commit(Some(&identity));
   let verdict = flag_policy(&identity)
-    .gate_adopt(repo.path(), &sha)
+    .gate_adopt(&seam(), repo.path(), &sha)
     .expect("the inline key verifies its own signature");
   assert_eq!(verdict, AdoptVerdict::Verified);
 
   let stranger = SshIdentity::generate();
   let err = flag_policy(&stranger)
-    .gate_adopt(repo.path(), &sha)
+    .gate_adopt(&seam(), repo.path(), &sha)
     .expect_err("a different inline key refuses");
   assert!(err.to_string().contains("refusing to adopt"), "got: {err}");
 }
@@ -327,7 +332,7 @@ fn a_rootless_adopt_proceeds_and_names_its_signer() {
 
   let (signed, signed_sha) = repo_with_commit(Some(&identity));
   let AdoptVerdict::TrustedOnFirstUse { identity: who } = open
-    .gate_adopt(signed.path(), &signed_sha)
+    .gate_adopt(&seam(), signed.path(), &signed_sha)
     .expect("trust on first use proceeds")
   else {
     panic!("no root means trust on first use");
@@ -336,7 +341,7 @@ fn a_rootless_adopt_proceeds_and_names_its_signer() {
 
   let (unsigned, unsigned_sha) = repo_with_commit(None);
   let AdoptVerdict::TrustedOnFirstUse { identity: who } = open
-    .gate_adopt(unsigned.path(), &unsigned_sha)
+    .gate_adopt(&seam(), unsigned.path(), &unsigned_sha)
     .expect("trust on first use proceeds")
   else {
     panic!("no root means trust on first use");

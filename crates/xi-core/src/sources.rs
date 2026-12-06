@@ -370,6 +370,11 @@ pub const STATE_FILE_NAMES: &[&str] = &[
   // doctor` can report the machine as running from an unverified adopt.
   "adopt-verified-at",
   "adopted-signer",
+  // `xi-git-one-seam` GS-006: the GC-root symlink for a bootstrap-
+  // obtained git. Created by `nix-store --add-root`, not by
+  // `write_state_file`, but named here so the state dir's inventory
+  // stays one list.
+  "git-root",
   "pending-activation",
   "lock",
   lock::ALIVE_FILE,

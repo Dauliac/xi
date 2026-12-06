@@ -107,7 +107,7 @@ Pure refactor: same binary, same arguments, different resolution and placement.
 - [x] 7.2 Skip it when resolution already finds a git. GS-005, second scenario.
 - [x] 7.3 Root the obtained path so it survives garbage collection, and record
       in the receipt whether the root is xi's to remove. GS-006.
-- [ ] 7.4 Hand rooting over to the activated configuration when it declares
+- [x] 7.4 Hand rooting over to the activated configuration when it declares
       xi's module, so bootstrap and steady state converge on one store path.
 - [x] 7.5 Reversal removes only what xi rooted.
 

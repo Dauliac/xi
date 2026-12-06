@@ -66,6 +66,13 @@ pub fn remedy_for(code: &str) -> Option<Remedy> {
         "re-adopt against an explicit trust root",
       ))
     },
+    "obtained-git-root-redundant" => {
+      Some(Remedy::always(
+        "rm <the git-root link the finding names>",
+        "the system closure roots git now; the transient root only pins a \
+         second copy",
+      ))
+    },
     _ => None,
   }
 }

@@ -1350,6 +1350,7 @@ pub fn run_health_checks(
   // `[doctor.rules]` override machinery below applies to them too.
   results.extend(check_signed_sources_enforced());
   results.extend(check_unverified_adopts());
+  results.extend(check_redundant_git_roots());
 
   Ok(apply_rule_overrides(config, results))
 }
@@ -1540,6 +1541,48 @@ fn check_unverified_adopts() -> Vec<CheckResult> {
         .flatten()
         .unwrap_or_else(|| "unknown".to_owned());
       Some(unverified_adopt_result(scope.as_str(), &adopted, &signer))
+    })
+    .collect()
+}
+
+/// A bootstrap-obtained git root that an activated configuration has
+/// made redundant (xi-git-one-seam GS-006, task 7.4).
+///
+/// The handover condition is live resolution, not a receipt line: when
+/// git resolves as Declared, this process is running under a wrapper
+/// whose packaging ships git, so the system closure roots one and the
+/// transient link only pins a second copy. Reported rather than
+/// auto-removed: deleting a GC root is the operator's call, and the
+/// bootstrap reversal already knows the link is xi's.
+fn check_redundant_git_roots() -> Vec<CheckResult> {
+  use xi_core::sources::{
+    Scope,
+    bootstrap::obtained_git_root,
+    config::ScopePaths,
+  };
+
+  let declared = xi_git::Git::resolve()
+    .is_some_and(|git| git.provenance() == xi_git::Provenance::Declared);
+  if !declared {
+    return Vec::new();
+  }
+  [Scope::System, Scope::User]
+    .into_iter()
+    .filter_map(|scope| {
+      let link = obtained_git_root(&ScopePaths::resolve(scope));
+      link.exists().then(|| {
+        CheckResult {
+          code:   "obtained-git-root-redundant",
+          name:   "Obtained git root",
+          status: CheckStatus::Warn(format!(
+            "the {} scope still holds the bootstrap's transient git root at \
+             {}, but this xi's packaging declares a git, so the system \
+             closure roots one already",
+            scope.as_str(),
+            link.display()
+          )),
+        }
+      })
     })
     .collect()
 }

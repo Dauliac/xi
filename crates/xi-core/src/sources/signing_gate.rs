@@ -129,13 +129,14 @@ impl SigningPolicy {
   /// does not verify, or when verification is required but cannot run.
   pub fn gate_activation(
     &self,
+    git: &Git,
     repo: &Path,
     sha: &str,
   ) -> Result<Option<String>> {
     if !self.required() {
       return Ok(None);
     }
-    let detail = match self.try_verify(repo, sha)? {
+    let detail = match self.try_verify(git, repo, sha)? {
       RootCheck::Valid => return Ok(None),
       RootCheck::NoSignature => format!("{sha} carries no signature"),
       RootCheck::Invalid { detail } => {
@@ -167,7 +168,12 @@ impl SigningPolicy {
   ///
   /// Returns the refusal when a root is supplied and the tip does not
   /// verify, or when it is supplied and verification cannot run.
-  pub fn gate_adopt(&self, repo: &Path, sha: &str) -> Result<AdoptVerdict> {
+  pub fn gate_adopt(
+    &self,
+    git: &Git,
+    repo: &Path,
+    sha: &str,
+  ) -> Result<AdoptVerdict> {
     if !self.has_root() {
       if self.required() {
         // Reachable only via the flag: a configured requirement with no
@@ -178,12 +184,12 @@ impl SigningPolicy {
            `allowed-signers` or `gpg-public-keys`"
         ));
       }
-      let identity = Git::resolve()
-        .and_then(|git| git.signature_identity(repo, sha))
+      let identity = git
+        .signature_identity(repo, sha)
         .unwrap_or_else(|| "unknown".to_owned());
       return Ok(AdoptVerdict::TrustedOnFirstUse { identity });
     }
-    match self.try_verify(repo, sha)? {
+    match self.try_verify(git, repo, sha)? {
       RootCheck::Valid => Ok(AdoptVerdict::Verified),
       RootCheck::NoSignature => {
         Err(eyre!(
@@ -200,17 +206,12 @@ impl SigningPolicy {
     }
   }
 
-  /// One verification, or the error a host that cannot verify gets.
+  /// One verification, through the caller's git.
   ///
-  /// A required check that cannot run must never pass silently: no
-  /// resolvable git is an error here, not a skip.
-  fn try_verify(&self, repo: &Path, sha: &str) -> Result<RootCheck> {
-    let git = Git::resolve().ok_or_else(|| {
-      eyre!(
-        "signed sources are required but no git binary could be resolved \
-         (XI_GIT_BIN, XI_TOOL_PATH, PATH)"
-      )
-    })?;
+  /// The handle is a parameter rather than resolved here: the bare-host
+  /// adopt verifies with the git bootstrap just obtained, which no
+  /// resolution rung names.
+  fn try_verify(&self, git: &Git, repo: &Path, sha: &str) -> Result<RootCheck> {
     if !self.has_root() {
       // Reachable only via the flag: `check_consistency` refuses a
       // configured requirement with no root before anything runs.

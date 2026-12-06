@@ -182,8 +182,12 @@ impl ShadowFetch {
   /// name where the branch came from  -  that is far and away the most
   /// common adoption failure, since xi tracks `main` by default and
   /// plenty of repos are still on `master`.
-  pub fn fetch(&self, remote: &str, branch: &str) -> io::Result<()> {
-    let git = require_git()?;
+  pub fn fetch(
+    &self,
+    git: &xi_git::Git,
+    remote: &str,
+    branch: &str,
+  ) -> io::Result<()> {
     let shadow = git.pinned(&self.incoming);
     if self.sources_dir.join(".git").is_dir() {
       debug!(
@@ -205,13 +209,25 @@ impl ShadowFetch {
       .map_err(git_failure)
   }
 
-  /// The sha the shadow's `HEAD` resolves to.
+  /// The sha the shadow's `HEAD` resolves to, through the caller's git.
+  ///
+  /// Takes the handle rather than resolving: on a bare host the only
+  /// git is the one bootstrap just obtained, which no rung names.
   ///
   /// # Errors
   ///
-  /// Propagates the `git rev-parse` failure.
-  pub fn head_sha(&self) -> io::Result<String> {
-    head_sha(&self.incoming)
+  /// Returns `NotFound` when the shadow has no resolvable `HEAD`.
+  pub fn tip(&self, git: &xi_git::Git) -> io::Result<String> {
+    git.pinned(&self.incoming).tip().map_err(|err| {
+      io::Error::new(
+        io::ErrorKind::NotFound,
+        format!(
+          "{}: no resolvable HEAD: {}",
+          self.incoming.display(),
+          err.stderr
+        ),
+      )
+    })
   }
 }
 
