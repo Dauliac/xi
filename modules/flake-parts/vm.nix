@@ -58,6 +58,12 @@ let
           {
             virtualisation.vmVariant.virtualisation = {
               inherit (entry) cores memorySize diskSize;
+              # Display mode is an eval input: headless drops the display
+              # devices and the tty0 console from the built guest, so the
+              # headless and graphical VMs are different store paths. The
+              # runner's -nographic append only hides the window and stays
+              # complementary (crates/xi-vm/src/runtime.rs).
+              graphics = entry.display == "graphical";
             };
           }
         ]
