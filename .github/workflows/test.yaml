@@ -8,6 +8,17 @@ on:
       - "Cargo.lock"
       - "xtask/Cargo.toml"
       - "crates/**"
+      # The design system is a workspace member tree beside `crates/`,
+      # not inside it, so `crates/**` does not match it. Without this
+      # line `cargo test` never runs on a change confined to
+      # `design-system/`, which is the only gate in this repository that
+      # compiles a test target at all - `just check` runs `cargo check`
+      # and `cargo clippy` without `--all-targets`, and `nix build`
+      # builds the package. Every guard under `design-system/*/tests/`
+      # was therefore unreachable by the change it guards, which is the
+      # defect `nix/github-actions.nix` names when it says a check
+      # nothing invokes is not a gate.
+      - "design-system/**"
       - "xtask/src/**"
       - ".cargo/**"
       - "flake.nix"
@@ -23,6 +34,17 @@ on:
       - "Cargo.lock"
       - "xtask/Cargo.toml"
       - "crates/**"
+      # The design system is a workspace member tree beside `crates/`,
+      # not inside it, so `crates/**` does not match it. Without this
+      # line `cargo test` never runs on a change confined to
+      # `design-system/`, which is the only gate in this repository that
+      # compiles a test target at all - `just check` runs `cargo check`
+      # and `cargo clippy` without `--all-targets`, and `nix build`
+      # builds the package. Every guard under `design-system/*/tests/`
+      # was therefore unreachable by the change it guards, which is the
+      # defect `nix/github-actions.nix` names when it says a check
+      # nothing invokes is not a gate.
+      - "design-system/**"
       - "xtask/src/**"
       - ".cargo/**"
       - "flake.nix"
