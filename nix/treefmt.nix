@@ -34,6 +34,16 @@
         settings.global.excludes = [
           "crates/*/tests/corpus/**"
           "crates/*/tests/corpus-*/**"
+          # The GOLDEN models, which are the other half of a corpus and
+          # were missing here while the corpus itself was protected -
+          # so `typos --write-changes` "corrected" `bindAdress` in a
+          # recorded model while the recording kept the misspelling,
+          # and the pair stopped matching. That spelling is not a typo
+          # to fix: it is why the attribute in that capture is MISSING,
+          # which is the whole subject of the fixture. Bead xi-ktjl's
+          # sibling, found with the workspace at one failing test.
+          "crates/*/tests/golden/**"
+          "crates/*/tests/keep-going/**"
           "crates/*/tests/snapshots/**"
           "crates/*/tests/fixtures/**"
           "lab/*/harness/**"
