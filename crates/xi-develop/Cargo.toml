@@ -34,9 +34,9 @@ xi-core           = { workspace = true }
 # what GS-001 exists to keep out, because a library reads less of
 # ~/.gitconfig than the real binary does. The seam gate greps this file
 # for library names, so this comment must not spell them.
-xi-git            = { workspace = true }
-xi-diff           = { workspace = true }
-xi-view           = { workspace = true }
+xi-diff = { workspace = true }
+xi-git  = { workspace = true }
+xi-view = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }

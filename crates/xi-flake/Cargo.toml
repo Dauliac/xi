@@ -29,8 +29,8 @@ xi-build-plan.workspace = true
 xi-core.workspace       = true
 # The one crate that invokes git (xi-git-one-seam GS-001): the doctor's
 # ignore and tracking probes go through it instead of ambient PATH.
-xi-git.workspace        = true
-xi-view.workspace       = true
+xi-git.workspace  = true
+xi-view.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

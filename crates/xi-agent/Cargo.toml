@@ -21,10 +21,10 @@ tempfile.workspace    = true
 tracing.workspace     = true
 # The one crate that invokes git (xi-git-one-seam GS-001): the context
 # and stage envelopes read the worktree through it.
-xi-git.workspace  = true
-xi-core.workspace     = true
-xi-develop.workspace  = true
-xi-flake.workspace    = true
+xi-core.workspace    = true
+xi-develop.workspace = true
+xi-flake.workspace   = true
+xi-git.workspace     = true
 
 [dev-dependencies]
 insta.workspace       = true
