@@ -112,7 +112,7 @@ nothing signs the pushed paths.
 - [x] 6.2 Audit the same arm on the darwin, home and system heads. For the home
       head the correct scope is User, so the fix is confirming no system write
       is reachable rather than adding elevation.
-- [ ] 6.3 A plan/apply split for the system-scope write, reusing
+- [x] 6.3 A plan/apply split for the system-scope write, reusing
       `bootstrap.rs`'s `Action::describe()` / `apply()` / `Reversal` shape, so
       an unprivileged `prestage --scope system` prints the plan and the elevated
       command instead of raising `EACCES` from inside `write_atomic`.
