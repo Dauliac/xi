@@ -212,7 +212,8 @@
 //! reason that row is here. The table above says "the RECIPE-OUTPUT row
 //! is still only held by the whole-key literal", which was true when it
 //! was written and is now false: the rewritten dispatch scenario asserts
-//! that the key CONTAINS `recipe-output=21:/nix/store/aaaa-hello` as its
+//! that the key CONTAINS
+//! `recipe-output=49:/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-hello` as its
 //! own spelling, so dropping the component reds a scenario that is not a
 //! whole-key literal.
 //!
@@ -702,7 +703,7 @@ fn key_of<Q: Question>(facts: &Facts, q: &Q) -> String {
 #[test]
 fn a_question_is_reached_through_its_type_and_not_through_a_name() {
   let facts = open(Env::new(LIX), &lix());
-  let path = "/nix/store/aaaa-hello";
+  let path = "/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-hello";
   let question = HowBigIsThisPath { path };
 
   let key = key_of(&facts, &question);
@@ -710,8 +711,8 @@ fn a_question_is_reached_through_its_type_and_not_through_a_name() {
 
   for component in [
     "family=20:test.store-path.size",
-    "recipe-output=21:/nix/store/aaaa-hello",
-    "discriminant=21:/nix/store/aaaa-hello",
+    "recipe-output=49:/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-hello",
+    "discriminant=49:/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-hello",
   ] {
     assert!(
       key.contains(component),
@@ -738,7 +739,7 @@ fn a_question_is_reached_through_its_type_and_not_through_a_name() {
 #[test]
 fn two_questions_with_different_answer_types_share_one_entry_point() {
   let facts = open(Env::new(LIX), &lix());
-  let path = "/nix/store/bbbb-coreutils";
+  let path = "/nix/store/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-coreutils";
 
   let size = key_of(&facts, &HowBigIsThisPath { path });
   let refs = key_of(&facts, &WhatDoesThisPathRefer { path });
@@ -774,7 +775,7 @@ fn the_key_moves_when_the_installation_is_upgraded() {
   let before = open(Env::new(CPPNIX), &cppnix());
   let after = open(Env::new(CPPNIX_NEXT), &cppnix_next());
   let question = HowBigIsThisPath {
-    path: "/nix/store/dddd-hello",
+    path: "/nix/store/dddddddddddddddddddddddddddddddd-hello",
   };
 
   // WHEN
@@ -804,7 +805,7 @@ fn the_key_stays_put_when_the_installation_does_not() {
   let one = open(Env::new(CPPNIX), &cppnix());
   let other = open(Env::new(CPPNIX), &cppnix());
   let question = HowBigIsThisPath {
-    path: "/nix/store/eeee-hello",
+    path: "/nix/store/ssssssssssssssssssssssssssssssss-hello",
   };
 
   // WHEN
@@ -841,7 +842,7 @@ fn one_installation_key_reaches_every_question_of_one_process() {
   // GIVEN
   let installation = cppnix();
   let facts = open(Env::new(CPPNIX), &installation);
-  let path = "/nix/store/ffff-hello";
+  let path = "/nix/store/ffffffffffffffffffffffffffffffff-hello";
 
   // WHEN
   let keys = [
@@ -873,7 +874,7 @@ fn one_installation_key_reaches_every_question_of_one_process() {
 fn two_families_asking_about_one_subject_do_not_share_a_key() {
   // GIVEN
   let facts = open(Env::new(LIX), &lix());
-  let path = "/nix/store/gggg-coreutils";
+  let path = "/nix/store/gggggggggggggggggggggggggggggggg-coreutils";
 
   // WHEN
   let size = key_of(&facts, &HowBigIsThisPath { path });
@@ -901,10 +902,10 @@ fn two_subjects_in_one_family_do_not_share_a_key() {
 
   // WHEN
   let hello = key_of(&facts, &HowBigIsThisPath {
-    path: "/nix/store/hhhh-hello",
+    path: "/nix/store/hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh-hello",
   });
   let bash = key_of(&facts, &HowBigIsThisPath {
-    path: "/nix/store/iiii-bash",
+    path: "/nix/store/iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii-bash",
   });
 
   // THEN
@@ -974,7 +975,7 @@ fn the_whole_key_is_spelled_out_so_a_change_to_it_is_deliberate() {
 
   // WHEN
   let key = key_of(&facts, &HowBigIsThisPath {
-    path: "/nix/store/kkkk-hello",
+    path: "/nix/store/kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk-hello",
   });
 
   // THEN
@@ -982,8 +983,12 @@ fn the_whole_key_is_spelled_out_so_a_change_to_it_is_deliberate() {
   expected.push_str("format=1:1");
   expected.push_str("schema=1:1");
   expected.push_str("family=20:test.store-path.size");
-  expected.push_str("recipe-output=21:/nix/store/kkkk-hello");
-  expected.push_str("discriminant=21:/nix/store/kkkk-hello");
+  expected.push_str(
+    "recipe-output=49:/nix/store/kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk-hello",
+  );
+  expected.push_str(
+    "discriminant=49:/nix/store/kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk-hello",
+  );
   expected.push_str(INSTALLATION_TAG);
   expected.push_str(CPPNIX_DIGEST);
 
@@ -992,31 +997,38 @@ fn the_whole_key_is_spelled_out_so_a_change_to_it_is_deliberate() {
 
 /// GIVEN two questions whose family and discriminant differ only in
 ///   where the boundary between them falls
-/// WHEN each composes its key
-/// THEN the keys differ
+/// WHEN each asks for a key
+/// THEN neither gets one
 ///
-/// The components are length-prefixed rather than concatenated, and this
-/// is the scenario that makes that framing load-bearing instead of
-/// decorative. [`ABSORBING`] records how the pair was constructed and
-/// why no plausible family is spelled that way; what matters is that a
-/// discriminant is built from a subject xi did not choose, so "no
-/// plausible value collides" is not a property anything here can
-/// enforce. It is the same argument `Installation::key`'s `tagged`
-/// helper makes one crate out, where the equivalent scenario is
-/// `the_digest_cannot_be_fooled_by_moving_bytes_between_fields`.
+/// This scenario used to assert the two KEYS differ, holding the
+/// length-prefixed framing shut: under plain concatenation the pair
+/// composed identical bytes, because on `Recipe::StorePath` the recipe
+/// output doubles the discriminant and [`ABSORBING`]'s family swallowed
+/// both copies of an EMPTY one. The xi-keum guard closed the
+/// construction one step earlier - a discriminant that does not parse
+/// as a store path takes no key at all, and the doubling means no
+/// VALID pair of paths can reproduce the collision (the absorbed bytes
+/// would have to appear once in the family and twice in the key). So
+/// what is asserted now is the refusal itself, which is the stronger
+/// property; the framing row of this module's mutation table is still
+/// held by the whole-key literal and both installation scenarios.
 #[test]
 fn two_questions_cannot_collide_by_moving_a_boundary() {
   // GIVEN
   let facts = open(Env::new(LIX), &lix());
 
   // WHEN
-  let in_family = key_of(&facts, &BoundaryInTheFamily);
-  let in_discriminant = key_of(&facts, &BoundaryInTheDiscriminant);
+  let in_family = facts.key_of(&BoundaryInTheFamily);
+  let in_discriminant = facts.key_of(&BoundaryInTheDiscriminant);
 
   // THEN
-  assert_ne!(
-    in_family, in_discriminant,
-    "a component must not be able to absorb its neighbour's bytes"
+  assert_eq!(
+    in_family, None,
+    "an empty discriminant is not a store path, so no immortal key"
+  );
+  assert_eq!(
+    in_discriminant, None,
+    "and neither is an absorbed fragment of one"
   );
 }
 
@@ -1084,7 +1096,7 @@ fn the_key_follows_the_installation_and_not_the_env() {
   let honest = open(Env::new(CPPNIX), &cppnix());
   let mismatched = open(Env::new(LIX), &cppnix());
   let question = HowBigIsThisPath {
-    path: "/nix/store/jjjj-hello",
+    path: "/nix/store/jjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjj-hello",
   };
 
   // WHEN
@@ -1410,7 +1422,7 @@ fn the_documented_component_order_is_the_order_a_key_is_emitted_in() {
 
   // WHEN
   let key = key_of(&facts, &HowBigIsThisPath {
-    path: "/nix/store/kkkk-hello",
+    path: "/nix/store/kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk-hello",
   });
 
   // THEN
@@ -1833,8 +1845,8 @@ fn the_scan_sees_a_wrapped_restatement_and_not_the_emission_it_describes() {
       r#"  expected.push_str("format=1:1");"#,
       r#"  expected.push_str("schema=1:1");"#,
       r#"  expected.push_str("family=20:test.store-path.size");"#,
-      r#"  expected.push_str("recipe-output=21:/nix/store/kkkk-hello");"#,
-      r#"  expected.push_str("discriminant=21:/nix/store/kkkk-hello");"#,
+      r#"  expected.push_str("recipe-output=49:/nix/store/kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk-hello");"#,
+      r#"  expected.push_str("discriminant=49:/nix/store/kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk-hello");"#,
       r"  expected.push_str(INSTALLATION_TAG);",
     ],
     // Five of the six. A partial list is not a statement of the order,
