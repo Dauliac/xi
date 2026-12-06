@@ -445,7 +445,8 @@ impl Question for WhatIsThisFlakeLockedTo {
   }
 
   fn decode(&self, answer: &[u8]) -> Result<String, NoAnswer> {
-    String::from_utf8(answer.to_vec()).map_err(|why| NoAnswer::from(why.to_string()))
+    String::from_utf8(answer.to_vec())
+      .map_err(|why| NoAnswer::from(why.to_string()))
   }
 }
 

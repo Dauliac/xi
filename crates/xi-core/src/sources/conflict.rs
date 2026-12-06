@@ -1553,11 +1553,16 @@ fn diff_section(
   // documented as expensive, and the cost is bounded by git's own
   // `diff.renameLimit`, which is why no `-l` raises it here.
   //
-  // shortcut: past that limit git falls back to exact detection only, so
-  // a secret moved *and* rewritten in one commit is two unrelated names
-  // again. Byte-identical duplication - a `git mv` or a `cp`, which is
-  // what relocating a secret actually is - is matched by hash and is not
-  // subject to the limit.
+  // The pairing is BEST-EFFORT, never the boundary: a secret rotated
+  // and relocated in one commit comes back as an unrelated `D` plus
+  // `A` (measured in a three-path diff, nowhere near any limit - the
+  // content changed, so there is nothing for `-M`/`-C` to match), and
+  // a secret whose stanza was repointed outside the repo is a bare `D`
+  // no name ties to anything. What makes those unreachable is the rule
+  // below: while any secret is declared, no addition or deletion body
+  // prints at all. The pairing's job is only to extend a stanza's
+  // spelling to the *other* name of a modification-preserving move, so
+  // the withheld notice can name both.
   let listed = match git_text(repo, &[
     "diff",
     "--name-status",
@@ -1580,7 +1585,7 @@ fn diff_section(
   // two names of a rename are one file, so whichever name a stanza
   // spells governs both.
   let mut names = listed.split('\0').filter(|field| !field.is_empty());
-  let mut groups: Vec<Vec<&str>> = Vec::new();
+  let mut groups: Vec<(&str, Vec<&str>)> = Vec::new();
   while let Some(status) = names.next() {
     let paths =
       usize::from(status.starts_with('R') || status.starts_with('C')) + 1;
@@ -1588,8 +1593,19 @@ fn diff_section(
     if group.is_empty() {
       break;
     }
-    groups.push(group);
+    groups.push((status, group));
   }
+
+  // The boundary itself, default-deny where disk can no longer answer:
+  // while any secret is declared, no addition or deletion body prints.
+  // Every leak found against the per-path classifier was an `A` or a
+  // `D` - a deleted, moved-and-rotated, or not-yet-declared secret has
+  // no disk state to classify, so proving it secret is impossible and
+  // three attempts at it each opened a new hole. Modifications keep the
+  // classifier: the path exists under its own stable name, which is the
+  // case disk CAN answer. With nothing declared there is nothing to
+  // protect, and `sources diff` stays a full diff.
+  let deny_additions_and_deletions = !disclosure.declared.is_empty();
 
   // Withholding wins over showing, rather than the two being a
   // partition, because one name can be in two records: a file both
@@ -1598,17 +1614,19 @@ fn diff_section(
   // partition would have put it in the pathspec.
   let withheld: BTreeSet<&str> = groups
     .iter()
-    .filter(|group| {
-      !group
-        .iter()
-        .all(|path| disclosure.may_print(Path::new(path), anchors))
+    .filter(|(status, group)| {
+      (deny_additions_and_deletions
+        && (status.starts_with('A') || status.starts_with('D')))
+        || !group
+          .iter()
+          .all(|path| disclosure.may_print(Path::new(path), anchors))
     })
-    .flatten()
+    .flat_map(|(_, group)| group)
     .copied()
     .collect();
   let shown: BTreeSet<&str> = groups
     .iter()
-    .flatten()
+    .flat_map(|(_, group)| group)
     .copied()
     .filter(|path| !withheld.contains(path))
     .collect();
@@ -1620,8 +1638,8 @@ fn diff_section(
     // salted per process so it does not compare across runs either.
     let _ = writeln!(
       body,
-      "{path}: body withheld (a declared secret, or a path that cannot be \
-       classified)"
+      "{path}: body withheld (a declared secret, a path that cannot be \
+       classified, or an added/deleted body while secrets are declared)"
     );
   }
 

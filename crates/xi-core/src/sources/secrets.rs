@@ -426,7 +426,7 @@ pub fn disclosure_for(
   match behind(&subject) {
     // Nothing is there to read, so there is no body to print.
     Behind::Nothing => Disclosure::Content,
-    Behind::Unknown => Disclosure::NameAndDigest,
+    Behind::Dangling | Behind::Unknown => Disclosure::NameAndDigest,
     Behind::File(real) => {
       let aliases_a_secret = declared.values().any(|spec| {
         resolves_under(&real, &spec.source_from(config_dir))
@@ -447,6 +447,13 @@ enum Behind {
   File(PathBuf),
   /// Nothing, so the path has no body a renderer could print.
   Nothing,
+  /// A symlink whose target does not exist. The path exists, so this is
+  /// not [`Behind::Nothing`]; what it WOULD name is undeterminable, so
+  /// a *subject* with this answer is secret. On the comparison side it
+  /// means "not this file": the compared `real` was canonicalised, so it
+  /// exists, and a dangling target does not, so the two cannot be the
+  /// same current file.
+  Dangling,
   /// Undeterminable, so the path may name anything.
   Unknown,
 }
@@ -464,9 +471,11 @@ enum Behind {
 /// A *dangling symlink* is the one case `NotFound` conflates with absence
 /// and must not: the path exists, so this is not "nothing is there", and
 /// the target it spells says nothing about what it would have named. It
-/// is undeterminable, which on this side of the decision means secret -
-/// on both sides of the comparison, so a declared `source` whose symlink
-/// is broken redacts instead of resolving onto nothing.
+/// is its own variant because its two sides differ - a dangling subject
+/// is secret, while a dangling *declared* path cannot be what an existing
+/// file resolves to. Treating it as "may be anything" withheld every
+/// path on a machine whose declared `destination` dangles, which is the
+/// routine state of a stow- or nix-managed home.
 ///
 /// shortcut: resolving symlinks cannot see a *hard* link, which has no
 /// canonical name; upgrade to a device+inode identity check if a caller
@@ -476,7 +485,7 @@ fn behind(path: &Path) -> Behind {
     Ok(real) => Behind::File(real),
     Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
       if std::fs::symlink_metadata(path).is_ok() {
-        Behind::Unknown
+        Behind::Dangling
       } else {
         Behind::Nothing
       }
@@ -490,8 +499,10 @@ fn behind(path: &Path) -> Behind {
 fn resolves_under(real: &Path, declared: &Path) -> bool {
   match behind(declared) {
     Behind::File(declared) => real.starts_with(declared),
-    // Nothing is behind the declared path, so `real` is not it.
-    Behind::Nothing => false,
+    // Nothing is behind the declared path, so `real` is not it; a
+    // dangling declared link likewise - `real` exists and the dangling
+    // target does not (see [`Behind::Dangling`]).
+    Behind::Nothing | Behind::Dangling => false,
     // It may be exactly this file, and this side may not guess.
     Behind::Unknown => true,
   }

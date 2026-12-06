@@ -851,6 +851,123 @@ fn sk15_a_dangling_symlink_is_withheld() {
   );
 }
 
+/// xi-sk15, the adversary's fixture that outlived three per-path fixes:
+/// the credential is rotated AND relocated in one commit, so git reports
+/// an unrelated `D cred` plus `A vault/cred` that no pairing ties
+/// together - the content changed, so `-M`/`-C` have nothing to match.
+/// What makes it unreachable now is the default-deny rule, not pairing:
+/// while a secret is declared, no deletion or addition body prints.
+#[test]
+fn sk15_a_secret_rotated_and_relocated_in_one_commit_is_withheld() {
+  let world = World::new();
+  world.commit(&world.sources_dir, "cred", PLAINTEXT, "the secret");
+  leg_starts_at_head(&world);
+  git(&world.sources_dir, &["rm", "-q", "cred"]);
+  world.commit(
+    &world.sources_dir,
+    "vault/cred",
+    "ROTATED-NEVER-PRINT-9c1b\n",
+    "rotate and relocate",
+  );
+
+  let rendered = sources_leg(&world, &declaring("./vault/cred"));
+  assert!(
+    !rendered.contains("PLAINTEXT-NEVER-PRINT"),
+    "the old plaintext printed under the old name:\n{rendered}"
+  );
+  assert!(
+    !rendered.contains("ROTATED-NEVER-PRINT"),
+    "the new plaintext printed under the new name:\n{rendered}"
+  );
+  for name in ["cred: body withheld", "vault/cred: body withheld"] {
+    assert!(rendered.contains(name), "no '{name}' in:\n{rendered}");
+  }
+}
+
+/// xi-sk15: the secret leaves the repo and the stanza is repointed to an
+/// absolute path outside it. The deletion's body is the plaintext, and
+/// no spelling in the stanza can name it any more.
+#[test]
+fn sk15_a_secret_deleted_while_the_stanza_points_outside_is_withheld() {
+  let world = World::new();
+  world.commit(&world.sources_dir, "key", PLAINTEXT, "the secret");
+  leg_starts_at_head(&world);
+  git(&world.sources_dir, &["rm", "-q", "key"]);
+  git(&world.sources_dir, &[
+    "commit",
+    "-q",
+    "-m",
+    "secret moved off-repo",
+  ]);
+
+  let rendered = sources_leg(&world, &declaring("/srv/vault/key"));
+  assert!(
+    !rendered.contains(PLAINTEXT.trim()),
+    "the deleted secret's body printed with no notice at all:\n{rendered}"
+  );
+  assert!(
+    rendered.contains("key: body withheld"),
+    "the operator has to be told which path was withheld:\n{rendered}"
+  );
+}
+
+/// The control for the default-deny rule: with no secret declared there
+/// is nothing to protect, and a deletion still shows its body. This is
+/// what keeps the rule from being a redact-everything patch.
+#[test]
+fn sk15_with_no_secret_declared_a_deletion_still_prints() {
+  let world = World::new();
+  world.commit(&world.sources_dir, "notes.txt", "ordinary notes\n", "notes");
+  leg_starts_at_head(&world);
+  git(&world.sources_dir, &["rm", "-q", "notes.txt"]);
+  git(&world.sources_dir, &["commit", "-q", "-m", "drop notes"]);
+
+  let rendered = sources_leg(&world, &no_secrets());
+  assert!(
+    rendered.contains("ordinary notes"),
+    "with nothing declared, the diff must stay a full diff:\n{rendered}"
+  );
+}
+
+/// The over-redaction regression the previous pass introduced: a
+/// dangling symlink at a declared `destination` is the ROUTINE state of
+/// a stow- or nix-managed home, and it made `resolves_under` answer
+/// "may be this file" for every resolved path, withholding the whole
+/// leg. A modification of an ordinary file must still print next to it.
+#[test]
+fn sk15_a_dangling_declared_destination_does_not_withhold_everything() {
+  let world = World::new();
+  world.commit(&world.sources_dir, "key", PLAINTEXT, "the secret");
+  leg_starts_at_head(&world);
+  world.commit(
+    &world.sources_dir,
+    "hosts/laptop.nix",
+    "{ y = 2; }\n",
+    "an ordinary edit",
+  );
+
+  // A declared destination that exists as a symlink whose target does
+  // not: deployed-by-symlink ahead of the first deploy.
+  let dangling = world.sources_dir.join("deploy-target");
+  symlink("not-deployed-yet", &dangling).expect("dangling destination");
+  let mut declared = declaring("./key");
+  declared
+    .get_mut("deploy")
+    .expect("the declared stanza")
+    .destination = dangling;
+
+  let rendered = sources_leg(&world, &declared);
+  assert!(
+    rendered.contains("y = 2"),
+    "a dangling declared destination must not withhold every \
+     modification:\n{rendered}"
+  );
+  assert!(
+    !rendered.contains(PLAINTEXT.trim()),
+    "the declared secret still never prints:\n{rendered}"
+  );
+}
+
 // ---------------------------------------------------------------------------
 // SC-X-007 / SC-X-010 / SC-X-011: `sync_mode`
 // ---------------------------------------------------------------------------
