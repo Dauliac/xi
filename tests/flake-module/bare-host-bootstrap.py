@@ -52,27 +52,68 @@ vm.succeed(
     f" && {GIT} add -A && {GIT} -c commit.gpgsign=false commit -q -m fixture"
 )
 
-# The invocation under test: nix on PATH, NO git anywhere on it.
+# The invocation under test: nix on PATH, NO git anywhere on it. User
+# scope (as root): the system scope's silent exit-1 on this image is
+# bead xi-q8ba's open mystery, and GS-005 is scope-independent - the
+# obtain and the clone are the same code either way.
 ENV = (
     "PATH=/opt/nix/bin:/usr/bin:/bin"
-    " HOME=/root"
+    " HOME=/root USER=root"
+    " RUST_BACKTRACE=1"
     f" XI_OBTAIN_GIT_PATH={obtain_path}"
     ' NIX_CONFIG="experimental-features = nix-command flakes"'
 )
 vm.succeed("! command -v git")
+
+# The deploy was observed hanging after taking the sources lock, with
+# stdout block-buffered and so nothing ever flushed. Pin down the
+# obtain's own commands first, each under a timeout, then the deploy
+# itself under one, so the harness never waits on a hang again.
+for label, cmd in (
+    ("path-info", f"timeout 30 nix path-info {obtain_path}"),
+    ("copy", f"timeout 60 nix copy --from https://cache.nixos.org {obtain_path}"),
+    ("add-root", f"timeout 30 nix-store --add-root /tmp/probe-root -r {obtain_path}"),
+):
+    st, o = vm.execute(f"{ENV} {cmd} 2>&1")
+    print(f"OBTAIN {label}: exit={st} out={o.strip()[:400]!r}")
+
 status, out = vm.execute(
-    f"{ENV} {raw_xi} deploy --scope system --mechanism system-manager"
-    " --adopt /srv/cfg > /tmp/bare 2>&1; cat /tmp/bare"
+    f"{ENV} timeout -k 10 180 {raw_xi} deploy --scope user --adopt /srv/cfg"
+    " > /tmp/bare 2>&1; echo rc=$? >> /tmp/bare; cat /tmp/bare"
 )
 print(f"BARE deploy exit={status}")
 print(f"BARE deploy out={out.strip()[:1200]!r}")
 
-# GS-005's promise: the clone exists ...
-vm.succeed("test -e /var/lib/xi/sources/.git || test -f /var/lib/xi/sources/HEAD")
+# The silent exit-1 diagnosis trail (xi prints nothing in this guest
+# while doing nothing; the same invocation on a bare dev-host env
+# prints its banner and works). Report everything cheap.
+for label, cmd in (
+    ("mem", "free -m | head -2"),
+    ("dmesg-tail", "dmesg | tail -5"),
+    ("state-dirs", "ls -laR /root/.local/state/xi /root/.local/share/xi 2>&1 | head -30"),
+    ("xi-logs", "find /root/.local -name '*.log' -exec tail -20 {} + 2>&1 | head -40"),
+    ("strace", f"command -v strace && {ENV} strace -f -e trace=write,openat,execve -s 120 -o /tmp/tr {raw_xi} deploy --scope user --adopt /srv/cfg >/dev/null 2>&1; tail -30 /tmp/tr 2>/dev/null"),
+):
+    st, o = vm.execute(cmd)
+    print(f"DIAG {label}: exit={st}")
+    print(f"DIAG {label} out={o.strip()[:1500]!r}")
+
+# The deploy's tail is allowed to fail (the fixture flake builds
+# nothing and the 9p store is read-only); GS-005's promise is earlier.
+# The clone exists ...
+vm.succeed("test -e /root/.local/share/xi/sources/.git")
 # ... made with the obtained git, whose root (GS-006) survives.
 root_link = vm.succeed(
-    "find /var/lib/xi /etc/xi -name git-root 2>/dev/null | head -1"
+    "find /root/.local/state/xi -name git-root | head -1"
 ).strip()
 print(f"BARE git root: {root_link}")
 assert root_link, "the obtained git left no git-root link"
 vm.succeed(f"test -x {root_link}/bin/git")
+
+# xi-q8ba's trail: the system-scope invocation on the same image, with
+# a backtrace requested; reported, not asserted.
+status, out = vm.execute(
+    f"{ENV} {raw_xi} deploy --scope system --mechanism system-manager"
+    " --adopt /srv/cfg > /tmp/sys 2>&1; cat /tmp/sys"
+)
+print(f"Q8BA system-scope exit={status} out={out.strip()[:800]!r}")

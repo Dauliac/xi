@@ -32,10 +32,18 @@
           kind = "distro";
           distro = "debian";
           version = "13";
-          checks = [ ./q8ba-repro.py ];
+          checks = [
+            ./q8ba-repro.py
+            ./bare-host-bootstrap.py
+          ];
           # A distro guest has neither xi nor nix on PATH, and the host
           # store arrives read-only over 9p, so an end-to-end deploy test
-          # has to be handed both explicitly.
+          # has to be handed both explicitly. /opt/git exists only to
+          # scaffold the fixture repo the bare-host test adopts - the xi
+          # invocation under test never has it on PATH - and /opt/reg
+          # carries the registration that lets the guest's storeless nix
+          # treat the shared paths as valid (and so lets `nix copy` of
+          # the obtain no-op without network, which `.sandboxed` forbids).
           sharedDirs = [
             {
               host = "${config.xi.finalPackage}";
@@ -44,6 +52,19 @@
             {
               host = "${pkgs.nix}";
               guest = "/opt/nix";
+            }
+            {
+              host = "${pkgs.gitMinimal}";
+              guest = "/opt/git";
+            }
+            {
+              host = "${pkgs.closureInfo {
+                rootPaths = [
+                  pkgs.gitMinimal
+                  pkgs.nix
+                ];
+              }}";
+              guest = "/opt/reg";
             }
           ];
         };

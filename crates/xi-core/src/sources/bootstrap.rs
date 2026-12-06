@@ -1872,6 +1872,20 @@ pub(crate) fn obtain_git_via(
   store_path: &str,
   root_link: &Path,
 ) -> Result<(), BootstrapError> {
+  // Obtain means ensure-present-then-root: when the path is already
+  // valid, skip the substitution outright. `nix copy` contacts the
+  // substituter even when there is nothing to copy, which on an
+  // offline host turns a no-op into minutes of DNS retries.
+  let present = runner.run(&[
+    "nix".to_owned(),
+    "path-info".to_owned(),
+    store_path.to_owned(),
+  ])?;
+  if present.success() {
+    debug!("{store_path} is already valid; only rooting it");
+    return root_git(runner, store_path, root_link);
+  }
+
   info!("obtaining git from {GIT_SUBSTITUTER}");
   let copy = runner.run_streaming(&[
     "nix".to_owned(),
@@ -1888,6 +1902,15 @@ pub(crate) fn obtain_git_via(
     });
   }
 
+  root_git(runner, store_path, root_link)
+}
+
+/// Root `store_path` at `root_link` (GS-006).
+fn root_git(
+  runner: &dyn Runner,
+  store_path: &str,
+  root_link: &Path,
+) -> Result<(), BootstrapError> {
   let rooted = runner.run(&[
     "nix-store".to_owned(),
     "--add-root".to_owned(),
@@ -2520,7 +2543,8 @@ mod tests {
   #[test]
   fn obtain_git_copies_roots_and_records_the_link_removal() {
     let tmp = TempDir::new().unwrap();
-    let runner = RecordingRunner::new();
+    // The stamped path is absent, as on a real bare host.
+    let runner = RecordingRunner::new().failing("path-info", 1);
     let bare = HostFacts {
       git_resolves: false,
       ..facts()
@@ -2548,6 +2572,31 @@ mod tests {
       Reversal::RemovePath { path: root_link },
       "the reversal removes only the root xi created"
     );
+  }
+
+  /// An already-valid path is only rooted: `nix copy` contacts the
+  /// substituter even with nothing to copy, which on an offline host
+  /// turns the no-op into minutes of DNS retries (seen live in the
+  /// e2e-debian guest).
+  #[test]
+  fn an_already_valid_path_is_rooted_without_contacting_the_cache() {
+    let tmp = TempDir::new().unwrap();
+    let runner = RecordingRunner::new(); // path-info succeeds: valid
+    let bare = HostFacts {
+      git_resolves: false,
+      ..facts()
+    };
+    let root_link = tmp.path().join("git-root");
+    let action = Action::ObtainGit {
+      store_path: "/nix/store/stamped-git".to_owned(),
+      root_link:  root_link.clone(),
+    };
+    action
+      .apply(&runner, &bare, &prestager())
+      .expect("obtain succeeds")
+      .expect("a rooted git is still recorded");
+    assert!(!runner.ran("nix copy"), "no copy for a valid path");
+    assert!(runner.ran("nix-store --add-root"), "but it is still rooted");
   }
 
   #[test]
@@ -3711,20 +3760,5 @@ mod gc_tests {
       !in_scratch.exists(),
       "an unrooted path must be collectable, or the reversal would leak"
     );
-  }
-
-  /// Compile-time coupling: the production reversal is RemovePath on
-  /// the same link this test removed by hand.
-  #[test]
-  fn the_recorded_reversal_is_the_root_link_removal() {
-    let link = Path::new("/tmp/example-root");
-    let reversal = super::Reversal::RemovePath {
-      path: link.to_path_buf(),
-    };
-    match reversal {
-      super::Reversal::RemovePath { path } => assert_eq!(path, link),
-      #[expect(unreachable_patterns, reason = "future variants")]
-      _ => panic!("ObtainGit's reversal must stay RemovePath"),
-    }
   }
 }
