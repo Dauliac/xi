@@ -198,3 +198,105 @@ fn the_json_envelope_from_the_verb_never_carries_a_declared_secret() {
     "the envelope has its usual shape, so this is the real verb output:\n{out}"
   );
 }
+
+/// GIVEN a working dir is configured, so the verb computes all THREE
+///   legs rather than the two-way case
+/// WHEN the verb runs
+/// THEN no leg carries the secret
+///
+/// Named by wave 12's adversary as the half of this surface its own
+/// pass did not reach: its run, and the first version of the scenario
+/// above, exercised `remote -> sources` only. The other two legs are
+/// computed in a different clone (the working dir, which is the one
+/// the operator commits in), so "the sources dir's leg is redacted"
+/// says nothing about them.
+#[test]
+#[serial_test::serial]
+fn no_leg_of_the_three_way_verb_prints_a_declared_secret() {
+  let root = TempDir::new().expect("tempdir");
+  let _env = XdgEnv::rooted_at(root.path());
+  let (sources_dir, _from) = scope_with_a_rotated_secret(root.path());
+
+  // The operator's own clone, behind the sources dir, which is the
+  // ordinary state of a pending sync.
+  let working_dir = root.path().join("work");
+  let ok = Command::new("git")
+    .args(["clone", "-q"])
+    .arg(&sources_dir)
+    .arg(&working_dir)
+    .status()
+    .expect("git clone runs")
+    .success();
+  assert!(ok, "clone the working dir");
+  write_state_file(
+    &root.path().join("state/xi"),
+    "working-dir",
+    &working_dir.display().to_string(),
+  )
+  .expect("working-dir");
+
+  // One more rotation in the sources dir, so every leg has content.
+  fs::write(sources_dir.join("cred"), "VERB-THIRD-NEVER-PRINT-2a7d\n")
+    .expect("rotate again");
+  git(&sources_dir, &["add", "-A"]);
+  git(&sources_dir, &["commit", "-q", "-m", "rotate again"]);
+
+  let sink = Sink::capture();
+  DiffArgs { json: false }
+    .run(Scope::User, &sink)
+    .expect("the verb runs");
+
+  let out = sink.captured(Stream::Out);
+  for marker in [
+    PLAINTEXT,
+    "VERB-ROTATED-NEVER-PRINT",
+    "VERB-THIRD-NEVER-PRINT",
+  ] {
+    assert!(!out.contains(marker), "a leg printed {marker}:\n{out}");
+  }
+  assert!(
+    out.matches("sources").count() >= 2,
+    "all three legs must be rendered, or this scenario is the two-way case \
+     again:\n{out}"
+  );
+}
+
+/// GIVEN a recorded ref whose object the clone does not have
+/// WHEN the verb runs
+/// THEN the leg reports itself unreachable and carries no file content
+///
+/// The degraded branch, which wave 12's adversary read but never made
+/// fire. It matters because `degraded_reason` is built from the leg
+/// LABELS and an error string, and a reader has to be able to trust
+/// that neither can carry a body.
+#[test]
+#[serial_test::serial]
+fn a_degraded_leg_reports_a_ref_not_a_body() {
+  let root = TempDir::new().expect("tempdir");
+  let _env = XdgEnv::rooted_at(root.path());
+  let (_sources_dir, _from) = scope_with_a_rotated_secret(root.path());
+
+  // A sha of the right shape that this clone has never seen.
+  write_state_file(
+    &root.path().join("state/xi"),
+    "remote-head",
+    "0123456789abcdef0123456789abcdef01234567",
+  )
+  .expect("remote-head");
+
+  let sink = Sink::capture();
+  DiffArgs { json: true }
+    .run(Scope::User, &sink)
+    .expect("a degraded leg is not a failure");
+
+  let out = sink.captured(Stream::Out);
+  assert!(
+    !out.contains(PLAINTEXT) && !out.contains("VERB-ROTATED-NEVER-PRINT"),
+    "a degraded leg leaked a body:\n{out}"
+  );
+  assert!(
+    out.contains("does not have both objects"),
+    "the leg has to say WHY it is empty, rather than reading as a clean \
+     diff:\n{out}"
+  );
+}
