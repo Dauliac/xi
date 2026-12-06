@@ -12,8 +12,13 @@
       }:
       let
         storeBin = lib.getExe package;
+        # XI_TOOL_PATH is the same directories again, named: it is how
+        # the git seam's resolver (xi-git-one-seam GS-003) can tell "the
+        # packaging declared this tool" from "ambient PATH happened to
+        # have one", which a bare prepend erases.
         pathPrefix = lib.optionalString (toolPackages != [ ]) ''
-          export PATH="${lib.makeBinPath toolPackages}:$PATH"
+          export XI_TOOL_PATH="${lib.makeBinPath toolPackages}"
+          export PATH="$XI_TOOL_PATH:$PATH"
         '';
         configExport = lib.optionalString (configFile != null) ''
           export XI_CONFIG=${configFile}
@@ -80,7 +85,13 @@
           inherit pkgs;
           inherit (cfg) settings;
         };
-        toolPackages = config.lib.mkToolPackages cfg;
+        # git is unconditional, not an enabled tool: a normally installed
+        # xi must never search for one (xi-git-one-seam GS-004).
+        # gitMinimal rather than git: the full package's delta is perl
+        # and send-email plumbing nothing in xi invokes, measured at
+        # 357 MB closure versus 155 MB in the change's
+        # measurement-obtaining-git.md.
+        toolPackages = config.lib.mkToolPackages cfg ++ [ pkgs.gitMinimal ];
         hasConfig = configFile != null;
         hasTools = toolPackages != [ ];
         needsWrapper = cfg.wrapper.enable && (hasConfig || cfg.binPath != null || hasTools);
