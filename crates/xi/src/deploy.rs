@@ -373,7 +373,7 @@ fn os_args(
     subcommand: xi_nixos::args::OsSubcommand::Switch(
       xi_nixos::args::OsRebuildActivateArgs {
         rebuild:              xi_nixos::args::OsRebuildArgs {
-          common:             xi_nixos::args::CommonRebuildArgs {
+          common:             xi_core::args::CommonRebuildArgs {
             dry: false,
             ask: args.ask,
             installable,

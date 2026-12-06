@@ -1,10 +1,14 @@
-use std::path::PathBuf;
-
 use clap::{Args, Subcommand};
 use clap_complete::engine::ArgValueCompleter;
 use xi_core::{
   args::{
     CacheArgs,
+    // THE one definition (bead xi-qubg.6.1). This crate used to carry
+    // a byte-identical copy but for `alias = "dry-run"`, which is why
+    // `--dry-run` worked on `xi home/darwin/system switch` and on
+    // `xi os rollback` while silently not parsing on `xi os switch`
+    // and `xi os build` - the two most-used verbs in the product.
+    CommonRebuildArgs,
     DiffType,
     HasBuildArgs,
     HasCacheArgs,
@@ -317,37 +321,6 @@ pub struct OsRollbackArgs {
   /// Whether to display a package diff
   #[arg(long, short, value_enum, default_value_t = DiffType::Auto, env = "XI_DIFF")]
   pub diff: DiffType,
-}
-
-#[derive(Debug, Args)]
-pub struct CommonRebuildArgs {
-  /// Only print actions, without performing them
-  #[arg(long, short = 'n')]
-  pub dry: bool,
-
-  /// Ask for confirmation
-  #[arg(long, short)]
-  pub ask: bool,
-
-  #[command(flatten)]
-  pub installable: InstallableArgs,
-
-  #[command(flatten)]
-  pub sources: xi_core::sources::switch::SwitchSourcesArgs,
-
-  /// Path to save the result link, defaults to using a temporary directory
-  #[arg(long, short)]
-  pub out_link: Option<PathBuf>,
-
-  /// Whether to display a package diff
-  #[arg(long, short, value_enum, default_value_t = DiffType::Auto, env = "XI_DIFF")]
-  pub diff: DiffType,
-
-  #[command(flatten)]
-  pub passthrough: NixBuildPassthroughArgs,
-
-  #[command(flatten)]
-  pub cache: xi_core::args::CacheArgs,
 }
 
 #[derive(Debug, Args)]
