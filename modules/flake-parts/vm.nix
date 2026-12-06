@@ -64,6 +64,15 @@ let
               # runner's -nographic append only hides the window and stays
               # complementary (crates/xi-vm/src/runtime.rs).
               graphics = entry.display == "graphical";
+              # qemu-vm.nix gates the virtio keyboard and the tty0 console
+              # on its own qemu.* options, not on `graphics`, so headless
+              # must set both. x86's `-usb`/`usb-tablet` flags have no
+              # gating option at all (an unconditional mkIf isx86 inside
+              # the qemu.options mkMerge) and stay in the invocation.
+              qemu = lib.mkIf (entry.display != "graphical") {
+                virtioKeyboard = false;
+                consoles = [ "ttyS0,115200n8" ];
+              };
             };
           }
         ]
