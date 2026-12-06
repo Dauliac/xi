@@ -60,6 +60,9 @@ pub enum Provenance {
   /// Found by walking ambient `PATH`: usable, but the unreproducible
   /// case, so diagnostics can say so.
   Ambient,
+  /// Handed in explicitly by the caller: the bootstrap's obtained-from-
+  /// the-store git (GS-005), whose path no environment names yet.
+  Obtained,
 }
 
 /// A git invocation failed.
@@ -193,6 +196,20 @@ impl Git {
       }
     }
     None
+  }
+
+  /// A git at an explicit path, outside the resolution order.
+  ///
+  /// For the one caller that cannot resolve: bootstrap, after obtaining
+  /// a git from the store on a host where no rung answered (GS-005).
+  /// Everything else resolves, so the fallback stays visible as
+  /// [`Provenance::Obtained`] rather than masquerading as a rung.
+  #[must_use]
+  pub fn at(binary: impl Into<PathBuf>) -> Self {
+    Self {
+      binary:     binary.into(),
+      provenance: Provenance::Obtained,
+    }
   }
 
   /// The rung that answered, for the diagnostic GS-003 requires.

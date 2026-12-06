@@ -102,34 +102,34 @@ Pure refactor: same binary, same arguments, different resolution and placement.
 
 ## 7. Bootstrap flow and ordering (P1)
 
-- [ ] 7.1 New `ObtainGit` action between `InstallNix` and `CloneSources`.
+- [x] 7.1 New `ObtainGit` action between `InstallNix` and `CloneSources`.
       GS-005.
-- [ ] 7.2 Skip it when resolution already finds a git. GS-005, second scenario.
-- [ ] 7.3 Root the obtained path so it survives garbage collection, and record
+- [x] 7.2 Skip it when resolution already finds a git. GS-005, second scenario.
+- [x] 7.3 Root the obtained path so it survives garbage collection, and record
       in the receipt whether the root is xi's to remove. GS-006.
 - [ ] 7.4 Hand rooting over to the activated configuration when it declares
       xi's module, so bootstrap and steady state converge on one store path.
-- [ ] 7.5 Reversal removes only what xi rooted.
+- [x] 7.5 Reversal removes only what xi rooted.
 
 ## 8. Installer policy (P1)
 
-- [ ] 8.1 Default to Lix unconditionally. GS-007.
-- [ ] 8.2 An explicit override for the other backend.
-- [ ] 8.3 Delete `declares_lix_cache` and `LIX_SUBSTITUTER`'s use as a
+- [x] 8.1 Default to Lix unconditionally. GS-007.
+- [x] 8.2 An explicit override for the other backend.
+- [x] 8.3 Delete `declares_lix_cache` and `LIX_SUBSTITUTER`'s use as a
       selector. The capability was never reachable, and leaving the function
       implies xi honours a repository's declaration.
-- [ ] 8.4 Confirm `CachePrestage` still runs after the clone and before the
+- [x] 8.4 Confirm `CachePrestage` still runs after the clone and before the
       first build, which is where cache hits are actually decided and what
       bounds the cost of 8.1.
 
 ## 9. Idempotent install (P1)
 
-- [ ] 9.1 Detect a pre-existing nix with `nix_command::find_real_nix_binary`,
+- [x] 9.1 Detect a pre-existing nix with `nix_command::find_real_nix_binary`,
       reused rather than rewritten so the `#!` rejection is inherited and xi's
       own wrapper is not mistaken for nix. GS-008.
-- [ ] 9.2 Record "pre-existing" in the receipt, so reversal never uninstalls a
+- [x] 9.2 Record "pre-existing" in the receipt, so reversal never uninstalls a
       nix xi did not install.
-- [ ] 9.3 BDD for the three states in design.md §6, including a second run.
+- [x] 9.3 BDD for the three states in design.md §6, including a second run.
 
 ## 10. Fix what this change exposes (P2)
 
@@ -139,7 +139,7 @@ Pure refactor: same binary, same arguments, different resolution and placement.
       that does not look like one.
 - [x] 10.2 State the git precondition in `xi-sources-bootstrap`'s spec, which
       today says "git clone the remote URL" with no precondition at all.
-- [ ] 10.3 Write the allowed-host-binary policy where a reader will find it:
+- [x] 10.3 Write the allowed-host-binary policy where a reader will find it:
       nix, `sh` and `curl`, and nothing else. `installer_script` shells out to
       `curl | sh` deliberately and that is not changing.
 
@@ -149,7 +149,7 @@ Pure refactor: same binary, same arguments, different resolution and placement.
       used a store git. GS-005. Needs the distro VM, so it needs `xi-laj7`
       fixed first, since a `kind = "distro"` check currently builds a driver
       and never boots the guest.
-- [ ] 11.2 Assert no manifest declares a git library and no crate outside the
+- [x] 11.2 Assert no manifest declares a git library and no crate outside the
       seam names the binary. GS-001.
 - [ ] 11.3 Garbage-collect after a bootstrap and confirm git survives. GS-006.
 - [ ] 11.4 Signature verdicts unchanged after the move. GS-009.
