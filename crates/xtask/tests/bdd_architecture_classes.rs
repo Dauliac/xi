@@ -1230,14 +1230,18 @@ fn the_two_gates_agree_about_which_crates_write() {
      nothing measurable: {inventory:#}"
   );
 
-  // AND this gate sees strictly more, because it also counts the direct
-  // handles the inventory names in its own blind-spot list as task 15.5's
-  // to own. If this ever stops being true, either the handle needles have
-  // stopped matching or every handle outside the composition root is gone
-  // - and the second of those is worth noticing, not asserting past.
+  // This assertion used to be its own inverse: "this gate sees strictly
+  // more, because it also counts the direct handles", with a comment
+  // saying that if every handle outside the composition root was ever
+  // gone, that would be "worth noticing, not asserting past". That
+  // moment arrived when bead xi-rs49's last port moved failure.rs's
+  // panic-hook write onto the Sink: the handle half of this class is
+  // now EMPTY outside the composition roots, and the stronger truth is
+  // pinned in that direction - a crate that writes a stream handle
+  // without printing is a regression, not a measurement.
   assert!(
-    writing.iter().any(|krate| !macro_crates.contains(krate)),
-    "no crate writes a stream without also printing, so the handle half of \
-     this class matched nothing: {payload:#}"
+    writing.iter().all(|krate| macro_crates.contains(krate)),
+    "a crate writes a stream handle without printing, which bead xi-rs49 \
+     reduced to zero; the regression: {payload:#}"
   );
 }

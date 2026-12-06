@@ -113,7 +113,19 @@ fn collect_rs(dir: &Path, root: &Path, out: &mut Vec<(String, String)>) {
 const SINK_DEFINITION: &str = "crates/xi-core/src/sink.rs";
 
 /// The one site allowed to construct the process's sink.
-const COMPOSITION_ROOT: &str = "crates/xi/src/lib.rs";
+/// The binaries whose entry points may construct the production sink.
+///
+/// THE RULING bead xi-rs49 waited on, made explicit: a composition root
+/// is a BINARY's entry point, one per binary. The property this guard
+/// protects is that no LIBRARY crate constructs a stdio sink - a
+/// library that does cannot be captured in a test - and that property
+/// is indifferent to how many binaries the workspace ships. What it is
+/// NOT is permission for a second construction inside one binary: each
+/// root below must construct exactly once.
+const COMPOSITION_ROOTS: &[&str] = &[
+  "crates/xi/src/lib.rs",
+  "crates/xi-sources-daemon/src/main.rs",
+];
 
 /// Every spelling that hands back a sink aimed at the process's streams.
 ///
@@ -213,23 +225,24 @@ fn one_construction_site() {
 
   assert_eq!(
     found.len(),
-    1,
-    "a stdio sink must be constructed exactly once outside {SINK_DEFINITION}; \
-     found {}: {found:#?}\n\nThe spellings that count are \
-     {CONSTRUCTOR_SPELLINGS:?} - `Sink::default()` builds the same production \
-     target as `Sink::stdio()` and is a composition root just the same.\n\nIf \
-     you are porting a surface, give it a `sink: &Sink` parameter and thread \
-     it from `XiCommand::run`, which already receives the process's one sink. \
-     If you need output in a unit test inside `src/`, construct a \
-     `Sink::capture()` instead.",
+    COMPOSITION_ROOTS.len(),
+    "a stdio sink must be constructed exactly once per binary entry point \
+     ({COMPOSITION_ROOTS:?}), nowhere else; found {}: {found:#?}\n\nThe \
+     spellings that count are {CONSTRUCTOR_SPELLINGS:?} - `Sink::default()` \
+     builds the same production target as `Sink::stdio()` and is a \
+     composition root just the same.\n\nIf you are porting a surface, give it \
+     a `sink: &Sink` parameter and thread it from the binary's entry point, \
+     which already holds the process's one sink. If you need output in a unit \
+     test inside `src/`, construct a `Sink::capture()` instead.",
     found.len()
   );
-  assert!(
-    found[0].starts_with(COMPOSITION_ROOT),
-    "the one construction site must be the binary's entry point \
-     ({COMPOSITION_ROOT}), not {}",
-    found[0]
-  );
+  for root in COMPOSITION_ROOTS {
+    assert_eq!(
+      found.iter().filter(|site| site.starts_with(root)).count(),
+      1,
+      "{root} must construct its sink exactly once; sites: {found:#?}"
+    );
+  }
 
   let mut allowed: Vec<String> = SINK_DEFINITION_CONSTRUCTIONS
     .iter()

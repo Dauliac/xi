@@ -271,7 +271,7 @@ pub fn main() -> Result<()> {
   }
 
   // Set up logging
-  crate::logging::setup_logging(args.verbosity)?;
+  crate::logging::setup_logging(args.verbosity, &sink)?;
   tracing::debug!("{args:#?}");
   tracing::debug!(%XI_VERSION, ?XI_REV);
 

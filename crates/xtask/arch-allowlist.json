@@ -119,13 +119,6 @@
       "why": "MIXED, and the one place CommandKind alone tells you the wrong answer: all three sites are CommandKind::Build. src/manifest.rs:107 and :146 build, which is an act; :162 runs the same subcommand with `--print-out-paths` to learn the realised store path, which is a fact and is the StorePath and Derivation recipes' own territory (beads xi-watm.2.4 and xi-watm.5.2). An entry that had said ACT on the strength of the subcommand name would have been wrong, which is why the why of every entry here names lines rather than subcommands."
     },
     {
-      "class": "stream-write-outside-root",
-      "key": "crates/xi-core/src/failure.rs",
-      "count": 1,
-      "bead": "xi-rs49",
-      "why": "The blocker is NOT the lock, which this reason used to say. Sink::emit already goes through io::stderr().write_fmt and drops the error, which is the panic-safety property failure.rs:126 asks for, and std's impl Write for Stderr takes the lock for the whole write_fmt, so the explicit .lock() buys nothing for one line. What blocks it is composition: the panic hook closure is 'static with no sink in scope, so install() would take one, and its two callers are crates/xi/src/logging.rs and crates/xi-sources-daemon/src/main.rs. That second crate holds zero Sink and cannot construct one, because crates/xi/tests/bdd_composition_root.rs allows exactly one construction site. THE ENTRY THAT USED TO SHARE THIS QUESTION IS GONE, and that does not resolve this one. The class now exempts a binary's own entry point - src/main.rs and src/bin/*.rs - which answered it for the daemon's two sites, because a second binary is a second process and a process is assembled in its main. failure.rs is a LIBRARY module, so no reading of 'entry point' reaches it: what is left here really is the ruling on whether a second binary may hold a Sink, and that is a spec decision, not a port."
-    },
-    {
       "class": "formatting-outside-layers",
       "key": "crates/xi-flake/src/test.rs",
       "count": 1,

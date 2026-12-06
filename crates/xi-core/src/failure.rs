@@ -45,8 +45,6 @@
 //! it is re-homed onto [`install`]'s own panic hook, which needs none of
 //! color-eyre's configuration surface to print one line.
 
-use std::io::Write as _;
-
 use color_eyre::Result;
 
 /// Where a panic is worth reporting.
@@ -109,22 +107,26 @@ impl color_eyre::eyre::EyreHandler for FailureReport {
 /// # Errors
 ///
 /// Fails if an eyre hook has already been installed in this process.
-pub fn install() -> Result<()> {
+pub fn install(sink: &crate::sink::Sink) -> Result<()> {
   color_eyre::eyre::set_hook(Box::new(|_| Box::new(FailureReport)))?;
 
   // The standard library's hook already names the file, the line and the
   // message a bug report needs; this adds the address to send them to.
   // Chained rather than replaced, so nothing that was printed stops being
   // printed.
+  //
+  // The sink, not `eprintln!`, and the distinction still matters here: a
+  // panic hook that panics aborts the process before the inherited
+  // hook's output is flushed, and `eprintln!` panics when the write
+  // fails - which it does whenever stderr has been closed or the reader
+  // has gone away. `Sink::line` writes through `write_fmt` and DROPS the
+  // error, which is exactly the property the raw locked-stderr write
+  // this replaces was keeping (bead xi-rs49's last port).
+  let hook_sink = sink.clone();
   let inherited = std::panic::take_hook();
   std::panic::set_hook(Box::new(move |info| {
     inherited(info);
-    // Not `eprintln!`: a panic hook that panics aborts the process before
-    // the inherited hook's output is flushed, and `eprintln!` panics when
-    // the write fails - which it does whenever stderr has been closed or
-    // the reader has gone away.
-    let mut stderr = std::io::stderr().lock();
-    let _ = writeln!(stderr, "{BUG_REPORT}");
+    hook_sink.line(crate::sink::Stream::Err, BUG_REPORT);
   }));
 
   Ok(())
