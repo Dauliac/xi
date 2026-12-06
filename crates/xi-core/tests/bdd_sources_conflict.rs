@@ -1847,3 +1847,166 @@ fn sk15_a_readable_leg_declaring_nothing_still_prints() {
     "and must not claim it cannot classify:\n{rendered}"
   );
 }
+
+/// The leg endpoints are not an ordered pair: `sources -> working` runs
+/// backwards whenever the working dir is behind, which is the ordinary
+/// state of a pending sync. A two-dot `from..to` returns nothing in
+/// that direction, silently narrowing the range union back to the
+/// endpoints; the symmetric difference covers both.
+#[test]
+fn sk15_an_interior_stanza_is_found_with_the_endpoints_reversed() {
+  let world = World::new();
+  world.commit(&world.sources_dir, "cred", PLAINTEXT, "the secret");
+  let newer_first = head(&world.sources_dir);
+  world.commit(
+    &world.sources_dir,
+    ".xi.toml",
+    "[sources.secrets.deploy]\nsource = \"./cred\"\ndestination = \
+     \"/run/xi/deploy\"\n",
+    "declare it",
+  );
+  world.commit(
+    &world.sources_dir,
+    "cred",
+    "ROTATED-NEVER-PRINT-75ff\n",
+    "rotate it",
+  );
+  fs::remove_file(world.sources_dir.join(".xi.toml")).expect("drop stanza");
+  git(&world.sources_dir, &["add", "-A"]);
+  git(&world.sources_dir, &["commit", "-q", "-m", "undeclare it"]);
+  let newer_last = head(&world.sources_dir);
+
+  // Deliberately reversed: the leg runs from the LATER commit to the
+  // earlier one, as a `sources -> working` leg does whenever the
+  // working dir is behind - the ordinary state of a pending sync.
+  // Built literally rather than through `ObservedRefs::observe`, which
+  // reads `sources_head` off the live HEAD and would make both ends
+  // the same sha, and the scenario vacuous.
+  let declared = no_secrets();
+  let rendered = three_way_diff(
+    &world.sources_dir,
+    None,
+    &ObservedRefs {
+      remote_head:  Some(newer_last.clone()),
+      working_head: None,
+      sources_head: Some(newer_first.clone()),
+    },
+    DiffDisclosure {
+      declared:   &declared,
+      config_dir: &world.sources_dir,
+    },
+  )
+  .render();
+
+  assert!(
+    rendered.contains("cred"),
+    "sanity: the reversed leg really diffs cred, or this scenario is \
+     vacuous:\n{rendered}"
+  );
+  assert!(
+    !rendered.contains("PLAINTEXT-NEVER-PRINT")
+      && !rendered.contains("ROTATED-NEVER-PRINT"),
+    "a backwards leg missed the interior stanza:\n{rendered}"
+  );
+}
+
+/// Wave 9's adversary: the same module option, idiomatically nested -
+/// `xi.sources = { secrets.deploy = ...; }` - in which the substring
+/// `xi.sources.secrets` never appears. The detector matches the
+/// attribute path through any nesting, so this is still a declaration
+/// the diff cannot read, and an unreadable declaration withholds.
+#[test]
+fn sk15_a_nested_module_attrset_still_withholds() {
+  let world = World::new();
+  world.commit(&world.sources_dir, "cred", PLAINTEXT, "the secret");
+  leg_starts_at_head(&world);
+  world.commit(
+    &world.sources_dir,
+    "cred",
+    "ROTATED-NEVER-PRINT-86aa\n",
+    "rotate it",
+  );
+  world.commit(
+    &world.sources_dir,
+    "hosts/laptop.nix",
+    "{\n  xi.sources = {\n    secrets.deploy = {\n      source = ./cred;\n \
+     destination = \"/run/xi/deploy\";\n    };\n  };\n}\n",
+    "declare it, nested",
+  );
+
+  let rendered = sources_leg(&world, &no_secrets());
+  assert!(
+    !rendered.contains("PLAINTEXT-NEVER-PRINT")
+      && !rendered.contains("ROTATED-NEVER-PRINT"),
+    "a nested module declaration is still a declaration:\n{rendered}"
+  );
+}
+
+/// The control that keeps the detector from being a word search: a Nix
+/// file mentioning some OTHER project's secrets option, with the word
+/// `sources` elsewhere, declares nothing of xi's and must not withhold
+/// the leg. Without this, "fail closed" could be satisfied by matching
+/// the word `secrets` anywhere.
+#[test]
+fn sk15_another_projects_secrets_option_does_not_withhold() {
+  let world = World::new();
+  world.commit(&world.sources_dir, "notes.txt", "first\n", "notes");
+  leg_starts_at_head(&world);
+  world.commit(&world.sources_dir, "notes.txt", "second\n", "edit");
+  world.commit(
+    &world.sources_dir,
+    "hosts/laptop.nix",
+    "{\n  age.secrets.other.file = ./other.age;\n  nix.settings.substituters \
+     = [ ];\n  # sources are elsewhere\n}\n",
+    "someone else's secrets",
+  );
+
+  let rendered = sources_leg(&world, &no_secrets());
+  assert!(
+    rendered.contains("second"),
+    "another project's secrets option must not withhold this leg:\n{rendered}"
+  );
+}
+
+/// A `.xi.toml` that is a SUBMODULE entry rather than a file: `git
+/// show` fails the same way it does for an absent path, and "absent"
+/// means "declares nothing" - the wrong answer for an entry that
+/// plainly exists. Only the two regular blob modes are readable.
+#[test]
+fn sk15_a_gitlink_config_withholds_every_body() {
+  let world = World::new();
+  world.commit(&world.sources_dir, "cred", PLAINTEXT, "the secret");
+  leg_starts_at_head(&world);
+  world.commit(
+    &world.sources_dir,
+    "cred",
+    "ROTATED-NEVER-PRINT-97bb\n",
+    "rotate it",
+  );
+  // A gitlink needs no real submodule: the index entry is the shape
+  // under test, and any commit sha is a valid gitlink target.
+  let some_commit = head(&world.sources_dir);
+  git(&world.sources_dir, &[
+    "update-index",
+    "--add",
+    "--cacheinfo",
+    &format!("160000,{some_commit},.xi.toml"),
+  ]);
+  git(&world.sources_dir, &[
+    "commit",
+    "-q",
+    "-m",
+    "a submodule where the config should be",
+  ]);
+
+  let rendered = sources_leg(&world, &no_secrets());
+  assert!(
+    !rendered.contains("PLAINTEXT-NEVER-PRINT")
+      && !rendered.contains("ROTATED-NEVER-PRINT"),
+    "a config entry that is not a file is unreadable, not absent:\n{rendered}"
+  );
+  assert!(
+    rendered.contains("submodule"),
+    "the reason names the entry kind:\n{rendered}"
+  );
+}

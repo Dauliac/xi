@@ -1506,16 +1506,30 @@ fn declared_in_commit(
   repo: &Path,
   sha: &str,
 ) -> Result<BTreeMap<String, super::secrets::SecretSpec>, String> {
-  // A symlinked `.xi.toml` first: `git show <sha>:.xi.toml` returns the
-  // link's TARGET STRING, not the file behind it, so parsing what show
-  // returns would either fail (sentencing the leg for the wrong
-  // reason) or - worse - succeed on a crafted target and silently
-  // declare nothing (wave 8's adversary, break 4). Declarations behind
-  // a link are declarations this function cannot read.
+  // What KIND of entry `.xi.toml` is, before trying to read it. Only a
+  // regular blob can be parsed: `git show <sha>:.xi.toml` on a SYMLINK
+  // returns the link's target string, which either fails to parse
+  // (sentencing the leg for the wrong reason) or, worse, parses as a
+  // crafted target and declares nothing silently (wave 8's adversary,
+  // break 4); and on a GITLINK or a tree it fails the same way an
+  // absent path does, which the `show` arm below reads as "declares
+  // nothing" - the wrong answer for an entry that plainly exists. So
+  // the two blob modes are the allowlist, and every other kind is
+  // unreadable.
   if let Ok(listing) = git_text(repo, &["ls-tree", sha, "--", ".xi.toml"])
-    && listing.starts_with("120000")
+    && let Some(mode) = listing.split_whitespace().next()
+    && !matches!(mode, "100644" | "100755")
   {
-    return Err(format!("{sha}'s .xi.toml is a symlink, which cannot be read                         at a commit"));
+    let kind = match mode {
+      "120000" => "symlink",
+      "160000" => "submodule",
+      "040000" | "40000" => "directory",
+      other => other,
+    };
+    return Err(format!(
+      "{sha}'s .xi.toml is a {kind} entry, which cannot be read as config at \
+       a commit"
+    ));
   }
 
   let Ok(raw) = git_text(repo, &["show", &format!("{sha}:.xi.toml")]) else {
@@ -1550,23 +1564,98 @@ fn declared_in_commit(
 /// not on the table. Textual detection is the honest alternative, and a
 /// hit means the leg's declarations are UNKNOWN, which fails closed
 /// (wave 8's adversary, break 2).
+///
+/// Candidates come from one `git grep` for the leaf word, then each is
+/// matched with [`mentions_module_secrets`] rather than by substring:
+/// `xi.sources = { secrets.deploy = ...; }` is the same option
+/// idiomatically nested, and the substring `xi.sources.secrets` never
+/// appears in it (wave 9's adversary).
 fn declares_secrets_via_module(repo: &Path, sha: &str) -> bool {
-  // `git grep` exits non-zero on no match, which `git_text` reads as
-  // an error; both arms land on false, which is correct for "no hit".
-  git_text(repo, &["grep", "-l", "-e", "xi.sources.secrets", sha])
-    .is_ok_and(|hits| !hits.trim().is_empty())
+  // `git grep` exits non-zero on no match, which `git_text` reads as an
+  // error; that arm is "no candidates", which is correct.
+  let Ok(candidates) =
+    git_text(repo, &["grep", "-l", "-e", "secrets", sha, "--", "*.nix"])
+  else {
+    return false;
+  };
+  candidates.lines().any(|line| {
+    // `<sha>:<path>`, and a path may itself contain a colon.
+    line.split_once(':').is_some_and(|(_, path)| {
+      git_text(repo, &["show", &format!("{sha}:{path}")])
+        .is_ok_and(|text| mentions_module_secrets(&text))
+    })
+  })
 }
 
-/// Every sha in `from..to` at which `.xi.toml` changed.
+/// Whether `text` names the `xi.sources.secrets` option, through any
+/// nesting of the attribute path.
+///
+/// The three identifiers must appear in order with nothing between them
+/// but attrset glue - whitespace, `.`, `=`, `{` - which is exactly the
+/// set of characters Nix allows between the parts of one attribute
+/// path, however the author chose to nest it. Arbitrary text between
+/// them breaks the chain, so a file mentioning `age.secrets` and the
+/// word `sources` in unrelated places does not match.
+///
+/// STATED LIMITS, because a text matcher cannot have none: an alias
+/// (`let s = xi.sources; in s.secrets`), a `with` binding, a computed
+/// attribute name, and an option set by an imported module in another
+/// repository are all invisible here. Each is a declaration this diff
+/// cannot see; none is made worse by this function.
+fn mentions_module_secrets(text: &str) -> bool {
+  /// Characters Nix permits between the parts of one attribute path.
+  const fn is_glue(c: char) -> bool {
+    c.is_whitespace() || matches!(c, '.' | '=' | '{')
+  }
+  fn is_ident(c: char) -> bool {
+    c.is_alphanumeric() || matches!(c, '-' | '_' | '\'')
+  }
+
+  text.match_indices("xi").any(|(start, _)| {
+    // `xi` has to be the whole identifier, not the tail of `maxims`.
+    if text[..start].chars().next_back().is_some_and(is_ident) {
+      return false;
+    }
+    let mut rest = &text[start + "xi".len()..];
+    for needle in ["sources", "secrets"] {
+      let glue = rest.find(|c| !is_glue(c)).unwrap_or(rest.len());
+      if glue == 0 {
+        // Nothing separated the identifiers, so this is one longer
+        // word (`xisources`), not an attribute path.
+        return false;
+      }
+      rest = &rest[glue..];
+      let Some(after) = rest.strip_prefix(needle) else {
+        return false;
+      };
+      rest = after;
+    }
+    // And the path continues, rather than this being a word that
+    // merely starts with `secrets`.
+    !rest.chars().next().is_some_and(is_ident)
+  })
+}
+
+/// Every sha between the two endpoints at which `.xi.toml` changed.
 ///
 /// Stanzas change only where the file does, so visiting these commits
 /// plus the two endpoints is the exact union over the whole range
 /// (wave 8's adversary, break 3: a stanza added AND removed strictly
 /// inside the range is invisible at both endpoints).
+///
+/// THREE DOTS, the symmetric difference, and not `from..to`. A leg's
+/// endpoints are not an ordered pair: `sources -> working` runs
+/// backwards whenever the working dir is behind, which is the ordinary
+/// state of a pending sync, and `remote -> working` can be unrelated
+/// histories entirely. MEASURED on a three-commit fixture: the
+/// backwards two-dot range returns NOTHING where the forward one
+/// returns the two commits, and unrelated histories return nothing in
+/// either direction - each of which would silently narrow the union
+/// back to the endpoints this function exists to go beyond.
 fn config_touches(repo: &Path, from_sha: &str, to_sha: &str) -> Vec<String> {
   git_text(repo, &[
     "rev-list",
-    &format!("{from_sha}..{to_sha}"),
+    &format!("{from_sha}...{to_sha}"),
     "--",
     ".xi.toml",
   ])
