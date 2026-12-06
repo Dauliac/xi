@@ -59,8 +59,16 @@ const EXPR_EVAL_BURST: usize = 48;
 /// compatible (hardcoded system string) so `run_nix_eval`'s real
 /// `nix print-dev-env` call (which never passes `--impure`) works
 /// unmodified against it, same as production.
+/// Resolved through [`nix_command::find_real_nix_binary`], not spawned
+/// as a bare `nix`. The `nix` a devshell puts on `PATH` here is xi's
+/// own wrapper, a shell script whose third line re-execs
+/// `./target/debug/xi` RELATIVE TO THE CWD - and an integration test
+/// runs from its crate directory, where that path does not exist. The
+/// failure then reads as "nix failed", which is how this test came to
+/// look like a daemon bug (bead xi-4uaa). The daemon itself has always
+/// used this resolver; the test was the only caller that did not.
 fn detect_nix_system() -> String {
-  let out = std::process::Command::new("nix")
+  let out = std::process::Command::new(nix_command::find_real_nix_binary())
     .args([
       "eval",
       "--impure",
@@ -120,7 +128,7 @@ fn setup_fixture_flake() -> (TempDir, String) {
   let (tx, rx) = mpsc::channel();
   let dir = tmp.path().to_path_buf();
   thread::spawn(move || {
-    let out = std::process::Command::new("nix")
+    let out = std::process::Command::new(nix_command::find_real_nix_binary())
       .args(["flake", "lock", "--option", "connect-timeout", "10"])
       .current_dir(&dir)
       .output();

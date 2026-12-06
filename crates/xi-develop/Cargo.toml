@@ -39,7 +39,12 @@ xi-git  = { workspace = true }
 xi-view = { workspace = true }
 
 [dev-dependencies]
-tempfile = { workspace = true }
+# The same resolver the daemon uses, so a test spawns the SAME nix the
+# code under test would (bead xi-4uaa): a bare `nix` on PATH can be
+# xi's own wrapper, which re-execs `./target/debug/xi` relative to the
+# CWD and is therefore absent when a test runs from a crate directory.
+nix-command = { workspace = true }
+tempfile    = { workspace = true }
 
 [lints]
 workspace = true
