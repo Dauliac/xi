@@ -93,6 +93,15 @@ let
             name = "xi-vm-${name}-test";
             nodes.machine = {
               imports = entry.modules;
+              # Un-nested spelling on purpose: runNixOSTest imports
+              # qemu-vm.nix into every node directly, so the node has
+              # `virtualisation.*` at the top level and no vmVariant
+              # indirection - the mirror image of `base` above, which must
+              # use `virtualisation.vmVariant.virtualisation.*` because
+              # `system.build.vm` is rendered from the vmVariant.
+              virtualisation = {
+                inherit (entry) cores memorySize diskSize;
+              };
             };
             testScript =
               if checkScript == "" then "machine.wait_for_unit('multi-user.target')" else checkScript;
