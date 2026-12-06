@@ -126,7 +126,7 @@ pub enum ComponentToken {
   AtDurPred,
   /// A measured throughput. `18 MiB/s`.
   AtRate,
-  /// A git revision. `7551calf`.
+  /// A git revision. `7551cafe`.
   AtRev,
   /// Work that ran on this machine. `local`.
   AtOriginLocal,
@@ -451,7 +451,7 @@ impl ComponentToken {
       Self::AtDur => "1m04s",
       Self::AtDurPred => "~2m10s",
       Self::AtRate => "18 MiB/s",
-      Self::AtRev => "7551calf",
+      Self::AtRev => "7551cafe",
       Self::AtOriginLocal => "local",
       Self::AtOriginRemote => "@builder-01",
       Self::AtPathWork => "./modules/base.nix",

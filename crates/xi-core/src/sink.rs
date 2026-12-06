@@ -195,6 +195,18 @@ impl Sink {
     }
   }
 
+  /// Whether a human could be watching this sink's output.
+  ///
+  /// A capture sink buffers everything, so a question asked alongside it
+  /// would be invisible: the context (the warning, the prompt text routed
+  /// here) lands in a buffer while the terminal shows a bare question.
+  /// Callers about to prompt must treat a non-attended sink as "no one to
+  /// ask", whatever the process's own terminal says.
+  #[must_use]
+  pub const fn attended(&self) -> bool {
+    matches!(self.target, Target::Stdio)
+  }
+
   /// Write `text` followed by a newline.
   ///
   /// The replacement for `println!`/`eprintln!`.

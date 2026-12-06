@@ -425,12 +425,32 @@ mod tests {
   #[test]
   fn an_inking_surface_puts_a_hue_on_the_operator_facing_levels() {
     let surface = inking_surface();
-    for level in [Level::ERROR, Level::WARN, Level::INFO] {
+    // ERROR and WARN are hues, and a hue is ground-correct as an ANSI
+    // index, so they carry ink even on a pipe that declares no ground.
+    for level in [Level::ERROR, Level::WARN] {
       assert!(
         marker_on(surface, level).contains('\u{1b}'),
         "{level} reached a surface that accepts colour with none on it"
       );
     }
+    // INFO's row is `state-stated`, which is recession (`ink-2`), and
+    // xi-output-scheme-axis forbids an index for recession under an
+    // unknown ground: on the undeclared pipe the marker is the reader's
+    // own foreground, bare. The ink is still there to return - the same
+    // marker on a ground-declaring pipe carries it, which is what keeps
+    // this guard able to catch a bare `write!` revert on the Info path.
+    assert!(
+      !marker_on(surface, Level::INFO).contains('\u{1b}'),
+      "a recession ink was indexed under an unknown ground"
+    );
+    let mut declaring = Environment::piped();
+    declaring.xi_theme = Some("dark".to_owned());
+    let grounded = Surface::new(Capabilities::detect(&declaring));
+    assert!(
+      marker_on(grounded, Level::INFO).contains('\u{1b}'),
+      "INFO reached a ground-declaring surface that accepts colour with none \
+       on it"
+    );
     // DEBUG and TRACE resolve no `Outcome`, so they carry no hue: none
     // of the four semantic hues means "a developer diagnostic", and
     // inventing one is the failure this layer prevents.

@@ -21,6 +21,7 @@
       lib.concatStrings [
         ''
           export XI_NIX_BIN="${nixBin}"
+          export XI_WORKSPACE_ROOT="''${XI_WORKSPACE_ROOT:-$PWD}"
         ''
         (lib.optionalString shellHook.nixAlias ''
           export PATH="${nixWrapper}/bin:$PATH"
@@ -61,6 +62,7 @@
       lib.concatStrings [
         ''
           set -gx XI_NIX_BIN "${nixBin}"
+          set -q XI_WORKSPACE_ROOT; or set -gx XI_WORKSPACE_ROOT "$PWD"
         ''
         (lib.optionalString shellHook.nixAlias ''
           set -p PATH "${nixWrapper}/bin"

@@ -751,7 +751,7 @@ mod tests {
 
   #[test]
   fn a_rev_is_word_shaped_or_it_is_not_a_rev() {
-    assert!(Rev::new("7551calf").is_ok());
+    assert!(Rev::new("7551cafe").is_ok());
     assert!(Rev::new("0rw4gdh428adakpd9lj18b7jcpx7cq3n").is_err());
     assert!(Rev::new("7551ca").is_err());
   }

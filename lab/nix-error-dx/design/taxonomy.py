@@ -67,7 +67,7 @@ ATOMS: dict[str, dict] = {
     ),
     "Rev": dict(
         cls="at-rev", pat=r"\b[0-9a-f]{7}\b(?!-)", ink="ink-3",
-        ex="7551calf", domain="identity",
+        ex="7551cafe", domain="identity",
         why="A fact, not a verdict. It wore the success intention in three "
             "places, which quietly claimed a clean tree. Word-bounded, because "
             "an unbounded 7-hex run matches inside a 32-character store hash.",

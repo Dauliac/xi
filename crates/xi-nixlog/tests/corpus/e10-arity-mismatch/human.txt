@@ -12,4 +12,4 @@ error:
             7|     {
              |     ^
             8|       name,
-       Did you mean port?
+       Did you mean import?

@@ -2015,10 +2015,14 @@ mod tests {
       _target: &TargetAddr,
       _cmd: &RemoteCommand,
     ) -> Result<Outcome> {
-      Ok(Outcome::ok(
-        "ActiveState=inactive\nSubState=dead\nExecMainStatus=0\\
-         nExecMainCode=1\n",
-      ))
+      // `concat!` of short literals, deliberately: one literal at this
+      // width invites rustfmt to wrap it with a `\`-continuation, which
+      // once split the `\n` before `ExecMainCode` into `\\` + `n...`,
+      // and the parser then never saw the key (bead xi-yse3).
+      Ok(Outcome::ok(concat!(
+        "ActiveState=inactive\nSubState=dead\n",
+        "ExecMainStatus=0\nExecMainCode=1\n",
+      )))
     }
 
     fn copy_closure(

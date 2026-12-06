@@ -102,7 +102,7 @@ fn the_first_block_is_not_separated_from_nothing() {
   let bytes = render(
     Report::new()
       .with(Block::KeyVal(
-        KeyVal::new().with("rev", Value::text("7551calf")),
+        KeyVal::new().with("rev", Value::text("7551cafe")),
       ))
       .with(Block::Summary(Summary::new(vec![Tally::new(
         Outcome::Ok,
