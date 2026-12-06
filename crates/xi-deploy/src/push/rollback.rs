@@ -20,6 +20,7 @@ use color_eyre::{Result, eyre::bail};
 use tracing::{info, warn};
 
 use super::engine::{RemoteCommand, TargetAddr, Transport, shell_quote};
+use crate::ProfileKind;
 
 /// Well-known path the sentinel lives at on every target.
 ///
@@ -41,6 +42,79 @@ pub enum RollbackOutcome {
   RolledBack,
 }
 
+/// What the escape hatch runs to undo an activation, for one profile
+/// kind, or `None` when this capability cannot say.
+///
+/// The hatch used to be one hardcoded line, `exec switch-to-configuration
+/// --rollback`, for every target. That command does not exist on Darwin
+/// or under Home Manager, so `--magic-rollback` planted a hatch that
+/// could not fire and the push still reported `Confirmed` purely
+/// because the sentinel stayed readable (bead xi-qubg.3). The asymmetry
+/// was the tell: [`super::orchestrate::activation_script`] has always
+/// matched on [`ProfileKind`], and only the undo forgot to.
+///
+/// Both halves come from the target's own data rather than from a tool
+/// flag. `nix-env --rollback` moves the PROFILE back one generation,
+/// which is the one operation every kind shares, and the activation
+/// that follows is the same `xi deploy --local` the push used to
+/// activate in the first place - so the undo speaks the vocabulary of
+/// the do, and a target that could be activated can be reverted.
+///
+/// `None` for [`ProfileKind::Custom`], deliberately: a custom activate
+/// template says what to run, never how to undo it, and inventing an
+/// inverse would be a guess planted as a safety net. The caller refuses
+/// the push instead ([`unsupported_reason`]).
+#[must_use]
+pub fn hatch_body(kind: &ProfileKind, profile_path: &str) -> Option<String> {
+  let profile = shell_quote(profile_path);
+  let rollback = format!("nix-env --rollback -p {profile}");
+  match kind {
+    ProfileKind::NixOS => {
+      Some(format!(
+        "{rollback} && xi deploy --local --scope system --mechanism nixos \
+         {profile}"
+      ))
+    },
+    ProfileKind::Darwin => {
+      Some(format!(
+        "{rollback} && xi deploy --local --scope system --mechanism darwin \
+         {profile}"
+      ))
+    },
+    ProfileKind::HomeManager => {
+      Some(format!(
+        "{rollback} && xi deploy --local --scope user {profile}"
+      ))
+    },
+    // `Noop` installs a closure and activates nothing, so moving the
+    // profile back IS the whole undo - the mirror of its activation,
+    // which is `nix-env --profile --set` and nothing else.
+    ProfileKind::Noop => Some(rollback),
+    ProfileKind::Custom { .. } => None,
+  }
+}
+
+/// Why `--magic-rollback` cannot be offered for `kind`, if it cannot.
+///
+/// Phrased for the operator at the moment they asked, naming the flag,
+/// the target and what to do instead, because the alternative is a
+/// safety net that silently is not one.
+#[must_use]
+pub fn unsupported_reason(
+  kind: &ProfileKind,
+  target_name: &str,
+) -> Option<String> {
+  matches!(kind, ProfileKind::Custom { .. }).then(|| {
+    format!(
+      "--magic-rollback cannot be offered for {target_name}: its activation \
+       is a custom command, which says how to activate and nothing about how \
+       to undo it, so any escape hatch planted here would be a guess. Re-run \
+       without --magic-rollback, or give the target a profile kind whose \
+       activation this capability knows how to reverse."
+    )
+  })
+}
+
 /// Plant the sentinel and the escape-hatch script on `target`.
 ///
 /// Called once, immediately after a successful activation and before the
@@ -56,15 +130,16 @@ pub enum RollbackOutcome {
 pub fn plant(
   transport: &dyn Transport,
   target: &TargetAddr,
+  hatch_body: &str,
   interactive_sudo: bool,
   retry_attempts: u32,
 ) -> Result<()> {
   let script = format!(
     "set -e; mkdir -p $(dirname {sentinel}); date +%s > {sentinel}; printf \
-     '%s\\n' '#!/bin/sh' 'exec switch-to-configuration --rollback' > {hatch}; \
-     chmod 0700 {hatch}",
+     '%s\\n' '#!/bin/sh' {body} > {hatch}; chmod 0700 {hatch}",
     sentinel = shell_quote(SENTINEL_PATH),
     hatch = shell_quote(ESCAPE_HATCH_PATH),
+    body = shell_quote(&format!("exec {hatch_body}")),
   );
 
   let outcome = transport.run(
@@ -146,12 +221,19 @@ pub fn trigger(
 pub fn confirm(
   transport: &dyn Transport,
   target: &TargetAddr,
+  hatch_body: &str,
   window: Duration,
   poll_interval: Duration,
   interactive_sudo: bool,
   retry_attempts: u32,
 ) -> Result<RollbackOutcome> {
-  plant(transport, target, interactive_sudo, retry_attempts)?;
+  plant(
+    transport,
+    target,
+    hatch_body,
+    interactive_sudo,
+    retry_attempts,
+  )?;
   let deadline = Instant::now() + window;
 
   loop {
@@ -188,6 +270,12 @@ mod tests {
   use std::sync::Mutex;
 
   use super::*;
+
+  /// The NixOS hatch body, which is what these scenarios have always
+  /// implicitly used; the per-kind selection has its own tests below.
+  const NIXOS_HATCH: &str = "nix-env --rollback -p '/nix/var/nix/profiles/system' && xi deploy \
+     --local --scope system --mechanism nixos \
+     '/nix/var/nix/profiles/system'";
   use crate::push::{args::CopyVia, engine::Elevate};
 
   /// Records every command run against it and answers from a scripted
@@ -288,22 +376,33 @@ mod tests {
   #[test]
   fn planting_writes_the_sentinel_and_the_escape_hatch_in_one_command() {
     let transport = ScriptedTransport::new(vec![("", true)]);
-    plant(&transport, &target(), false, 3).expect("plants");
+    plant(&transport, &target(), NIXOS_HATCH, false, 3).expect("plants");
     let commands = transport.commands();
     assert_eq!(commands.len(), 1, "one round trip, not two");
     assert!(commands[0].script.contains(SENTINEL_PATH));
     assert!(commands[0].script.contains(ESCAPE_HATCH_PATH));
+    // The planter writes the body it was GIVEN, which is the whole
+    // contract now that the body is chosen per profile kind: a planter
+    // with an opinion of its own is how the hardcoded
+    // `switch-to-configuration --rollback` came to be planted on
+    // Darwin and Home Manager targets that cannot run it.
     assert!(
-      commands[0]
-        .script
-        .contains("switch-to-configuration --rollback")
+      commands[0].script.contains("nix-env --rollback"),
+      "{}",
+      commands[0].script
+    );
+    assert!(
+      !commands[0].script.contains("switch-to-configuration"),
+      "no body may be baked into the planter: {}",
+      commands[0].script
     );
   }
 
   #[test]
   fn a_failed_plant_is_an_error() {
     let transport = ScriptedTransport::new(vec![("", false)]);
-    let err = plant(&transport, &target(), false, 3).expect_err("plant fails");
+    let err = plant(&transport, &target(), NIXOS_HATCH, false, 3)
+      .expect_err("plant fails");
     assert!(format!("{err}").contains("planting"), "got: {err}");
   }
 
@@ -345,6 +444,7 @@ mod tests {
     let outcome = confirm(
       &transport,
       &target(),
+      NIXOS_HATCH,
       Duration::from_millis(20),
       Duration::from_millis(5),
       false,
@@ -370,6 +470,7 @@ mod tests {
     let outcome = confirm(
       &transport,
       &target(),
+      NIXOS_HATCH,
       Duration::from_mins(1),
       Duration::from_millis(5),
       false,
@@ -388,6 +489,7 @@ mod tests {
     let outcome = confirm(
       &transport,
       &target(),
+      NIXOS_HATCH,
       Duration::ZERO,
       Duration::from_millis(1),
       false,
@@ -403,6 +505,7 @@ mod tests {
     confirm(
       &transport,
       &target(),
+      NIXOS_HATCH,
       Duration::from_secs(5),
       Duration::from_millis(5),
       true,
@@ -426,6 +529,7 @@ mod tests {
     confirm(
       &transport,
       &target(),
+      NIXOS_HATCH,
       Duration::from_secs(5),
       Duration::from_millis(5),
       false,
@@ -436,5 +540,108 @@ mod tests {
     assert_eq!(commands.len(), 3, "plant, probe, trigger");
     assert_eq!(commands[0].retry_attempts, 9, "plant");
     assert_eq!(commands[2].retry_attempts, 9, "trigger");
+  }
+}
+
+#[cfg(test)]
+#[expect(clippy::expect_used, reason = "Fine in tests")]
+mod per_kind_tests {
+  //! Bead xi-qubg.3: the escape hatch is selected from the resolved
+  //! [`ProfileKind`], and the kinds that motivated the bead - Darwin
+  //! and Home Manager - have scenarios of their own. Before this, every
+  //! rollback test used a NixOS-shaped target, which is exactly why a
+  //! body only NixOS can run went unnoticed.
+
+  use super::{ProfileKind, hatch_body, unsupported_reason};
+
+  const SYSTEM: &str = "/nix/var/nix/profiles/system";
+  const HOME: &str = "/nix/var/nix/profiles/per-user/op/home-manager";
+
+  /// Every supported kind rolls the PROFILE back, which is the one
+  /// operation they all share, and then activates through the same
+  /// `xi deploy --local` the push used to activate in the first place.
+  #[test]
+  fn each_kind_undoes_itself_the_way_it_was_activated() {
+    for (kind, profile, mechanism) in [
+      (ProfileKind::NixOS, SYSTEM, Some("--mechanism nixos")),
+      (ProfileKind::Darwin, SYSTEM, Some("--mechanism darwin")),
+      (ProfileKind::HomeManager, HOME, None),
+    ] {
+      let body = hatch_body(&kind, profile)
+        .unwrap_or_else(|| panic!("{kind:?} must have a rollback"));
+
+      assert!(
+        body.contains("nix-env --rollback"),
+        "{kind:?} must move the profile back: {body}"
+      );
+      assert!(
+        body.contains(profile),
+        "{kind:?} must name its own profile, not another kind's: {body}"
+      );
+      assert!(
+        !body.contains("switch-to-configuration"),
+        "{kind:?} must not be handed a NixOS-only command: {body}"
+      );
+      match mechanism {
+        Some(flag) => {
+          assert!(
+            body.contains("--scope system") && body.contains(flag),
+            "{kind:?} activates at system scope through {flag}: {body}"
+          )
+        },
+        None => {
+          assert!(
+            body.contains("--scope user"),
+            "Home Manager activates at user scope: {body}"
+          )
+        },
+      }
+    }
+  }
+
+  /// `Noop` installs a closure and activates nothing, so moving the
+  /// profile back is the whole undo - the mirror of its activation.
+  #[test]
+  fn a_noop_target_rolls_the_profile_back_and_activates_nothing() {
+    let body = hatch_body(&ProfileKind::Noop, SYSTEM).expect("noop rolls back");
+    assert_eq!(body, format!("nix-env --rollback -p '{SYSTEM}'"));
+    assert!(!body.contains("xi deploy"), "nothing to activate: {body}");
+  }
+
+  /// A custom activate command says how to activate and nothing about
+  /// how to undo it, so no hatch is invented for it; the push refuses
+  /// instead, naming the flag and what to do.
+  #[test]
+  fn a_custom_activation_has_no_invented_inverse() {
+    let custom = ProfileKind::Custom {
+      activate_command: "deploy-thing --now {store_path}".to_owned(),
+    };
+    assert!(
+      hatch_body(&custom, SYSTEM).is_none(),
+      "a guess planted as a safety net is worse than no safety net"
+    );
+
+    let reason =
+      unsupported_reason(&custom, "web1").expect("the refusal explains itself");
+    for needle in ["--magic-rollback", "web1", "custom command"] {
+      assert!(reason.contains(needle), "missing '{needle}': {reason}");
+    }
+  }
+
+  /// And the supported kinds are not refused, which is what keeps the
+  /// refusal from being a blanket.
+  #[test]
+  fn a_supported_kind_is_not_refused() {
+    for kind in [
+      ProfileKind::NixOS,
+      ProfileKind::Darwin,
+      ProfileKind::HomeManager,
+      ProfileKind::Noop,
+    ] {
+      assert!(
+        unsupported_reason(&kind, "web1").is_none(),
+        "{kind:?} is supported and must not be refused"
+      );
+    }
   }
 }

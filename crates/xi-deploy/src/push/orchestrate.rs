@@ -827,6 +827,17 @@ fn push_one(
     );
   }
 
+  // Before preflight, because this is a refusal the operator can act on
+  // and nothing has been touched yet: a kind whose activation cannot be
+  // reversed must not reach the point where it has been activated and
+  // the escape hatch turns out to be a guess (bead xi-qubg.3).
+  if args.magic_rollback > 0
+    && let Some(reason) =
+      rollback::unsupported_reason(&target.kind, &target.addr.name)
+  {
+    bail!("{reason}");
+  }
+
   let report = preflight::run(transport, target, args.interactive_sudo)?;
   if !report.ok() {
     bail!(
@@ -939,9 +950,20 @@ fn push_one(
     let _permit = limits.apply.acquire();
     let arm = ArmOnError::new(args.fail_fast, aborted);
     check_aborted()?;
+    // Unwrap-free: the refusal above already rejected every kind this
+    // returns `None` for, before the activation ran.
+    let hatch = rollback::hatch_body(&target.kind, &target.profile_path)
+      .ok_or_else(|| {
+        eyre!(
+          "no rollback command for {}'s profile kind, which the refusal \
+           before preflight should have caught",
+          target.addr.name
+        )
+      })?;
     let outcome = rollback::confirm(
       transport,
       &target.addr,
+      &hatch,
       Duration::from_secs(args.magic_rollback),
       ROLLBACK_POLL_INTERVAL,
       args.interactive_sudo,
