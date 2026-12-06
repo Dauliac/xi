@@ -144,7 +144,7 @@ nothing signs the pushed paths.
       their only non-root route.
 - [x] 7.7 Nix eval check: the home-manager head renders the user-scope nix
       settings.
-- [ ] 7.8 Remedy text is scope-aware. A user who cannot write `/etc/nix` must be
+- [x] 7.8 Remedy text is scope-aware. A user who cannot write `/etc/nix` must be
       pointed at the home-manager option, never at an `/etc/nix` edit as the
       only route.
 
