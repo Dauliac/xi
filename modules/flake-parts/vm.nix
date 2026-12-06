@@ -44,7 +44,24 @@ let
   mkNixosOutputs =
     name: entry:
     let
-      base = evalNixos entry.modules;
+      # `system.build.vm` is rendered from `virtualisation.vmVariant`, and
+      # qemu-vm.nix is not in the default module list, so the un-nested
+      # `virtualisation.{cores,memorySize,diskSize}` do not exist on a plain
+      # nixosSystem - the nested spelling is the only one this eval can read.
+      # (`testDerivation`'s runNixOSTest nodes are the opposite case: the test
+      # framework imports qemu-vm.nix directly, so they take the un-nested
+      # spelling.) Appended here, not in `devExtended`, so the plain vm, the
+      # dev vm and `sshUserAlreadyDeclared`'s view of `base` all stay coherent.
+      base = evalNixos (
+        entry.modules
+        ++ [
+          {
+            virtualisation.vmVariant.virtualisation = {
+              inherit (entry) cores memorySize diskSize;
+            };
+          }
+        ]
+      );
 
       devExtended = base.extendModules {
         modules = [
