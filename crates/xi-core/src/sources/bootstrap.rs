@@ -1368,6 +1368,14 @@ pub enum BootstrapError {
   #[error("{0}")]
   NixStillAbsent(String),
 
+  /// No git resolved, and nothing has obtained one yet.
+  #[error(
+    "no git binary could be resolved (XI_GIT_BIN, XI_TOOL_PATH, PATH); \
+     install git and re-run (obtaining one from the store is the ObtainGit \
+     phase, xi-git-one-seam GS-005)"
+  )]
+  GitUnresolved,
+
   /// A phase's command failed.
   #[error("{action} failed: `{command}` exited {code}")]
   PhaseFailed {
@@ -1634,8 +1642,14 @@ impl Action {
         branch,
         dest,
       } => {
+        // Resolved through the seam (GS-003), executed through the
+        // Runner so the recording tests and the streamed clone progress
+        // stay honest. A host where resolution fails gets the ObtainGit
+        // phase (GS-005, section 7) rather than an ambient fallback.
+        let git =
+          xi_git::Git::resolve().ok_or(BootstrapError::GitUnresolved)?;
         let out = runner.run_streaming(&[
-          "git".to_owned(),
+          git.binary().display().to_string(),
           "clone".to_owned(),
           "--branch".to_owned(),
           branch.clone(),

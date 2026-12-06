@@ -169,7 +169,7 @@ fn committed_repo() -> TempDir {
 /// Scenario: Results come back in xi's vocabulary - the tip is a sha,
 /// not porcelain, and callers never spelled `rev-parse`.
 #[test]
-fn a_tip_is_a_sha_and_its_absence_is_an_absence() {
+fn a_tip_is_a_sha_and_a_missing_repo_is_a_refusal() {
   let git = real_git();
   let repo = committed_repo();
 
@@ -177,7 +177,10 @@ fn a_tip_is_a_sha_and_its_absence_is_an_absence() {
   assert_eq!(sha.len(), 40, "a full sha, not an abbreviation: {sha:?}");
 
   let empty = TempDir::new().expect("tempdir");
-  assert_eq!(git.tip(empty.path()), None, "no repo means no tip");
+  assert!(
+    git.tip(empty.path()).is_err(),
+    "a path that is not a clone must refuse, not read as absent"
+  );
 }
 
 /// Scenario: Results come back in xi's vocabulary - a dirty verdict
@@ -221,10 +224,15 @@ fn a_blob_reads_back_at_its_sha() {
   let sha = git.tip(repo.path()).expect("tip");
 
   assert_eq!(
-    git.read_at(repo.path(), &sha, "greeting.txt"),
-    Some(b"hello\n".to_vec())
+    git
+      .read_at(repo.path(), &sha, "greeting.txt")
+      .expect("a committed blob reads back"),
+    b"hello\n".to_vec()
   );
-  assert_eq!(git.read_at(repo.path(), &sha, "absent.txt"), None);
+  assert!(
+    git.read_at(repo.path(), &sha, "absent.txt").is_err(),
+    "a path the commit does not carry must refuse, not read as empty"
+  );
 }
 
 /// A remote is an answer only once one is tracked.

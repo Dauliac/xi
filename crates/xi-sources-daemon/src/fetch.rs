@@ -1,9 +1,10 @@
 //! The one git-touching step every tick starts with: `git fetch`.
 //!
-//! Deliberately a subprocess, not `libgit2`: the proposal is explicit
-//! that users expect `~/.gitconfig` (credential helpers, proxy settings,
-//! `insteadOf` rewrites) to be honoured, and `libgit2` does not read all
-//! of it. A real `git` binary does, by construction.
+//! Through `xi-git`, which is the same real `git` subprocess this module
+//! always ran, resolved instead of sampled (GS-003): the proposal is
+//! explicit that users expect `~/.gitconfig` (credential helpers, proxy
+//! settings, `insteadOf` rewrites) to be honoured, and a git library
+//! does not read all of it.
 //!
 //! Not behind the [`crate::exec::Exec`] seam, for the reason
 //! [`crate::signing`] gives: the fast-forward and force-push scenarios
@@ -11,23 +12,27 @@
 //! tests, and mocking `git fetch` would only assert this module's own
 //! idea of what git does.
 
-use std::{
-  path::Path,
-  process::{Command, Output},
-};
+use std::path::Path;
 
 use xi_core::sources::Sha;
 
 /// `git fetch` (or the checkout after it) failed.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("git {args} failed in {}: {stderr}", repo.display())]
-pub struct FetchError {
-  /// The sources dir the command ran in.
-  pub repo:   std::path::PathBuf,
-  /// The git subcommand, space-joined, for the error text.
-  pub args:   String,
-  /// Git's stderr, trimmed.
-  pub stderr: String,
+///
+/// The seam's error verbatim: same fields, same rendered text as the
+/// struct this module carried before the seam existed.
+pub type FetchError = xi_git::Error;
+
+/// The seam, or the [`FetchError`] a host with no resolvable git gets.
+fn require_git(repo: &Path, step: &str) -> Result<xi_git::Git, FetchError> {
+  xi_git::Git::resolve().ok_or_else(|| {
+    FetchError {
+      repo:   repo.to_path_buf(),
+      args:   step.to_owned(),
+      stderr: "no git binary could be resolved (XI_GIT_BIN, XI_TOOL_PATH, \
+               PATH)"
+        .to_owned(),
+    }
+  })
 }
 
 /// Fetch `branch` from `remote_url` into `sources_dir`'s object database,
@@ -50,9 +55,8 @@ pub fn fetch_tip(
   remote_url: &str,
   branch: &str,
 ) -> Result<Sha, FetchError> {
-  run(sources_dir, &["fetch", "--quiet", remote_url, branch])?;
-  let output = run(sources_dir, &["rev-parse", "FETCH_HEAD"])?;
-  Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+  let git = require_git(sources_dir, "fetch")?;
+  Ok(git.fetch_branch(sources_dir, remote_url, branch)?.sha)
 }
 
 /// Reset `sources_dir`'s working tree and `HEAD` to `sha`.
@@ -68,40 +72,14 @@ pub fn fetch_tip(
 /// object `sources_dir` actually has (the caller is expected to have
 /// fetched it first).
 pub fn checkout(sources_dir: &Path, sha: &Sha) -> Result<(), FetchError> {
-  run(sources_dir, &["reset", "--quiet", "--hard", sha])?;
-  Ok(())
-}
-
-fn run(repo: &Path, args: &[&str]) -> Result<Output, FetchError> {
-  let output = Command::new("git")
-    .env("GIT_TERMINAL_PROMPT", "0")
-    .arg("-C")
-    .arg(repo)
-    .args(args)
-    .output()
-    .map_err(|source| {
-      FetchError {
-        repo:   repo.to_path_buf(),
-        args:   args.join(" "),
-        stderr: source.to_string(),
-      }
-    })?;
-
-  if output.status.success() {
-    Ok(output)
-  } else {
-    Err(FetchError {
-      repo:   repo.to_path_buf(),
-      args:   args.join(" "),
-      stderr: String::from_utf8_lossy(&output.stderr).trim().to_owned(),
-    })
-  }
+  let git = require_git(sources_dir, "reset")?;
+  git.hard_reset(sources_dir, sha)
 }
 
 #[cfg(test)]
 #[expect(clippy::expect_used, reason = "Fine in tests")]
 mod tests {
-  use std::fs;
+  use std::{fs, process::Command};
 
   use tempfile::TempDir;
 

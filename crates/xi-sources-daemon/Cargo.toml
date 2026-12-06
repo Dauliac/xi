@@ -26,6 +26,9 @@ thiserror.workspace                = true
 tracing.workspace                  = true
 tracing-subscriber.workspace       = true
 xi-core.workspace                  = true
+# The one crate that invokes git (xi-git-one-seam GS-001): the tick's
+# fetch and reset go through it instead of ambient PATH.
+xi-git.workspace                   = true
 xi-sources-observability.workspace = true
 
 [dev-dependencies]

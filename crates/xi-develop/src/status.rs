@@ -565,14 +565,12 @@ pub fn observe() -> Result<Observed> {
 /// repository", which is a different answer from "zero watched files",
 /// and the view says so.
 fn watched_files(root: &std::path::Path) -> Option<u64> {
-  let repo = git2::Repository::open(root).ok()?;
-  let index = repo.index().ok()?;
+  let tracked = xi_git::Git::resolve()?.pinned(root).tracked_paths().ok()?;
   Some(
-    index
+    tracked
       .iter()
-      .filter(|e| {
-        let path = String::from_utf8_lossy(&e.path);
-        let filename = path.rsplit('/').next().unwrap_or(&path);
+      .filter(|path| {
+        let filename = path.rsplit('/').next().unwrap_or(path);
         filename == "flake.nix" || filename == "flake.lock"
       })
       .count() as u64,

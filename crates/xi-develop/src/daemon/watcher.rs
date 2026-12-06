@@ -134,23 +134,23 @@ fn git_tracked_nix_dirs(
   flake_root: &Path,
   extra_patterns: &[String],
 ) -> Result<Vec<PathBuf>> {
-  let repo = git2::Repository::open(flake_root).map_err(|e| {
+  let git = xi_git::Git::resolve().ok_or_else(|| {
     color_eyre::eyre::eyre!(
-      "Cannot open git repo at {}: {e}",
+      "no git binary could be resolved (XI_GIT_BIN, XI_TOOL_PATH, PATH)"
+    )
+  })?;
+  let tracked = git.pinned(flake_root).tracked_paths().map_err(|e| {
+    color_eyre::eyre::eyre!(
+      "Cannot read the git index at {}: {e}",
       flake_root.display()
     )
   })?;
 
-  let index = repo
-    .index()
-    .map_err(|e| color_eyre::eyre::eyre!("Cannot read git index: {e}"))?;
-
   let mut dirs: HashSet<PathBuf> = HashSet::new();
 
-  for entry in index.iter() {
-    let path_str = String::from_utf8_lossy(&entry.path);
-    if matches_patterns(&path_str, extra_patterns) {
-      let full_path = flake_root.join(path_str.as_ref());
+  for path_str in &tracked {
+    if matches_patterns(path_str, extra_patterns) {
+      let full_path = flake_root.join(path_str);
       if let Some(parent) = full_path.parent() {
         dirs.insert(parent.to_path_buf());
       }

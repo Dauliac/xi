@@ -891,19 +891,14 @@ fn file_mode(_path: &Path) -> Option<u32> {
 
 /// `git reset --hard HEAD` in a working dir an abandoned sync left dirty.
 fn reset_hard(working_dir: &Path) -> io::Result<()> {
-  let out = std::process::Command::new("git")
-    .arg("-C")
-    .arg(working_dir)
-    .args(["reset", "--hard", "HEAD"])
-    .output()?;
-  if out.status.success() {
-    return Ok(());
-  }
-  Err(io::Error::other(format!(
-    "git reset --hard HEAD failed in {}: {}",
-    working_dir.display(),
-    String::from_utf8_lossy(&out.stderr).trim()
-  )))
+  let git = xi_git::Git::resolve().ok_or_else(|| {
+    io::Error::other(
+      "no git binary could be resolved (XI_GIT_BIN, XI_TOOL_PATH, PATH)",
+    )
+  })?;
+  git
+    .hard_reset(working_dir, "HEAD")
+    .map_err(io::Error::other)
 }
 
 // ---------------------------------------------------------------------------

@@ -16,9 +16,13 @@
 //! call-site survey actually found: `Command::new("git")`, a `"git"`
 //! heading a `&str` argv list, and bootstrap's owned-`String` argv form
 //! (`"git".to_owned()` handed to its `Runner`).
-//! `tests/` trees are exempt: a fixture that builds a real repository
+//! `tests/` trees are exempt, and so is everything in a src file from
+//! its first `#[cfg(test)]` on: a fixture that builds a real repository
 //! with raw git is what makes the seam's own tests honest, and a test
-//! cannot leak an unreproducible git into production.
+//! cannot leak an unreproducible git into production. The in-file cut
+//! leans on the house layout always ending a file with its tests
+//! module; a `#[cfg(test)]` ABOVE production code would blind the gate
+//! to what follows, and no file in the tree is shaped that way.
 
 #![expect(clippy::expect_used, reason = "Fine in tests")]
 
@@ -30,26 +34,13 @@ use std::{
 /// Source files (relative to the workspace root) that named the binary
 /// before the seam existed. Tasks 5.1 to 5.11 drain this list; nothing
 /// may ever be added.
-const GRANDFATHERED_SOURCES: &[&str] = &[
-  "crates/xi-agent/src/context.rs",
-  "crates/xi-agent/src/stage.rs",
-  "crates/xi-core/src/cache_match.rs",
-  "crates/xi-core/src/sources/bootstrap.rs",
-  "crates/xi-core/src/sources/conflict.rs",
-  "crates/xi-core/src/sources/repair.rs",
-  "crates/xi-core/src/sources/shadow.rs",
-  "crates/xi-core/src/sources/switch.rs",
-  "crates/xi-deploy/src/push/orchestrate.rs",
-  "crates/xi-flake/src/doctor.rs",
-  "crates/xi-sources-daemon/src/fetch.rs",
-  "crates/xi-sources-daemon/src/signing.rs",
-  "crates/xi-sources-daemon/src/tick.rs",
-  "crates/xi-sources-daemon/src/control.rs",
-];
+const GRANDFATHERED_SOURCES: &[&str] =
+  &["crates/xi-sources-daemon/src/signing.rs"];
 
 /// Manifests that declared a git library before the seam existed.
-/// Task 5.11 deletes the one entry; nothing may ever be added.
-const GRANDFATHERED_MANIFESTS: &[&str] = &["crates/xi-develop/Cargo.toml"];
+/// Task 5.11 deleted the one entry there ever was; nothing may ever be
+/// added.
+const GRANDFATHERED_MANIFESTS: &[&str] = &[];
 
 /// The one crate allowed to name the binary.
 const SEAM: &str = "xi-git";
@@ -61,9 +52,10 @@ const SEAM: &str = "xi-git";
 /// The decision is this one function so the live scenarios and the
 /// deliberate-violation controls cannot drift apart.
 fn names_git_binary(text: &str) -> bool {
-  text.contains(r#"Command::new("git")"#)
-    || text.contains(r#"["git""#)
-    || text.contains(r#""git".to_owned()"#)
+  let production = text.split("#[cfg(test)]").next().unwrap_or(text);
+  production.contains(r#"Command::new("git")"#)
+    || production.contains(r#"["git""#)
+    || production.contains(r#""git".to_owned()"#)
 }
 
 /// Whether a manifest `text` declares a git library.

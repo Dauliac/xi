@@ -682,34 +682,27 @@ fn check_dirty_tree(metadata: &serde_json::Value) -> CheckResult {
 /// in [`run_health_checks`]  -  this only covers the "present on disk but
 /// git-ignored" case.
 fn check_lock_present_and_tracked(flake_dir: &Path) -> CheckResult {
-  let output = std::process::Command::new("git")
-    .arg("check-ignore")
-    .arg("flake.lock")
-    .current_dir(flake_dir)
-    .output();
+  // A can't-tell (not a git repo, no resolvable git) is "assume fine"
+  // rather than failing the whole doctor run on it; the seam's
+  // `ignores` folds those in for exactly this caller's tolerance.
+  let ignored = xi_git::Git::resolve()
+    .is_some_and(|git| git.ignores(flake_dir, "flake.lock"));
 
-  // `git check-ignore` exits 0 when the path IS matched by .gitignore,
-  // 1 when it is not, and other codes when it can't tell (e.g. not a
-  // git repo)  -  the latter are treated as "can't tell, assume fine"
-  // rather than failing the whole doctor run on it.
-  match output {
-    Ok(o) if o.status.success() => {
-      CheckResult {
-        code:   "lock-tracked",
-        name:   "Lock file tracked",
-        status: CheckStatus::Fail(
-          "flake.lock is matched by .gitignore and would never be committed"
-            .to_string(),
-        ),
-      }
-    },
-    _ => {
-      CheckResult {
-        code:   "lock-tracked",
-        name:   "Lock file tracked",
-        status: CheckStatus::Ok("flake.lock is not git-ignored".to_string()),
-      }
-    },
+  if ignored {
+    CheckResult {
+      code:   "lock-tracked",
+      name:   "Lock file tracked",
+      status: CheckStatus::Fail(
+        "flake.lock is matched by .gitignore and would never be committed"
+          .to_string(),
+      ),
+    }
+  } else {
+    CheckResult {
+      code:   "lock-tracked",
+      name:   "Lock file tracked",
+      status: CheckStatus::Ok("flake.lock is not git-ignored".to_string()),
+    }
   }
 }
 
@@ -1408,14 +1401,8 @@ fn check_local_toml_untracked(flake_dir: &Path) -> Option<CheckResult> {
     return None;
   }
 
-  let tracked = std::process::Command::new("git")
-    .arg("-C")
-    .arg(flake_dir)
-    .args(["ls-files", "--error-unmatch", ".xi.local.toml"])
-    .stdout(std::process::Stdio::null())
-    .stderr(std::process::Stdio::null())
-    .status()
-    .is_ok_and(|s| s.success());
+  let tracked = xi_git::Git::resolve()
+    .is_some_and(|git| git.tracks(flake_dir, ".xi.local.toml"));
 
   Some(if tracked {
     CheckResult {

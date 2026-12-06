@@ -7,10 +7,7 @@
 //! every one of those runs before it resolves an installable is
 //! unchanged. See `openspec/changes/xi-sources-config/design.md`.
 
-use std::{
-  path::{Path, PathBuf},
-  process::Command,
-};
+use std::path::{Path, PathBuf};
 
 use clap::Args;
 use color_eyre::{Result, eyre::eyre};
@@ -614,20 +611,16 @@ fn format_dirty_adoption_warning(
 /// and `ssh://host/o/r` are recognised as the same remote rather than
 /// silently skipping the warning.
 fn tracks_remote(dir: &Path, remote: &str) -> bool {
-  let Ok(out) = Command::new("git")
-    .arg("-C")
-    .arg(dir)
-    .args(["remote", "get-url", "origin"])
-    .output()
+  // Tolerant on purpose, still: this gates an advisory warning, and a
+  // machine mid-adoption may have no clone here and, on a first
+  // bootstrap, no resolvable git at all. Skipping the warning is the
+  // right degradation for both.
+  let Some(origin) =
+    xi_git::Git::resolve().and_then(|git| git.tracked_remote(dir))
   else {
     return false;
   };
-  if !out.status.success() {
-    return false;
-  }
-
-  let origin = String::from_utf8_lossy(&out.stdout);
-  super::canonicalize_url(origin.trim()) == super::canonicalize_url(remote)
+  super::canonicalize_url(&origin) == super::canonicalize_url(remote)
 }
 
 /// A flake installable rooted at the managed sources dir.
@@ -890,24 +883,17 @@ pub fn record_activation_at(
 /// "Not a clone" is not an error here: both callers reach this on paths
 /// that are legitimately absent on a machine mid-adoption.
 fn git_head(repo: &Path) -> Result<Option<String>> {
+  // The `.git` gate stays even behind the seam: it is what tells
+  // "nothing here yet" (a legitimate absence mid-adoption) from "a
+  // clone that cannot answer", which must stay an error so a corrupt
+  // clone can never read as not-adopted.
   if !repo.join(".git").is_dir() {
     return Ok(None);
   }
-
-  let out = Command::new("git")
-    .arg("-C")
-    .arg(repo)
-    .args(["rev-parse", "HEAD"])
-    .output()?;
-  if !out.status.success() {
-    return Err(eyre!(
-      "git rev-parse HEAD failed in {}: {}",
-      repo.display(),
-      String::from_utf8_lossy(&out.stderr).trim()
-    ));
-  }
-
-  Ok(Some(String::from_utf8_lossy(&out.stdout).trim().to_owned()))
+  let git = xi_git::Git::resolve().ok_or_else(|| {
+    eyre!("no git binary could be resolved (XI_GIT_BIN, XI_TOOL_PATH, PATH)")
+  })?;
+  Ok(Some(git.tip(repo)?))
 }
 
 /// Create a directory owner-only, not whatever the umask allows.
@@ -1025,7 +1011,7 @@ pub fn sources_dir_for(scope: Scope) -> PathBuf {
 #[cfg(test)]
 #[expect(clippy::expect_used, clippy::unwrap_used, reason = "Fine in tests")]
 mod tests {
-  use std::fs;
+  use std::{fs, process::Command};
 
   use serial_test::serial;
   use tempfile::TempDir;

@@ -988,30 +988,24 @@ fn compute_input_hash(
       } else {
         return None;
       }
-      // Hash all *.nix files via git index
-      if let Ok(repo) = git2::Repository::open(flake_root) {
-        if let Ok(index) = repo.index() {
-          let mut nix_files: Vec<String> = index
-            .iter()
-            .filter_map(|entry| {
-              let path = String::from_utf8_lossy(&entry.path).to_string();
-              if Path::new(&path)
-                .extension()
-                .is_some_and(|e| e.eq_ignore_ascii_case("nix"))
-              {
-                Some(path)
-              } else {
-                None
-              }
-            })
-            .collect();
-          nix_files.sort();
-          for nix_file in &nix_files {
-            let full_path = flake_root.join(nix_file);
-            if let Ok(content) = std::fs::read(&full_path) {
-              hasher.update(format!("\0{nix_file}\0").as_bytes());
-              hasher.update(&content);
-            }
+      // Hash all *.nix files via the git index
+      let tracked = xi_git::Git::resolve()
+        .map(|git| git.pinned(flake_root).tracked_paths());
+      if let Some(Ok(tracked)) = tracked {
+        let mut nix_files: Vec<String> = tracked
+          .into_iter()
+          .filter(|path| {
+            Path::new(path)
+              .extension()
+              .is_some_and(|e| e.eq_ignore_ascii_case("nix"))
+          })
+          .collect();
+        nix_files.sort();
+        for nix_file in &nix_files {
+          let full_path = flake_root.join(nix_file);
+          if let Ok(content) = std::fs::read(&full_path) {
+            hasher.update(format!("\0{nix_file}\0").as_bytes());
+            hasher.update(&content);
           }
         }
       } else {

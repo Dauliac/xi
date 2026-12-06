@@ -1,11 +1,11 @@
 use std::{
   path::{Path, PathBuf},
-  process::Command,
   time::Instant,
 };
 
 use color_eyre::eyre::Result;
 use xi_core::sink::Sink;
+use xi_git::{Change, ChangeKind, Git};
 
 use crate::{
   args::StageArgs,
@@ -66,55 +66,50 @@ pub fn collect() -> Result<StagePayload, Diagnostic> {
 /// Returns a `Diagnostic` when `git status` cannot be spawned or exits
 /// non-zero for `cwd`.
 pub fn collect_at(cwd: &Path) -> Result<StagePayload, Diagnostic> {
-  let output = Command::new("git")
-    .args(["status", "--porcelain=v1", "-uall"])
-    .current_dir(cwd)
-    .output()
-    .map_err(|e| {
-      Diagnostic::new("git.spawn-failed", e.to_string()).with_source("git")
-    })?;
-  if !output.status.success() {
-    return Err(
-      Diagnostic::new(
-        "git.status-failed",
-        String::from_utf8_lossy(&output.stderr).into_owned(),
-      )
-      .with_source("git"),
-    );
-  }
-  let stdout = String::from_utf8_lossy(&output.stdout);
+  let git = Git::resolve().ok_or_else(|| {
+    Diagnostic::new(
+      "git.spawn-failed",
+      "no git binary could be resolved (XI_GIT_BIN, XI_TOOL_PATH, PATH)",
+    )
+    .with_source("git")
+  })?;
+  let changes = git.changes(cwd).map_err(|e| {
+    Diagnostic::new("git.status-failed", e.stderr).with_source("git")
+  })?;
 
-  let mut entries: Vec<StageEntry> = Vec::new();
-  for line in stdout.lines() {
-    if line.len() < 4 {
-      continue;
-    }
-    let x = line.as_bytes()[0];
-    let y = line.as_bytes()[1];
-    let path = line[3..].trim();
-    let (git_status, staged) = classify(x, y);
-    let entry_path = PathBuf::from(path);
-    let referenced_by = flake_references_for(cwd, &entry_path);
-    entries.push(StageEntry {
-      path: entry_path,
-      git_status,
-      staged,
-      referenced_by,
-    });
-  }
+  let mut entries: Vec<StageEntry> = changes
+    .into_iter()
+    .map(|change| {
+      let (git_status, staged) = classify(&change);
+      let path = PathBuf::from(&change.path);
+      let referenced_by = flake_references_for(cwd, &path);
+      StageEntry {
+        path,
+        git_status,
+        staged,
+        referenced_by,
+      }
+    })
+    .collect();
 
   entries.sort_by(|a, b| a.path.cmp(&b.path));
   let clean = entries.is_empty();
   Ok(StagePayload { entries, clean })
 }
 
-const fn classify(x: u8, y: u8) -> (GitStatus, bool) {
-  match (x, y) {
-    (b'?', b'?') => (GitStatus::Untracked, false),
-    (b'!', b'!') => (GitStatus::Ignored, false),
-    (b'D', _) | (_, b'D') => (GitStatus::Deleted, x != b' '),
-    (b'R', _) | (_, b'R') => (GitStatus::Renamed, x != b' '),
-    _ => (GitStatus::Modified, x != b' ' && x != b'?'),
+/// The agent-schema spelling of one seam change.
+///
+/// A conflicted entry keeps the porcelain-v1 era classification
+/// (modified, staged) so the envelope's shape does not shift under
+/// consumers that learned it from the replaced parse.
+const fn classify(change: &Change) -> (GitStatus, bool) {
+  match change.kind {
+    ChangeKind::Untracked => (GitStatus::Untracked, false),
+    ChangeKind::Ignored => (GitStatus::Ignored, false),
+    ChangeKind::Deleted => (GitStatus::Deleted, change.staged),
+    ChangeKind::Renamed => (GitStatus::Renamed, change.staged),
+    ChangeKind::Modified => (GitStatus::Modified, change.staged),
+    ChangeKind::Conflicted => (GitStatus::Modified, true),
   }
 }
 
