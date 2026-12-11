@@ -124,6 +124,14 @@ pub struct ServerState {
   pub eval_cache_mode:         EvalCacheMode,
   /// Cached hash of eval inputs (for eval cache fast-path).
   pub eval_input_hash:         RwLock<Option<String>>,
+  /// `--override-input` pairs to apply to every expression eval, input
+  /// name to flakeref.
+  ///
+  /// Set after construction rather than passed to [`ServerState::new`]:
+  /// nothing fills it yet (bead xi-djkj owns teaching the daemon to read
+  /// the `build.override_input` cascade), so every production daemon
+  /// still evaluates with an empty map and behaves exactly as before.
+  pub override_input:          std::collections::BTreeMap<String, String>,
 }
 
 impl ServerState {
@@ -176,6 +184,7 @@ impl ServerState {
       shell_registry: Mutex::new(ShellRegistry::new()),
       eval_cache_mode,
       eval_input_hash: RwLock::new(cached_input_hash),
+      override_input: std::collections::BTreeMap::new(),
     }
   }
 
