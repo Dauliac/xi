@@ -519,11 +519,7 @@ fn parse_doc_output(stdout: &str, stderr: &str) -> DocResult {
 /// without naming the flake themselves. Which flake that is lives in
 /// [`run_expr_eval`], which builds the installable the lambda is applied
 /// to; this function only has to know whether there is one.
-fn classify_wrapper(
-  has_flake: bool,
-  expr: &str,
-  shallow: bool,
-) -> String {
+fn classify_wrapper(has_flake: bool, expr: &str, shallow: bool) -> String {
   // Both shapes share the lambda/derivation checks (cheap: WHNF-only).
   // They diverge only on what happens to a plain (non-derivation) attrset
   // and to every other value shape (scalars, lists, ints, …):
@@ -1208,7 +1204,11 @@ mod tests {
     assert_eq!(eval("marker", &BTreeMap::new()), json!("OLD"), "baseline");
     let overridden =
       BTreeMap::from([("dep".to_owned(), format!("path:{}", new.display()))]);
-    assert_eq!(eval("marker", &overridden), json!("NEW"), "override ignored");
+    assert_eq!(
+      eval("marker", &overridden),
+      json!("NEW"),
+      "override ignored"
+    );
 
     // Both properties at once, because the first cut of this fix paid for
     // the override by dropping `--impure`: the override kept working, so

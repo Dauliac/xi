@@ -58,12 +58,12 @@ Live state in beads under `change:xi-sources-bootstrap`.
 
 ## 6. Remote SSH form (P2)
 
-- [ ] 6.1 `xi deploy ssh://user@host <remote-url>` detects the ssh:// scheme
-      and runs the planner remotely. (Spelled `xi system switch` before
+- [ ] 6.1 `xi deploy ssh://user@host <remote-url>` detects the ssh:// scheme and
+      runs the planner remotely. (Spelled `xi system switch` before
       xi-deploy-unified-verb retired that verb; the stale spelling fails on a
       bare host as exit 2 with a parse error that does not look like one.)
-- [ ] 6.2 `scp` the xi binary; exec `~/xi deploy <remote-url>` over SSH;
-      stream logs via a well-known pipe.
+- [ ] 6.2 `scp` the xi binary; exec `~/xi deploy <remote-url>` over SSH; stream
+      logs via a well-known pipe.
 - [ ] 6.3 Share preflight implementation with [[xi-sources-push]]
       `--phase install`.
 

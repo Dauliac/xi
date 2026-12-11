@@ -1,85 +1,25 @@
-//! The two line sinks that exist today: hand the stream to
-//! `nix-output-monitor`, or drop it.
+//! The one line sink that exists today: drop the stream.
+//!
+//! [`Discard`] is what remains. The `NomPipe` sink that used to
+//! live beside it is gone: `decision-nom.md` resolved open question 4
+//! against xi piping into nix-output-monitor at all (nom owns the
+//! stream exclusively, so xi rendering beside it prints the build
+//! twice), and `crates/xi/tests/bdd_nom_cutover.rs` fails the build on
+//! any crate that defines such a runner. This crate arrived from
+//! another branch carrying a fourth copy of the pipeline the cutover
+//! had already removed from three crates, with no caller anywhere in
+//! the workspace. Removed rather than exempted, because the decision
+//! is written down and nom stays what that decision made it: an
+//! operator-invoked tool on PATH.
 
-use std::{
-  fs::File,
-  io::{self, Write as _},
-};
+use std::io;
 
-use subprocess::{Exec, Job, Redirection};
+use crate::LineSink;
 
-use crate::{Error, LineSink};
-
-/// The renderer xi has always used: `nom --json` reading the raw
-/// internal-json stream on stdin, drawing to the inherited terminal.
+/// A sink that drops every line.
 ///
-/// This is a child process rather than a library call because that is
-/// what xi already shipped; the [`LineSink`] seam is what makes it
-/// replaceable later without touching any call site.
-#[derive(Debug)]
-pub struct NomPipe {
-  child: Job,
-  /// Taken on [`LineSink::finish`] so dropping it closes nom's stdin,
-  /// which is the only way nom learns the build is over.
-  stdin: Option<File>,
-}
-
-impl NomPipe {
-  /// Spawn `nom --json`.
-  ///
-  /// # Errors
-  ///
-  /// Returns [`Error::Spawn`] if `nom` is not on `PATH`. The old
-  /// shell pipeline failed the same way, so callers that relied on
-  /// that behaviour keep it.
-  pub fn start() -> Result<Self, Error> {
-    let mut child = Exec::cmd("nom")
-      .arg("--json")
-      .stdin(Redirection::Pipe)
-      .start()?;
-    let stdin = child.stdin.take();
-
-    Ok(Self { child, stdin })
-  }
-
-  /// Close nom's stdin and reap it. Idempotent, so [`Drop`] can call
-  /// it after an explicit [`LineSink::finish`] already did.
-  fn shutdown(&mut self) {
-    drop(self.stdin.take());
-    let _ = self.child.wait();
-  }
-}
-
-impl LineSink for NomPipe {
-  fn write_line(&mut self, line: &[u8]) -> io::Result<()> {
-    match self.stdin.as_mut() {
-      Some(stdin) => {
-        stdin.write_all(line)?;
-        stdin.write_all(b"\n")
-      },
-      // Writing after finish() is a caller mistake, not a failure
-      // worth surfacing: nom is already gone.
-      None => Ok(()),
-    }
-  }
-
-  fn finish(&mut self) -> io::Result<()> {
-    self.shutdown();
-    Ok(())
-  }
-}
-
-impl Drop for NomPipe {
-  fn drop(&mut self) {
-    self.shutdown();
-  }
-}
-
-/// Reads the stream for the record and renders nothing.
-///
-/// This is what a caller uses when it wants the facts without the
-/// progress display: a daemon, a test, a `--quiet` path.
-#[derive(Debug, Clone, Copy, Default)]
+/// What `run_quiet` uses: the record is the point, the rendering is
+/// not.
 pub struct Discard;
 
 impl LineSink for Discard {

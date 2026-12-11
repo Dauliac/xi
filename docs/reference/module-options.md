@@ -106,9 +106,9 @@ All tool options follow the same pattern:
 
 ### Build tools
 
-| Option         | Default enable                          | Default package       | Description        |
-| -------------- | --------------------------------------- | --------------------- | ------------------ |
-| `nixFastBuild` | `false` everywhere | none | **Removed.** Accepted so existing configurations still evaluate; writes no setting and wraps no package |
+| Option         | Default enable     | Default package | Description                                                                                             |
+| -------------- | ------------------ | --------------- | ------------------------------------------------------------------------------------------------------- |
+| `nixFastBuild` | `false` everywhere | none            | **Removed.** Accepted so existing configurations still evaluate; writes no setting and wraps no package |
 
 ### Formatter tools
 

@@ -19,13 +19,13 @@ a host with no daemon reports "sync mode: manual (the gitops daemon is not
 running; push or switch directly)". In that mode an operator who sets
 `require-signed = true`, points `allowed-signers` at a real file, and passes
 `check_consistency` gets no verification on any activation, and no warning that
-the setting does nothing. A security control that reports as configured and
-does nothing is worse than an absent one, because it is budgeted for.
+the setting does nothing. A security control that reports as configured and does
+nothing is worse than an absent one, because it is budgeted for.
 
 **The first adopt is never verified, in any mode.** The daemon checks every
 subsequent tip, but the initial clone, the one that establishes what the machine
-trusts, is unchecked. That inverts the risk: xi validates every change after
-the decision and not the decision itself. Exposure is maximal there, because the
+trusts, is unchecked. That inverts the risk: xi validates every change after the
+decision and not the decision itself. Exposure is maximal there, because the
 documented entry point is a `curl | sh` binary from the network cloning an
 arbitrary URL and activating as root.
 
@@ -46,21 +46,22 @@ Introduce capability `xi-signed-sources`.
   the trust relationship.
 - **The adopt path can verify**, which requires the trust root to be available
   before the clone it gates.
-- **At bootstrap the trust root is passable by value.** A `--allowed-signers
-  <path>` flag is useless in a `curl | sh`, because nothing is on disk yet. An
-  SSH public key given literally as an argument is the only form available, so
-  that form exists.
-- **A flag may only strengthen.** Enabling verification from the command line
-  is allowed; disabling a configured requirement from the command line is not,
+- **At bootstrap the trust root is passable by value.** A
+  `--allowed-signers
+  <path>` flag is useless in a `curl | sh`, because nothing
+  is on disk yet. An SSH public key given literally as an argument is the only
+  form available, so that form exists.
+- **A flag may only strengthen.** Enabling verification from the command line is
+  allowed; disabling a configured requirement from the command line is not,
   because a flag that turns a security gate off is a bypass anyone can append
   and will end up in a script.
 - **A configured-but-unenforceable requirement warns.** Until every path
   verifies, `require-signed = true` with no enforcing path must say so rather
   than pass silently. This is the smallest piece and should land first.
-- **Trust on first use is recorded, not assumed.** When an adopt happens with
-  no trust root supplied, the signer's identity is recorded in the receipt so
-  that later ticks can detect a change of signer, and so `xi doctor` can report
-  that the machine is running on an unverified adopt.
+- **Trust on first use is recorded, not assumed.** When an adopt happens with no
+  trust root supplied, the signer's identity is recorded in the receipt so that
+  later ticks can detect a change of signer, and so `xi doctor` can report that
+  the machine is running on an unverified adopt.
 
 ### What this change does not do
 
@@ -90,18 +91,18 @@ because that mistake is easy to make.
   `check_consistency` enforcing at least one root), and the CLI argument
   surface, which has no signing flags today.
 
-- **The hard part is not the plumbing, it is the default.** Turning
-  verification on everywhere changes behaviour for every existing user whose
-  repository is unsigned. The migration has to be a warning before it is an
-  error, and the change should state which release makes it an error rather
-  than leaving it to a later argument. Compare requirement BB-007 elsewhere in
-  this repository, which already establishes the house pattern that a removed
-  key warns and is ignored rather than hard-failing a stale configuration.
+- **The hard part is not the plumbing, it is the default.** Turning verification
+  on everywhere changes behaviour for every existing user whose repository is
+  unsigned. The migration has to be a warning before it is an error, and the
+  change should state which release makes it an error rather than leaving it to
+  a later argument. Compare requirement BB-007 elsewhere in this repository,
+  which already establishes the house pattern that a removed key warns and is
+  ignored rather than hard-failing a stale configuration.
 
 - **An unresolved question worth deciding explicitly:** should a fleet push
   verify on the receiving machine? `xi deploy <targets>` sends a configuration
   to remote hosts. If the receiver trusts the pusher's say-so, a compromised
   operator workstation bypasses every signature check on the fleet. If it
   verifies, the pusher must supply a signed tip the receiver's trust root
-  accepts, which is stricter and probably correct, and is a larger change.
-  This proposal does not resolve it; it names it so it is not discovered later.
+  accepts, which is stricter and probably correct, and is a larger change. This
+  proposal does not resolve it; it names it so it is not discovered later.

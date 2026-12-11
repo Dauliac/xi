@@ -5,18 +5,18 @@ preference, and asked that the generic option be tried first because it is "the
 most attractive and the least obviously possible".
 
 It was tried. It does not work, for a reason that is not the one the task
-expected. This file is the record, written after the fact: the choice is
-already implemented in `crates/flake-mirror`, but nothing in the repository
-argued it, and `design.md` still carries the heading "The tension this creates,
-and it is not resolved here".
+expected. This file is the record, written after the fact: the choice is already
+implemented in `crates/flake-mirror`, but nothing in the repository argued it,
+and `design.md` still carries the heading "The tension this creates, and it is
+not resolved here".
 
 ## The tension, restated
 
 The aggregate must know which output categories to depend on, and it must know
 that **inside Nix**, because evaluating the list in Nix is exactly what makes
 the whole submission one evaluation instead of N. But `openspec/project.md`
-names `crates/nix-flake-output` as the single source of truth for that
-taxonomy, and that is Rust.
+names `crates/nix-flake-output` as the single source of truth for that taxonomy,
+and that is Rust.
 
 ## What was decided
 
@@ -48,7 +48,7 @@ and there are two of them. Both are written down in
 `crates/flake-mirror/src/generate.rs`, and neither was attributed to this task
 until now.
 
-**1. A derivation-shaped rule is too greedy.** `legacyPackages.<system>` *is*
+**1. A derivation-shaped rule is too greedy.** `legacyPackages.<system>` _is_
 nixpkgs. Its inferred kind is `Derivation`, so any rule of the form "recurse
 until you find derivations" includes it, and an aggregate depending on every
 entry would submit on the order of a hundred thousand derivations for someone
@@ -56,7 +56,7 @@ who typed `xi ci`. A generic rule cannot see the difference between
 `packages.<system>` and `legacyPackages.<system>`; only a decision can.
 
 **2. A derivation-shaped rule is also too blind.** `apps.<name>.program` is a
-*string*, not a derivation. It is a string **with context**, and that context is
+_string_, not a derivation. It is a string **with context**, and that context is
 precisely the dependency edge the aggregate wants. A traversal that stops at
 things which look like derivations walks straight past every app.
 

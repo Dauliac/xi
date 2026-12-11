@@ -62,7 +62,7 @@ pub fn remedy_for(code: &str) -> Option<Remedy> {
     },
     "unverified-adopt" => {
       Some(Remedy::always(
-        "xi deploy --adopt <remote-url> --allowed-signer '<ssh public key>'",
+        "xi deploy --adopt --allowed-signer '<ssh public key>' <remote-url>",
         "re-adopt against an explicit trust root",
       ))
     },

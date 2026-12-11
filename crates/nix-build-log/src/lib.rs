@@ -17,7 +17,6 @@
 //!
 //! # What the interface promises
 //!
-//! - [`run_with_nom`] is the drop-in for the old pipelines: same rendering,
 //!   same exit-status semantics (nix's status, never the renderer's), plus a
 //!   record.
 //! - [`run`] is the same thing with the sink, the observers and the store query
@@ -68,8 +67,8 @@ pub use crate::{
   collect::Collector,
   outputs::{NixStoreQuery, NoQuery},
   persist::{JsonlStore, MemoryStore},
-  pipe::{Discard, NomPipe},
-  run::{Run, observable, run, run_quiet, run_with_nom},
+  pipe::Discard,
+  run::{Run, observable, run, run_quiet},
 };
 
 /// A store path ending in `.drv`: a recipe, not a result.

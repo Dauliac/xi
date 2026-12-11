@@ -118,12 +118,12 @@ than quietly worked around, with the evidence in
 
 On Nix 2.34.7, under `--keep-going --log-format internal-json`:
 
-| Fact                                        | How it arrives                                     |
-| ------------------------------------------- | -------------------------------------------------- |
-| which derivations are being built, with ids | `start` type 105, `.drv` path in `fields[0]`       |
-| per-derivation build log lines              | `result` type 101, carrying the activity id        |
+| Fact                                        | How it arrives                                      |
+| ------------------------------------------- | --------------------------------------------------- |
+| which derivations are being built, with ids | `start` type 105, `.drv` path in `fields[0]`        |
+| per-derivation build log lines              | `result` type 101, carrying the activity id         |
 | which derivation FAILED                     | `msg` at `level: 0`, `.drv` path inside its payload |
-| which derivations SUCCEEDED                 | inferred: built, and named in no failure           |
+| which derivations SUCCEEDED                 | inferred: built, and named in no failure            |
 
 There is no structured outcome. The `stop` event of a failed build is
 byte-identical to the `stop` of one that succeeded, and no `result` type carries
@@ -212,8 +212,8 @@ decision left to make, so there is nothing to stop their build for.
 
 Tasks 4.1 and 4.2. Recorded in the capability rather than only in the change,
 because a capability outlives its change and these are the two questions that
-will be re-opened by whoever reads "native build backend" and reasonably
-assumes it means more than it does.
+will be re-opened by whoever reads "native build backend" and reasonably assumes
+it means more than it does.
 
 ### A native Nix evaluator is out of scope
 
@@ -237,9 +237,9 @@ closed:
 - **Tvix.** A separate multi-year project, not a dependency decision.
 
 `nix-eval-jobs` is not a counter-example and it is worth saying why: it is C++
-linking `libnixexpr`, forking workers that share one eval cache. It is Nix's
-own evaluator, used differently, which is exactly the thing a Rust
-reimplementation would not be.
+linking `libnixexpr`, forking workers that share one eval cache. It is Nix's own
+evaluator, used differently, which is exactly the thing a Rust reimplementation
+would not be.
 
 ### A native builder is out of scope
 
@@ -247,10 +247,10 @@ Realisation needs the sandbox, cgroups, store protocol and substituter logic
 that live in `nix-daemon`. A native parallel builder is a daemon
 reimplementation.
 
-`openspec/project.md` already states "Nix is required at runtime", so the
-target this capability aims at is **one** external binary, not zero. What it
-actually reimplements is the scheduler's *driver*: which installables to hand
-Nix, in what grouping, and how to report what came back.
+`openspec/project.md` already states "Nix is required at runtime", so the target
+this capability aims at is **one** external binary, not zero. What it actually
+reimplements is the scheduler's _driver_: which installables to hand Nix, in
+what grouping, and how to report what came back.
 
 #### Scenario: The capability depends on nix and on nothing else
 
@@ -267,6 +267,7 @@ needs: `nix build` already substitutes rather than rebuilds, so the correctness
 benefit is zero and the saving is download volume on outputs the caller asked
 for.
 
-If it is wanted later, the honest shape is a `nix path-info --store
-<substituter>` pre-pass, as its own change with its own justification. It is
-not a gap in this one.
+If it is wanted later, the honest shape is a
+`nix path-info --store
+<substituter>` pre-pass, as its own change with its own
+justification. It is not a gap in this one.

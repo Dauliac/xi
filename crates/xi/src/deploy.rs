@@ -16,7 +16,7 @@ use xi_core::{
   command::ElevationStrategy,
   flake_output::FlakeOutput,
   installable::InstallableArgs,
-  sink::Sink,
+  sink::{Sink, Stream},
   sources::{Scope, deployment::SystemDeploymentKind},
 };
 use xi_deploy::{
@@ -65,17 +65,16 @@ pub fn run(
 /// flake, a detached-HEAD checkout) - xi's own default/`.xi.toml`
 /// resolution still applies in that case, unchanged.
 fn detect_branch(path: &Path) -> Option<String> {
-  let out = std::process::Command::new("git")
-    .arg("-C")
-    .arg(path)
-    .args(["symbolic-ref", "--short", "HEAD"])
-    .output()
-    .ok()?;
-  if !out.status.success() {
-    return None;
-  }
-  let branch = String::from_utf8_lossy(&out.stdout).trim().to_owned();
-  (!branch.is_empty()).then_some(branch)
+  let branch = xi_git::Git::resolve()?.current_branch(path)?;
+  // The seam reads the branch with `rev-parse --abbrev-ref HEAD`, which
+  // answers the literal "HEAD" on a detached checkout where the
+  // `symbolic-ref` this used to call failed outright. The contract
+  // above promises `None` there, and a bogus branch name would be
+  // worse than no answer: it reaches the clone as
+  // `--branch HEAD` and fails with "the remote has no branch HEAD".
+  // So the filter is what keeps the promise after the move to the
+  // seam (xi-git-one-seam GS-001, enforced by the xtask seam gate).
+  (branch != "HEAD").then_some(branch)
 }
 
 /// The output key and candidate attribute name(s) that would name
@@ -190,16 +189,23 @@ fn maybe_bootstrap_adopt(
   let cwd_display = cwd.display().to_string();
   let branch = detect_branch(&cwd);
 
-  for (scope, sudo_note) in
-    [(Scope::System, " [sudo required]"), (Scope::User, "")]
-  {
+  // Prose, not a bracketed badge: a delimiter is the design system's
+  // decision and `xtask arch` scores one typed here as a presentation
+  // byte outside the layers. The sentence needs no bracket to read.
+  for (scope, sudo_note) in [
+    (Scope::System, " Root is required, so this re-execs."),
+    (Scope::User, ""),
+  ] {
     let Some(matched_attr) = matching_host_output(&cwd_display, scope) else {
       continue;
     };
 
-    println!(
-      "> Nothing is adopted yet. {cwd_display}#{matched_attr} names this host \
-       - adopting it as the {scope} source and deploying.{sudo_note}"
+    sink.line(
+      Stream::Out,
+      format!(
+        "> Nothing is adopted yet. {cwd_display}#{matched_attr} names this \
+         host - adopting it as the {scope} source and deploying.{sudo_note}"
+      ),
     );
 
     // System needs root for the build step at least (xi-8e2q); re-exec

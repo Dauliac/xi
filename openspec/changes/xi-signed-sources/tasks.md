@@ -33,8 +33,8 @@ The smallest useful piece. Land it before the rest.
 
 ## 3. Verify the adopt (P1, needs GS-005 and GS-009)
 
-- [x] 3.1 Accept a trust root on the adopt path and verify the cloned tip
-      before activation. SS-003.
+- [x] 3.1 Accept a trust root on the adopt path and verify the cloned tip before
+      activation. SS-003.
 - [x] 3.2 Refusal must not leave a partially adopted machine. The receipt and
       reversal machinery already exist for this; use them rather than adding a
       cleanup path.
@@ -59,13 +59,12 @@ The smallest useful piece. Land it before the rest.
 
 ## 5. Flag direction (P1)
 
-- [x] 5.1 A flag that requires verification where configuration did not.
-      SS-005.
+- [x] 5.1 A flag that requires verification where configuration did not. SS-005.
 - [x] 5.2 No flag that disables a configured requirement, and a test proving no
       argument combination does. The test is the requirement: this is the kind
       of rule that erodes one convenience flag at a time.
-- [x] 5.3 Document the asymmetry where the flags are documented, because it
-      will read as an omission otherwise.
+- [x] 5.3 Document the asymmetry where the flags are documented, because it will
+      read as an omission otherwise.
 
 ## 6. Record an unverified adopt (P2)
 
@@ -94,9 +93,9 @@ The smallest useful piece. Land it before the rest.
 
 - [ ] 8.1 Decide whether a fleet push verifies on the receiving machine. If the
       receiver trusts the pusher, a compromised operator workstation bypasses
-      every signature check on the fleet; if it verifies, the pusher must
-      supply a tip the receiver's trust root accepts. Record the decision and
-      its reason as `decision-fleet-push-trust.md`, whichever way it goes.
+      every signature check on the fleet; if it verifies, the pusher must supply
+      a tip the receiver's trust root accepts. Record the decision and its
+      reason as `decision-fleet-push-trust.md`, whichever way it goes.
 
 ## 9. Verification (P1)
 

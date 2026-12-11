@@ -39,7 +39,7 @@ If the tree has uncommitted edits, xi refuses: a generation no commit describes
 is one nobody can reproduce. Say you meant it:
 
 ```sh
-xi deploy --local . --force-dirty
+xi deploy --local --force-dirty .
 ```
 
 The resulting generation is marked `dirty-source`.
@@ -48,7 +48,7 @@ If the path disagrees with the `working_dir` recorded for this scope, xi warns
 and asks. With no TTY it refuses rather than guessing:
 
 ```sh
-xi deploy --local . --force-working-dir
+xi deploy --local --force-working-dir .
 ```
 
 ## Pick which half of the machine
@@ -149,15 +149,15 @@ xi deploy web-01
 To have the target rebuild from synced sources instead:
 
 ```sh
-xi deploy web-01 --remote-build true
+xi deploy --remote-build true web-01
 ```
 
 For finer control, name the mode directly:
 
 ```sh
-xi deploy web-01 --mode closure      # operator builds, target receives a closure
-xi deploy web-01 --mode sources      # sources are synced, target rebuilds
-xi deploy web-01 --mode target-pull  # target pulls its own sources
+xi deploy --mode closure web-01      # operator builds, target receives a closure
+xi deploy --mode sources web-01      # sources are synced, target rebuilds
+xi deploy --mode target-pull web-01  # target pulls its own sources
 ```
 
 `target-pull` is only correct when the target's own `xi-sources-daemon` can
@@ -168,7 +168,7 @@ To let the target substitute the closure from its own caches rather than
 uploading it over a slow link:
 
 ```sh
-xi deploy web-01 --copy-via target
+xi deploy --copy-via target web-01
 ```
 
 ## Build now, ship later
@@ -233,7 +233,7 @@ To run something once the push reaches a terminal outcome, whether this process
 observes it or a later `--reattach` does:
 
 ```sh
-xi deploy web-01 --notify 'notify-send "deploy finished"'
+xi deploy --notify 'notify-send "deploy finished"' web-01
 ```
 
 ## Force the deployment backend
@@ -286,7 +286,7 @@ xi deploy --show-trace
 | One-off remote rebuild of a single host   | `xi deploy web-01`                      |
 | Fleet, tag selection, parallel activation | `xi deploy --fleet --on @tag`           |
 | Rollback-on-failure needed                | `xi deploy --magic-rollback 60`         |
-| Build on the target, not here             | `xi deploy web-01 --remote-build true`  |
+| Build on the target, not here             | `xi deploy --remote-build true web-01`  |
 | Non-flake config                          | `xi os build -f ...`, then `xi os test` |
 
 `--build-host` and `--target-host` still exist on the per-scope commands for the

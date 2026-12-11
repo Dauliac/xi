@@ -221,12 +221,12 @@ group.
 xi build [INSTALLABLE] [OPTIONS]
 ```
 
-| Option                  | Description                                        |
-| ----------------------- | -------------------------------------------------- |
-| `--all`                 | Build every buildable output in one aggregate      |
-| `--recursive`           | Build subflakes recursively (implies `--all`)      |
-| `-o, --out-link <PATH>` | Result symlink location                            |
-| `--no-link`             | Don't create result symlink                        |
+| Option                  | Description                                   |
+| ----------------------- | --------------------------------------------- |
+| `--all`                 | Build every buildable output in one aggregate |
+| `--recursive`           | Build subflakes recursively (implies `--all`) |
+| `-o, --out-link <PATH>` | Result symlink location                       |
+| `--no-link`             | Don't create result symlink                   |
 
 Plus the [common build options](#common-build-options) and
 [cache push options](#cache-push-options).
@@ -325,19 +325,19 @@ Multi-phase validation and build. Suitable for CI systems and pre-merge checks.
 xi ci [FLAKE_REF] [OPTIONS]
 ```
 
-| Option                  | Description                                        |
-| ----------------------- | -------------------------------------------------- |
-| `-n, --dry-run`         | Print the plan without executing                   |
-| `--no-lock-check`       | Skip `flake.lock` sync verification                |
-| `--no-eval`             | Skip all-systems evaluation                        |
-| `--no-build`            | Skip building (validation-only run)                |
-| `--no-ifd`              | Disallow import-from-derivation                    |
-| `--current-system-only` | Only run against the current system                |
-| `--recursive`           | Validate and build subflakes                       |
-| `--no-health-check`     | Skip the `xi doctor` phase                         |
-| `--no-test`             | Skip `runTests` evaluation                         |
-| `--no-lib-eval`         | Skip `lib` deep-eval                               |
-| `--continue-on-error`   | Don't stop on first failure                        |
+| Option                  | Description                         |
+| ----------------------- | ----------------------------------- |
+| `-n, --dry-run`         | Print the plan without executing    |
+| `--no-lock-check`       | Skip `flake.lock` sync verification |
+| `--no-eval`             | Skip all-systems evaluation         |
+| `--no-build`            | Skip building (validation-only run) |
+| `--no-ifd`              | Disallow import-from-derivation     |
+| `--current-system-only` | Only run against the current system |
+| `--recursive`           | Validate and build subflakes        |
+| `--no-health-check`     | Skip the `xi doctor` phase          |
+| `--no-test`             | Skip `runTests` evaluation          |
+| `--no-lib-eval`         | Skip `lib` deep-eval                |
+| `--continue-on-error`   | Don't stop on first failure         |
 
 Plus the [common build options](#common-build-options).
 
@@ -562,15 +562,15 @@ xi vm [--flake <REF>] <SUBCOMMAND>
 Operates on `xi.vm.<name>` entries declared by the flake at `--flake` (default
 `.`). See [`docs/guides/develop/vm.md`](../guides/develop/vm.md).
 
-| Subcommand             | Description                                                                                |
-| ---------------------- | ------------------------------------------------------------------------------------------ |
-| `list`                 | Every declared VM with its status                                                          |
-| `build [NAME\|--all]`  | `--dev` (default)/`--test`, `-B/--with-bootloader`                                         |
-| `check [NAME\|--all]`  | `--json`, `--build-only` (boot-free pre-check)                                             |
-| `start [NAME\|--all]`  | `--graphical`/`--headless`, `--background`, `--allow-port-fallback`, `-B`                  |
-| `stop [NAME\|--all]`   | Terminate a backgrounded instance                                                          |
+| Subcommand             | Description                                                                                        |
+| ---------------------- | -------------------------------------------------------------------------------------------------- |
+| `list`                 | Every declared VM with its status                                                                  |
+| `build [NAME\|--all]`  | `--dev` (default)/`--test`, `-B/--with-bootloader`                                                 |
+| `check [NAME\|--all]`  | `--json`, `--build-only` (boot-free pre-check)                                                     |
+| `start [NAME\|--all]`  | `--graphical`/`--headless`, `--background`, `--allow-port-fallback`, `-B`                          |
+| `stop [NAME\|--all]`   | Terminate a backgrounded instance                                                                  |
 | `connect NAME`         | SSH in with the xi-managed keypair; `--console` is unimplemented (see `docs/guides/develop/vm.md`) |
-| `status [NAME\|--all]` | `--json`                                                                                   |
+| `status [NAME\|--all]` | `--json`                                                                                           |
 
 `kind = "nixos"` only for `start`/`stop`/`connect`; `kind = "distro"` supports
 `list`/`build`/`check`/`start` (foreground only).

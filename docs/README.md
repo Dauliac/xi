@@ -64,11 +64,11 @@ xi's feature list.
 
 #### Install
 
-| Guide                                                                              | Goal                                                                        |
-| ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| [Bootstrap Directly from the OS](guides/install/bootstrap-direct.md)               | Adopt a config repo and activate on a laptop you're sitting at              |
-| [Push to a Server and Hand Off to GitOps](guides/install/bootstrap-push-gitops.md) | Push once to a lab or server, then let its own daemon keep it in sync       |
-| [Module Setup](guides/install/module-setup.md)                                     | Configure NixOS, Home Manager, or flake-parts modules                       |
+| Guide                                                                              | Goal                                                                  |
+| ---------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| [Bootstrap Directly from the OS](guides/install/bootstrap-direct.md)               | Adopt a config repo and activate on a laptop you're sitting at        |
+| [Push to a Server and Hand Off to GitOps](guides/install/bootstrap-push-gitops.md) | Push once to a lab or server, then let its own daemon keep it in sync |
+| [Module Setup](guides/install/module-setup.md)                                     | Configure NixOS, Home Manager, or flake-parts modules                 |
 
 #### Explore
 
@@ -80,13 +80,13 @@ xi's feature list.
 
 #### Deploy
 
-| Guide                                         | Goal                                                                   |
-| --------------------------------------------- | ---------------------------------------------------------------------- |
-| [NixOS](guides/deploy/nixos.md)               | Switch, boot, test, build, rollback NixOS systems                      |
-| [Home Manager](guides/deploy/home-manager.md) | Switch and build Home Manager configurations                           |
-| [Darwin](guides/deploy/darwin.md)             | Switch and build nix-darwin configurations                             |
-| [Deploy](guides/deploy/deploy.md)             | The one activation verb: this host, a remote one, or a whole fleet     |
-| [Remote Build](guides/deploy/remote-build.md) | Build on remote hosts and activate over SSH                            |
+| Guide                                         | Goal                                                               |
+| --------------------------------------------- | ------------------------------------------------------------------ |
+| [NixOS](guides/deploy/nixos.md)               | Switch, boot, test, build, rollback NixOS systems                  |
+| [Home Manager](guides/deploy/home-manager.md) | Switch and build Home Manager configurations                       |
+| [Darwin](guides/deploy/darwin.md)             | Switch and build nix-darwin configurations                         |
+| [Deploy](guides/deploy/deploy.md)             | The one activation verb: this host, a remote one, or a whole fleet |
+| [Remote Build](guides/deploy/remote-build.md) | Build on remote hosts and activate over SSH                        |
 
 #### Repeat
 
@@ -97,13 +97,13 @@ xi's feature list.
 
 #### Develop
 
-| Guide                                                                           | Goal                                                                  |
-| ------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| [Iterate Without a Push Round-Trip](guides/develop/local-iteration.md)          | Point xi at a local checkout so activations pick up commits, no push  |
-| [Multi-flake Development](guides/develop/multi-flake-development.md)            | Build against a local clone of a flake input                          |
-| [CI and Materialization](guides/develop/ci.md)                                  | Validate and build a flake in CI, with materialised outputs           |
-| [Formatting, Testing, and Inspection](guides/develop/formatting-and-testing.md) | Format code, run tests, inspect outputs, evaluate libs                |
-| [VM lifecycle](guides/develop/vm.md)                                            | Declare, build, start, connect to, and stop flake-declared VMs        |
+| Guide                                                                           | Goal                                                                 |
+| ------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| [Iterate Without a Push Round-Trip](guides/develop/local-iteration.md)          | Point xi at a local checkout so activations pick up commits, no push |
+| [Multi-flake Development](guides/develop/multi-flake-development.md)            | Build against a local clone of a flake input                         |
+| [CI and Materialization](guides/develop/ci.md)                                  | Validate and build a flake in CI, with materialised outputs          |
+| [Formatting, Testing, and Inspection](guides/develop/formatting-and-testing.md) | Format code, run tests, inspect outputs, evaluate libs               |
+| [VM lifecycle](guides/develop/vm.md)                                            | Declare, build, start, connect to, and stop flake-declared VMs       |
 
 ### Reference — look up facts
 

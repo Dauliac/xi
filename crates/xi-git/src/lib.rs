@@ -400,6 +400,39 @@ impl Git {
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
   }
 
+  /// Run `args` in `repo` and return stdout as text.
+  ///
+  /// THE ONE PASSTHROUGH, and it is a compromise this crate's own
+  /// design argues against: every other method here is named for an
+  /// intent, so a reader learns what xi asks of git by reading the
+  /// surface rather than argv. This exists because
+  /// `xi_core::sources::conflict`'s secret-redaction pass needs six
+  /// git reads that no intent here names - a tree entry's mode, a
+  /// blob at a commit, a file-name grep, a name-status listing, the
+  /// commits touching one path, and a pathspec-restricted diff - and
+  /// the alternative at merge time was to let that crate invoke git
+  /// directly, which is exactly what GS-001 and the xtask seam gate
+  /// forbid.
+  ///
+  /// What it still buys, and why it is not a hole: the binary is
+  /// resolved one way, `GIT_TERMINAL_PROMPT` is off, and the
+  /// `safe.directory` override applies, because this goes through
+  /// [`Git::run_in`] like everything else. What it does not buy is
+  /// the readable surface, so it should be replaced by six named
+  /// verbs; that is bead xi-seam-verbs-for-redaction.
+  ///
+  /// # Errors
+  ///
+  /// The failing argv and git's stderr, as [`Error`].
+  pub fn text_from_argv(
+    &self,
+    repo: &Path,
+    args: &[&str],
+  ) -> Result<String, Error> {
+    let output = self.run_in(repo, args)?;
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+  }
+
   /// Move `HEAD` to `sha`, keeping the index and the worktree.
   ///
   /// `--soft` by the sync spec: the operator keeps their index so they

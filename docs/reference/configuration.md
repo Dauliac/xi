@@ -31,17 +31,17 @@ For any setting, the effective value follows this priority:
 
 ### `[build]` — build behaviour
 
-| Key                   | Type        | Default          | Description                                          |
-| --------------------- | ----------- | ---------------- | ---------------------------------------------------- |
-| `ci_backend`          | string      | none             | **Removed.** Still accepted so existing configs load; ignored, and xi warns by name |
-| `show_trace`          | bool        | `false`          | Pass `--show-trace` to Nix                           |
-| `keep_going`          | bool        | `false`          | Pass `--keep-going` to Nix                           |
-| `impure`              | bool        | `false`          | Allow impure evaluation                              |
-| `accept_flake_config` | bool        | `false`          | Trust flake nixConfig                                |
-| `offline`             | bool        | `false`          | No network access                                    |
-| `max_jobs`            | int or null | `null`           | Max parallel build jobs                              |
-| `connect_timeout`     | int         | `5`              | Nix connect timeout in seconds (0 = no timeout)      |
-| `override_input`      | table       | `{}`             | Flake input overrides, input name to flakeref        |
+| Key                   | Type        | Default | Description                                                                         |
+| --------------------- | ----------- | ------- | ----------------------------------------------------------------------------------- |
+| `ci_backend`          | string      | none    | **Removed.** Still accepted so existing configs load; ignored, and xi warns by name |
+| `show_trace`          | bool        | `false` | Pass `--show-trace` to Nix                                                          |
+| `keep_going`          | bool        | `false` | Pass `--keep-going` to Nix                                                          |
+| `impure`              | bool        | `false` | Allow impure evaluation                                                             |
+| `accept_flake_config` | bool        | `false` | Trust flake nixConfig                                                               |
+| `offline`             | bool        | `false` | No network access                                                                   |
+| `max_jobs`            | int or null | `null`  | Max parallel build jobs                                                             |
+| `connect_timeout`     | int         | `5`     | Nix connect timeout in seconds (0 = no timeout)                                     |
+| `override_input`      | table       | `{}`    | Flake input overrides, input name to flakeref                                       |
 
 #### `build.override_input`
 
@@ -225,10 +225,10 @@ in. Same semantics as [`build.override_input`](#buildoverride_input) in
 
 ### `[ci]` — CI pipeline
 
-| Key             | Type            | Default  | Description                                                |
-| --------------- | --------------- | -------- | ---------------------------------------------------------- |
-| `backend`       | string          | none     | **Removed.** Read by nothing; there is one build path                        |
-| `extra-outputs` | list of strings | `[]`     | Extra flake output paths to discover and build             |
+| Key             | Type            | Default | Description                                           |
+| --------------- | --------------- | ------- | ----------------------------------------------------- |
+| `backend`       | string          | none    | **Removed.** Read by nothing; there is one build path |
+| `extra-outputs` | list of strings | `[]`    | Extra flake output paths to discover and build        |
 
 ```toml
 [ci]

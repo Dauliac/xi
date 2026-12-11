@@ -138,9 +138,9 @@ definition. Today they are spread across the workspace: `yansi` in 8 crates,
 
 #### Scenario: The banned set is explicit and checked
 
-- **GIVEN** `yansi`, `owo-colors`, `colored`, `console`, `crossterm`, `ratatouille`,
-  `indicatif`, `comfy-table`, `tabled`, `textwrap`, `unicode-width`,
-  `terminal_size`, `dialoguer` and `inquire`
+- **GIVEN** `yansi`, `owo-colors`, `colored`, `console`, `crossterm`,
+  `ratatouille`, `indicatif`, `comfy-table`, `tabled`, `textwrap`,
+  `unicode-width`, `terminal_size`, `dialoguer` and `inquire`
 - **WHEN** the workspace manifests are read
 - **THEN** each appears only in `xi-tokens`, `xi-ui` or `xi-live`
 - **AND** a new crate added to that list fails the check until it is placed

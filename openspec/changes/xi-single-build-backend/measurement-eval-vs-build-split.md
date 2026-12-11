@@ -9,15 +9,15 @@ total wall-clock in both states, do **not** reintroduce `nix-eval-jobs`".
 Task 0.2 exists because a split measured on a three-output flake does not
 generalise, and a number without its denominator gets quoted as if it did. So:
 
-| Fact | Value |
-| ---- | ----- |
-| Flake | xi's own, at `impl/xi-single-build-backend` |
-| Working tree | **dirty** (4 files from unrelated in-flight efforts) |
-| Derivations the aggregate would realise | **4,559** |
-| Nix | 2.34.7, not Lix |
-| Cores | 14 |
-| Invocation | `xi build --all -n --offline path:<repo>` |
-| xi binary | debug build (the timing measured is nix's, not xi's) |
+| Fact                                    | Value                                                |
+| --------------------------------------- | ---------------------------------------------------- |
+| Flake                                   | xi's own, at `impl/xi-single-build-backend`          |
+| Working tree                            | **dirty** (4 files from unrelated in-flight efforts) |
+| Derivations the aggregate would realise | **4,559**                                            |
+| Nix                                     | 2.34.7, not Lix                                      |
+| Cores                                   | 14                                                   |
+| Invocation                              | `xi build --all -n --offline path:<repo>`            |
+| xi binary                               | debug build (the timing measured is nix's, not xi's) |
 
 4,559 is the full closure the aggregate pulls in, not the count of xi's own
 output attributes. That is the right number for this question, because it is
@@ -28,10 +28,10 @@ what one `xi ci` has to realise.
 Two consecutive, identical eval-only passes. `-n` evaluates and queries and
 realises nothing, so this is the evaluation half on its own.
 
-| Run | Elapsed | Exit |
-| --- | ------- | ---- |
-| first | **1,134,074 ms** (18m 54s) | 0 |
-| second, immediately after | **1,197,249 ms** (19m 57s) | 0 |
+| Run                       | Elapsed                    | Exit |
+| ------------------------- | -------------------------- | ---- |
+| first                     | **1,134,074 ms** (18m 54s) | 0    |
+| second, immediately after | **1,197,249 ms** (19m 57s) | 0    |
 
 The second run is **not faster**. It is 5.6% slower, which is noise on one
 sample, but it is emphatically not the order-of-magnitude drop an effective
@@ -64,9 +64,9 @@ Stated plainly, because the gaps change what phase 3 may conclude.
   reading is that evaluation is probably a small fraction of a cold run and
   nearly the whole of a warm one. The rule's two branches therefore disagree,
   and 3.2 has to say which state it is deciding for.
-- **A clean tree.** Both runs were dirty, which is exactly the state that defeats
-  nix's flake evaluation cache. ANSWERED by task 3.1 below: it is about 180x
-  faster, and it reverses the conclusion this section was heading towards.
+- **A clean tree.** Both runs were dirty, which is exactly the state that
+  defeats nix's flake evaluation cache. ANSWERED by task 3.1 below: it is about
+  180x faster, and it reverses the conclusion this section was heading towards.
 - **Lix.** Nix 2.34.7 only. Lix and Nix have already disagreed twice inside this
   change, over lock-file writing and over `raw_msg` on aggregate build failures.
 
@@ -77,12 +77,12 @@ the committed revision with `git+file://...?rev=dbc180c`, so the source is clean
 and cacheable without disturbing the working tree, which still carries four
 files from unrelated efforts.
 
-| Source | Run | Elapsed | Derivations left to build |
-| ------ | --- | ------- | ------------------------- |
-| `path:` dirty worktree | first | 1,134,074 ms | 4,559 |
-| `path:` dirty worktree | repeat | 1,197,249 ms | 4,559 |
-| `git+file:` clean rev | first | **12,772 ms** | 848 |
-| `git+file:` clean rev | repeat | **6,346 ms** | 848 |
+| Source                 | Run    | Elapsed       | Derivations left to build |
+| ---------------------- | ------ | ------------- | ------------------------- |
+| `path:` dirty worktree | first  | 1,134,074 ms  | 4,559                     |
+| `path:` dirty worktree | repeat | 1,197,249 ms  | 4,559                     |
+| `git+file:` clean rev  | first  | **12,772 ms** | 848                       |
+| `git+file:` clean rev  | repeat | **6,346 ms**  | 848                       |
 
 Roughly **180x**, and the repeat halves again.
 
@@ -116,13 +116,13 @@ Applied, not re-argued:
 - **Clean source, cold store.** Realising 848 derivations is minutes to hours,
   against 13 seconds of evaluation. Evaluation is a small fraction.
   `nix-eval-jobs` is not justified.
-- **Dirty worktree.** Twenty minutes, and this is the one state where
-  evaluation genuinely dominates. But the cause is not the evaluation strategy:
-  it is that a dirty source is uncacheable, and `nix-eval-jobs` does not make it
-  cacheable. Forking a worker per attribute would at best divide that cost
-  across cores while giving up the shared-ancestry saving the aggregate exists
-  for. The honest fix for this state is to commit, or for xi to stop handing nix
-  a dirty `path:` when a revision would do, and neither is phase 3's subject.
+- **Dirty worktree.** Twenty minutes, and this is the one state where evaluation
+  genuinely dominates. But the cause is not the evaluation strategy: it is that
+  a dirty source is uncacheable, and `nix-eval-jobs` does not make it cacheable.
+  Forking a worker per attribute would at best divide that cost across cores
+  while giving up the shared-ancestry saving the aggregate exists for. The
+  honest fix for this state is to commit, or for xi to stop handing nix a dirty
+  `path:` when a revision would do, and neither is phase 3's subject.
 
 **Decision: `nix-eval-jobs` is not reintroduced.** Task 3.3's precondition
 ("only if evaluation dominates the warm case") is not met, so 3.3 does not land,

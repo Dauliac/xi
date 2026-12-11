@@ -138,7 +138,7 @@ compromised; an existing compromise is being reused where it is the correct one.
 
 ## Spec delta note
 
-The surface requirement supersedes `xi-output-architecture`'s account of
-how a `Surface` resolves ink, which is not archived yet. It is stated as
-ADDED because that target spec does not exist under `openspec/specs/`;
-whichever change archives first, the other must be reconciled against it.
+The surface requirement supersedes `xi-output-architecture`'s account of how a
+`Surface` resolves ink, which is not archived yet. It is stated as ADDED because
+that target spec does not exist under `openspec/specs/`; whichever change
+archives first, the other must be reconciled against it.

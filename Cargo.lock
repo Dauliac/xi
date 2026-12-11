@@ -3646,6 +3646,7 @@ dependencies = [
  "xi-develop",
  "xi-diff",
  "xi-flake",
+ "xi-git",
  "xi-home",
  "xi-live",
  "xi-nixlog",

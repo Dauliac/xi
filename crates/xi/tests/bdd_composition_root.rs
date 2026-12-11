@@ -179,6 +179,27 @@ const SINK_DEFINITION_CONSTRUCTIONS: &[&str] = &[
 /// `extra` carries the spellings that are only valid in the file being
 /// scanned, which is how `Self::stdio()` is checked inside `sink.rs` and
 /// nowhere else.
+/// Whether `line` calls `spelling` on the `Sink` type ITSELF.
+///
+/// A plain `contains` matched any type whose name merely ENDS in
+/// `Sink`, which is how this gate first reported three violations in
+/// `crates/nix-build-log/src/run.rs`: its test double is a `SpySink`
+/// implementing a different trait entirely, and `SpySink::default()`
+/// ends with `Sink::default()`. Found when that crate arrived in a
+/// merge, which is the only reason the over-match ever surfaced - no
+/// type in the tree had been named that way before.
+///
+/// So the character before the match must not be one an identifier can
+/// continue with. The same boundary check `xi` needs against `maxims`.
+fn names_the_constructor(line: &str, spelling: &str) -> bool {
+  line.match_indices(spelling).any(|(at, _)| {
+    !line[..at]
+      .chars()
+      .next_back()
+      .is_some_and(|c| c.is_alphanumeric() || c == '_')
+  })
+}
+
 fn constructions(text: &str, extra: &[&str]) -> Vec<(usize, String)> {
   text
     .lines()
@@ -189,7 +210,7 @@ fn constructions(text: &str, extra: &[&str]) -> Vec<(usize, String)> {
       CONSTRUCTOR_SPELLINGS
         .iter()
         .chain(extra.iter())
-        .any(|spelling| line.contains(spelling))
+        .any(|spelling| names_the_constructor(line, spelling))
     })
     .map(|(n, line)| (n + 1, line.trim().to_owned()))
     .collect()

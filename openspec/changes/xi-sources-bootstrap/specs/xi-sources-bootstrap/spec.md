@@ -104,14 +104,14 @@ The planner MUST execute in this order:
    WSL1.
 2. `InstallNix`, if no real nix resolves (a `#!` wrapper such as xi's own nix
    alias does not count; [[xi-git-one-seam]] GS-008), shell-exec the installer
-   backend selected by the `installer` config key (see the "Pluggable
-   installer backend" requirement below). Any non-zero exit from the chosen
-   backend terminates the whole plan. A pre-existing nix is recorded in the
-   receipt as not xi's to remove.
+   backend selected by the `installer` config key (see the "Pluggable installer
+   backend" requirement below). Any non-zero exit from the chosen backend
+   terminates the whole plan. A pre-existing nix is recorded in the receipt as
+   not xi's to remove.
 3. `ObtainGit` - resolve a usable git, obtaining one from the nix store when
-   resolution finds none. A bare host has no git, and nothing earlier than
-   nix can supply one; see [[xi-git-one-seam]] GS-005, which owns the
-   mechanism and its ordering (after `InstallNix`, before the clone).
+   resolution finds none. A bare host has no git, and nothing earlier than nix
+   can supply one; see [[xi-git-one-seam]] GS-005, which owns the mechanism and
+   its ordering (after `InstallNix`, before the clone).
 4. `CloneSources` - git clone the remote URL into the sources dir per
    [[xi-sources-config]] path table. Precondition: the git resolved by the
    previous phase; this step MUST NOT fall back to an ambient search.

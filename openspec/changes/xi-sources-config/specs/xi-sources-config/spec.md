@@ -88,11 +88,12 @@ The `[sources]` section accepts the following keys, all optional:
   location so `xi switch` from any CWD can find it
 - `poll-interval` - duration string (e.g. `60s`, `5m`); default `60s`
 - `require-signed` - boolean; when `true`, every path that activates from
-  adopted sources consults signature verification: the gitops daemon refuses
-  to advance past an unverifiable tip, and manual activations gate through
-  the same verification ([[xi-sources-gitops]] for the daemon,
-  [[xi-signed-sources]] for the rest)
-- `allowed-signers` - path to an SSH `allowed_signers` file; `require-signed =
+  adopted sources consults signature verification: the gitops daemon refuses to
+  advance past an unverifiable tip, and manual activations gate through the same
+  verification ([[xi-sources-gitops]] for the daemon, [[xi-signed-sources]] for
+  the rest)
+- `allowed-signers` - path to an SSH `allowed_signers` file;
+  `require-signed =
   true` needs it or `gpg-public-keys`
 - `sync-mode`, one of `prompt | auto-copy | never`; default `prompt`. Owned by
   [[xi-sources-conflict]]; read here so it travels with the rest of the sources
@@ -100,8 +101,8 @@ The `[sources]` section accepts the following keys, all optional:
 - `installer`, one of `detsys | lix | none`; default `lix`, by policy
   ([[xi-git-one-seam]] GS-007: choosing by inspecting the repository was never
   reachable, because the install precedes the clone). Owned by
-  [[xi-sources-bootstrap]]; read here so phase 2 of the bootstrap flow
-  resolves it from the same precedence ladder.
+  [[xi-sources-bootstrap]]; read here so phase 2 of the bootstrap flow resolves
+  it from the same precedence ladder.
 
 Any key outside this set MUST cause a load-time error naming the file+line.
 

@@ -22,7 +22,6 @@ use crate::{
   Error,
   LineSink,
   NixStoreQuery,
-  NomPipe,
   StorePath,
   StoreQuery,
   parse,
@@ -53,24 +52,6 @@ pub struct Run {
 /// appending them locally would hand them to `ssh` instead.
 pub fn observable(nix: Exec) -> Exec {
   nix.args(OBSERVE_ARGS)
-}
-
-/// Run `nix` with rendering through `nom`, exactly as xi always has.
-///
-/// This is the drop-in replacement for the hand-written
-/// `nix ... | nom --json` pipelines: identical rendering, identical
-/// exit-status semantics, plus a [`BuildRecord`].
-///
-/// # Errors
-///
-/// Returns [`Error::Spawn`] if `nom` or nix cannot be started, and
-/// [`Error::Read`] if the event stream cannot be read. A failed
-/// *build* is not an error: check [`Run::status`].
-pub fn run_with_nom(nix: Exec) -> Result<Run, Error> {
-  let mut sink = NomPipe::start()?;
-  let query = NixStoreQuery::new();
-
-  run(observable(nix), &mut sink, &mut [], &query)
 }
 
 /// Run `nix` without rendering, keeping only the record.

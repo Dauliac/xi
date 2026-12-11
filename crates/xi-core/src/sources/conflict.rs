@@ -24,6 +24,7 @@
 //! md`.
 
 use std::{
+  collections::{BTreeMap, BTreeSet},
   ffi::OsString,
   fmt,
   fmt::Write as _,
@@ -37,7 +38,12 @@ use serde::{Deserialize, Serialize};
 #[cfg(not(debug_assertions))] use tracing::error;
 use tracing::{debug, info, warn};
 
-use super::{RefLineage, Sha, config::SyncMode};
+use super::{
+  RefLineage,
+  Sha,
+  config::SyncMode,
+  secrets::{Disclosure, SecretSpec, disclosure_for},
+};
 use crate::glyph::TRANSITION;
 
 // ---------------------------------------------------------------------------
@@ -451,6 +457,23 @@ fn require_git(repo: &Path) -> Result<xi_git::Git, ConflictError> {
       ),
     }
   })
+}
+
+/// Git's stdout as text, through the seam.
+///
+/// `main` deleted this crate's own `run_git`/`git_text` when it moved
+/// the diff read to `xi_git`, while the redaction pass on
+/// `fix/xi-upmr-secret-redaction` kept calling `git_text` for the six
+/// reads it needs. The merge of the two left eight callers with no
+/// definition. Re-provided here over
+/// [`xi_git::Git::text_from_argv`] rather than by restoring a local
+/// `Command::new("git")`, which the xtask seam gate fails the build
+/// on - correctly, since that is the duplication the seam exists to
+/// end.
+fn git_text(repo: &Path, args: &[&str]) -> Result<String, ConflictError> {
+  require_git(repo)?
+    .text_from_argv(repo, args)
+    .map_err(seam_error)
 }
 
 /// A seam failure, in this capability's own error vocabulary.
@@ -1158,6 +1181,46 @@ impl SourcesSyncResponse {
   }
 }
 
+/// Which paths a diff leg may print the body of.
+///
+/// `xi <scope> sources diff` prints raw `git diff` output, which is the
+/// bodies of the files that changed, and one of those files can be a
+/// declared secret: `source = "./key"` is the documented spelling (see
+/// [`SecretSpec::source_from`]) and it puts the secret inside the very
+/// repo this verb diffs. So a leg asks [`disclosure_for`] about every
+/// changed path before git is allowed to print that path at all.
+#[derive(Debug, Clone, Copy)]
+pub struct DiffDisclosure<'a> {
+  /// `[sources.secrets]` as the ladder resolved it for this scope.
+  pub declared:   &'a BTreeMap<String, SecretSpec>,
+  /// What a relative [`SecretSpec::source`] anchors to.
+  pub config_dir: &'a Path,
+}
+
+impl DiffDisclosure<'_> {
+  /// Whether the body of one repo-relative path git reported as changed
+  /// may be printed.
+  ///
+  /// `anchors` are the directories under which that path could be the
+  /// same file: every clone being diffed, plus the config dir a relative
+  /// `source` resolves against. One declared secret has several absolute
+  /// spellings - the sources dir holds it and a `sync` copies it into the
+  /// working dir - and it takes one spelling nobody compared for the body
+  /// to print, so the path has to come back `Content` under all of them.
+  fn may_print(self, path: &Path, anchors: &[&Path]) -> bool {
+    anchors.iter().all(|anchor| {
+      let subject = anchor.join(path);
+      // The operator's own request is the disclosure: a path git reports
+      // as changed in the repo they asked to diff is what they asked
+      // for. `disclosure_for` still subtracts the declared secrets, the
+      // aliases of one, and the spellings it cannot compare at all.
+      let disclosed = BTreeSet::from([subject.clone()]);
+      disclosure_for(&subject, self.declared, self.config_dir, &disclosed)
+        == Disclosure::Content
+    })
+  }
+}
+
 /// Diff the three refs pairwise.
 ///
 /// With no working dir configured the report reduces to the one leg that
@@ -1169,17 +1232,32 @@ impl SourcesSyncResponse {
 /// leg whose objects are missing records an `error` and leaves the body
 /// empty instead of failing the whole report, because one unreachable
 /// ref should not hide the two diffs that did work.
+///
+/// `disclosure` decides which changed paths may have their body printed;
+/// see [`DiffDisclosure`]. It applies to [`DiffSection::body`] itself, so
+/// the human renderer and the `--json` envelope are redacted by the same
+/// decision rather than by two agreeing renderers.
 #[must_use]
 pub fn three_way_diff(
   sources_dir: &Path,
   working_dir: Option<&Path>,
   refs: &ObservedRefs,
+  disclosure: DiffDisclosure<'_>,
 ) -> DiffReport {
+  // Every directory one repo-relative path could name the same file in.
+  let anchors: Vec<&Path> =
+    [Some(sources_dir), working_dir, Some(disclosure.config_dir)]
+      .into_iter()
+      .flatten()
+      .collect();
+
   let mut sections = vec![diff_section(
     sources_dir,
     &format!("remote {TRANSITION} sources"),
     refs.remote_head.as_deref(),
     refs.sources_head.as_deref(),
+    disclosure,
+    &anchors,
   )];
 
   if let Some(working_dir) = working_dir {
@@ -1188,16 +1266,293 @@ pub fn three_way_diff(
       &format!("sources {TRANSITION} working"),
       refs.sources_head.as_deref(),
       refs.working_head.as_deref(),
+      disclosure,
+      &anchors,
     ));
     sections.push(diff_section(
       working_dir,
       &format!("remote {TRANSITION} working"),
       refs.remote_head.as_deref(),
       refs.working_head.as_deref(),
+      disclosure,
+      &anchors,
     ));
   }
 
   DiffReport { sections }
+}
+
+/// The `[sources.secrets]` stanzas a commit's own `.xi.toml` declares,
+/// with relative sources re-anchored at `repo` so they compare under
+/// the same roof as the clone being diffed.
+///
+/// A commit with no `.xi.toml` declares nothing; a commit whose
+/// `.xi.toml` does not parse is an `Err`, which the caller treats as
+/// "declarations unknown" and fails closed.
+fn declared_in_commit(
+  repo: &Path,
+  sha: &str,
+) -> Result<BTreeMap<String, super::secrets::SecretSpec>, String> {
+  // What KIND of entry `.xi.toml` is, before trying to read it. Only a
+  // regular blob can be parsed: `git show <sha>:.xi.toml` on a SYMLINK
+  // returns the link's target string, which either fails to parse
+  // (sentencing the leg for the wrong reason) or, worse, parses as a
+  // crafted target and declares nothing silently (wave 8's adversary,
+  // break 4); and on a GITLINK or a tree it fails the same way an
+  // absent path does, which the `show` arm below reads as "declares
+  // nothing" - the wrong answer for an entry that plainly exists. So
+  // the two blob modes are the allowlist, and every other kind is
+  // unreadable.
+  if let Ok(listing) = git_text(repo, &["ls-tree", sha, "--", ".xi.toml"])
+    && let Some(mode) = listing.split_whitespace().next()
+    && !matches!(mode, "100644" | "100755")
+  {
+    let kind = match mode {
+      "120000" => "symlink",
+      "160000" => "submodule",
+      "040000" | "40000" => "directory",
+      other => other,
+    };
+    return Err(format!(
+      "{sha}'s .xi.toml is a {kind} entry, which cannot be read as config at \
+       a commit"
+    ));
+  }
+
+  let Ok(raw) = git_text(repo, &["show", &format!("{sha}:.xi.toml")]) else {
+    // No `.xi.toml` in this tree. Git conflates "no such file" with
+    // other failures here, but the shas were object-checked above and
+    // a transient read failure surfaces again on the diff calls.
+    return Ok(BTreeMap::new());
+  };
+  let parsed =
+    super::config::SourcesConfig::from_toml_str(Path::new(".xi.toml"), &raw)
+      .map_err(|e| e.to_string())?;
+  Ok(
+    parsed
+      .secrets
+      .into_iter()
+      .map(|(name, mut spec)| {
+        if spec.source.is_relative() {
+          spec.source = repo.join(&spec.source);
+        }
+        (name, spec)
+      })
+      .collect(),
+  )
+}
+
+/// Whether `sha`'s tree declares secrets in the Nix-module spelling.
+///
+/// `xi.sources.secrets.<name>` is the documented module option
+/// (xi-sources-nix-modules), rendered into a config OUTSIDE the repo -
+/// so no `.xi.toml` exists for [`declared_in_commit`] to read and the
+/// declarations are structurally unreadable from here: parsing Nix is
+/// not on the table. Textual detection is the honest alternative, and a
+/// hit means the leg's declarations are UNKNOWN, which fails closed
+/// (wave 8's adversary, break 2).
+///
+/// Candidates come from one `git grep` for the leaf word, then each is
+/// matched with [`mentions_module_secrets`] rather than by substring:
+/// `xi.sources = { secrets.deploy = ...; }` is the same option
+/// idiomatically nested, and the substring `xi.sources.secrets` never
+/// appears in it (wave 9's adversary).
+fn declares_secrets_via_module(repo: &Path, sha: &str) -> bool {
+  // `git grep` exits non-zero on no match, which `git_text` reads as an
+  // error; that arm is "no candidates", which is correct.
+  let Ok(candidates) =
+    git_text(repo, &["grep", "-l", "-e", "secrets", sha, "--", "*.nix"])
+  else {
+    return false;
+  };
+  candidates.lines().any(|line| {
+    // `<sha>:<path>`, and a path may itself contain a colon.
+    line.split_once(':').is_some_and(|(_, path)| {
+      git_text(repo, &["show", &format!("{sha}:{path}")])
+        .is_ok_and(|text| mentions_module_secrets(&text))
+    })
+  })
+}
+
+/// Whether `text` might set the `xi.sources.secrets` option.
+///
+/// MIGHT, and the word is load-bearing: this is a text match over Nix
+/// source, and deciding whether an expression sets an option by
+/// looking at its text is parsing. It answers a yes/no that only ever
+/// gates FAIL-CLOSED behaviour - a `true` withholds the leg - so it is
+/// built to over-match rather than under-match, and its misses are
+/// documented below rather than implied.
+///
+/// The rule is the three identifiers in order, each a whole
+/// identifier, with any text between them. Nothing about the shape of
+/// what sits between survives contact with real modules: wave 9's
+/// adversary broke a glue-character rule with nested attrsets, wave
+/// 10's with `lib.mkIf`, and wave 11's with a sibling attribute,
+/// because `xi.sources = { sync-mode = "auto"; secrets.deploy = ...; }`
+/// puts a `;` inside the path and is simply how one writes two
+/// settings.
+///
+/// KNOWN MISS, found while writing this and not by an attack, so that
+/// it is a documented limit rather than a future surprise: a
+/// let-binding reverses the order.
+///
+/// ```nix
+/// let mine = { secrets.deploy = { source = ./cred; }; };
+/// in { xi.sources = mine; }
+/// ```
+///
+/// `secrets` appears BEFORE `xi`, so no ordered match exists and this
+/// function answers `false`. An option set by a module imported from
+/// another repository, and one whose attribute name is computed, are
+/// invisible for the same reason. Each is a declaration no text rule
+/// can see; the sound fix is to stop deriving the answer from the
+/// repository's text at all, which is bead xi-3kz6.
+fn mentions_module_secrets(text: &str) -> bool {
+  fn is_ident(c: char) -> bool {
+    c.is_alphanumeric() || matches!(c, '-' | '_' | '\'')
+  }
+
+  // An unterminated comment or string means this file does not parse
+  // as Nix, so what it declares is unknowable - which withholds, the
+  // same answer every other unreadable declaration gets.
+  let Some(stripped) = strip_nix_comments(text) else {
+    return true;
+  };
+
+  stripped.match_indices("xi").any(|(start, _)| {
+    // `xi` has to be the whole identifier, not the tail of `maxims`.
+    if stripped[..start].chars().next_back().is_some_and(is_ident) {
+      return false;
+    }
+    let mut rest = &stripped[start + "xi".len()..];
+    for needle in ["sources", "secrets"] {
+      loop {
+        let Some(at) = rest.find(needle) else {
+          return false;
+        };
+        let starts_identifier =
+          !rest[..at].chars().next_back().is_some_and(is_ident);
+        rest = &rest[at + needle.len()..];
+        if starts_identifier {
+          break;
+        }
+        // `my-sources` is not `sources`; keep looking in what is left.
+      }
+    }
+    // And the path continues, rather than this being a word that
+    // merely starts with `secrets`.
+    !rest.chars().next().is_some_and(is_ident)
+  })
+}
+
+/// `text` with Nix comments removed, or `None` if it does not lex.
+///
+/// Strings are tracked, not just comments, because a `#` inside one is
+/// not a comment: a flake ref carries a `#` fragment
+/// (`"github:me/cfg#laptop"`), and cutting the line there took the
+/// declaration that followed it with it (wave 11's adversary). Both
+/// Nix string forms are handled - `"..."` with backslash escapes and
+/// `''...''` without them - and an unterminated string or block
+/// comment returns `None`, because a file that does not lex does not
+/// evaluate either, so "what does it declare" has no answer.
+fn strip_nix_comments(text: &str) -> Option<String> {
+  let mut out = String::with_capacity(text.len());
+  let mut chars = text.char_indices().peekable();
+  while let Some((i, c)) = chars.next() {
+    match c {
+      '#' => {
+        // To end of line, which is a comment even at the very end of
+        // the file.
+        for (_, c) in chars.by_ref() {
+          if c == '\n' {
+            out.push('\n');
+            break;
+          }
+        }
+      },
+      '/' if matches!(chars.peek(), Some((_, '*'))) => {
+        chars.next();
+        let mut closed = false;
+        while let Some((_, c)) = chars.next() {
+          if c == '*' && matches!(chars.peek(), Some((_, '/'))) {
+            chars.next();
+            closed = true;
+            break;
+          }
+        }
+        if !closed {
+          return None;
+        }
+      },
+      '\'' if matches!(chars.peek(), Some((_, '\''))) => {
+        // `''...''`: no backslash escapes, ends at the next `''`.
+        chars.next();
+        let mut closed = false;
+        while let Some((_, c)) = chars.next() {
+          if c == '\'' && matches!(chars.peek(), Some((_, '\''))) {
+            chars.next();
+            closed = true;
+            break;
+          }
+        }
+        if !closed {
+          return None;
+        }
+        // The body is dropped, but a space keeps the identifiers on
+        // either side from being joined into one word.
+        out.push(' ');
+      },
+      '"' => {
+        let mut closed = false;
+        while let Some((_, c)) = chars.next() {
+          if c == '\\' {
+            chars.next();
+            continue;
+          }
+          if c == '"' {
+            closed = true;
+            break;
+          }
+        }
+        if !closed {
+          return None;
+        }
+        out.push(' ');
+      },
+      _ => {
+        let _ = i;
+        out.push(c);
+      },
+    }
+  }
+  Some(out)
+}
+
+/// Every sha between the two endpoints at which `.xi.toml` changed.
+///
+/// Stanzas change only where the file does, so visiting these commits
+/// plus the two endpoints is the exact union over the whole range
+/// (wave 8's adversary, break 3: a stanza added AND removed strictly
+/// inside the range is invisible at both endpoints).
+///
+/// THREE DOTS, the symmetric difference, and not `from..to`. A leg's
+/// endpoints are not an ordered pair: `sources -> working` runs
+/// backwards whenever the working dir is behind, which is the ordinary
+/// state of a pending sync, and `remote -> working` can be unrelated
+/// histories entirely. MEASURED on a three-commit fixture: the
+/// backwards two-dot range returns NOTHING where the forward one
+/// returns the two commits, and unrelated histories return nothing in
+/// either direction - each of which would silently narrow the union
+/// back to the endpoints this function exists to go beyond.
+fn config_touches(repo: &Path, from_sha: &str, to_sha: &str) -> Vec<String> {
+  git_text(repo, &[
+    "rev-list",
+    &format!("{from_sha}...{to_sha}"),
+    "--",
+    ".xi.toml",
+  ])
+  .map(|out| out.lines().map(str::to_owned).collect())
+  .unwrap_or_default()
 }
 
 fn diff_section(
@@ -1205,6 +1560,8 @@ fn diff_section(
   label: &str,
   from: Option<&str>,
   to: Option<&str>,
+  disclosure: DiffDisclosure<'_>,
+  anchors: &[&Path],
 ) -> DiffSection {
   let section = |body: String, error: Option<String>| {
     DiffSection {
@@ -1233,12 +1590,293 @@ fn diff_section(
     );
   }
 
-  let diff = require_git(repo)
-    .and_then(|git| git.diff_text(repo, from_sha, to_sha).map_err(seam_error));
-  match diff {
-    Ok(body) => section(body, None),
-    Err(err) => section(String::new(), Some(format!("{label}: {err}"))),
+  // Which paths changed first, then one diff restricted to the paths
+  // that may print. The alternative is matching hunk headers in the diff
+  // text as it is rendered, and a regex over `git diff` output is not a
+  // security boundary: `--name-status -z` is git's own machine-readable
+  // answer, NUL-delimited so no path needs quoting or unescaping.
+  //
+  // Rename and copy detection is on *here*, where the classifying
+  // happens, and that is the whole point of this call: it is the only
+  // way to learn that two names in these two commits are the same file.
+  // `git mv` a declared secret and update the stanza to the new
+  // spelling, and the older commit's name for it matches no stanza and
+  // no longer exists on disk, so a per-name classification reads it as
+  // an ordinary deletion and prints the plaintext under the old name --
+  // and the mirror, a secret added at a path the stanza has not caught
+  // up with, prints it under the new one.
+  //
+  // `--find-copies-harder` because `-C` alone only offers a file as the
+  // *source* of a copy if that file was modified in the same commit, so
+  // `cp key vault/key` with the declared `key` left alone comes back as
+  // a bare `A vault/key` with nothing tying it to the stanza. It is
+  // documented as expensive, and the cost is bounded by git's own
+  // `diff.renameLimit`, which is why no `-l` raises it here.
+  //
+  // The pairing is BEST-EFFORT, never the boundary: a secret rotated
+  // and relocated in one commit comes back as an unrelated `D` plus
+  // `A` (measured in a three-path diff, nowhere near any limit - the
+  // content changed, so there is nothing for `-M`/`-C` to match), and
+  // a secret whose stanza was repointed outside the repo is a bare `D`
+  // no name ties to anything. What makes those unreachable is the rule
+  // below: while any secret is declared, no addition or deletion body
+  // prints at all. The pairing's job is only to extend a stanza's
+  // spelling to the *other* name of a modification-preserving move, so
+  // the withheld notice can name both.
+  let listed = match git_text(repo, &[
+    "diff",
+    "--name-status",
+    "-M",
+    "-C",
+    "--find-copies-harder",
+    "-z",
+    from_sha,
+    to_sha,
+  ]) {
+    Ok(listed) => listed,
+    Err(err) => {
+      return section(String::new(), Some(format!("{label}: {err}")));
+    },
+  };
+
+  // One record is `status NUL path NUL`, except a rename or a copy,
+  // which is `status NUL from NUL to NUL`. The names of one record are
+  // one group, and a group prints only if *every* name in it may: the
+  // two names of a rename are one file, so whichever name a stanza
+  // spells governs both.
+  let mut names = listed.split('\0').filter(|field| !field.is_empty());
+  let mut groups: Vec<(&str, Vec<&str>)> = Vec::new();
+  while let Some(status) = names.next() {
+    let paths =
+      usize::from(status.starts_with('R') || status.starts_with('C')) + 1;
+    let group: Vec<&str> = names.by_ref().take(paths).collect();
+    if group.is_empty() {
+      break;
+    }
+    groups.push((status, group));
   }
+
+  // THE PROVENANCE FIX (wave 7's adversary: "the one that matters").
+  // `disclosure.declared` describes today's machine, and the commits
+  // being diffed carry their own `[sources.secrets]` in `.xi.toml` -
+  // so a secret whose stanza is REMOVED in the spanned range, or
+  // introduced by a commit fetched but not yet activated, was
+  // classified against a map describing a different commit than the
+  // one printing. The leg's declared set is therefore the union of the
+  // live map with both commits' own stanzas, each tree-declared
+  // relative source re-anchored at this repo. An unparseable
+  // `.xi.toml` in either commit contributes a sentinel stanza instead
+  // of nothing: unknown declarations fail closed, and the sentinel's
+  // dangling source makes the notice below say so.
+  let mut leg_declared = disclosure.declared.clone();
+
+  // "Declarations unknown" is a verdict on the WHOLE LEG, not a stanza.
+  // A sentinel stanza covering nothing only flipped the
+  // only-modifications switch while M bodies - the one record that
+  // still prints - stayed completely unprotected, with the notice
+  // sitting two lines above the plaintext (wave 8's adversary, break
+  // 1: "the fail-closed sentinel does not fail closed"). Unknown means
+  // every body on this leg is withheld.
+  let mut declarations_unknown: Option<String> = None;
+
+  // The whole range, not the two endpoints: a stanza added AND removed
+  // strictly inside the span is invisible at both (break 3), which a
+  // daemon fetching a range hits routinely. `.xi.toml` is the only
+  // file that can carry a stanza, so the commits that touch it, plus
+  // the endpoints, are the exact union over the range.
+  let mut range_shas: Vec<String> =
+    vec![from_sha.to_owned(), to_sha.to_owned()];
+  range_shas.extend(config_touches(repo, from_sha, to_sha));
+  for sha in &range_shas {
+    match declared_in_commit(repo, sha) {
+      Ok(declared) => {
+        for (name, spec) in declared {
+          leg_declared.entry(format!("{name}@{sha}")).or_insert(spec);
+        }
+      },
+      Err(reason) => {
+        declarations_unknown = Some(reason);
+        break;
+      },
+    }
+  }
+
+  // The Nix-module spelling (`xi.sources.secrets.*`) renders its config
+  // OUTSIDE the repo, so a tree using it has declarations no commit
+  // read can reach and parsing Nix is not on the table (break 2).
+  // Detected textually at the endpoints; a hit means unknown, which
+  // withholds. STATED LIMIT: an interior-only module declaration is
+  // not detected, where the `.xi.toml` spelling is covered across the
+  // whole range above.
+  if declarations_unknown.is_none()
+    && [from_sha, to_sha]
+      .iter()
+      .any(|sha| declares_secrets_via_module(repo, sha))
+  {
+    declarations_unknown = Some(
+      "this range declares secrets through the Nix module \
+       (xi.sources.secrets.*), whose rendered config lives outside the repo \
+       and cannot be read at a commit"
+        .to_owned(),
+    );
+  }
+
+  let disclosure = DiffDisclosure {
+    declared:   &leg_declared,
+    config_dir: disclosure.config_dir,
+  };
+
+  // The boundary itself, default-deny where disk can no longer answer:
+  // while any secret is declared, ONLY a plain modification's body
+  // prints. A modification is the one record whose subject exists on
+  // disk under its own stable name and kind, which is the one question
+  // the classifier can answer; everything else prints state that disk
+  // cannot vouch for - an A or D body no longer exists (three
+  // remediations, three leaks), a T body is the OLD blob behind a path
+  // that now holds a symlink, and the two-name records are the escape
+  // hatches wave 6's adversary named: a copy's destination is a newly
+  // added file that `A`-denial never sees, and a rename-with-rewrite's
+  // body is a deletion wearing an R. With nothing declared there is
+  // nothing to protect, and `sources diff` stays a full diff.
+  let only_modifications = !disclosure.declared.is_empty();
+
+  // Withholding wins over showing, rather than the two being a
+  // partition, because one name can be in two records: a file both
+  // modified and copied comes back as `C100 old new` *and* `M old`, so
+  // `old` is in a withheld group and a printable one at once, and a
+  // partition would have put it in the pathspec.
+  let mut withheld: BTreeSet<&str> = groups
+    .iter()
+    .filter(|(status, group)| {
+      declarations_unknown.is_some()
+        || (only_modifications && !status.starts_with('M'))
+        || !group
+          .iter()
+          .all(|path| disclosure.may_print(Path::new(path), anchors))
+    })
+    .flat_map(|(_, group)| group)
+    .copied()
+    .collect();
+  // A pathspec naming a directory selects everything under it:
+  // `:(top,literal)` suppresses globbing, NOT git's leading-directory
+  // match (wave 6's adversary: split a file `vault` into a directory
+  // holding the declared `vault/cred`, and the shown old name's
+  // pathspec re-admitted the withheld body). So a shown path that is a
+  // leading directory of any withheld path joins the withheld set.
+  //
+  // HARDENING, not currently load-bearing, and stated so honestly:
+  // under the only-modifications rule a shown path is a file in BOTH
+  // commits, while a withheld path beneath it needs that same name to
+  // be a directory in one of them, which one tree cannot contain - the
+  // reproduced leaks went through a shown R record that the rule above
+  // now denies first. This filter is what keeps the pathspec semantics
+  // from becoming the hole again the day the deny set is loosened, and
+  // it is complete because the printing diff spans the same two
+  // commits as the listing, so every path a pathspec can match is
+  // already in `groups`.
+  let over_matching: Vec<&str> = groups
+    .iter()
+    .flat_map(|(_, group)| group)
+    .copied()
+    .filter(|path| {
+      !withheld.contains(path)
+        && withheld
+          .iter()
+          .any(|w| w.strip_prefix(path).is_some_and(|r| r.starts_with('/')))
+    })
+    .collect();
+  withheld.extend(over_matching);
+  let shown: BTreeSet<&str> = groups
+    .iter()
+    .flat_map(|(_, group)| group)
+    .copied()
+    .filter(|path| !withheld.contains(path))
+    .collect();
+
+  let mut body = String::new();
+  // The zero-signal hole wave 6's adversary kept short of a verdict: a
+  // stanza whose source resolves to nothing (relocated earlier, rotated
+  // since, repointed outside the repo) matches no changed path, so the
+  // diff would print in full with no hint that a declared secret went
+  // unrecognised. The notice converts a silent misconfiguration into a
+  // visible one; it names the stanza, never the content.
+  if let Some(reason) = &declarations_unknown {
+    let _ = writeln!(
+      body,
+      "every body on this leg is withheld: {reason}, so this diff cannot tell \
+       a declared secret from an ordinary file"
+    );
+  }
+  for (name, spec) in disclosure.declared {
+    let source = spec.source_from(disclosure.config_dir);
+    if !source.exists() {
+      // `{name:?}`: the stanza name is operator-authored text from the
+      // very config this diff reviews, and interpolated raw it could
+      // plant whole forged lines in the body - a fabricated "body
+      // withheld" notice included, the exact inverse of the leak this
+      // notice guards (wave 7's adversary, defect 2). Debug-quoting
+      // keeps a newline as the two characters `\n`.
+      let _ = writeln!(
+        body,
+        "declared secret {name:?}: its source resolves to nothing on this \
+         machine, so this diff cannot recognise it by content; verify the \
+         stanza before trusting the bodies below"
+      );
+    }
+  }
+  for path in withheld {
+    // The name, and not a digest: in a list of what *changed*, a digest
+    // says only what the listing already said, and the model's digest is
+    // salted per process so it does not compare across runs either.
+    let _ = writeln!(
+      body,
+      "{path}: body withheld (a declared secret, a path that cannot be \
+       classified, or an added/deleted/type-changed body while secrets are \
+       declared)"
+    );
+  }
+
+  if !shown.is_empty() {
+    // `:(top,literal)` so a path holding a character git reads as a glob
+    // means the file it spells and nothing else. Naming what may print,
+    // rather than excluding what may not, is the direction that fails
+    // closed: a path this process mangled matches nothing and is simply
+    // absent, where a mangled *exclusion* would print the file it failed
+    // to name.
+    //
+    // `--no-renames` on *this* call, where detection was on for the
+    // listing one: a pathspec-restricted diff would re-run detection
+    // over the shown names alone, so what prints has to be each name's
+    // own body, which is the thing that was classified.
+    //
+    // shortcut: tens of thousands of changed paths would overrun the
+    // argv limit, which surfaces as this leg's `error` rather than as a
+    // body; chunk the invocation if a real repo ever gets there.
+    let specs: Vec<String> = shown
+      .iter()
+      .map(|path| format!(":(top,literal){path}"))
+      .collect();
+    // `--no-ext-diff`: the machine's `diff.external` (difftastic here)
+    // must not shape a redaction boundary, and the blobs must not be
+    // handed to a third-party binary as temp files.
+    let mut args = vec![
+      "diff",
+      "--no-ext-diff",
+      "--no-renames",
+      from_sha,
+      to_sha,
+      "--",
+    ];
+    args.extend(specs.iter().map(String::as_str));
+    match git_text(repo, &args) {
+      Ok(diff) => body.push_str(&diff),
+      Err(err) => {
+        return section(String::new(), Some(format!("{label}: {err}")));
+      },
+    }
+  }
+
+  section(body, None)
 }
 
 // ---------------------------------------------------------------------------
@@ -2157,7 +2795,16 @@ mod tests {
   #[test]
   fn an_unknown_ref_degrades_only_its_own_leg() {
     let tmp = TempDir::new().unwrap();
-    let report = three_way_diff(tmp.path(), None, &ObservedRefs::default());
+    let declared = BTreeMap::new();
+    let report = three_way_diff(
+      tmp.path(),
+      None,
+      &ObservedRefs::default(),
+      DiffDisclosure {
+        declared:   &declared,
+        config_dir: tmp.path(),
+      },
+    );
     assert_eq!(report.sections.len(), 1, "two-way diff has one leg");
     assert_eq!(report.sections[0].label, "remote → sources");
     assert!(report.degraded_reason().is_some());

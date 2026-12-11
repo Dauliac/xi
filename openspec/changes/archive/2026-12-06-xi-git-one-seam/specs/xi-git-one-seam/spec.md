@@ -48,16 +48,15 @@ GS-001 then cannot distinguish an invocation from a mention.
 
 ### Requirement: [GS-003] The git binary is resolved, never sampled
 
-The seam MUST resolve the git binary by an explicit order: an override
-variable, then the paths xi's own packaging declares, then an ambient search as
-a last resort. When the ambient search is what answered, xi MUST be able to
-report it.
+The seam MUST resolve the git binary by an explicit order: an override variable,
+then the paths xi's own packaging declares, then an ambient search as a last
+resort. When the ambient search is what answered, xi MUST be able to report it.
 
 This mirrors how nix is already resolved, and the reason is recorded in
 `crates/nix-facts/src/env.rs`: sampling the process found three nix binaries
 reachable from one devshell and named the wrong runtime. An ambient git is the
-unreproducible case the policy exists against, so it is permitted for xi
-invoked outside its wrapper but never silent.
+unreproducible case the policy exists against, so it is permitted for xi invoked
+outside its wrapper but never silent.
 
 #### Scenario: The override wins
 
@@ -97,8 +96,8 @@ to PATH, and nothing passes it today. The hook exists and is unused.
 
 ### Requirement: [GS-005] Bootstrap obtains git after nix and before the clone
 
-On a host with no usable git, bootstrap MUST obtain one from the nix store
-after nix is available and before the clone that needs it.
+On a host with no usable git, bootstrap MUST obtain one from the nix store after
+nix is available and before the clone that needs it.
 
 The clone cannot precede this, and nothing earlier can supply git, because
 obtaining it from the store is what nix is for. The order is therefore
@@ -122,9 +121,9 @@ preflight, install-or-detect nix, obtain-or-use git, clone, prestage, switch.
 
 ### Requirement: [GS-006] An obtained git survives until something else roots it
 
-A git obtained during bootstrap MUST be protected from garbage collection for
-as long as xi depends on it, and the receipt MUST record whether that
-protection is xi's to remove.
+A git obtained during bootstrap MUST be protected from garbage collection for as
+long as xi depends on it, and the receipt MUST record whether that protection is
+xi's to remove.
 
 An unrooted store path is collectable. Without this, a machine that bootstrapped
 successfully loses its git to a later `nix-collect-garbage` and the gitops
@@ -141,12 +140,12 @@ daemon begins failing on a host that was working.
 - **GIVEN** a configuration that declares xi's own module
 - **WHEN** it is activated
 - **THEN** git is rooted as part of the system closure
-- **AND** diagnostics report xi's transient root as redundant, with the
-  removal left to the operator (the bootstrap receipt already records that
-  the root is xi's, so reversal stays scoped either way; the handover is
-  observed live - a wrapper that resolves a declared git - rather than
-  written into the receipt at activation time, because the receipt is a
-  record of what bootstrap did, not of what later activations changed)
+- **AND** diagnostics report xi's transient root as redundant, with the removal
+  left to the operator (the bootstrap receipt already records that the root is
+  xi's, so reversal stays scoped either way; the handover is observed live - a
+  wrapper that resolves a declared git - rather than written into the receipt at
+  activation time, because the receipt is a record of what bootstrap did, not of
+  what later activations changed)
 
 #### Scenario: Reversal removes only what xi rooted
 
@@ -161,8 +160,8 @@ The nix installer backend MUST be selected by configuration and default, not by
 inspecting the configuration repository.
 
 Selecting it by inspection was never reachable: the scan reads the cloned repo
-while the install precedes the clone. A dead code path that implies xi honours
-a repository's declaration is worse than its absence, because a reader will
+while the install precedes the clone. A dead code path that implies xi honours a
+repository's declaration is worse than its absence, because a reader will
 believe it.
 
 #### Scenario: The default backend is used with no configuration
@@ -211,8 +210,8 @@ whether or not xi installed it, and MUST record which case it found.
 
 ### Requirement: [GS-009] Signature verification keeps working and moves into the seam
 
-Verification of a commit signature MUST continue to delegate to git, and MUST
-be reachable from the seam rather than only from the gitops daemon.
+Verification of a commit signature MUST continue to delegate to git, and MUST be
+reachable from the seam rather than only from the gitops daemon.
 
 Verification is the reason this change uses real git rather than a Rust
 implementation: for SSH signatures, only `verify-commit`'s exit code enforces

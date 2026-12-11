@@ -34,10 +34,9 @@ Each step reports name, status (ok / warn / FAIL), duration, and detail.
 ## How the build step works
 
 There is one build path and nothing to select. `xi ci` and `xi build --all`
-aggregate every buildable output of your flake into a single derivation and
-hand that to one `nix build`, so the flake's shared ancestry is evaluated once
-rather than once per output, and Nix schedules the leaves against your own
-`max-jobs`.
+aggregate every buildable output of your flake into a single derivation and hand
+that to one `nix build`, so the flake's shared ancestry is evaluated once rather
+than once per output, and Nix schedules the leaves against your own `max-jobs`.
 
 The aggregate is xi's own: it ships with xi, so the build path fetches nothing
 from the network and `xi ci --offline` works on a cold store.

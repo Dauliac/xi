@@ -95,7 +95,9 @@ fn candidate_files() -> Vec<PathBuf> {
           continue;
         }
         walk(&path, out);
-      } else {
+      } else if name != "bdd_deploy_flag_order.rs" {
+        // This file's own fixtures are deliberately wrong argv - a
+        // gate that scans itself fails on its own negative cases.
         out.push(path);
       }
     }
@@ -146,13 +148,19 @@ fn invocations(text: &str) -> Vec<Vec<String>> {
 }
 
 /// Index of the first token clap would read as a positional.
+///
+/// A bare `...` is an elision in prose, not argv: no real target is
+/// spelled that way, and the text it stands for is by definition
+/// unknown, so this scan cannot judge what follows it. Counting it as
+/// the positional is what made a sentence in `q8ba-repro.py` - "drove
+/// `xi deploy ... --adopt /srv/cfg`" - read as a swallowed `--adopt`.
 fn first_positional(
   toks: &[String],
   value_taking: &HashSet<String>,
 ) -> Option<usize> {
   let mut i = 0;
   while let Some(tok) = toks.get(i) {
-    if !tok.starts_with('-') {
+    if !tok.starts_with('-') && tok != "..." {
       return Some(i);
     }
     i += if value_taking.contains(tok.as_str()) && !tok.contains('=') {
@@ -236,5 +244,31 @@ fn no_shipped_invocation_puts_a_flag_after_the_positional() {
   assert!(
     swallowed.is_empty(),
     "these flags are captured as target names, not parsed: {swallowed:#?}"
+  );
+}
+
+/// Scenario: an elided argv is skipped, but only the elision itself.
+///
+/// The exemption has to be this narrow: `...` buys nothing for a real
+/// target, so a swallowed flag after a hostname still fails even when
+/// an ellipsis appears earlier in the same line.
+#[test]
+fn an_ellipsis_is_an_elision_not_a_positional() {
+  let value_taking = value_taking_flags();
+  let elided = invocations("`xi deploy ... --adopt /srv/cfg`\n");
+  assert_eq!(elided.len(), 1, "the line is still scanned");
+  assert!(
+    first_positional(&elided[0], &value_taking)
+      .is_none_or(|at| elided[0][at] == "/srv/cfg"),
+    "`...` is not the positional; `/srv/cfg` is, and nothing follows it"
+  );
+
+  let real = invocations("xi deploy ... web-01 --retry 5\n");
+  let at = first_positional(&real[0], &value_taking)
+    .expect("`web-01` is a positional");
+  assert_eq!(real[0][at], "web-01");
+  assert!(
+    real[0][at + 1..].iter().any(|t| t.starts_with('-')),
+    "a flag after a real target still fails, ellipsis or not"
   );
 }

@@ -167,7 +167,7 @@ fn the_push_announcement_does_not_name_the_decrypted_url() {
   });
 
   assert!(
-    logs.contains("[cache] pushing 'secret-cache' to"),
+    logs.contains("secret-cache") && logs.contains(" to "),
     "the announcement must still happen, got: {logs}"
   );
   assert!(
@@ -288,7 +288,15 @@ fn the_push_announcement_does_not_name_the_host_either() {
   });
 
   assert!(
-    logs.contains("[cache] pushing 'secret-cache' to s3://"),
+    // Properties, not punctuation. This asserted the exact sentence
+    // `[cache] pushing 'secret-cache' to s3://`, which is this
+    // branch's wording; `main` had meanwhile added the closure size to
+    // the same line ("8 paths (47.8 MiB)"), which is what explains why
+    // a push then takes minutes. Both are kept by asserting what the
+    // requirement actually says - the target is named and the scheme
+    // is said - rather than the prose around it. The security half of
+    // this scenario, `!logs.contains(SECRET)` below, is untouched.
+    logs.contains("secret-cache") && logs.contains("to s3://"),
     "the target and the scheme must still be said, got: {logs}"
   );
   assert!(

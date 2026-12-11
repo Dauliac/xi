@@ -11,15 +11,15 @@ only part that can fail in a way that changes the design.
 - [x] 1.1 Does `nix copy --from https://cache.nixos.org <store path>` work on a
       freshly installed Lix with default substituters and no extra config, with
       no evaluation? This is design.md §2.2 option (a), the preferred one.
-- [x] 1.2 Stability: bump nixpkgs, confirm the stamped path changes AND that
-      the previous path still substitutes, so a stale xi release keeps working.
+- [x] 1.2 Stability: bump nixpkgs, confirm the stamped path changes AND that the
+      previous path still substitutes, so a stale xi release keeps working.
 - [x] 1.3 One path per supported system. Confirm the list against the three
-      systems xi actually supports, not four: commit 2bf7e84 gated that list
-      and `tests/flake-module`'s own list disagreed with it once already.
-- [x] 1.4 Record git's closure size, so the operator gets a number rather than
-      a surprise.
-- [x] 1.5 If any of 1.1 to 1.3 fails, fall back to design.md §2.2 option (b),
-      a pinned `github:NixOS/nixpkgs/<rev>#git`, and record why. One nixpkgs
+      systems xi actually supports, not four: commit 2bf7e84 gated that list and
+      `tests/flake-module`'s own list disagreed with it once already.
+- [x] 1.4 Record git's closure size, so the operator gets a number rather than a
+      surprise.
+- [x] 1.5 If any of 1.1 to 1.3 fails, fall back to design.md §2.2 option (b), a
+      pinned `github:NixOS/nixpkgs/<rev>#git`, and record why. One nixpkgs
       evaluation is an acceptable cost; an unpinned registry lookup is not.
 - [x] 1.6 Write it up as `measurement-obtaining-git.md`, including the options
       that failed.
@@ -50,8 +50,8 @@ only part that can fail in a way that changes the design.
 ## 4. Declare git in xi's packaging (P1)
 
 - [x] 4.1 Pass `toolPackages = [ pkgs.git ]` from the places that build the
-      wrapper. The parameter already exists in
-      `modules/shared/lib/wrapper.nix` with zero callers. GS-004.
+      wrapper. The parameter already exists in `modules/shared/lib/wrapper.nix`
+      with zero callers. GS-004.
 - [x] 4.2 Measure the closure delta on a packaged xi. Commit 2067c95 exists
       because `nix-fast-build` sat in every xi's closure for a tool nothing
       invoked, so the precedent for caring is in the history.
@@ -65,16 +65,16 @@ Pure refactor: same binary, same arguments, different resolution and placement.
 - [x] 5.2 `crates/xi-flake/src/doctor.rs`
 - [x] 5.3 `crates/xi-agent/src/{context,stage}.rs`
 - [x] 5.4 `crates/xi-core/src/sources/switch.rs`. Its two tolerant sites (617
-      returns false on any error, 897 gates on `.git` being a directory) now
-      sit behind a resolver that reports instead of degrading silently; decide
-      per site whether the fallback is still meaningful or is dead code
-      implying a condition that cannot occur.
+      returns false on any error, 897 gates on `.git` being a directory) now sit
+      behind a resolver that reports instead of degrading silently; decide per
+      site whether the fallback is still meaningful or is dead code implying a
+      condition that cannot occur.
 - [x] 5.5 `crates/xi-core/src/sources/repair.rs`
 - [x] 5.6 `crates/xi-core/src/sources/shadow.rs`, including
       `clone --local --no-checkout` and the `checkout --force -B` at line 215.
 - [x] 5.7 `crates/xi-core/src/sources/conflict.rs`. Leave line 249 alone: it is
-      a list of subcommand names used to recognise an in-progress git
-      operation, not an invocation, and a careless sweep will "fix" it.
+      a list of subcommand names used to recognise an in-progress git operation,
+      not an invocation, and a careless sweep will "fix" it.
 - [x] 5.8 `crates/xi-sources-daemon/src/{fetch,tick,control}.rs`, including
       `reset --hard` at `fetch.rs:71`.
 - [x] 5.9 `crates/xi-deploy/src/push/orchestrate.rs`
@@ -95,8 +95,8 @@ Pure refactor: same binary, same arguments, different resolution and placement.
       the trap: for SSH it does not reflect whether the signer is a listed
       principal.
 - [x] 6.4 The existing tests move with it unchanged, including
-      `a_signature_from_an_untrusted_key_is_refused_as_signature_invalid`,
-      which is the one that would catch the trap in 6.3.
+      `a_signature_from_an_untrusted_key_is_refused_as_signature_invalid`, which
+      is the one that would catch the trap in 6.3.
 - [x] 6.5 This task does NOT change when verification happens. Generalizing it
       is `xi-signed-sources`.
 
@@ -107,17 +107,17 @@ Pure refactor: same binary, same arguments, different resolution and placement.
 - [x] 7.2 Skip it when resolution already finds a git. GS-005, second scenario.
 - [x] 7.3 Root the obtained path so it survives garbage collection, and record
       in the receipt whether the root is xi's to remove. GS-006.
-- [x] 7.4 Hand rooting over to the activated configuration when it declares
-      xi's module, so bootstrap and steady state converge on one store path.
+- [x] 7.4 Hand rooting over to the activated configuration when it declares xi's
+      module, so bootstrap and steady state converge on one store path.
 - [x] 7.5 Reversal removes only what xi rooted.
 
 ## 8. Installer policy (P1)
 
 - [x] 8.1 Default to Lix unconditionally. GS-007.
 - [x] 8.2 An explicit override for the other backend.
-- [x] 8.3 Delete `declares_lix_cache` and `LIX_SUBSTITUTER`'s use as a
-      selector. The capability was never reachable, and leaving the function
-      implies xi honours a repository's declaration.
+- [x] 8.3 Delete `declares_lix_cache` and `LIX_SUBSTITUTER`'s use as a selector.
+      The capability was never reachable, and leaving the function implies xi
+      honours a repository's declaration.
 - [x] 8.4 Confirm `CachePrestage` still runs after the clone and before the
       first build, which is where cache hits are actually decided and what
       bounds the cost of 8.1.
@@ -135,8 +135,8 @@ Pure refactor: same binary, same arguments, different resolution and placement.
 
 - [x] 10.1 `xi-sources-bootstrap` tasks 2.4 and 6.2 say
       `exec xi system switch <remote-url>`. That verb is gone; it is
-      `xi deploy`. On a bare host the stale spelling fails as a parse error
-      that does not look like one.
+      `xi deploy`. On a bare host the stale spelling fails as a parse error that
+      does not look like one.
 - [x] 10.2 State the git precondition in `xi-sources-bootstrap`'s spec, which
       today says "git clone the remote URL" with no precondition at all.
 - [x] 10.3 Write the allowed-host-binary policy where a reader will find it:
@@ -146,9 +146,9 @@ Pure refactor: same binary, same arguments, different resolution and placement.
 ## 11. Verification (P1)
 
 - [x] 11.1 The bare-host test: no nix, no git, bootstrap succeeds and the clone
-      used a store git. GS-005. Needs the distro VM, so it needs `xi-laj7`
-      fixed first, since a `kind = "distro"` check currently builds a driver
-      and never boots the guest.
+      used a store git. GS-005. Needs the distro VM, so it needs `xi-laj7` fixed
+      first, since a `kind = "distro"` check currently builds a driver and never
+      boots the guest.
 - [x] 11.2 Assert no manifest declares a git library and no crate outside the
       seam names the binary. GS-001.
 - [x] 11.3 Garbage-collect after a bootstrap and confirm git survives. GS-006.

@@ -257,7 +257,7 @@ pub fn generate(out_dir: &str) -> Result<(), String> {
     ("Roll out to every discovered target", "xi deploy --fleet"),
     (
       "Roll out to one remote target, built on the target itself",
-      "xi deploy web-01 --remote-build true",
+      "xi deploy --remote-build true web-01",
     ),
     (
       "Activate only the user half of this host",

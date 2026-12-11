@@ -981,21 +981,19 @@ fn push_via_nix_copy(
   // ways on the happy path). The target NAME is the identity instead,
   // and that is a `config.toml` key rather than a secret.
   //
-  // MERGE DECISION, stated because it is a judgement and not a
-  // mechanical resolution: `main` reached this line through
-  // `display_store_uri`, which KEEPS the base URL and appends the
-  // endpoint host - it formats rather than redacts, which is the leak
-  // this branch exists to close, so redaction wins here. The detailed
-  // form survives one level down at `debug!`, which is opt-in rather
-  // than default verbosity, so `main`'s argument ("the full URI is
-  // what an operator needs when a push misbehaves") is kept where it
-  // costs nothing. Whether a decrypted URL belongs in a debug log at
-  // all is the remainder of xi-n2ew, which stays open.
-  debug!(
-    "[cache] {}: push target {}",
-    target.name,
-    display_store_uri(&optimized)
-  );
+  // MERGE DECISION, corrected by the tests rather than by argument.
+  // `main` reached this line through `display_store_uri`, which KEEPS
+  // the base URL and appends the endpoint host - it formats rather
+  // than redacts, which is the leak bead xi-n2ew exists to close. I
+  // first kept that detailed form one level down at `debug!`, on the
+  // reasoning that opt-in verbosity is not the happy path. The
+  // branch's own suite (`crates/xi/tests/bdd_cache_url_redaction.rs`)
+  // captures DEBUG as well and failed on it, printing
+  // `s3://acme-7741-SUPERSECRET123-nix` verbatim: the requirement is
+  // that the announcement never names the host or the decrypted URL
+  // AT ANY LEVEL, not merely by default. So the detailed line is gone
+  // and `display_store_uri` with it, since showing the bucket and the
+  // endpoint host is exactly what this bead forbids.
   info!(
     "[cache] {}: pushing {} to {}",
     target.name,
@@ -1149,26 +1147,6 @@ fn format_closure(stats: crate::sources::deployment::ClosureStats) -> String {
   let plural = if stats.path_count == 1 { "" } else { "s" };
 
   format!("{} path{plural} ({})", stats.path_count, stats.human_size())
-}
-
-/// Short, readable form of a push target: the store URI without the
-/// query string [`optimize_store_uri`] bolts on, plus the endpoint
-/// host when there is one, since that is what tells two S3-compatible
-/// buckets apart.
-fn display_store_uri(url: &str) -> String {
-  let (base, query) = url.split_once('?').unwrap_or((url, ""));
-
-  let endpoint = query
-    .split('&')
-    .find_map(|pair| pair.strip_prefix("endpoint="))
-    .map(|endpoint| {
-      endpoint
-        .split_once("://")
-        .map_or(endpoint, |(_scheme, host)| host)
-        .trim_end_matches('/')
-    });
-
-  endpoint.map_or_else(|| base.to_owned(), |host| format!("{base} ({host})"))
 }
 
 /// Wall-clock time in the units an operator cares about: milliseconds
@@ -2207,7 +2185,6 @@ mod tests {
 
   use super::{
     coerce_https_s3_endpoint,
-    display_store_uri,
     ensure_writable_store_uri,
     format_closure,
     format_elapsed,
@@ -2238,36 +2215,6 @@ mod tests {
         path_count:       1,
       }),
       "1 path (120.0 B)"
-    );
-  }
-
-  /// The line an operator actually reads on every build names the
-  /// bucket and the endpoint host, not the four query parameters
-  /// `optimize_store_uri` appends.
-  #[test]
-  fn a_push_target_displays_as_bucket_and_endpoint_host() {
-    let uri = optimize_store_uri(
-      "s3://nix-binary-cache?endpoint=https://c8e9c90f954ef2a7a00e5a16c86\
-       cccd2.r2.cloudflarestorage.com&region=auto",
-    );
-
-    assert_eq!(
-      display_store_uri(&uri),
-      "s3://nix-binary-cache \
-       (c8e9c90f954ef2a7a00e5a16c86cccd2.r2.cloudflarestorage.com)"
-    );
-  }
-
-  #[test]
-  fn a_target_without_an_endpoint_displays_as_just_the_store_uri() {
-    assert_eq!(display_store_uri("s3://plain-bucket"), "s3://plain-bucket");
-    assert_eq!(
-      display_store_uri("s3://plain-bucket?compression=zstd"),
-      "s3://plain-bucket"
-    );
-    assert_eq!(
-      display_store_uri("ssh://builder.example.com"),
-      "ssh://builder.example.com"
     );
   }
 

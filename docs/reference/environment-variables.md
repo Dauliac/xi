@@ -47,21 +47,21 @@ Fallback order for a missing installable: `XI_OS_FLAKE` → `XI_HOME_FLAKE` →
 
 ## Build behaviour
 
-| Variable                  | Description                                                                              |
-| ------------------------- | ---------------------------------------------------------------------------------------- |
-| `XI_SHOW_TRACE`           | Enable `--show-trace`                                                                    |
-| `XI_KEEP_GOING`           | Enable `--keep-going`                                                                    |
-| `XI_IMPURE`               | Enable `--impure`                                                                        |
-| `XI_ACCEPT_FLAKE_CONFIG`  | Enable `--accept-flake-config`                                                           |
-| `XI_OFFLINE`              | Enable `--offline`                                                                       |
-| `XI_MAX_JOBS`             | Set `--max-jobs`                                                                         |
-| `XI_OVERRIDE_INPUT`       | Flake input overrides, whitespace-separated `NAME=FLAKEREF` pairs                        |
-| `XI_CONNECT_TIMEOUT`      | Substituter connection timeout in seconds (0 = off)                                      |
-| `XI_CI_BACKEND`           | **Removed.** Still parsed so existing scripts run; ignored, and xi warns by name          |
-| `XI_NO_CHECKS`            | Skip startup checks (Nix version, experimental features)                                 |
-| `XI_NO_VALIDATE`          | Skip pre-activation validation                                                           |
-| `XI_SHOW_ACTIVATION_LOGS` | Show activation output (`1` to enable)                                                   |
-| `XI_DIFF`                 | Activation diff mode: `auto`, `always`, `never`                                          |
+| Variable                  | Description                                                                      |
+| ------------------------- | -------------------------------------------------------------------------------- |
+| `XI_SHOW_TRACE`           | Enable `--show-trace`                                                            |
+| `XI_KEEP_GOING`           | Enable `--keep-going`                                                            |
+| `XI_IMPURE`               | Enable `--impure`                                                                |
+| `XI_ACCEPT_FLAKE_CONFIG`  | Enable `--accept-flake-config`                                                   |
+| `XI_OFFLINE`              | Enable `--offline`                                                               |
+| `XI_MAX_JOBS`             | Set `--max-jobs`                                                                 |
+| `XI_OVERRIDE_INPUT`       | Flake input overrides, whitespace-separated `NAME=FLAKEREF` pairs                |
+| `XI_CONNECT_TIMEOUT`      | Substituter connection timeout in seconds (0 = off)                              |
+| `XI_CI_BACKEND`           | **Removed.** Still parsed so existing scripts run; ignored, and xi warns by name |
+| `XI_NO_CHECKS`            | Skip startup checks (Nix version, experimental features)                         |
+| `XI_NO_VALIDATE`          | Skip pre-activation validation                                                   |
+| `XI_SHOW_ACTIVATION_LOGS` | Show activation output (`1` to enable)                                           |
+| `XI_DIFF`                 | Activation diff mode: `auto`, `always`, `never`                                  |
 
 ## Cache push
 

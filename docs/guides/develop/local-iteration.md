@@ -31,7 +31,7 @@ No push needed, the deploy reads straight from local git history.
 To skip the commit entirely and build the working tree as it stands:
 
 ```sh
-xi deploy --scope user --local . --force-dirty
+xi deploy --scope user --local --force-dirty .
 ```
 
 The generation that produces is marked `dirty-source`, since no commit describes

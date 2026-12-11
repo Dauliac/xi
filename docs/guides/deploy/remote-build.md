@@ -35,7 +35,7 @@ By default xi builds locally and copies a closure in. To have the target build
 itself from synced sources:
 
 ```sh
-xi deploy web-01 --remote-build true
+xi deploy --remote-build true web-01
 ```
 
 Or set it per host, so you do not repeat the flag:
@@ -51,7 +51,7 @@ To let the target fetch the closure from its own substituters rather than
 receiving it over SSH:
 
 ```sh
-xi deploy web-01 --copy-via target
+xi deploy --copy-via target web-01
 ```
 
 ## Build on a remote builder, activate here
@@ -139,26 +139,26 @@ root, no elevation is attempted.
 For passwordless sudo:
 
 ```sh
-xi deploy web-01 --elevation-strategy passwordless
+xi deploy --elevation-strategy passwordless web-01
 ```
 
 For no elevation:
 
 ```sh
-xi deploy web-01 --elevation-strategy none
+xi deploy --elevation-strategy none web-01
 ```
 
 If the remote sudo prompts for a password interactively, give it a PTY so the
 prompt reaches your terminal:
 
 ```sh
-xi deploy web-01 --interactive-sudo
+xi deploy --interactive-sudo web-01
 ```
 
 ## Use binary cache substitutes during copy
 
 ```sh
-xi deploy web-01 --use-substitutes
+xi deploy --use-substitutes web-01
 ```
 
 The target host fetches paths from its configured substituters instead of
@@ -170,8 +170,8 @@ A transient SSH, rsync, or `nix copy` failure is retried three times by default.
 Override it per invocation:
 
 ```sh
-xi deploy web-01 --retry 5
-xi deploy web-01 --retry 0   # one attempt, no retrying
+xi deploy --retry 5 web-01
+xi deploy --retry 0 web-01   # one attempt, no retrying
 ```
 
 Or per host, via `retry-attempts` in the `[[push.hosts]]` entry.

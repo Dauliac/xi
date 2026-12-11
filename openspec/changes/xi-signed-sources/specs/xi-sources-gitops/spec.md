@@ -5,8 +5,8 @@
 ### Requirement: Signed-commit verification
 
 When `require_signed = true` the daemon MUST verify the signature of the tip
-commit against `allowed_signers` (SSH, namespace `git`) and/or
-`gpg_public_keys` (GPG). At least one of the two files MUST be configured when
+commit against `allowed_signers` (SSH, namespace `git`) and/or `gpg_public_keys`
+(GPG). At least one of the two files MUST be configured when
 `require_signed = true`.
 
 Only the tip must verify; intermediate commits are not inspected.

@@ -1,8 +1,8 @@
 # Measurement: what `internal-json` actually says about a failed build
 
-Task 2.6 and requirement `[BB-005]`, which is the gate: "if this cannot be
-made to pass, phase 2 does not ship". So the first thing phase 2 does is find
-out whether it can.
+Task 2.6 and requirement `[BB-005]`, which is the gate: "if this cannot be made
+to pass, phase 2 does not ship". So the first thing phase 2 does is find out
+whether it can.
 
 This measurement is of **Nix itself**, not of xi. It constrains what any
 reporting implementation can possibly do.
@@ -11,18 +11,18 @@ reporting implementation can possibly do.
 
 Nix 2.34.7. Two probe flakes with no inputs, built from `~/.cache` so they sit
 outside any git work tree, each leaf a bare `derivation` with `/bin/sh` as its
-builder. Submitted through xi's own passthrough so the invocation is the one
-the build path will make:
+builder. Submitted through xi's own passthrough so the invocation is the one the
+build path will make:
 
 ```
 xi nix --unwrap build <leaf> <leaf> ... \
   --keep-going --no-link --log-format internal-json
 ```
 
-| Probe | Leaves | Failing | Stream |
-| ----- | ------ | ------- | ------ |
-| A     | 3      | 1 (`cap-bravo`, exit 3) | 127 lines |
-| B     | 4      | 2 (`multi-two` exit 7, `multi-four` exit 9) | captured |
+| Probe | Leaves | Failing                                     | Stream    |
+| ----- | ------ | ------------------------------------------- | --------- |
+| A     | 3      | 1 (`cap-bravo`, exit 3)                     | 127 lines |
+| B     | 4      | 2 (`multi-two` exit 7, `multi-four` exit 9) | captured  |
 
 Both exited 1, and in both the non-failing leaves were still built, so
 `--keep-going` does what the design assumed.
@@ -33,9 +33,15 @@ Every build is announced by an activity `start` of type **105**, and the
 derivation is in `fields[0]`, not only in the rendered `text`:
 
 ```json
-{"action":"start","id":9392200123154442,"level":3,"parent":0,"type":105,
- "fields":["/nix/store/1kgr...-cap-bravo.drv","",1,1],
- "text":"building '/nix/store/1kgr...-cap-bravo.drv'"}
+{
+  "action": "start",
+  "id": 9392200123154442,
+  "level": 3,
+  "parent": 0,
+  "type": 105,
+  "fields": ["/nix/store/1kgr...-cap-bravo.drv", "", 1, 1],
+  "text": "building '/nix/store/1kgr...-cap-bravo.drv'"
+}
 ```
 
 So **the set of derivations being built, and an id for each, is available
@@ -96,8 +102,8 @@ succeeded; it merely never appears in an error.
 
 ## An asymmetry worth knowing before implementing
 
-With **two** failures, Nix emits three level-0 messages: one per failed
-builder, plus a summary naming every failure at once.
+With **two** failures, Nix emits three level-0 messages: one per failed builder,
+plus a summary naming every failure at once.
 
 ```
 error: build of '/nix/store/...-multi-two.drv^out',
@@ -118,27 +124,27 @@ rendered human output."
 As measured, those two sentences cannot both be satisfied, because Nix does not
 emit a structured outcome. The achievable shape is a hybrid:
 
-| Fact | Source |
-| ---- | ------ |
-| which derivations were built, and their ids | `start` type 105, `fields[0]` - structural |
-| per-derivation log lines | `result` type 101, by id - structural |
-| which derivation FAILED | `msg` level 0 - a structured envelope with a rendered payload |
-| which derivations SUCCEEDED | inferred: built, and not named in any failure |
+| Fact                                        | Source                                                        |
+| ------------------------------------------- | ------------------------------------------------------------- |
+| which derivations were built, and their ids | `start` type 105, `fields[0]` - structural                    |
+| per-derivation log lines                    | `result` type 101, by id - structural                         |
+| which derivation FAILED                     | `msg` level 0 - a structured envelope with a rendered payload |
+| which derivations SUCCEEDED                 | inferred: built, and not named in any failure                 |
 
 The requirement's intent is still met and is worth separating from its letter.
 The thing it forbids is scraping a rendered progress view, recovering structure
 that was thrown away by a renderer. What is actually needed here is narrower:
-the enumeration is structural, and one field is extracted from one message
-whose format is Nix's own diagnostic, not a terminal rendering. The spec should
-say that, because the current wording would be read as forbidding the only
+the enumeration is structural, and one field is extracted from one message whose
+format is Nix's own diagnostic, not a terminal rendering. The spec should say
+that, because the current wording would be read as forbidding the only
 implementation Nix permits.
 
 The three `[BB-005]` scenarios all remain achievable:
 
 - one failure among many is named: yes, from its level-0 message;
 - several failures each named: yes, two messages plus a summary;
-- attribution proven with no store: yes, both streams are committed as
-  fixtures, and replaying them needs no Nix.
+- attribution proven with no store: yes, both streams are committed as fixtures,
+  and replaying them needs no Nix.
 
 ## What this does not measure
 

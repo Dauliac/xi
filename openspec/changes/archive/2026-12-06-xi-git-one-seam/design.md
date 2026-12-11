@@ -38,16 +38,16 @@ above that is not a straight port.
 `Dirty(Vec<PathRef>)` rather than porcelain text means `xi-view` can render it.
 Several call sites parse porcelain into prose locally today.
 
-Note what is *absent* from the risk register compared with the superseded
-`gix` draft: every operation below still invokes the same git with the same
-arguments. `checkout --force` and `reset --hard` are no longer dangerous
-rewrites requiring differential proof; they are moved call sites.
+Note what is _absent_ from the risk register compared with the superseded `gix`
+draft: every operation below still invokes the same git with the same arguments.
+`checkout --force` and `reset --hard` are no longer dangerous rewrites requiring
+differential proof; they are moved call sites.
 
 ## 2. Obtaining git at bootstrap, which is the only new mechanism
 
 The flow is check-or-install nix, obtain-or-use git, clone, switch. Steps one,
-three and four are understood. Step two is not, so it is stated as a
-measurement with a preferred answer and a fallback.
+three and four are understood. Step two is not, so it is stated as a measurement
+with a preferred answer and a fallback.
 
 ### 2.1 It usually does not happen at all
 
@@ -60,25 +60,25 @@ paid once per machine, on a run that is about to build an entire system.
 
 ### 2.2 Candidates, in preference order
 
-| # | Mechanism | Eval cost | Reproducible | Verdict |
-| --- | --- | --- | --- | --- |
-| a | `nix copy --from cache.nixos.org <pinned store path>` | **none** | yes, pinned | preferred |
-| b | `nix build --no-link --print-out-paths github:NixOS/nixpkgs/<rev>#git` | one nixpkgs eval | yes, pinned rev | fallback |
-| c | `nix build ... nixpkgs#git` (registry) | one nixpkgs eval | no, registry-dependent | rejected |
-| d | `nix profile install nixpkgs#git` | one nixpkgs eval | no | rejected outright |
-| e | reuse the config repo's own nixpkgs | n/a | n/a | circular |
+| # | Mechanism                                                              | Eval cost        | Reproducible           | Verdict           |
+| - | ---------------------------------------------------------------------- | ---------------- | ---------------------- | ----------------- |
+| a | `nix copy --from cache.nixos.org <pinned store path>`                  | **none**         | yes, pinned            | preferred         |
+| b | `nix build --no-link --print-out-paths github:NixOS/nixpkgs/<rev>#git` | one nixpkgs eval | yes, pinned rev        | fallback          |
+| c | `nix build ... nixpkgs#git` (registry)                                 | one nixpkgs eval | no, registry-dependent | rejected          |
+| d | `nix profile install nixpkgs#git`                                      | one nixpkgs eval | no                     | rejected outright |
+| e | reuse the config repo's own nixpkgs                                    | n/a              | n/a                    | circular          |
 
-(a) is preferred because it needs no evaluation: substituting a known store
-path is a download and nothing else. The cost is four platform paths stamped at
+(a) is preferred because it needs no evaluation: substituting a known store path
+is a download and nothing else. The cost is four platform paths stamped at
 release time, which is the same mechanism `xi-sources-bootstrap` already plans
 for its inline SHA-256, so the release pipeline grows one more templated field
 rather than a new concept.
 
 (c) is rejected because the registry is operator state, and depending on it
 reintroduces exactly the ambient-resolution failure this change exists to
-remove. (d) is rejected because installing into the operator's profile as a
-side effect of bootstrap is a mutation nobody asked for and nothing reverses.
-(e) is circular: reading the repo's nixpkgs needs the repo, which needs git.
+remove. (d) is rejected because installing into the operator's profile as a side
+effect of bootstrap is a mutation nobody asked for and nothing reverses. (e) is
+circular: reading the repo's nixpkgs needs the repo, which needs git.
 
 ### 2.3 What must be measured before (a) is committed to
 
@@ -98,35 +98,35 @@ If (a) fails any of these, (b) is correct and costs one nixpkgs evaluation.
 ### 2.4 The obtained git must outlive the bootstrap
 
 This is the subtlety the flow hides. A store path that nothing roots is
-garbage-collectable. If xi substitutes git, finishes bootstrap, and the
-operator later runs `nix-collect-garbage`, the gitops daemon loses its git and
-starts failing on a machine that was working.
+garbage-collectable. If xi substitutes git, finishes bootstrap, and the operator
+later runs `nix-collect-garbage`, the gitops daemon loses its git and starts
+failing on a machine that was working.
 
 So the obtained path MUST be rooted, and there are two tiers:
 
 - **Transient, during bootstrap:** xi creates a GC root for the obtained git so
   it survives until the first activation completes.
 - **Durable, after activation:** the activated configuration declares git
-  through xi's own module, which roots it as part of the system closure. That
-  is the same `toolPackages` edge as §2.1, so the steady state and the
-  bootstrap converge on one store path rather than two.
+  through xi's own module, which roots it as part of the system closure. That is
+  the same `toolPackages` edge as §2.1, so the steady state and the bootstrap
+  converge on one store path rather than two.
 
 Where the operator's configuration does **not** enable xi's module, the
-transient root must simply persist. The receipt records which case applied, so
-a later reversal knows whether the root is xi's to remove.
+transient root must simply persist. The receipt records which case applied, so a
+later reversal knows whether the root is xi's to remove.
 
 ## 3. The gate
 
 Model on the existing `no_consumer_manifest_names_a_renderer` in
 `crates/xtask/tests/bdd_architecture_edges.rs`, which greps consumer manifests
-for renderer crate names and is the precedent for a textual architecture rule
-in this repo.
+for renderer crate names and is the precedent for a textual architecture rule in
+this repo.
 
 Two rules:
 
 - No crate outside `crates/xi-git` names the git binary.
-- No manifest outside `crates/xi-git` declares a git library. This is what
-  keeps `git2` from returning.
+- No manifest outside `crates/xi-git` declares a git library. This is what keeps
+  `git2` from returning.
 
 Landing the gate **before** any call site moves means every later slice is
 checked as it lands, rather than audited at the end.
@@ -151,10 +151,10 @@ the nix resolver.
 
 ## 5. Installer choice: policy, not inspection
 
-`declares_lix_cache(sources_dir)` scans the cloned repo for
-`LIX_SUBSTITUTER` to pick `Installer::Lix`, while `ActionKind` orders
-`InstallNix` before `CloneSources`. The scan can never see the repo. It is not
-a bug to be reordered around; it is a capability that was never reachable.
+`declares_lix_cache(sources_dir)` scans the cloned repo for `LIX_SUBSTITUTER` to
+pick `Installer::Lix`, while `ActionKind` orders `InstallNix` before
+`CloneSources`. The scan can never see the repo. It is not a bug to be reordered
+around; it is a capability that was never reachable.
 
 With nix installed first by design, the choice becomes policy:
 
@@ -166,33 +166,33 @@ With nix installed first by design, the choice becomes policy:
 
 The cost is that a repo declaring a non-default substituter gets a backend
 mismatch and therefore cache misses on its first build. That is a real cost and
-it is bounded: `CachePrestage` already runs after the clone and before the
-first build, so the repo's substituters are configured before anything is
-built, which is where cache hits are actually decided.
+it is bounded: `CachePrestage` already runs after the clone and before the first
+build, so the repo's substituters are configured before anything is built, which
+is where cache hits are actually decided.
 
 ## 6. Idempotent install
 
 Three states; only the first is handled today.
 
-| State | Today | Wanted |
-| --- | --- | --- |
-| Receipt says xi installed nix | skip | skip |
-| No receipt, **nix present** | installs over it | detect, skip, record "pre-existing" |
-| No receipt, no nix | install | install |
+| State                         | Today            | Wanted                              |
+| ----------------------------- | ---------------- | ----------------------------------- |
+| Receipt says xi installed nix | skip             | skip                                |
+| No receipt, **nix present**   | installs over it | detect, skip, record "pre-existing" |
+| No receipt, no nix            | install          | install                             |
 
 Reuse `nix_command::find_real_nix_binary` rather than writing a detector. It
 already rejects `#!` scripts, which matters here: xi's own nix wrapper is a
-shell script, and a naive `which nix` would find the wrapper and conclude nix
-is installed when what it found was xi.
+shell script, and a naive `which nix` would find the wrapper and conclude nix is
+installed when what it found was xi.
 
-Recording *that xi did not install it* is the half that makes reversal safe.
+Recording _that xi did not install it_ is the half that makes reversal safe.
 Uninstalling a nix xi never installed is the destructive mistake this table
 exists to prevent.
 
 ## 7. Surface
 
-`--repo <url>` implies the adopt path, and nix being absent implies the
-install, which §6's detector already answers. So
+`--repo <url>` implies the adopt path, and nix being absent implies the install,
+which §6's detector already answers. So
 
     curl ... | sh -s -- --repo https://github.com/me/myrepo.git
 
@@ -203,5 +203,5 @@ escape hatches and as what `-n` prints back. This is consistent with
 
 One correction to carry: `xi-sources-bootstrap`'s stub tasks 2.4 and 6.2 still
 say `exec xi system switch <remote-url>`. That verb no longer exists, and on a
-bare host the stale spelling fails as a parse error that does not look like
-one: exit 2, `--> argv:xi system switch:1:11`.
+bare host the stale spelling fails as a parse error that does not look like one:
+exit 2, `--> argv:xi system switch:1:11`.

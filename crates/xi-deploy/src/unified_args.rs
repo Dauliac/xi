@@ -90,8 +90,8 @@ Examples:
 
   Build and activate the flake in the current working dir:
     $ xi deploy --local .
-    $ xi deploy --local . --force-dirty         # tree has uncommitted edits
-    $ xi deploy --local . --force-working-dir   # path disagrees with config
+    $ xi deploy --local --force-dirty .         # tree has uncommitted edits
+    $ xi deploy --local --force-working-dir .   # path disagrees with config
 
   Deploy only the user half, or both halves in sequence:
     $ xi deploy --scope user
@@ -120,7 +120,7 @@ Examples:
   Build here and copy the closure in (the default), or have the target
   build from synced sources itself:
     $ xi deploy web-01
-    $ xi deploy web-01 --remote-build true
+    $ xi deploy --remote-build true web-01
 
   Build every target upfront and stop before shipping, then ship that
   manifest later without rebuilding anything:
