@@ -1,0 +1,120 @@
+[1.44s] machine: QEMU running (pid 46)
+[1.44s] (finished: start all VMs, in 1.43 seconds)
+[1.44s] subtest: rustfs.service reaches active (Type=notify, TimeoutStartSec=30s)
+machine # Discarding device blocks:       0/2097152               done
+??? Warning (UserWarning): wait_for_unit(): passing a bare int/float as a duration is deprecated. Use datetime.timedelta instead.
+    File "/nix/store/l8z8810cqn0f0kjg3nxxk8wsia1cfkc0-nixos-test-driver-1.1/lib/python3.14/site-packages/test_driver/duration.py", line 61
+machine # Creating filesystem with 2097152 4k blocks and 524288 inodes
+[1.44s] machine: waiting for unit rustfs.service
+[1.44s] machine: waiting for the VM to finish booting
+machine # Filesystem UUID: e00b9a0f-cd9b-4581-a60b-9cf0a3d0557b
+machine # Superblock backups stored on blocks:
+machine #       32768, 98304, 163840, 229376, 294912, 819200, 884736, 1605632
+machine # 
+machine # Allocating group tables:  0/64     done
+machine # Writing inode tables:  0/64     done
+machine # Creating journal (16384 blocks): done
+machine # Writing superblocks and filesystem accounting information:  0/64     done
+machine # 
+machine # Virtualisation disk image created.
+machine # qemu-system-x86_64: Could not access KVM kernel module: Permission denied
+machine # qemu-system-x86_64: failed to initialize kvm: Permission denied
+machine # qemu-system-x86_64: falling back to tcg
+machine # SeaBIOS (version rel-1.17.0-0-gb52ca86e094d-prebuilt.qemu.org)
+machine # 
+machine # 
+machine # iPXE (http://ipxe.org) 00:02.0 CA00 PCI2.10 PnP PMM+7EFCC750+7EF2C750 CA00
+machine # Press Ctrl-B to configure iPXE (PCI 00:02.0)...
+machine # 
+machine # 
+machine # 
+machine # 
+machine # iPXE (http://ipxe.org) 00:05.0 CB00 PCI2.10 PnP PMM 7EFCC750 7EF2C750 CB00
+machine # Press Ctrl-B to configure iPXE (PCI 00:05.0)...
+machine # 
+machine # 
+machine # Booting from ROM...
+machine # Probing EDD (edd=off to disable)... o[    0.000000] Linux version 6.18.65 (nixbld@localhost) (gcc (GCC) 16.2.0, GNU ld (GNU Binutils) 2.46) #1-NixOS SMP PREEMPT_DYNAMIC @1795419406
+[31.47s] machine: Guest root shell did not produce any data yet...
+[31.49s] machine:   To debug, enter the VM and run 'systemctl status backdoor.service'.
+[61.52s] machine: Guest root shell did not produce any data yet...
+[61.53s] machine:   To debug, enter the VM and run 'systemctl status backdoor.service'.
+[91.56s] machine: Guest root shell did not produce any data yet...
+[91.56s] machine:   To debug, enter the VM and run 'systemctl status backdoor.service'.
+[121.59s] machine: Guest root shell did not produce any data yet...
+[121.60s] machine:   To debug, enter the VM and run 'systemctl status backdoor.service'.
+[151.63s] machine: Guest root shell did not produce any data yet...
+[151.64s] machine:   To debug, enter the VM and run 'systemctl status backdoor.service'.
+[181.67s] machine: Guest root shell did not produce any data yet...
+[181.67s] machine:   To debug, enter the VM and run 'systemctl status backdoor.service'.
+[211.70s] machine: Guest root shell did not produce any data yet...
+[211.70s] machine:   To debug, enter the VM and run 'systemctl status backdoor.service'.
+[241.73s] machine: Guest root shell did not produce any data yet...
+[241.73s] machine:   To debug, enter the VM and run 'systemctl status backdoor.service'.
+[271.75s] machine: Guest root shell did not produce any data yet...
+[271.76s] machine:   To debug, enter the VM and run 'systemctl status backdoor.service'.
+machine # connecting to host...
+[299.22s] machine: Guest shell says: b'Spawning backdoor root shell...\n'
+[299.22s] machine: connected to guest root shell
+[299.22s] machine: (connecting took 297.78 seconds)
+[299.23s] machine: (finished: waiting for the VM to finish booting, in 297.79 seconds)
+[301.67s] machine: (finished: waiting for unit rustfs.service, in 300.23 seconds)
+UNIT_ACTIVE=yes
+[301.68s] machine: waiting for TCP port 9000 on localhost
+machine # Connection to localhost (::1) 9000 port [tcp/cslistener] succeeded!
+[303.26s] machine: (finished: waiting for TCP port 9000 on localhost, in 1.58 seconds)
+[303.26s] (finished: subtest: rustfs.service reaches active (Type=notify, TimeoutStartSec=30s), in 301.82 seconds)
+[303.26s] subtest: bucket create
+[303.26s] machine: must succeed: AWS_ACCESS_KEY_ID=xispikeaccesskey AWS_SECRET_ACCESS_KEY=xispikesecretkey AWS_DEFAULT_REGION=us-east-1 AWS_REGION=us-east-1 aws --endpoint-url http://127.0.0.1:9000 s3api create-bucket --bucket xi-lab
+[430.75s] machine: (finished: must succeed: AWS_ACCESS_KEY_ID=xispikeaccesskey AWS_SECRET_ACCESS_KEY=xispikesecretkey AWS_DEFAULT_REGION=us-east-1 AWS_REGION=us-east-1 aws --endpoint-url http://127.0.0.1:9000 s3api create-bucket --bucket xi-lab, in 127.50 seconds)
+{
+    "Location": "/xi-lab"
+}
+
+[430.76s] (finished: subtest: bucket create, in 127.50 seconds)
+[430.76s] subtest: nix copy --to s3://
+[430.76s] machine: must succeed: echo xi-spike-payload > /tmp/payload.txt
+[431.45s] machine: (finished: must succeed: echo xi-spike-payload > /tmp/payload.txt, in 0.69 seconds)
+[431.45s] machine: must succeed: nix-store --add /tmp/payload.txt
+[435.55s] machine: (finished: must succeed: nix-store --add /tmp/payload.txt, in 4.10 seconds)
+PATH=/nix/store/ki1zbar1xx7zpg4qw1bjvcarc910lnn9-payload.txt
+[435.55s] machine: must succeed: AWS_ACCESS_KEY_ID=xispikeaccesskey AWS_SECRET_ACCESS_KEY=xispikesecretkey AWS_DEFAULT_REGION=us-east-1 AWS_REGION=us-east-1  nix copy --to 's3://xi-lab?endpoint=http://127.0.0.1:9000&region=us-east-1' /nix/store/ki1zbar1xx7zpg4qw1bjvcarc910lnn9-payload.txt 2>&1
+[447.92s] machine: (finished: must succeed: AWS_ACCESS_KEY_ID=xispikeaccesskey AWS_SECRET_ACCESS_KEY=xispikesecretkey AWS_DEFAULT_REGION=us-east-1 AWS_REGION=us-east-1  nix copy --to 's3://xi-lab?endpoint=http://127.0.0.1:9000&region=us-east-1' /nix/store/ki1zbar1xx7zpg4qw1bjvcarc910lnn9-payload.txt 2>&1, in 12.37 seconds)
+copying 1 paths...
+copying path '/nix/store/ki1zbar1xx7zpg4qw1bjvcarc910lnn9-payload.txt' to 's3://xi-lab?endpoint=http://127.0.0.1:9000&region=us-east-1'...
+
+[447.93s] machine: must succeed: AWS_ACCESS_KEY_ID=xispikeaccesskey AWS_SECRET_ACCESS_KEY=xispikesecretkey AWS_DEFAULT_REGION=us-east-1 AWS_REGION=us-east-1 aws --endpoint-url http://127.0.0.1:9000 s3 ls --recursive s3://xi-lab
+[526.44s] machine: (finished: must succeed: AWS_ACCESS_KEY_ID=xispikeaccesskey AWS_SECRET_ACCESS_KEY=xispikesecretkey AWS_DEFAULT_REGION=us-east-1 AWS_REGION=us-east-1 aws --endpoint-url http://127.0.0.1:9000 s3 ls --recursive s3://xi-lab, in 78.52 seconds)
+2026-11-30 00:38:58        403 ki1zbar1xx7zpg4qw1bjvcarc910lnn9.narinfo
+2026-11-30 00:38:58        144 nar/1vs6m4xsix6dq2i01iwsdrg841a2aizarz1m23g9qsrzh6m0qjda.nar.xz
+2026-11-30 00:38:55         21 nix-cache-info
+
+[526.44s] (finished: subtest: nix copy --to s3://, in 95.69 seconds)
+[526.44s] subtest: nix copy --from s3:// after dropping the path
+[526.44s] machine: must succeed: nix-store --delete /nix/store/ki1zbar1xx7zpg4qw1bjvcarc910lnn9-payload.txt
+machine # finding garbage collector roots...
+machine # deleting specified paths...
+machine # deleting '/nix/store/ki1zbar1xx7zpg4qw1bjvcarc910lnn9-payload.txt'
+machine # deleting unused links...
+machine # note: hard linking is currently saving 0.0 KiB
+[530.27s] machine: (finished: must succeed: nix-store --delete /nix/store/ki1zbar1xx7zpg4qw1bjvcarc910lnn9-payload.txt, in 3.82 seconds)
+[530.27s] machine: must fail: test -e /nix/store/ki1zbar1xx7zpg4qw1bjvcarc910lnn9-payload.txt
+[530.72s] machine: (finished: must fail: test -e /nix/store/ki1zbar1xx7zpg4qw1bjvcarc910lnn9-payload.txt, in 0.46 seconds)
+[530.72s] machine: must succeed: AWS_ACCESS_KEY_ID=xispikeaccesskey AWS_SECRET_ACCESS_KEY=xispikesecretkey AWS_DEFAULT_REGION=us-east-1 AWS_REGION=us-east-1  nix copy --from 's3://xi-lab?endpoint=http://127.0.0.1:9000&region=us-east-1' /nix/store/ki1zbar1xx7zpg4qw1bjvcarc910lnn9-payload.txt 2>&1
+[536.94s] machine: (finished: must succeed: AWS_ACCESS_KEY_ID=xispikeaccesskey AWS_SECRET_ACCESS_KEY=xispikesecretkey AWS_DEFAULT_REGION=us-east-1 AWS_REGION=us-east-1  nix copy --from 's3://xi-lab?endpoint=http://127.0.0.1:9000&region=us-east-1' /nix/store/ki1zbar1xx7zpg4qw1bjvcarc910lnn9-payload.txt 2>&1, in 6.21 seconds)
+copying 1 paths...
+copying path '/nix/store/ki1zbar1xx7zpg4qw1bjvcarc910lnn9-payload.txt' from 's3://xi-lab?endpoint=http://127.0.0.1:9000&region=us-east-1'...
+
+[536.94s] machine: must succeed: test -e /nix/store/ki1zbar1xx7zpg4qw1bjvcarc910lnn9-payload.txt
+[537.67s] machine: (finished: must succeed: test -e /nix/store/ki1zbar1xx7zpg4qw1bjvcarc910lnn9-payload.txt, in 0.73 seconds)
+[537.67s] machine: must succeed: grep -q xi-spike-payload /nix/store/ki1zbar1xx7zpg4qw1bjvcarc910lnn9-payload.txt
+[538.49s] machine: (finished: must succeed: grep -q xi-spike-payload /nix/store/ki1zbar1xx7zpg4qw1bjvcarc910lnn9-payload.txt, in 0.82 seconds)
+ROUND_TRIP=yes
+[538.49s] (finished: subtest: nix copy --from s3:// after dropping the path, in 12.04 seconds)
+[538.49s] (finished: run the VM test script, in 538.48 seconds)
+[539.69s] test script finished in 539.68s
+[539.69s] cleanup
+[539.70s] kill QemuMachine (pid 46)
+machine # qemu-system-x86_64: terminating on signal 15 from pid 46 (/nix/store/b27pfnr0b9d0xqjfasrh6nr0lwpfp4zl-python3-3.14.10/bin/python3.14)
+[540.19s] (finished: cleanup, in 0.50 seconds)
+/nix/store/r1mjqffdnh1pmvkzfvyim6vq55fyk936-vm-test-run-spike-rustfs-nix-copy
