@@ -1,3 +1,7 @@
+# Hand-maintained. `just workflows-sync` installs only the `*.yml` files
+# nix/github-actions.nix emits: deploy-docs, lint-docs, update-flake-lock,
+# workspace-members, the four that carry the "Do not edit directly" banner.
+# Edits here are safe and must be made here.
 name: "Test XI"
 
 on:
@@ -52,7 +56,9 @@ jobs:
 
       - name: Test Switching to NixOS Configuration
         run: |
-          nix run .#xi -- os switch --diff never --dry --no-nom --verbose --file ./test/nixos.nix
+          # `os switch` is gone (xi-fxgx.5.4); `os test --dry` is the same
+          # OsRebuildActivateArgs code path, stopping before activation.
+          nix run .#xi -- os test --diff never --dry --verbose --file ./test/nixos.nix
 
   build-darwin:
     name: "Test XI on Darwin"
@@ -79,4 +85,7 @@ jobs:
           nix flake init -t nix-darwin
           git add flake.nix
           cd ..
-          nix run .#xi -- darwin switch --diff never --hostname simple --dry --no-nom --verbose ./flake
+          # `darwin switch` is gone (xi-fxgx.5.4) and darwin has no `test`
+          # verb, so `darwin build` is the dry equivalent: it evaluates and
+          # builds the configuration and never activates it.
+          nix run .#xi -- darwin build --diff never --hostname simple --verbose ./flake
