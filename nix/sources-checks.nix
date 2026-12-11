@@ -643,10 +643,10 @@ in
             # anything xi-related could have created them on demand.
             machine.succeed("test -d /var/lib/xi/sources")
             machine.succeed("test -d /var/lib/xi/state")
-            machine.succeed("test 700 = $(stat -c %a /var/lib/xi/sources)")
-            machine.succeed("test 700 = $(stat -c %a /var/lib/xi/state)")
-            machine.succeed("test root:root = $(stat -c %U:%G /var/lib/xi/sources)")
-            machine.succeed("test root:root = $(stat -c %U:%G /var/lib/xi/state)")
+            machine.succeed("test 750 = $(stat -c %a /var/lib/xi/sources)")
+            machine.succeed("test 770 = $(stat -c %a /var/lib/xi/state)")
+            machine.succeed("test root:xi-status = $(stat -c %U:%G /var/lib/xi/sources)")
+            machine.succeed("test root:xi-status = $(stat -c %U:%G /var/lib/xi/state)")
 
             machine.succeed("test -f /etc/xi/sources.toml")
             machine.succeed(
@@ -724,10 +724,10 @@ in
 
             machine.succeed("test -d /var/lib/xi/sources")
             machine.succeed("test -d /var/lib/xi/state")
-            machine.succeed("test 700 = $(stat -c %a /var/lib/xi/sources)")
-            machine.succeed("test 700 = $(stat -c %a /var/lib/xi/state)")
-            machine.succeed("test root:root = $(stat -c %U:%G /var/lib/xi/sources)")
-            machine.succeed("test root:root = $(stat -c %U:%G /var/lib/xi/state)")
+            machine.succeed("test 750 = $(stat -c %a /var/lib/xi/sources)")
+            machine.succeed("test 770 = $(stat -c %a /var/lib/xi/state)")
+            machine.succeed("test root:xi-status = $(stat -c %U:%G /var/lib/xi/sources)")
+            machine.succeed("test root:xi-status = $(stat -c %U:%G /var/lib/xi/state)")
 
             machine.succeed("test -f /etc/xi/sources.toml")
             machine.succeed(

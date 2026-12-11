@@ -74,14 +74,19 @@ in
     systemd.user.services.xi-sources-daemon = lib.mkIf cfg.sources.gitops.enable {
       Unit = {
         Description = "xi sources gitops daemon (user scope)";
-        After = [ "network-online.target" ];
-        Wants = [ "network-online.target" ];
+        # No network-online.target exists in a user manager, so there is
+        # no ordering to ask for; a pre-network start just degrades the
+        # first tick, which retries on its own poll interval.
       };
 
       Service = {
         ExecStart = "${lib.getExe' cfg.package "xi-sources-daemon"} --scope user";
         Restart = "on-failure";
         RestartSec = "10s";
+        # Same backoff as the system scope: startup fails permanently until
+        # the first `xi user switch` clones the sources dir.
+        RestartSteps = 8;
+        RestartMaxDelaySec = "10min";
       };
 
       Install.WantedBy = [ "default.target" ];
