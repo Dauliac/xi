@@ -1,7 +1,14 @@
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Deserialize, Serialize)]
-#[expect(non_snake_case, clippy::struct_field_names)]
+// `clippy::struct_field_names` was expected here and no longer fires.
+// The lint defaults to `avoid-breaking-exported-api`, and this module
+// became `pub` so `info_view::view`'s signature is nameable from outside
+// the crate, which took the struct out of the lint's scope. The
+// expectation is removed rather than widened to an `allow`: an
+// expectation that cannot be fulfilled is a `-D warnings` failure, and
+// an `allow` would silently cover a future private struct in this file.
+#[expect(non_snake_case)]
 pub struct PackageSearchResult {
   // r#type: String,
   pub package_attr_name:       String,

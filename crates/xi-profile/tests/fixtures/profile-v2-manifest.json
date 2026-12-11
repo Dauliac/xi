@@ -1,0 +1,22 @@
+{
+  "elements": [
+    {
+      "active": true,
+      "attrPath": "legacyPackages.x86_64-linux.hello",
+      "originalUrl": "flake:nixpkgs",
+      "priority": 5,
+      "storePaths": [
+        "/nix/store/8k0b1qmrs4fgwx2qz8gnpvh6l9m3dyvj-hello-2.12.1"
+      ],
+      "url": "github:NixOS/nixpkgs/9ba1d4d3dedbb02c4dbbbe5b3c5b4e1f3f6a0c4f"
+    },
+    {
+      "active": true,
+      "priority": 5,
+      "storePaths": [
+        "/nix/store/wlpcwrjl0nk9c648fw267bafiwh9sllq-lix-2.95.2"
+      ]
+    }
+  ],
+  "version": 2
+}

@@ -147,6 +147,22 @@ pub enum XiCommand {
   // -- Development --
   Develop(xi_develop::args::DevelopArgs),
   Search(xi_search::args::SearchArgs),
+  /// Report one package: what it provides, its outputs and its licence
+  ///
+  /// Every fact `PackageSearchResult` already carries, which until now
+  /// no surface rendered.
+  ///
+  /// Beside `Search` rather than inside it, because the two answer
+  /// different questions. Search answers "which packages match this
+  /// word" and has no subject; this answers "tell me about this one" and
+  /// has exactly one, which is why one renders an inventory and the
+  /// other a `status.report`. See
+  /// `openspec/changes/xi-package-verbs/design.md` section 6: this verb
+  /// is first in that change because it mutates nothing, it forces the
+  /// size value every later section needs, and it spends the four fields
+  /// `PackageSearchResult` has been deserialising and discarding on
+  /// every query.
+  Info(xi_search::args::InfoArgs),
   Repl(xi_repl::args::ReplArgs),
   Vm(xi_vm::args::VmArgs),
 
@@ -196,7 +212,7 @@ pub const COMMAND_GROUPS: &[(&str, &[&str])] = &[
     "test", "doctor",
   ]),
   ("Deployment", &["deploy"]),
-  ("Development", &["develop", "search", "repl", "vm"]),
+  ("Development", &["develop", "search", "info", "repl", "vm"]),
   ("Agentic", &["agent", "auth"]),
   ("Other", &["cache", "clean", "nix", "completions", "help"]),
 ];
@@ -431,6 +447,9 @@ impl XiCommand {
       Self::Agent(..)
       | Self::Switch
       | Self::Search(..)
+      // No flake is read: the answer comes from search.nixos.org, so a
+      // host with no flake at all can still ask what a package is.
+      | Self::Info(..)
       | Self::Auth(..)
       | Self::Cache(..)
       | Self::Clean(..)
@@ -1016,6 +1035,7 @@ impl XiCommand {
       Self::Deploy(args) => crate::deploy::run(&args, &elevation, sink),
       Self::Agent(args) => xi_agent::run(args, sink),
       Self::Search(args) => args.run(sink),
+      Self::Info(args) => args.run(sink),
       Self::Repl(args) => args.run(sink),
       Self::Vm(args) => xi_vm::vm::run(args, sink, &crate::live::renderer()),
       Self::Auth(args) => xi_auth::run(&args),

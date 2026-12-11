@@ -58,7 +58,7 @@ use std::{fs, path::PathBuf};
 /// **This number may only go down.** Lower it when a site is ported;
 /// never raise it. A new site means a component decided something a row
 /// should own, and the fix is the row, not the baseline.
-const COMPOSED_WRITES: usize = 30;
+const COMPOSED_WRITES: usize = 29;
 
 /// The needle: text built with `format!` and pushed through the one pen
 /// method that applies no ink.

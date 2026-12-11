@@ -33,6 +33,7 @@ Deployment:
 Development:
   develop   Enter or manage development shells
   search    Searches packages or NixOS/home-manager options via search.nixos.or⋮
+  info      Report one package: what it provides, its outputs and its licence
   repl      Open an interactive repl against a flake's Nix evaluation context
   vm        Declarative multi-VM dev-space lifecycle
 

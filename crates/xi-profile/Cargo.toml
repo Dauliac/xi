@@ -1,0 +1,47 @@
+[package]
+name                   = "xi-profile"
+description            = "The installed set, reconciled from the imperative profile and the declaratively deployed closure"
+version.workspace      = true
+publish                = true
+edition.workspace      = true
+license.workspace      = true
+rust-version.workspace = true
+
+[dependencies]
+# The semantic vocabulary. An element whose manifest records no flake
+# reference has to say so, and `Value::Absent(Absence { because })` is the
+# facade's answer to exactly that - its own documentation argues this case.
+# A second spelling here would be a crate inventing a word for "the fact is
+# not there" while the facade already has one, which is what `Elision`,
+# `Origin`, `Outcome`, `Part` and `SyncMode` each cost once already.
+#
+# Named by role rather than by crate in this comment on purpose: the arch
+# gate's `no_consumer_manifest_names_a_renderer` is a plain text scan over
+# this whole file, comments included, so a consumer manifest that spells a
+# renderer's name is a violation even where the dependency table is clean.
+xi-view = { workspace = true }
+
+# The manifest a profile written by `nix profile add` carries is JSON with
+# a `version` field, and which version it is decides where the element
+# names live: versions 1 and 2 put the elements in an array and record no
+# name at all, version 3 keys a map by them. Reading that with a scan would
+# be guessing at a schema nix publishes, and guessing wrong is not a
+# formatting difference - it is a wrong answer to "is this already on my
+# machine".
+serde      = { workspace = true }
+serde_json = { workspace = true }
+
+# Nothing else. `tests/bdd_manifest_discipline.rs` fails the build if a
+# name not argued for there appears in this table, and it names the three
+# dependencies a reader would expect and will not find: `nix-facts`,
+# `nix-command`, and a temporary-directory crate.
+
+# Deliberately empty. This crate is a consumer, and a consumer may name
+# `xi-view` and nothing else in the UI; the architecture gate reads
+# dev-dependencies too, so a test that reached for a renderer would be an
+# edge like any other. The fixtures this crate's suites read are committed
+# files under `tests/`, so no temporary-directory crate appears either.
+[dev-dependencies]
+
+[lints]
+workspace = true

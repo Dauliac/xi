@@ -53,7 +53,11 @@ fn generation(number: u64, current: bool) -> GenerationInfo {
     configuration_revision: None,
     specialisations: None,
     current,
-    closure_size: "1.3 GiB".to_owned(),
+    // Bytes, which is what the field carries now. `1.3 GiB` is the
+    // spelling `xi_view::ByteSize` chooses for this count, and the
+    // scenarios below still assert that spelling: what moved is who
+    // decided it.
+    closure_size: Some(1_395_864_371),
   }
 }
 

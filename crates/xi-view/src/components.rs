@@ -29,6 +29,7 @@ use crate::{
     RowState,
     Rung,
     Spelling,
+    Value,
   },
 };
 
@@ -288,17 +289,36 @@ pub struct InventoryItem {
   /// that knows. A caller cannot express a separator here at all: it
   /// states facts and the list is what carries "and".
   ///
-  /// Additive, beside [`description`] rather than replacing it, and that
-  /// is deliberate twice over. `description` is still the right field
-  /// for the ONE unbounded run of prose a thing has - `xi flake show`
-  /// reads it straight out of a derivation's `meta` - and it is the only
-  /// field `Plain` prints beside the name, which is the measured reason
-  /// the two consumers above are NOT ported in the same commit that adds
-  /// this. See [`description`]'s own note.
+  /// # Why the entries are [`Value`] and not `String`
+  ///
+  /// They were `String`, and a `String` is a formatter waiting to be
+  /// written. The fact `xi os info` most wanted to state here is a
+  /// generation's closure size, and a byte count has to be scaled and
+  /// labelled before it can be a `String` - so a consumer putting one in
+  /// this list would have had to pick the rung and the unit, which is
+  /// exactly the decision the three byte formatters section 2 of
+  /// `openspec/changes/xi-package-verbs` deletes were taking. A typed
+  /// list makes the fourth one unnecessary rather than forbidden:
+  /// `.stating(Value::Size(bytes))` hands over the measurement and lets
+  /// [`ByteSize::spelled`](crate::ByteSize::spelled) choose the rung
+  /// once, for both renderers.
+  ///
+  /// `Value` and not a new fact enum, because `Value` is already the
+  /// facade's answer to "a typed thing a renderer draws": both renderers
+  /// already match it wildcard-free, so a variant added for a row
+  /// somewhere else is drawable here the day it lands, and a fact that
+  /// is genuinely prose is still one `.stating("kernel 6.12")` away.
+  ///
+  /// Additive, beside [`description`] rather than replacing it.
+  /// `description` is still the right field for the ONE unbounded run of
+  /// prose a thing has - `xi flake show` reads it straight out of a
+  /// derivation's `meta` - and it is the only fact either renderer
+  /// FITS to the width that is left, because it is the only one whose
+  /// length is the producer's rather than the schema's.
   ///
   /// [`description`]: InventoryItem::description
   /// [`Block::Inventory`]: crate::Block::Inventory
-  pub facts:       Vec<String>,
+  pub facts:       Vec<Value>,
   /// Prose about it, where there is any.
   ///
   /// `None` renders as no separator at all, rather than a dangling one with
@@ -323,22 +343,20 @@ pub struct InventoryItem {
   /// inside the prose, which is the defect, and no tier separator at
   /// all.
   ///
-  /// # Why the two consumers are not ported yet
+  /// # The two consumers, and what unblocked them
   ///
-  /// MEASURED, and the measurement is the whole reason this field
-  /// survives. `xi os info` and `xi vm list` both render through
-  /// `Plain::bare()` in production - `xi_nixos::nixos::render` and
-  /// `xi_vm::vm::write` - and `Plain`'s inventory row is
-  /// `- {name} -- {description}`. It reads THIS field and nothing else
-  /// beside the name: not `version`, not `kind`, not `default`, not
-  /// `dirty`, and not [`facts`]. So moving a generation's kernel or a
-  /// VM's state out of here and into [`facts`] today would delete it
-  /// from the only rendering an operator actually gets, which is a
-  /// regression wearing a cleanup's clothes.
+  /// This section used to say why `xi os info` and `xi vm list` could
+  /// NOT be ported: both render through `Plain::bare()` in production,
+  /// and `Plain`'s inventory row was `- {name} -- {description}`. It
+  /// read THIS field and nothing else beside the name: not `version`,
+  /// not `kind`, not `default`, not `dirty`, and not [`facts`]. Moving a
+  /// generation's kernel or a VM's state into [`facts`] would have
+  /// deleted it from the only rendering an operator actually gets.
   ///
-  /// The unblock is four lines in `Plain::write_inventory`
-  /// (`crates/xi-view/src/renderers.rs`), which is one file and not this
-  /// one. Bead xi-xoz7 owns it.
+  /// `Plain::write_inventory` draws the whole fact list now, in the
+  /// order [`facts`] is drawn in everywhere, so both consumers are
+  /// ported and neither types a separator. What is left here is the
+  /// unbounded prose, which is what this field was always for.
   ///
   /// [`facts`]: InventoryItem::facts
   pub description: Option<String>,
@@ -408,8 +426,14 @@ impl InventoryItem {
   /// says them three times and never says what goes between any two of
   /// them. The alternative shape - one method taking a joined string -
   /// is the field this one exists to replace.
+  ///
+  /// `impl Into<Value>` rather than `Value`, so the two call shapes cost
+  /// the same to write: `.stating("kernel 6.12")` for a fact that is
+  /// genuinely a sentence, `.stating(Value::Size(bytes))` for one that
+  /// is a measurement. A typed list whose terse call is the untyped one
+  /// would be a type nobody reaches for.
   #[must_use]
-  pub fn stating(mut self, fact: impl Into<String>) -> Self {
+  pub fn stating(mut self, fact: impl Into<Value>) -> Self {
     self.facts.push(fact.into());
     self
   }

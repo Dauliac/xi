@@ -82,6 +82,14 @@
           "lab/*/flake/**"
           "lab/*/design/**"
           "lab/*/logs/**"
+          # A spike's recorded evidence, for the same reason as the
+          # golden models above. `spike-rustfs/evidence.log` is a
+          # verbatim VM boot capture, and `typos --write-changes`
+          # rewrites iPXE's own `PnP` to `OnP` in two of its lines -
+          # measured on a copy, 2 occurrences to 0. Only the recording
+          # is excluded; the spike's `.nix` files are code and stay
+          # formatted.
+          "spike-*/*.log"
         ];
 
         programs = {

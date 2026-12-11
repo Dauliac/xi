@@ -1505,7 +1505,7 @@ impl OsGenerationsArgs {
     let descriptions: Vec<generations::GenerationInfo> = generations
       .iter()
       .filter_map(|gen_dir| {
-        let size = closure_sizes.get(gen_dir).cloned();
+        let size = closure_sizes.get(gen_dir).copied();
         generations::describe(gen_dir, size)
       })
       .collect();

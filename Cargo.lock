@@ -3933,12 +3933,22 @@ dependencies = [
  "color-eyre",
  "nix",
  "nix-command",
+ "nix-facts",
  "serde_json",
  "tempfile",
  "tracing",
  "xi-core",
  "xi-diff",
  "xi-remote",
+ "xi-view",
+]
+
+[[package]]
+name = "xi-profile"
+version = "4.5.0"
+dependencies = [
+ "serde",
+ "serde_json",
  "xi-view",
 ]
 

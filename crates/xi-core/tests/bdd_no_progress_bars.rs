@@ -53,6 +53,19 @@ const FORMER_DEFINITION_SITE: &str = "xi-core";
 /// to spell its name. The exemption buys it nothing beyond that. The arch
 /// gate still reads its manifest, and its own source scan still runs
 /// against the strictly larger set.
+///
+/// `xi-profile` joined in task 5.1 of `xi-package-verbs`, on exactly
+/// `xi-timings`' argument and for a reason worth stating rather than
+/// inheriting: the crate was created with its discipline test, so the
+/// first commit that declared a dependency table was also the first one
+/// that wrote this word down. The alternative - assembling the banned
+/// names from fragments so this scan cannot see them - is the
+/// string-matched guard this workspace has already repaired three times,
+/// and it would make the sibling test unreadable in order to keep one
+/// line out of a list. The exemption buys nothing else: the manifest
+/// scenarios still cover it, and its own
+/// `no_source_line_names_a_presentation_crate` scans its `src/` against a
+/// strictly larger set.
 const EXEMPT_CRATES: &[&str] = &[
   "xtask",
   "xi-view",
@@ -61,6 +74,7 @@ const EXEMPT_CRATES: &[&str] = &[
   "xi-design-semantic",
   "xi-live",
   "xi-timings",
+  "xi-profile",
 ];
 
 /// `indicatif`'s public surface. A source line naming any of these is a bar

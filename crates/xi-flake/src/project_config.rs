@@ -293,7 +293,7 @@ fn repo_local_config_source(dir: &Path) -> Option<PathBuf> {
 /// system `/etc/xi` fragments first, then global `~/.config/xi`
 /// fragments, then the repo-shared `xi.toml`/`.xi.toml` and
 /// `.config/xi/*.toml` fragments, then the gitignored
-/// `.xi.local.toml` -- later files win. Unreadable or unparseable
+/// `.xi.local.toml` -- later files win. Unreadable or unparsable
 /// files are skipped with a warning, not a hard failure --
 /// consistent with this module's existing leniency.
 pub fn load_project_config(flake_dir: Option<&Path>) -> ProjectConfig {

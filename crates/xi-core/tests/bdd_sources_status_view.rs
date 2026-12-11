@@ -73,8 +73,11 @@ fn adopted() -> Observed {
         dirty: false,
       }),
       closure:         Some(Closure {
-        size:  "1.2 GiB".to_owned(),
-        paths: 4821,
+        // Bytes. `1.2 GiB` is what `ByteSize` spells this count as, and
+        // the point of the change this fixture follows is that the
+        // spelling is no longer a consumer's to write down.
+        size_bytes: 1_288_490_189,
+        paths:      4821,
       }),
       applied_via:     Some("local".to_owned()),
       applied_at:      Some("2026-11-16T09:00:00Z".to_owned()),

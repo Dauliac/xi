@@ -1408,6 +1408,9 @@ mod tests {
     }
     let err = sink.captured(Stream::Err);
     assert!(
+      // `rror` and not `error`: the tail is what both spellings share,
+      // so this catches `Error:` too. `typos --write-changes` narrowed
+      // it to the lowercase word once; `_typos.toml` now declares it.
       !err.contains("EACCES") && !err.contains("rror"),
       "no write error may surface:\n{err}"
     );

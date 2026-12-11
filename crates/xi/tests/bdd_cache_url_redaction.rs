@@ -207,7 +207,7 @@ fn the_replayed_child_stderr_does_not_name_the_decrypted_url() {
 
 #[test]
 #[serial]
-fn an_unparseable_push_url_is_redacted_whole() {
+fn an_unparsable_push_url_is_redacted_whole() {
   let dir = tempfile::tempdir().expect("tempdir");
   // Not a URL at all: an undecrypted blob, a stray armour header, a file xi
   // cannot parse. Redaction must fail closed rather than pass the value
@@ -225,11 +225,11 @@ fn an_unparseable_push_url_is_redacted_whole() {
 
   assert!(
     !logs.contains(SECRET),
-    "an unparseable push URL passed through to the log: {logs}"
+    "an unparsable push URL passed through to the log: {logs}"
   );
   assert!(
     !error.contains(SECRET),
-    "an unparseable push URL passed through to the error: {error}"
+    "an unparsable push URL passed through to the error: {error}"
   );
 }
 

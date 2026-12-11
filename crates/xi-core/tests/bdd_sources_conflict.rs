@@ -1667,13 +1667,13 @@ fn sk15_a_stanza_name_cannot_forge_notice_lines() {
   );
 }
 
-/// Wave 8's adversary, break 1: an unparseable `.xi.toml` contributed a
+/// Wave 8's adversary, break 1: an unparsable `.xi.toml` contributed a
 /// sentinel stanza that covered no path, so it only switched the
 /// only-modifications rule on while M bodies - the one record that
 /// still prints - stayed unprotected, with the notice two lines above
 /// the plaintext. "Declarations unknown" is now a verdict on the leg.
 #[test]
-fn sk15_an_unparseable_config_withholds_every_body() {
+fn sk15_an_unparsable_config_withholds_every_body() {
   let world = World::new();
   world.commit(&world.sources_dir, "cred", PLAINTEXT, "the secret");
   leg_starts_at_head(&world);

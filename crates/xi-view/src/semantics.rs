@@ -848,6 +848,99 @@ impl Absence {
   }
 }
 
+/// A measured size in bytes, and the one place bytes become text.
+///
+/// # Why a type, and not a `u64` and a `format!`
+///
+/// MEASURED rather than argued. Before this existed the workspace
+/// spelled a byte count at three sites, in three crates, three ways,
+/// and `12_884_901_888` reached an operator differently from each:
+///
+/// | site | spelling | reads |
+/// | ---- | -------- | ----- |
+/// | `xi_nixos::generations::bytes_to_gb_string` | `{:.1} GB`, divided by 1024^3 | `12.0 GB` |
+/// | `xi_core::sources::deployment::ClosureStats::human_size` | a 1024 ladder | `12.0 GiB` |
+/// | `xi_deploy::push::preflight::gib` | KiB to GiB only | `12.0 GiB` |
+///
+/// Two spellings of one unit, one of them labelled `GB` while dividing
+/// by 1024, and a third that can only ever say `GiB` - and all three in
+/// *consumer* crates, which is the layer rule broken rather than a style
+/// quibble: a consumer names a token and never picks the bytes.
+///
+/// # The facade owns the spelling, the atoms own the ink
+///
+/// Exactly as [`PathRef::spelled`] does, for the sentence
+/// `xi-design-semantic`'s `PathAtom::spelled` states: "the atoms name
+/// the *ink*; the facade names the spelling". A size scaled at the
+/// component tier and scaled again by [`Plain`](crate::Plain) would be
+/// the duplicate `LIST_RULE` already is, except worse - two renderers
+/// disagreeing about a separator is a styling difference, and two
+/// renderers disagreeing about whether a closure is `12.0 GiB` or
+/// `12884901888 B` is two different answers. Both renderers call this.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ByteSize(u64);
+
+impl ByteSize {
+  /// The ladder, binary because the store's own numbers are.
+  ///
+  /// `nix path-info -S` reports `closureSize` as a byte count and `-Sh`
+  /// scales it by 1024 and spells the result `GiB`. xi scales its own -
+  /// `design.md` section 7: "`-Sh` asks nix to format the number, and
+  /// formatting a number is not a fact" - so this ladder has to agree
+  /// with the one an operator sees when they run `nix` themselves, or
+  /// one closure reads as two sizes.
+  const LADDER: &'static [&'static str] = &["B", "KiB", "MiB", "GiB", "TiB"];
+
+  /// The step between two rungs.
+  const STEP: f64 = 1024.0;
+
+  /// Name a size in bytes.
+  #[must_use]
+  pub const fn of(bytes: u64) -> Self {
+    Self(bytes)
+  }
+
+  /// The size, in bytes.
+  ///
+  /// Bytes, never a scaled float: this is the value, and which rung to
+  /// scale it onto is a presentation decision [`spelled`](Self::spelled)
+  /// takes once.
+  #[must_use]
+  pub const fn bytes(self) -> u64 {
+    self.0
+  }
+
+  /// The size as a reader meets it.
+  ///
+  /// Whole bytes below a kibibyte, one decimal above it. The decimal is
+  /// dropped on the bottom rung deliberately: the next digit of `512 B`
+  /// would be a fraction of a byte, and a reader being told a number
+  /// that small wants the number.
+  ///
+  /// The top rung is a floor rather than an overflow - a closure past a
+  /// pebibyte is spelled in tebibytes, because indexing off the end of
+  /// [`LADDER`](Self::LADDER) would be a panic on a display path.
+  #[must_use]
+  pub fn spelled(self) -> String {
+    if self.0 < 1024 {
+      return format!("{} {}", self.0, Self::LADDER[0]);
+    }
+    #[expect(
+      clippy::cast_precision_loss,
+      reason = "a size this is asked to spell is a store closure, and the \
+                digit f64 would drop sits far below the one decimal this \
+                renders"
+    )]
+    let mut scaled = self.0 as f64;
+    let mut rung = 0;
+    while scaled >= Self::STEP && rung + 1 < Self::LADDER.len() {
+      scaled /= Self::STEP;
+      rung += 1;
+    }
+    format!("{scaled:.1} {}", Self::LADDER[rung])
+  }
+}
+
 /// A value in a record.
 ///
 /// There is no free-form "styled" variant, and no variant carries an ink,
@@ -885,6 +978,36 @@ pub enum Value {
     /// What of.
     unit: String,
   },
+  /// A measured size, in bytes.
+  ///
+  /// # Why [`Count`](Value::Count) does not fit
+  ///
+  /// `Count` is a quantity and the noun it counts, and it renders
+  /// `{n} {unit}` verbatim - which for a closure is
+  /// `12884901888 store bytes`. That is not a smaller version of the
+  /// right answer; it is the number no reader can act on, and it is the
+  /// reason all three byte formatters this variant retires were written
+  /// in consumer crates in the first place. There was nowhere else for a
+  /// size to land.
+  ///
+  /// The distinction is whether the unit is the producer's or the
+  /// value's. A `Count`'s noun is the producer's: it names what is being
+  /// counted - paths, derivations, lines - and no two of those are
+  /// interconvertible, so a renderer that rescaled one would be lying. A
+  /// size's unit is the *value's*: `B`, `KiB` and `GiB` are one quantity
+  /// at three magnitudes, which rung it lands on is a question about how
+  /// big it happens to be, and that is exactly the kind of question a
+  /// renderer is for.
+  ///
+  /// So this carries bytes and nothing else. [`ByteSize::spelled`] is
+  /// where the rung is chosen, once, for both renderers.
+  ///
+  /// `u64` and not `ByteSize`, deliberately: every other variant here
+  /// holds the plainest thing that carries the meaning, and a consumer
+  /// with a `closureSize` out of `nix path-info` writes
+  /// `Value::Size(bytes)` without first learning a type name. The
+  /// renderers wrap it.
+  Size(u64),
   /// The fact is not there.
   Absent(Absence),
   /// A value that carries a severity.
@@ -944,6 +1067,27 @@ impl Value {
         .map(|item| item.as_ref().to_owned())
         .collect(),
     )
+  }
+}
+
+/// Prose, as the one conversion a fact list needs.
+///
+/// [`InventoryItem::facts`](crate::InventoryItem::facts) takes
+/// `impl Into<Self>` so a consumer that holds a typed fact writes
+/// `.stating(Value::Size(bytes))` and one that holds a sentence still
+/// writes `.stating("kernel 6.12")`. Without this the terse call is the
+/// one that costs more to write, and the whole point of the typed list
+/// is that reaching for the type is the cheap path.
+impl From<&str> for Value {
+  fn from(text: &str) -> Self {
+    Self::Text(text.to_owned())
+  }
+}
+
+/// Prose a consumer already owns, moved rather than copied.
+impl From<String> for Value {
+  fn from(text: String) -> Self {
+    Self::Text(text)
   }
 }
 
@@ -1381,6 +1525,15 @@ pub enum SubjectKind {
   Cache,
   /// A command.
   Command,
+  /// A package in a nixpkgs channel.
+  ///
+  /// Added for `xi info <pkg>`, which is a record of one subject in the
+  /// sense `ViewName::StatusReport` means it: one named thing, and every
+  /// fact the search backend already knows about it. `Flake` would have
+  /// been the nearest incumbent and is the wrong claim - the flake a
+  /// package came from is not the thing being reported on, and a reader
+  /// who sees `flake: ripgrep` has been told something untrue.
+  Package,
 }
 
 impl SubjectKind {
@@ -1393,6 +1546,7 @@ impl SubjectKind {
       Self::Host => "host",
       Self::Cache => "cache",
       Self::Command => "command",
+      Self::Package => "package",
     }
   }
 }

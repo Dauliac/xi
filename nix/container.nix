@@ -41,10 +41,8 @@
           ];
           Labels = {
             "org.opencontainers.image.source" = "https://github.com/Dauliac/xi";
-            "org.opencontainers.image.version" =
-              config.packages.xi.version or "unknown";
-            "org.opencontainers.image.description" =
-              config.packages.xi.meta.description or "";
+            "org.opencontainers.image.version" = config.packages.xi.version or "unknown";
+            "org.opencontainers.image.description" = config.packages.xi.meta.description or "";
             "org.opencontainers.image.licenses" = "EUPL-1.2";
           };
         };

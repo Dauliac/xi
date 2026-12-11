@@ -1146,7 +1146,14 @@ fn describe_closure(out_path: &Path) -> String {
 fn format_closure(stats: crate::sources::deployment::ClosureStats) -> String {
   let plural = if stats.path_count == 1 { "" } else { "s" };
 
-  format!("{} path{plural} ({})", stats.path_count, stats.human_size())
+  // `ClosureStats::human_size` walked its own 1024 ladder here, in a
+  // consumer crate; `xi-view/tests/bdd_one_byte_ladder.rs` is what keeps
+  // it deleted. The rung is the facade's decision, taken once.
+  format!(
+    "{} path{plural} ({})",
+    stats.path_count,
+    xi_view::ByteSize::of(stats.total_size_bytes).spelled()
+  )
 }
 
 /// Wall-clock time in the units an operator cares about: milliseconds
@@ -2207,6 +2214,11 @@ mod tests {
     );
   }
 
+  /// `120 B` and not `120.0 B`. The retired `ClosureStats::human_size`
+  /// put a decimal on every rung; `ByteSize::spelled` drops it on the
+  /// bottom one on purpose, because the next digit of `120 B` is a
+  /// fraction of a byte. The sibling scenario above is what shows this
+  /// is the only difference between the two: `47.8 MiB` is unchanged.
   #[test]
   fn a_single_path_closure_is_not_pluralised() {
     assert_eq!(
@@ -2214,7 +2226,7 @@ mod tests {
         total_size_bytes: 120,
         path_count:       1,
       }),
-      "1 path (120.0 B)"
+      "1 path (120 B)"
     );
   }
 

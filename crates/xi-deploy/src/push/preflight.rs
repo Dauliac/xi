@@ -5,6 +5,7 @@
 //! sudo" followed by a second push to learn about the disk.
 
 use color_eyre::Result;
+use xi_view::ByteSize;
 
 use super::{
   discover::PushTarget,
@@ -224,23 +225,37 @@ pub fn check_disk(df_line: &str) -> CheckResult {
     return CheckResult::fail(
       Check::Disk,
       format!(
-        "only {:.1} GiB free on /nix, need {:.1} GiB",
-        gib(available),
-        gib(MIN_FREE_NIX_KIB)
+        "only {} free on /nix, need {}",
+        bytes(available).spelled(),
+        bytes(MIN_FREE_NIX_KIB).spelled()
       ),
     );
   }
   CheckResult::pass(Check::Disk)
 }
 
-/// KiB as GiB, for a message a human can act on.
-fn gib(kib: u64) -> f64 {
-  #[expect(
-    clippy::cast_precision_loss,
-    reason = "A display rounding of a disk size; precision is irrelevant"
-  )]
-  let as_f64 = kib as f64;
-  as_f64 / (1024.0 * 1024.0)
+/// A `df -kP` figure as the measurement it is.
+///
+/// This was `gib`, a float division of the KiB figure by a mebi, whose
+/// caller typed the unit around it - the third of three byte formatters
+/// in three consumer crates, and the only one that could never say
+/// anything but gibibytes. A target with 300 MiB free therefore reported
+/// `only 0.3 GiB free`, which is the number this module's own header
+/// says an operator should be given as `300 MiB`.
+///
+/// The arithmetic is not quoted here, deliberately:
+/// `crates/xi-view/tests/bdd_one_byte_ladder.rs` greps every consumer
+/// crate for exactly that shape, and a quotation in this comment would
+/// hold its ratchet up by one.
+///
+/// The unit is gone, and so is the arithmetic: `df -kP` reports KiB, so
+/// the only thing left to do here is say how many bytes that is and let
+/// [`ByteSize::spelled`] choose the rung. `saturating_mul` because a
+/// figure parsed out of another machine's `df` is not this process's to
+/// trust, and a wrapped multiplication would report a nearly full disk
+/// as an empty one.
+const fn bytes(kib: u64) -> ByteSize {
+  ByteSize::of(kib.saturating_mul(1024))
 }
 
 #[cfg(test)]

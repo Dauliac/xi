@@ -1664,7 +1664,7 @@ fn diff_section(
   // classified against a map describing a different commit than the
   // one printing. The leg's declared set is therefore the union of the
   // live map with both commits' own stanzas, each tree-declared
-  // relative source re-anchored at this repo. An unparseable
+  // relative source re-anchored at this repo. An unparsable
   // `.xi.toml` in either commit contributes a sentinel stanza instead
   // of nothing: unknown declarations fail closed, and the sentinel's
   // dangling source makes the notice below say so.

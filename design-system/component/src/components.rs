@@ -64,11 +64,12 @@ use xi_view::{
   TurnResult,
   Unit,
   UsageBlock,
+  Value,
 };
 
 use crate::{
   elide::{Drawn, write_elision},
-  primitives::write_tree_into,
+  primitives::{write_tree_into, write_value},
   rows::{flag, kind},
   surface::{Pen, role_of, role_of_state, show_rung},
 };
@@ -477,13 +478,24 @@ enum Fact<'a> {
   Dirty,
   /// What kind of output it is.
   Kind(OutputKind),
-  /// One statement about it, in words: a stated fact out of
-  /// [`InventoryItem::facts`], or the free prose of
-  /// `InventoryItem::description`. The two are one variant because what
-  /// separates either from its neighbour is the same rule - the
-  /// difference between them is a budget, not a kind, and that belongs
-  /// to [`write_facts`] rather than here.
+  /// The free prose of `InventoryItem::description`.
+  ///
+  /// This variant used to carry the stated facts too, on the ground that
+  /// "the difference between them is a budget, not a kind". The budget
+  /// turned out to be the kind: prose is the one fact whose length is
+  /// the producer's rather than the schema's, so it is the one that is
+  /// fitted to what the line has left, and it is now the only `&str`
+  /// here because it is the only fact that is not a typed value.
   Prose(&'a str),
+  /// One statement out of [`InventoryItem::facts`].
+  ///
+  /// A [`Value`] since section 2 of
+  /// `openspec/changes/xi-package-verbs`, which is what lets a
+  /// generation's closure size be stated as a measurement rather than
+  /// pre-scaled into a sentence by the consumer that holds the bytes.
+  /// What separates it from its neighbour is unchanged: the qualifier
+  /// rule, chosen by [`between`] and not by the caller.
+  Stated(&'a Value),
 }
 
 /// Every fact an item has, in the order a reader meets them.
@@ -517,7 +529,7 @@ fn facts_of(item: &InventoryItem) -> Vec<Fact<'_>> {
   if let Some(of) = item.kind {
     facts.push(Fact::Kind(of));
   }
-  facts.extend(item.facts.iter().map(|stated| Fact::Prose(stated)));
+  facts.extend(item.facts.iter().map(Fact::Stated));
   if let Some(prose) = item.description.as_deref() {
     facts.push(Fact::Prose(prose));
   }
@@ -604,12 +616,23 @@ fn write_facts(
         kind(pen, Kind::of(of))?;
         used += pen.surface().columns(Kind::of(of).word());
       },
+      // Bounded by what it states - a version, a kernel, a VM's state, a
+      // closure size - so it is written whole and measured exactly.
+      // `write_value` reports its own width for this call site: the
+      // alternative was a second spelling of all eight variants here,
+      // purely to count them.
+      Fact::Stated(value) => {
+        used += write_value(pen, value)?;
+      },
       // Only the LAST fact may be fitted, because fitting is what
       // spends whatever the line has left and `Pen::fitted` does not
-      // report how much it spent. A stated fact is bounded by what it
-      // states - a version, a kernel, a VM's state - so it is written
-      // whole and measured exactly; the free prose is unbounded, is last
+      // report how much it spent. The free prose is unbounded, is last
       // by construction, and is the one that truncates.
+      //
+      // The `else` arm is not dead. `description` is last among the
+      // facts, but a row may still have nothing to its right if the
+      // prose is absent, and the branch is what keeps the measurement
+      // honest if a fact is ever appended after it.
       Fact::Prose(prose) => {
         if index + 1 == facts.len() {
           pen.fitted(ComponentToken::AtProse, prose, used)?;

@@ -488,7 +488,7 @@ impl Question for HowBigIsThisPath {
   }
 
   fn decode(&self, _: &[u8]) -> Result<u64, NoAnswer> {
-    Err((KEYED_HERE_NOT_OBTAINED.to_owned()).into())
+    Err(NoAnswer::Unreadable(KEYED_HERE_NOT_OBTAINED.to_owned()))
   }
 }
 
@@ -507,7 +507,7 @@ impl Question for WhatDoesThisPathRefer {
   }
 
   fn decode(&self, _: &[u8]) -> Result<Vec<String>, NoAnswer> {
-    Err((KEYED_HERE_NOT_OBTAINED.to_owned()).into())
+    Err(NoAnswer::Unreadable(KEYED_HERE_NOT_OBTAINED.to_owned()))
   }
 }
 
@@ -528,7 +528,7 @@ impl Question for WhichVariantIsThis {
   }
 
   fn decode(&self, _: &[u8]) -> Result<String, NoAnswer> {
-    Err((KEYED_HERE_NOT_OBTAINED.to_owned()).into())
+    Err(NoAnswer::Unreadable(KEYED_HERE_NOT_OBTAINED.to_owned()))
   }
 }
 
@@ -547,7 +547,7 @@ impl Question for WhichSettingIsSetTo {
   }
 
   fn decode(&self, _: &[u8]) -> Result<String, NoAnswer> {
-    Err((KEYED_HERE_NOT_OBTAINED.to_owned()).into())
+    Err(NoAnswer::Unreadable(KEYED_HERE_NOT_OBTAINED.to_owned()))
   }
 }
 
@@ -572,7 +572,7 @@ impl Question for WhatIsThisFlakeLockedTo {
   }
 
   fn decode(&self, _: &[u8]) -> Result<String, NoAnswer> {
-    Err((KEYED_HERE_NOT_OBTAINED.to_owned()).into())
+    Err(NoAnswer::Unreadable(KEYED_HERE_NOT_OBTAINED.to_owned()))
   }
 }
 
@@ -591,7 +591,7 @@ impl Question for WhichDrvIsThis {
   }
 
   fn decode(&self, _: &[u8]) -> Result<String, NoAnswer> {
-    Err((KEYED_HERE_NOT_OBTAINED.to_owned()).into())
+    Err(NoAnswer::Unreadable(KEYED_HERE_NOT_OBTAINED.to_owned()))
   }
 }
 
@@ -637,7 +637,7 @@ impl Question for BoundaryInTheFamily {
   }
 
   fn decode(&self, _: &[u8]) -> Result<u64, NoAnswer> {
-    Err((KEYED_HERE_NOT_OBTAINED.to_owned()).into())
+    Err(NoAnswer::Unreadable(KEYED_HERE_NOT_OBTAINED.to_owned()))
   }
 }
 
@@ -656,7 +656,7 @@ impl Question for BoundaryInTheDiscriminant {
   }
 
   fn decode(&self, _: &[u8]) -> Result<u64, NoAnswer> {
-    Err((KEYED_HERE_NOT_OBTAINED.to_owned()).into())
+    Err(NoAnswer::Unreadable(KEYED_HERE_NOT_OBTAINED.to_owned()))
   }
 }
 

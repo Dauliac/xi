@@ -126,6 +126,21 @@ pub enum ComponentToken {
   AtDurPred,
   /// A measured throughput. `18 MiB/s`.
   AtRate,
+  /// A measured size. `2.1 GiB`.
+  ///
+  /// Beside [`AtRate`](Self::AtRate) because the two are one kind of
+  /// claim read at two speeds, and the pair is what makes the row
+  /// recognisable: `18 MiB/s` is how fast, `2.1 GiB` is how much.
+  ///
+  /// The row exists because three crates were spelling one quantity
+  /// three ways and all three were consumers. `bytes_to_gb_string` in
+  /// `xi-nixos` divided by 1024^3 and called it `GB`; `human_size` in
+  /// `xi-core` walked a 1024 ladder and called it `GiB`; `gib` in
+  /// `xi-deploy` could only ever say `GiB`. None of them could pick an
+  /// ink either, because none of them is allowed to - so a size reached
+  /// a dark terminal wearing whatever foreground it happened to be set
+  /// to, which is the `at-name` defect with a different value in it.
+  AtSize,
   /// A git revision. `7551caf`.
   AtRev,
   /// Work that ran on this machine. `local`.
@@ -248,6 +263,7 @@ impl ComponentToken {
     Self::AtDur,
     Self::AtDurPred,
     Self::AtRate,
+    Self::AtSize,
     Self::AtRev,
     Self::AtOriginLocal,
     Self::AtOriginRemote,
@@ -284,6 +300,7 @@ impl ComponentToken {
       Self::AtDur => "at-dur",
       Self::AtDurPred => "at-dur-pred",
       Self::AtRate => "at-rate",
+      Self::AtSize => "at-size",
       Self::AtRev => "at-rev",
       Self::AtOriginLocal => "at-origin-local",
       Self::AtOriginRemote => "at-origin-remote",
@@ -374,6 +391,7 @@ impl ComponentToken {
       Self::AtDur
       | Self::AtDurPred
       | Self::AtRate
+      | Self::AtSize
       | Self::AtRev
       | Self::AtOriginLocal
       | Self::MolFlagLabel
@@ -451,6 +469,7 @@ impl ComponentToken {
       Self::AtDur => "1m04s",
       Self::AtDurPred => "~2m10s",
       Self::AtRate => "18 MiB/s",
+      Self::AtSize => "2.1 GiB",
       Self::AtRev => "7551caf",
       Self::AtOriginLocal => "local",
       Self::AtOriginRemote => "@builder-01",
@@ -501,6 +520,20 @@ impl ComponentToken {
          breaks when one of them is stripped."
       },
       Self::AtRate => "Measured, so it reads like every other measurement.",
+      Self::AtSize => {
+        "Measured, so it reads like every other measurement - and that \
+         sentence is the whole of why this row did NOT take an intention of \
+         its own. The change that asked for it asked for a measured-size \
+         INTENTION, and the reason it did not get one is meaning rather than \
+         separation: no colour was proposed, so no separation was measured, \
+         and `just measure-hues` is what would have to say otherwise. An \
+         inventory row reads `25.05 :: kernel 6.12 :: 2.1 GiB` - three facts \
+         about one generation - and a size at its own loudness would claim the \
+         size matters more, or less, than the kernel beside it. The ink levels \
+         are a recession ladder and not a category axis, which is why \
+         `at-dur`, `at-rate`, `at-rev`, `at-version` and `at-tally` are \
+         already on this rung and why a size belongs on it with them."
+      },
       Self::AtRev => {
         "A fact, not a verdict. It wore the success intention in three places, \
          which quietly claimed a clean tree."

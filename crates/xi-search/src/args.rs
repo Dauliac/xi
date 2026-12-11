@@ -76,6 +76,47 @@ pub struct PackagesArgs {
   pub query: Vec<String>,
 }
 
+/// `xi info <pkg>`: every fact search already fetches about one package.
+///
+/// A verb of its own rather than a flag on `xi search`, because the two
+/// answer different questions: search answers "which packages match this
+/// word", and this answers "tell me about this one". The second has a
+/// subject and the first does not, which is why one renders a
+/// `status.report` and the other an inventory.
+///
+/// No `--limit`: the answer is one package. No `--platforms` either -
+/// the platform list is a fact about the package, so `xi info` always
+/// states it, where `xi search` puts it behind a flag because thirty
+/// hits times eleven platforms is not a result anybody reads.
+#[derive(Args, Debug)]
+pub struct InfoArgs {
+  #[command(flatten)]
+  pub channel: ChannelArg,
+
+  /// Output the package record as JSON instead of a report
+  #[arg(
+    long,
+    env = "XI_SEARCH_JSON",
+    value_parser = clap::builder::BoolishValueParser::new()
+  )]
+  pub json: bool,
+
+  /// Attribute or package name to report on
+  #[arg(required = true)]
+  pub package: String,
+}
+
+impl InfoArgs {
+  /// Report on the named package.
+  ///
+  /// # Errors
+  ///
+  /// A bad channel name, or a backend that cannot be reached or parsed.
+  pub fn run(&self, sink: &xi_core::sink::Sink) -> color_eyre::Result<()> {
+    crate::info::run(self, sink)
+  }
+}
+
 #[derive(Args, Debug)]
 pub struct OptionsArgs {
   #[command(flatten)]

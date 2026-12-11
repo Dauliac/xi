@@ -44,12 +44,64 @@
 #   `hel` is a half-typed completion prefix the xi-repl tests complete from.
 #   `abd` is what rendering `"abc\u{8}d"` is supposed to produce.
 #   `facter` is the tool `nixos-facter`.
+#
+# And two that only this repository's own PROSE needs, because a comment
+# explaining a corruption has to be able to quote it:
+#
+#   `Adress` is the attribute spelling in a golden model under
+#   `crates/*/tests/golden/**`. The tree is excluded so the recording keeps
+#   it, but nix/treefmt.nix's comment EXPLAINING why has to name it, and
+#   that file is not excluded - so `typos --write-changes` rewrote the
+#   comment to `bindAddress` and deleted the explanation.
+#   `Pn` is iPXE's `PnP` in `spike-rustfs/evidence.log`, and the same thing
+#   happened to the comment excluding it: "rewrites iPXE's own `PnP` to
+#   `OnP`" became "rewrites iPXE's own `OnP` to `OnP`".
+#
+# Two more of the first kind, each caught by running `nix fmt` on the
+# merged tree and reading the diff rather than trusting it:
+#
+#   `rror` is the SUBSTRING `crates/xi-core/src/sources/args.rs` asserts
+#   against, deliberately: it is the tail both `error` and `Error` share,
+#   so one assertion covers either spelling. Rewritten to `error` the
+#   assertion still compiles, still passes, and no longer catches
+#   `Error:` - a silent weakening of a "no write error may surface" test.
+#   `Ded` is how `typos` reads the tail of `ANDed`, a verb in CHANGELOG.md
+#   ("gets an implicit `success()` ANDed in"). It splits on the case
+#   boundary, so declaring `ANDed` does nothing and the word to declare is
+#   `Ded`. Its correction is `ANDead`, which is not a word. Found by
+#   re-running `nix fmt` after declaring the wrong one and reading the diff
+#   again - the first declaration looked right and changed nothing.
+#
+# The cost is real and accepted: a genuine `Adress` typed anywhere in this
+# repository is now no longer caught. The alternative is prose that cannot
+# say what it is documenting, which is how both of these corruptions got
+# through in the first place.
+#   `ba` is the tail of the bead id `xi-q8ba`, which names a repro script,
+#   a probe, a nix fixture and the prose in three test files. A bead id is
+#   a generated identifier and no part of it is a word; `typos` offers `by`
+#   and `be`, cannot choose, and so fails the treefmt check without even
+#   writing. Declared rather than path-excluded because the id appears in
+#   `.rs`, `.py` and `.nix` sources that must keep being formatted.
+#
+# And one more of the first kind, caught by this merge rather than by a test:
+#
+#   `caf` is the sample short sha `7551caf` in design-system/semantic's
+#   `AtRev` doc and corpus. `typos --write-changes` had already rewritten it
+#   to `7551calf` on impl/xi-package-verbs-w2-s5 - an eight-character string
+#   containing an `l`, which no sha can be. Verified by running `typos` on
+#   the literal: "error: `caf` should be `calf`".
 [default.extend-words]
+Adress  = "Adress"
+Ded     = "Ded"
+Pn      = "Pn"
 abd     = "abd"
+ba      = "ba"
 buidl   = "buidl"
+caf     = "caf"
 facter  = "facter"
 formatt = "formatt"
 hed     = "hed"
 hel     = "hel"
 mis     = "mis"
 onwer   = "onwer"
+rror    = "rror"

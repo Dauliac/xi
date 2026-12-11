@@ -30,7 +30,8 @@
       "lab/*/harness/**",
       "lab/*/flake/**",
       "lab/*/design/**",
-      "lab/*/logs/**"
+      "lab/*/logs/**",
+      "spike-*/*.log"
     ]
   }
 }
