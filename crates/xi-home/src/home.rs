@@ -12,6 +12,7 @@ use tracing::{debug, info, warn};
 use xi_core::{
   command::{self, Command},
   installable::{CommandContext, Installable},
+  nixlog::Monitor,
   prompt::Confirmation,
   sink::Sink,
   update::update,
@@ -41,6 +42,10 @@ impl args::HomeArgs {
   /// # Parameters
   ///
   /// * `self` - The Home Manager operation arguments
+  /// * `sink` - Where every stream write of this subcommand goes
+  /// * `monitor` - The composition root's live region, reached by the two arms
+  ///   that submit a `nix build`. `None` is the pipe and the CI log, and
+  ///   `repl`, `sources` and `status` build nothing, so none of them take it.
   ///
   /// # Returns
   ///
@@ -54,15 +59,19 @@ impl args::HomeArgs {
   /// - Remote operations encounter network or SSH issues
   /// - Nix evaluation or building fails
   /// - File system operations fail
-  pub fn run(self, sink: &Sink) -> Result<()> {
+  pub fn run(
+    self,
+    sink: &Sink,
+    monitor: Option<&mut dyn Monitor>,
+  ) -> Result<()> {
     use HomeRebuildVariant::{Build, Switch};
     match self.subcommand {
-      HomeSubcommand::Switch(args) => args.rebuild(&Switch, sink),
+      HomeSubcommand::Switch(args) => args.rebuild(&Switch, sink, monitor),
       HomeSubcommand::Build(args) => {
         if args.common.ask || args.common.dry {
           warn!("`--ask` and `--dry` have no effect for `xi home build`");
         }
-        args.rebuild(&Build, sink)
+        args.rebuild(&Build, sink, monitor)
       },
       HomeSubcommand::Repl(args) => args.run(),
       // `None`, and that asymmetry with the nixos / darwin / system
@@ -89,7 +98,12 @@ enum HomeRebuildVariant {
 }
 
 impl HomeRebuildArgs {
-  fn rebuild(self, variant: &HomeRebuildVariant, sink: &Sink) -> Result<()> {
+  fn rebuild(
+    self,
+    variant: &HomeRebuildVariant,
+    sink: &Sink,
+    monitor: Option<&mut dyn Monitor>,
+  ) -> Result<()> {
     use HomeRebuildVariant::Build;
 
     let (out_path, _tempdir_guard): (PathBuf, Option<tempfile::TempDir>) =
@@ -142,6 +156,11 @@ impl HomeRebuildArgs {
     if let Some(build_host) = self.build_host {
       info!("Building Home-Manager configuration");
 
+      // Not threaded: `xi-remote` drives `nix` over ssh and has no
+      // parsed stream to feed a region with. The region is simply
+      // dropped unfed, which costs nothing - see `Build::run`'s
+      // elevated path for why.
+
       let config = RemoteBuildConfig {
         build_host,
         target_host: None,
@@ -186,7 +205,7 @@ impl HomeRebuildArgs {
         .extra_args(&self.extra_args)
         .passthrough(&self.common.passthrough)
         .message("Building Home-Manager configuration")
-        .run(sink)
+        .run(sink, monitor)
         .wrap_err("Failed to build Home-Manager configuration");
       if result.is_err()
         && !suggest_ref.is_empty()

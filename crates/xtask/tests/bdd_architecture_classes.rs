@@ -92,6 +92,7 @@ fn found(payload: &Value, class: &str) -> u64 {
 const PRESENTATION: &str = "presentation-above-facade";
 const STREAMS: &str = "stream-write-outside-root";
 const FACTS: &str = "nix-command-outside-facts";
+const SUBMISSION: &str = "build-submission-without-monitor";
 
 /// A synthetic workspace, built one file at a time.
 struct Fixture {
@@ -971,9 +972,15 @@ fn blessing_prunes_what_the_tree_no_longer_needs() {
   );
 
   // WHEN the ratchet is turned
+  // THEN it was FAILING until it was. This asserted a pass, and that is
+  // the hole: `nix/checks.nix` runs the gate without `--bless`, so a stale
+  // entry and a count above what the tree holds both survived every CI run
+  // while the report advised. The second is the dangerous one - an entry at
+  // a real key with a count of 99 pre-authorises 98 violations nobody has
+  // reviewed.
   let (before_code, before) = run(&fixture.root, &[]);
-  assert_eq!(before_code, 0, "{before}");
-  assert!(before.contains("ratchet down available"), "{before}");
+  assert_eq!(before_code, 1, "{before}");
+  assert!(before.contains("FAILING, ratchet not turned"), "{before}");
   let (code, text) = run(&fixture.root, &["--bless"]);
 
   // THEN the stale entry is dropped and the fallen count is lowered - and
@@ -986,6 +993,35 @@ fn blessing_prunes_what_the_tree_no_longer_needs() {
   assert!(after.contains("\"count\": 1"), "{after}");
   assert!(after.contains("xi-rs49"), "{after}");
   assert!(after.contains("three of the four are gone"), "{after}");
+
+  // AND the gate is green again, so the failure above is a demand for the
+  // ratchet and not a wall.
+  let (after_code, after_text) = run(&fixture.root, &[]);
+  assert_eq!(after_code, 0, "{after_text}");
+}
+
+#[test]
+fn an_entry_that_gives_no_reason_fails_the_gate() {
+  // GIVEN an entry that names its bead and says nothing a reviewer can read
+  let fixture = Fixture::new("unexplained");
+  fixture.krate("xi-repl", "[dependencies]\nyansi = \"1\"\n");
+  fixture.allowlist(
+    r#"{ "class": "presentation-above-facade", "key": "xi-repl -> yansi",
+         "count": 1, "bead": "xi-bi97", "why": "   " }"#,
+  );
+
+  // WHEN the gate runs
+  let (code, payload) = run_json(&fixture.root);
+
+  // THEN it fails, like a missing bead. `why` was declared required and
+  // then read by no code path, so an empty one passed silently for as long
+  // as the field existed.
+  assert_eq!(code, 1, "{payload:#}");
+  assert_eq!(
+    payload["allowlist"]["unexplained"],
+    serde_json::json!(["xi-repl -> yansi"]),
+    "{payload:#}"
+  );
 }
 
 #[test]
@@ -1027,6 +1063,103 @@ fn a_missing_allowlist_makes_the_gate_stricter_never_looser() {
   assert_eq!(code, 1, "{payload:#}");
   assert_eq!(payload["allowlist"]["entries"], 0, "{payload:#}");
   assert_eq!(broken(&payload, PRESENTATION), 1, "{payload:#}");
+}
+
+// ---------------------------------------------------------------------------
+// Every nix build submission says something about drawing
+// ---------------------------------------------------------------------------
+
+#[test]
+fn a_build_submission_in_a_file_naming_no_monitor_fails_the_gate() {
+  // GIVEN a crate that constructs a nix build and never names the type
+  // that could draw it. Bead xi-amyk: a developer who adds a build
+  // submission must make a visible choice about whether it draws, and
+  // "forgot to pass a monitor" has to fail something.
+  let fixture = Fixture::new("mute-submission");
+  fixture.krate("xi-vm", "");
+  fixture.source(
+    "xi-vm",
+    "manifest.rs",
+    "pub fn go() {\n  let c = NixCommand::new(CommandKind::Build);\n  \
+     c.output();\n}\n",
+  );
+
+  // WHEN the sources are scanned
+  let (code, payload) = run_json(&fixture.root);
+
+  // THEN the gate fails and names the file, with the line it counted.
+  assert_eq!(code, 1, "{payload:#}");
+  assert_eq!(broken(&payload, SUBMISSION), 1, "{payload:#}");
+  let finding = payload["violations"]
+    .as_array()
+    .expect("violations")
+    .iter()
+    .find(|f| f["class"] == SUBMISSION)
+    .expect("the submission finding");
+  assert_eq!(finding["key"], "crates/xi-vm/src/manifest.rs", "{finding}");
+  assert!(
+    finding["detail"]
+      .as_str()
+      .is_some_and(|d| d.contains("line 2")),
+    "the finding names the line it counted: {finding}"
+  );
+}
+
+#[test]
+fn a_file_that_names_a_monitor_is_not_a_finding() {
+  // GIVEN the legitimate case: the same submission in a file that takes
+  // the capability in a signature. It may still pass `None` - the class
+  // does not read the argument, and this is the half that makes muteness
+  // explicit rather than forbidden.
+  let fixture = Fixture::new("named-monitor");
+  fixture.krate("xi-flake", "");
+  fixture.source(
+    "xi-flake",
+    "lib.rs",
+    "pub fn go(m: Option<&mut dyn xi_core::nixlog::Monitor>) {\n  \
+     let c = NixCommand::new(CommandKind::Build);\n  run_live(c, m);\n}\n",
+  );
+
+  // WHEN the sources are scanned
+  let (code, payload) = run_json(&fixture.root);
+
+  // THEN nothing is reported, and the site is disclosed as one the class
+  // decided about rather than one it never saw. A scan that looked at
+  // nothing also reports clean.
+  assert_eq!(code, 0, "{payload:#}");
+  assert_eq!(found(&payload, SUBMISSION), 0, "{payload:#}");
+  assert_eq!(
+    payload["reported_not_gated"]["build_submission_sites"], 1,
+    "{payload:#}"
+  );
+  assert_eq!(
+    payload["reported_not_gated"]["build_submissions_naming_a_monitor"],
+    serde_json::json!(["crates/xi-flake/src/lib.rs"]),
+    "{payload:#}"
+  );
+}
+
+#[test]
+fn a_monitor_named_only_in_a_comment_does_not_clear_a_file() {
+  // GIVEN the shape that made the code view load-bearing rather than
+  // merely tidy: crates/xi-flake/src/ci.rs's only occurrence of the word
+  // `Monitor` is a comment saying `xi ci` has none to pass, while the
+  // build beside it is mute. A scan over raw bytes would call that clean.
+  let fixture = Fixture::new("monitor-in-a-comment");
+  fixture.krate("xi-flake", "");
+  fixture.source(
+    "xi-flake",
+    "ci.rs",
+    "// `xi ci` has no `Monitor` to pass yet.\npub fn go() {\n  \
+     let c = NixCommand::new(CommandKind::Build);\n  c.output();\n}\n",
+  );
+
+  // WHEN the sources are scanned
+  let (code, payload) = run_json(&fixture.root);
+
+  // THEN it is still a finding.
+  assert_eq!(code, 1, "{payload:#}");
+  assert_eq!(broken(&payload, SUBMISSION), 1, "{payload:#}");
 }
 
 // ---------------------------------------------------------------------------
@@ -1079,9 +1212,11 @@ fn every_live_finding_names_a_bead() {
 
 #[test]
 fn the_live_tree_still_carries_the_nu_ansi_term_finding() {
-  // GIVEN bead xi-56va: nu-ansi-term is declared at
+  // GIVEN bead xi-21dt: nu-ansi-term is declared at
   // crates/xi-repl/Cargo.toml, forced by reedline's Highlighter trait, and
-  // was in no banned list anywhere
+  // was in no banned list anywhere. xi-56va is what made the gate SEE it,
+  // and it closed with the placement unmade and this entry pointing at it,
+  // which is bd:xi-f1rn
   let (_, payload) = run_json(&workspace_root());
 
   // WHEN the presentation class runs over this tree
@@ -1094,7 +1229,7 @@ fn the_live_tree_still_carries_the_nu_ansi_term_finding() {
   // THEN the gate sees it. It is allowlisted, not silenced: the day the
   // dependency goes, the entry becomes stale and --bless removes it.
   let found = found.expect("the nu-ansi-term finding is visible");
-  assert_eq!(found["bead"], "xi-56va", "{found}");
+  assert_eq!(found["bead"], "xi-21dt", "{found}");
   assert_eq!(found["origin"], "crates/xi-repl/Cargo.toml", "{found}");
 }
 
@@ -1244,4 +1379,70 @@ fn the_two_gates_agree_about_which_crates_write() {
     "a crate writes a stream handle without printing, which bead xi-rs49 \
      reduced to zero; the regression: {payload:#}"
   );
+}
+
+#[test]
+fn the_live_tree_still_carries_the_eight_mute_build_submissions() {
+  // GIVEN bead xi-amyk, which landed this class with every mute site in
+  // the tree written down: five owned by xi-n8ci, two by xi-pnjf, and one
+  // - crates/xi-remote/src/remote.rs - that this class's own measurement
+  // is what found, so it got bead xi-yghl rather than borrowing an id
+  // that would have named work nobody had scoped.
+  let (code, payload) = run_json(&workspace_root());
+
+  // WHEN the class runs over this tree
+  // THEN all eight are visible, all eight are allowlisted, and none is a
+  // violation. The entries had to be written by hand before the class was
+  // registered, because `--bless` can never add one.
+  assert_eq!(code, 0, "{payload:#}");
+  assert_eq!(found(&payload, SUBMISSION), 8, "{payload:#}");
+  assert_eq!(broken(&payload, SUBMISSION), 0, "{payload:#}");
+
+  let remote = payload["findings"]
+    .as_array()
+    .expect("findings")
+    .iter()
+    .find(|f| f["key"] == "crates/xi-remote/src/remote.rs")
+    .expect("the remote build finding");
+  assert_eq!(remote["class"], SUBMISSION, "{remote}");
+  assert_eq!(remote["bead"], "xi-yghl", "{remote}");
+
+  // And the one PERMANENT exemption is disclosed WITH its count, because
+  // naming an exemption without sizing it leaves a reader unable to tell
+  // a three-submission exemption from an eighty-submission one.
+  let exempt = &payload["reported_not_gated"]["build_submission_exemptions"];
+  assert_eq!(
+    exempt[0]["what"], "crates/xi-core/src/override_input/tests.rs",
+    "{exempt}"
+  );
+  assert_eq!(exempt[0]["submissions"], 3, "{exempt}");
+}
+
+#[test]
+fn the_live_tree_has_no_mute_delegate_left_to_hide_a_submission_behind() {
+  // GIVEN the compiler half of bead xi-amyk. `xi_core::nixlog::run` and
+  // `run_filtered` were public append-only doors with no caller left, and
+  // `xi_flake::execute_build`'s entire body was `execute_build_live(cmd,
+  // dry, sink, None)` with four callers that had never typed that `None`.
+  // The scan cannot see a mute call inside a file that already names a
+  // monitor, which is exactly where two of those four sat, so deleting
+  // them is the half that reaches in there.
+  let root = workspace_root();
+  let mut found = Vec::new();
+  for (file, needle) in [
+    ("crates/xi-core/src/nixlog.rs", "pub fn run("),
+    ("crates/xi-core/src/nixlog.rs", "pub fn run_filtered("),
+    ("crates/xi-flake/src/lib.rs", "fn execute_build("),
+  ] {
+    let text = fs::read_to_string(root.join(file)).expect("a source file");
+    if text.contains(needle) {
+      found.push(format!("{file} still declares `{needle}`"));
+    }
+  }
+
+  // WHEN the three declarations are looked for
+  // THEN none is there. A new mute submission now has to write the word
+  // `None` where a reviewer reads it, in every file - including the ones
+  // this gate's file key calls clean.
+  assert!(found.is_empty(), "{found:#?}");
 }

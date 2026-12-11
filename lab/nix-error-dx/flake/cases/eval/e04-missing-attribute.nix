@@ -11,4 +11,4 @@ let
     };
   };
 in
-cfg.settings.bindAddress
+cfg.settings.bindAdress

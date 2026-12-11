@@ -1,5 +1,5 @@
-//! BDD: the aggregate build submits one assembled argv, and a test can
-//! read it without a Nix.
+//! BDD: the build path submits one assembled argv, and a test can read
+//! it without a Nix.
 //!
 //! Bead `xi-v9n9.3.1`, task 2.1 of `xi-single-build-backend`. The task
 //! says "the seam, first", and this file is what makes that claim
@@ -39,13 +39,21 @@
 //! name and the `flake/` namespacing are devour-flake's mechanism, which
 //! the mirror reproduces, and only the thing being aimed moved. The one
 //! scenario added for 1.2 is the one that pins what moved.
+//!
+//! # Why `xi check` is in this file and not its own
+//!
+//! Bead `xi-524r` put the check path through the same port, so the same
+//! `Recorder` answers the same questions about it with no second fixture.
+//! A separate file would have had to copy `Recorder` and
+//! `CountingMonitor` wholesale to assert a different verb through one
+//! seam, and a duplicated fixture is a fixture that drifts.
 
 use std::sync::Mutex;
 
 use color_eyre::Result;
 use nix_command::NixCommand;
 use xi_core::sink::Sink;
-use xi_flake::{build_all_for_flake_ref, submit::Submit};
+use xi_flake::{args::CheckArgs, build_all_for_flake_ref, submit::Submit};
 
 /// A flake ref that is not a path, so every lock step before the
 /// submission returns early and this file starts no process at all.
@@ -62,6 +70,12 @@ struct Recorder {
   /// lock warning. A closure cannot be compared, but what it answers
   /// can, and that is the property the call site is choosing.
   filters: Mutex<Vec<bool>>,
+  /// The same question for the noise `nix flake check` emits about
+  /// incompatible systems. Recorded separately because the two call
+  /// sites must answer it differently: checking has suppressed that
+  /// warning since long before the port existed, and a check submission
+  /// that carried the build's `|_| false` would regress it in silence.
+  noise:   Mutex<Vec<bool>>,
   /// Whether a live region reached the submission.
   ///
   /// Recorded per submission because the answer is a property of the
@@ -98,6 +112,9 @@ impl Submit for Recorder {
     self.filters.lock().unwrap().push(suppress(
       "warning: not writing modified lock file of flake \
        'path:/nix/store/aaaa-source'",
+    ));
+    self.noise.lock().unwrap().push(suppress(
+      "warning: The check omitted these incompatible systems: aarch64-darwin",
     ));
     Ok(())
   }
@@ -382,4 +399,97 @@ fn the_aggregate_submission_asks_for_the_lock_warning_filter() {
 
   let filters = recorder.filters.lock().unwrap();
   assert_eq!(filters.as_slice(), [true]);
+}
+
+/// Every spelling of `xi check` hands the live region to its submission.
+///
+/// Bead `xi-524r`. `CheckArgs::run` has THREE submitting sites, not the
+/// two its doc comment's four bullets suggest: the bare verb and a flake
+/// ref with no attribute both reach `nix flake check`, and only
+/// `ref#attr` reaches `nix build`. Threading a monitor into some of them
+/// would make the region depend on how the operator spelled the target -
+/// a defect that fails silently, exactly as `xi build --all` did before
+/// task 2.5, because an unfed region is an empty region rather than an
+/// error.
+///
+/// Four spellings for three sites, because `xi check unit` - a bare
+/// attribute name, which is the spelling this bead's own reproduction
+/// used - reaches the `nix build` site by a route no other entry takes:
+/// `is_flake_ref` rejects it, so it is rewritten to the local flake's
+/// `.#checks.<system>.unit`. Nothing else here exercises
+/// `(".".to_string(), Some(target))`, and measured by mutating that arm
+/// to `(target, None)`, nothing else notices: the three entries this
+/// scenario shipped with all stayed green while `xi check unit`
+/// submitted `nix flake check unit` and silently gained the
+/// incompatible-systems suppression that only a real check may have.
+///
+/// The predicate is asserted beside the monitor because the two travel
+/// together through one call now. The check sites must keep suppressing
+/// the incompatible-systems warning, and the two `nix build` spellings
+/// must NOT: those are plain builds of the author's own flake, and a
+/// filter reachable from them would hide warnings they wanted to read.
+///
+/// No store, no flake, no network. Two targets are remote refs so
+/// `resolve_local_flake_dir` returns `None` and the lock steps return
+/// early; the bare verb and the bare name both resolve `.`, which is
+/// this package's own directory and holds no `flake.nix`, so
+/// `ensure_flake_locked` returns before it can spawn anything.
+#[test]
+fn every_spelling_of_check_hands_the_region_to_its_submission() {
+  for (target, verb, suppresses_noise) in [
+    (None, "flake", true),
+    (Some(REMOTE.to_owned()), "flake", true),
+    (Some(format!("{REMOTE}#unit")), "build", false),
+    (Some("unit".to_owned()), "build", false),
+  ] {
+    // GIVEN a composition root that opened a region
+    let mut region = CountingMonitor::default();
+    let recorder = Recorder::default();
+
+    // WHEN the check is run, however it was spelled
+    CheckArgs {
+      target:      target.clone(),
+      passthrough: xi_flake::args::NixPassthroughArgs::default(),
+      extra_args:  Vec::new(),
+    }
+    .run(&Sink::capture(), &recorder, Some(&mut region))
+    .unwrap();
+
+    // THEN the submission was given it, and it is the command this
+    // spelling is supposed to submit
+    assert_eq!(
+      recorder.watched.lock().unwrap().as_slice(),
+      [true],
+      "`xi check {target:?}` dropped the region on the floor"
+    );
+    assert_eq!(
+      recorder.only_submission().first().map(String::as_str),
+      Some(verb),
+      "`xi check {target:?}` submitted the wrong nix command"
+    );
+    assert_eq!(
+      recorder.noise.lock().unwrap().as_slice(),
+      [suppresses_noise],
+      "`xi check {target:?}` passed the wrong suppression"
+    );
+  }
+}
+
+/// And a check with no region passes `None` rather than inventing one.
+///
+/// The half that rots: the scenario above passes against a `run` that
+/// ignores its parameter and conjures a monitor of its own.
+#[test]
+fn a_check_with_no_region_passes_none_rather_than_inventing_one() {
+  let recorder = Recorder::default();
+
+  CheckArgs {
+    target:      Some(REMOTE.to_owned()),
+    passthrough: xi_flake::args::NixPassthroughArgs::default(),
+    extra_args:  Vec::new(),
+  }
+  .run(&Sink::capture(), &recorder, None)
+  .unwrap();
+
+  assert_eq!(recorder.watched.lock().unwrap().as_slice(), [false]);
 }

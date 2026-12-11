@@ -118,7 +118,7 @@ fn a_reporters_own_unit_differs_from_the_unit_it_reports() {
 /// Scenario: across the corpus, a total is never reported by an activity
 /// of the kind it names.
 ///
-/// 108 `set-expected` results in 43 captures. Not one of them is
+/// 120 `set-expected` results in 44 captures. Not one of them is
 /// self-describing, which is what makes "attach it to the activity of
 /// that kind" wrong every single time rather than merely sometimes.
 #[test]

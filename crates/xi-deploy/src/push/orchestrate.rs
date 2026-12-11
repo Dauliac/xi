@@ -2103,9 +2103,11 @@ mod tests {
       // fixture is `systemctl show` output and a reply whose
       // `ExecMainCode=` line does not START a line is refused by
       // `reattach.rs`. Written as one long literal it was wrapped
-      // across the `\n` before `ExecMainCode`, which deleted the key
-      // and failed this test at every HEAD until bead xi-la10 - and no
-      // piece here is long enough to be wrapped at all.
+      // across the `\n` before `ExecMainCode`, turning the last two
+      // properties into one unparsable `ExecMainStatus=0\` line so that
+      // `query_unit` reported `ExecMainCode` missing - which failed this
+      // test at every HEAD until bead xi-la10. No piece here is long
+      // enough to be wrapped at all.
       Ok(Outcome::ok(concat!(
         "ActiveState=inactive\n",
         "SubState=dead\n",

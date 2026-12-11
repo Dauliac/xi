@@ -54,7 +54,7 @@ build on a fourth:
 
 ## The corpus
 
-43 real captures in `tests/corpus/`, vendored into the crate so they survive a
+44 real captures in `tests/corpus/`, vendored into the crate so they survive a
 fresh clone and `nix flake check`. `tests/golden/` holds one digest per capture;
 a failure names the capture, the line and both values. Regenerate with:
 

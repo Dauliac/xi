@@ -16,6 +16,7 @@ use xi_core::{
   command::ElevationStrategy,
   flake_output::FlakeOutput,
   installable::InstallableArgs,
+  nixlog::Monitor,
   sink::{Sink, Stream},
   sources::{Scope, deployment::SystemDeploymentKind},
 };
@@ -37,6 +38,15 @@ use xi_deploy::{
 /// Run `xi deploy`: resolve the scope(s) to govern, then dispatch each
 /// one through [`run_for_scope`]. `--scope all` runs both in sequence.
 ///
+/// `monitor` is the composition root's live region, and it is passed by
+/// `&mut Option` because the region can only be spent once: `Driver`'s
+/// `finish` takes the region out, after which it draws nothing and
+/// writes nothing. So `--scope all` gives it to the first scope that
+/// activates locally and `None` to the second, which then appends
+/// through the sink - the fallback every one of these verbs already has
+/// for a pipe. Handing a spent region to the second scope would lose its
+/// build log to both surfaces.
+///
 /// # Errors
 ///
 /// Propagates a scope-resolution, fact-gathering, or dispatch failure.
@@ -44,13 +54,14 @@ pub fn run(
   args: &DeployArgs,
   elevation: &ElevationStrategy,
   sink: &Sink,
+  monitor: &mut Option<&mut dyn Monitor>,
 ) -> Result<()> {
-  if maybe_bootstrap_adopt(args, elevation, sink)? {
+  if maybe_bootstrap_adopt(args, elevation, sink, monitor)? {
     return Ok(());
   }
 
   for scope in resolve_scopes(args)? {
-    run_for_scope(args, scope, elevation, sink)?;
+    run_for_scope(args, scope, elevation, sink, monitor)?;
   }
   Ok(())
 }
@@ -174,6 +185,7 @@ fn maybe_bootstrap_adopt(
   args: &DeployArgs,
   elevation: &ElevationStrategy,
   sink: &Sink,
+  monitor: &mut Option<&mut dyn Monitor>,
 ) -> Result<bool> {
   let bootstrap_shape = args.scope.is_none()
     && !args.sources.adopt
@@ -236,7 +248,7 @@ fn maybe_bootstrap_adopt(
     adopting.sources.adopt = true;
     adopting.sources.branch = branch;
     adopting.targets = vec![cwd_display];
-    run_for_scope(&adopting, scope, elevation, sink)?;
+    run_for_scope(&adopting, scope, elevation, sink, monitor)?;
     return Ok(true);
   }
 
@@ -319,6 +331,7 @@ fn run_for_scope(
   scope: Scope,
   elevation: &ElevationStrategy,
   sink: &Sink,
+  monitor: &mut Option<&mut dyn Monitor>,
 ) -> Result<()> {
   if let Some(id) = &args.reattach {
     // A reattach's receipts live under the scope's state dir regardless
@@ -361,8 +374,15 @@ fn run_for_scope(
           &requested,
           elevation.clone(),
           sink,
+          monitor.take(),
         )
       },
+      // The region stops here, and the path it stops on is
+      // `push::orchestrate::execute`: a rollout is N remote builds whose
+      // logs arrive over ssh, while the region models one local
+      // dependency graph over one set of reserved rows. What that should
+      // draw for a fleet is its own question, and bead xi-u3kj records
+      // it rather than having this call site invent an answer.
       Decision::RolloutFleet { targets, .. } => {
         warn_fleet_drops_override_input(args);
         push::orchestrate::run(&push_args(args, scope, targets.clone()), sink)
@@ -527,7 +547,10 @@ fn resolve_host_is_fleet_member(
 /// locally from, so the recorded source is used instead), then
 /// dispatch to the exact same `Switch` subcommand - and therefore the
 /// same `switch::prepare`/`record_activation_at` code path - the
-/// standalone verb it replaces already calls.
+/// standalone verb it replaces already calls. `monitor` is the live
+/// region the composition root opened, handed on for the same reason:
+/// one code path that draws or does not draw depending on which verb
+/// reached it is a difference in spelling, not in behaviour.
 ///
 /// # Errors
 ///
@@ -541,6 +564,7 @@ fn dispatch_local(
   requested: &[String],
   elevation: ElevationStrategy,
   sink: &Sink,
+  monitor: Option<&mut dyn Monitor>,
 ) -> Result<()> {
   let installable = if requested.is_empty() {
     match args.targets.as_slice() {
@@ -552,7 +576,7 @@ fn dispatch_local(
   };
 
   match scope {
-    Scope::User => home_args(args, installable).run(sink),
+    Scope::User => home_args(args, installable).run(sink, monitor),
     Scope::System => {
       match mechanism {
         // The renderer is the second caller of `OsArgs::run` paying
@@ -562,15 +586,24 @@ fn dispatch_local(
         // `crate::live::renderer()` is the one answer this process has to
         // "how should output look", and a second spelling here would be a
         // second answer.
+        //
+        // The monitor arrives the same way, from the region
+        // `interface.rs` opened for this verb. It has to: `Switch` is
+        // hidden behind `__deploy_internal_switch`, so `xi deploy` is
+        // the only spelling of an activation left, and a `None` here
+        // would mean `xi os test` draws a graph while
+        // `xi deploy --local` does not, over the same `nix build` of the
+        // same toplevel through the same `execute_build`.
         Some(DeployMechanism::Nixos) => {
           os_args(args, installable).run(
             elevation,
             sink,
             &crate::live::renderer(),
+            monitor,
           )
         },
         Some(DeployMechanism::Darwin) => {
-          darwin_args(args, installable).run(elevation, sink)
+          darwin_args(args, installable).run(elevation, sink, monitor)
         },
         Some(DeployMechanism::SystemManager) => {
           system_args(args, installable).run(elevation, sink)

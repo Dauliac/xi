@@ -142,7 +142,7 @@ fn trust_subcommand_flake_flag_is_honored() {
     "--flake",
     flake_dir.to_str().unwrap(),
   ]);
-  args.run(&Sink::capture(), &Plain::bare()).unwrap();
+  args.run(&Sink::capture(), &Plain::bare(), None).unwrap();
 
   let canonical = fs::canonicalize(&flake_dir).unwrap();
   let fid = xi_develop::compute_flake_id(&canonical);
@@ -158,7 +158,7 @@ fn trust_subcommand_flake_flag_is_honored() {
     "--flake",
     flake_dir.to_str().unwrap(),
   ]);
-  args.run(&Sink::capture(), &Plain::bare()).unwrap();
+  args.run(&Sink::capture(), &Plain::bare(), None).unwrap();
   assert!(
     !trust_path.exists(),
     "expected the --flake path to be untrusted, not cwd"

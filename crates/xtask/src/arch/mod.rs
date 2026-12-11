@@ -10,7 +10,7 @@
 //! > composition root
 //! > **AND** it fails the build on any of them
 //!
-//! Six classes, in six modules, because they are established several
+//! Seven classes, in seven modules, because they are established several
 //! different ways and a module that claimed otherwise would be lying in its
 //! signature:
 //!
@@ -22,6 +22,17 @@
 //! | stream writes outside the root | [`streams`] (15.5) | source scan |
 //! | the value tier re-exported | [`layers`] (2.1) | rustdoc + scan |
 //! | formatting outside the layers | [`formatting`] (2.2) | source scan |
+//! | a build submission naming no monitor | [`submission`] (xi-amyk) | scan |
+//!
+//! [`submission`] is bead xi-amyk, and it is the second class here that is
+//! not about presentation: it asks whether a nix build submission can be
+//! handed the live region the composition root opened. The inversion
+//! [`edges`] enforces is what makes that answerable - a consumer may not
+//! name a renderer, so the only legal mechanism is threading
+//! `Option<&mut dyn Monitor>` down from the root - and nothing asserted
+//! that the threading had happened. Its own module documentation carries
+//! the measurement, including the two mute delegates deleted rather than
+//! scanned, because a compiler error cannot be forgotten.
 //!
 //! [`layers`] and [`formatting`] are
 //! `openspec/changes/xi-ui-design-system-layers`, and the second of them is
@@ -70,6 +81,7 @@ pub mod graph;
 pub mod layers;
 pub mod presentation;
 pub mod streams;
+pub mod submission;
 
 use std::path::Path;
 
@@ -138,6 +150,7 @@ pub fn run(root: &Path, json: bool, bless: bool) -> Result<bool, String> {
   let streams = streams::check(root, &graph)?;
   let layers = layers::check(root, &graph)?;
   let formatting = formatting::check(root, &graph)?;
+  let submission = submission::check(root, &graph)?;
 
   let mut findings: Vec<Finding> = Vec::new();
   for broken in &edges.violations {
@@ -160,11 +173,13 @@ pub fn run(root: &Path, json: bool, bless: bool) -> Result<bool, String> {
   findings.extend(streams.findings.iter().cloned());
   findings.extend(layers.findings.iter().cloned());
   findings.extend(formatting.findings.iter().cloned());
+  findings.extend(submission.findings.iter().cloned());
 
   let path = allowlist::path(root);
   let known = Allowlist::read(&path)?;
   let rises = known.rises(&findings);
   let beadless = known.beadless();
+  let unexplained = known.unexplained();
   for found in &mut findings {
     found.bead = known
       .entry(found.class, &found.key)
@@ -184,7 +199,18 @@ pub fn run(root: &Path, json: bool, bless: bool) -> Result<bool, String> {
         .any(|rise| rise.class == found.class && rise.key == found.key)
     })
     .collect();
-  let passes = violations.is_empty() && beadless.is_empty();
+  // Stale and lowered entries were advisory, and `nix/checks.nix` runs
+  // this without `--bless`, so an allowance wider than the violation it
+  // covers outlived every CI run and pre-authorised the violations that
+  // grew into it. See `allowlist`, "Why an entry the tree has outgrown
+  // fails".
+  let stale = known.stale(&findings);
+  let lowered = known.lowered(&findings);
+  let passes = violations.is_empty()
+    && beadless.is_empty()
+    && unexplained.is_empty()
+    && stale.is_empty()
+    && lowered.is_empty();
 
   if json {
     let payload = serde_json::json!({
@@ -200,10 +226,19 @@ pub fn run(root: &Path, json: bool, bless: bool) -> Result<bool, String> {
         "path": allowlist::RELATIVE_PATH,
         "entries": known.entries.len(),
         "beadless": beadless.iter().map(|e| &e.key).collect::<Vec<_>>(),
-        "stale": known
-          .stale(&findings)
+        "unexplained": unexplained
+          .iter()
+          .map(|e| &e.key)
+          .collect::<Vec<_>>(),
+        "stale": stale
           .iter()
           .map(|e| format!("{} {}", e.class, e.key))
+          .collect::<Vec<_>>(),
+        "lowered": lowered
+          .iter()
+          .map(|(e, live)| {
+            format!("{} {}: {} -> {live}", e.class, e.key, e.count)
+          })
           .collect::<Vec<_>>(),
       },
       "renderers_present": &edges.renderers_present,
@@ -229,6 +264,9 @@ pub fn run(root: &Path, json: bool, bless: bool) -> Result<bool, String> {
         "presentation_dev_only": &presentation.dev_only,
         "nix_runner_dev_only": &facts.dev_only,
         "stream_exemptions": &streams.exempt,
+        "build_submission_sites": submission.sites,
+        "build_submissions_naming_a_monitor": &submission.naming,
+        "build_submission_exemptions": &submission.exempt,
       },
       "pass": passes,
     });
@@ -246,10 +284,12 @@ pub fn run(root: &Path, json: bool, bless: bool) -> Result<bool, String> {
       &streams,
       &layers,
       &formatting,
+      &submission,
       &classes,
       &findings,
       &known,
       &violations,
+      passes,
     );
   }
 
@@ -378,6 +418,13 @@ fn classes(
     findings,
     known,
   ));
+  out.push(class_line(
+    submission::CLASS,
+    submission::TITLE,
+    Method::SourceScan,
+    findings,
+    known,
+  ));
   out
 }
 
@@ -410,8 +457,8 @@ fn class_line(
 /// The human report: one line per class, then the detail of anything broken.
 #[expect(
   clippy::too_many_arguments,
-  reason = "One printer over six classes, which is the point of having one \
-            report rather than six gates"
+  reason = "One printer over seven classes, which is the point of having \
+            one report rather than seven gates"
 )]
 fn print_report(
   graph: &graph::Graph,
@@ -421,10 +468,12 @@ fn print_report(
   streams: &streams::Found,
   layers: &layers::Found,
   formatting: &formatting::Found,
+  submission: &submission::Found,
   classes: &[ClassReport],
   findings: &[Finding],
   known: &Allowlist,
   violations: &[&Finding],
+  passes: bool,
 ) {
   println!("xi architecture gate (tasks 15.2, 15.5 and 3.2)\n");
   println!(
@@ -526,6 +575,20 @@ fn print_report(
     formatting.findings.len(),
     formatting.exempt.len()
   );
+  // The denominator again, and for the stronger reason: this class is
+  // clean for a file that names a monitor ANYWHERE in it, so the number
+  // of sites it decided about is the only way to see that it decided.
+  println!(
+    "  a nix build is submitted in: {} file(s), of which {} name a \
+     `Monitor`",
+    submission.sites,
+    submission.naming.len()
+  );
+  println!(
+    "  submissions that name none: {} in {} file(s)",
+    submission.submissions(),
+    submission.findings.len()
+  );
 
   if !violations.is_empty() {
     println!("\nNEW - not in the allowlist, and these fail the build:");
@@ -546,13 +609,29 @@ fn print_report(
     }
   }
 
+  let unexplained = known.unexplained();
+  if !unexplained.is_empty() {
+    println!(
+      "\nallowlist entries that give no reason (also a failure on its own: \
+       the field was declared required and read by nothing, so a reviewer \
+       had no way to judge the exception):"
+    );
+    for entry in &unexplained {
+      println!("  {} {}", entry.class, entry.key);
+    }
+  }
+
   let owned: Vec<&Finding> = findings
     .iter()
     .filter(|found| found.bead.is_some())
     .collect();
   if !owned.is_empty() {
     println!(
-      "\nknown, allowlisted in {}, each owned by a bead:",
+      // NAMING, not owned. Six entries named a bead that had closed with
+      // the violation still live, and this heading is what said they were
+      // in hand (bd:xi-f1rn). Nothing here resolves an id.
+      "\nknown, allowlisted in {}, each NAMING a bead - an id this gate \
+       does not resolve:",
       allowlist::RELATIVE_PATH
     );
     for found in owned {
@@ -569,7 +648,9 @@ fn print_report(
   let lowered = known.lowered(findings);
   if !stale.is_empty() || !lowered.is_empty() {
     println!(
-      "\nratchet down available - `cargo run -p xtask -- arch --bless`:"
+      "\nFAILING, ratchet not turned - `cargo run -p xtask -- arch --bless`. \
+       An entry wider than the violation it covers allows the ones that grow \
+       into it:"
     );
     for entry in &stale {
       println!("  gone:  {} {} ({})", entry.class, entry.key, entry.bead);
@@ -611,6 +692,17 @@ fn print_report(
       exempt.writes, exempt.what, exempt.reason
     );
   }
+  println!("  build submissions behind an exemption, sized:");
+  for exempt in &submission.exempt {
+    println!(
+      "    {:>5}  {:<46} {}",
+      exempt.submissions, exempt.what, exempt.reason
+    );
+  }
+  println!(
+    "  files submitting a build and naming a monitor: {}",
+    list(&submission.naming)
+  );
 
   println!("\nnot visible to this gate (stated, not discovered later):");
   println!("  the edge class, checked by manifest:");
@@ -637,23 +729,32 @@ fn print_report(
   for line in formatting::BLIND_SPOTS {
     println!("  {line}");
   }
+  println!("  the submission class, checked by source scan:");
+  for line in submission::BLIND_SPOTS {
+    println!("  {line}");
+  }
 
-  if violations.is_empty() && beadless.is_empty() {
+  if passes {
     println!(
       "\nPASS: no edge runs from a consumer to a renderer, no presentation \
        crate sits\nabove the facade, no crate but the fact store names the \
        nix runner, no stream\nis written outside the composition root, the \
-       value tier is not re-exported and\nno presentation byte is written \
-       outside the design system, except the {}\nfinding(s) the allowlist \
-       names, each owned by a bead.",
+       value tier is not re-exported, no presentation byte is\nwritten \
+       outside the design system and no nix build is submitted by a file \
+       that\nnames no monitor, except the {} finding(s) the allowlist \
+       names, each naming\na bead and giving a reason.",
       findings.len()
     );
   } else {
     println!(
       "\nFAIL: {} finding(s) the allowlist does not cover, {} entry(ies) \
-       naming no bead.",
+       naming no bead, {} giving no reason, {} the tree no longer needs and \
+       {} allowing more than the tree holds.",
       violations.len(),
-      beadless.len()
+      beadless.len(),
+      unexplained.len(),
+      stale.len(),
+      lowered.len()
     );
   }
 }

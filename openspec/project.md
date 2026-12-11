@@ -75,13 +75,16 @@ carry the path. One string cannot do both jobs here.
 - The `nh` wrapper intercepts `nix develop -c cargo …`; prefer explicit
   `PATH="<cargo>:<rustc>:$PATH" cargo …` when scripting.
 - The devshell also puts a `nix` SHIM first on `PATH` (`xi.shellHook.nixAlias`,
-  `nix/devShells.nix:30`), a two-line script whose body is
-  `exec ./target/debug/xi nix "$@"`. Inside the shell `nix build -L --no-link`
-  therefore becomes `xi build -L --no-link` and exits 2 with "`-L` is not a flag
-  this command takes", which reads like a broken flake rather than a wrapper
-  that answered. The shim exports `XI_NIX_BIN` holding the real binary, so run
-  flake gates as `"$XI_NIX_BIN" build -L --no-link`. Two runs of this change's
-  `nix build` gate were spent on that message.
+  `nix/devShells.nix`), a two-line script whose body is
+  `exec "$XI_DEV_BIN" nix "$@"`. `XI_DEV_BIN` is exported by the devshell's own
+  shellHook and holds an absolute path to the local debug build; a CWD-relative
+  one breaks under nextest, which chdirs each test binary into its own crate.
+  Inside the shell `nix build -L --no-link` therefore becomes
+  `xi build -L --no-link` and exits 2 with "`-L` is not a flag this command
+  takes", which reads like a broken flake rather than a wrapper that answered.
+  The shim exports `XI_NIX_BIN` holding the real binary, so run flake gates as
+  `"$XI_NIX_BIN" build -L --no-link`. Two runs of this change's `nix build` gate
+  were spent on that message.
 - Formatter dispatch: `xi fmt` picks the flake formatter if present, else
   `nixfmt`. Backend is a string, not an enum — any external command works.
 

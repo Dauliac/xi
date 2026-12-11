@@ -116,11 +116,21 @@ const fn is_loud_enough(level: Verbosity) -> bool {
 }
 
 /// Run `base` as a readable nix invocation, passing its output through to
-/// `sink` and returning everything the stream said.
+/// `sink`, drawing through `monitor` when the composition root supplied
+/// one, and returning everything the stream said.
 ///
 /// stdout is left alone: it is inherited, so an invocation that asked nix
 /// a question (`--print-out-paths`) still gets its answer on the stream
 /// the caller is reading.
+///
+/// `None` appends through the sink and opens no region. It is the same
+/// function rather than a second one, and bead xi-amyk is why: a mute
+/// `run` and a mute `run_filtered` stood here, and a caller reaching
+/// either one submitted a build whose signature never mentioned a region,
+/// so forgetting to draw and deciding not to draw read identically in
+/// review. Both are deleted, having no caller left outside this module,
+/// and a caller that does not draw now types the `None` that says so,
+/// where a reviewer reads it.
 ///
 /// # Errors
 ///
@@ -128,19 +138,6 @@ const fn is_loud_enough(level: Verbosity) -> bool {
 /// nix exits non-zero. The [`Session`] is built either way and is
 /// discarded on the failure path only because there is nowhere to put it
 /// in a `Result`'s error arm that a caller could use today.
-pub fn run(base: Exec, sink: &Sink) -> Result<Session> {
-  run_filtered(base, sink, |_| false)
-}
-
-/// [`run`], drawing through `monitor` when the composition root supplied
-/// one.
-///
-/// `None` is the ordinary case and is byte-for-byte [`run`]: no region
-/// opened, so the lines append through the sink exactly as before.
-///
-/// # Errors
-///
-/// As [`run`].
 pub fn run_live(
   base: Exec,
   sink: &Sink,
@@ -149,29 +146,37 @@ pub fn run_live(
   run_live_filtered(base, sink, monitor, |_| false)
 }
 
-/// [`run_live`] and [`run_filtered`] at once: a live region AND a
-/// suppression predicate.
+/// [`run_live`] with a suppression predicate: a live region AND a filter.
 ///
 /// Until this existed the two were exclusive, and `xi-flake` carried a
 /// doc comment saying so: "`run_live` takes no predicate, so a monitor
 /// and a filter cannot be had at once today". That was true of the
 /// public surface and overstated the cost. [`drive`] has always taken
-/// its [`Target`] and its predicate as independent parameters; the two
-/// entry points above each threw one of them away, [`run_live`] passing
-/// `|_| false` and [`run_filtered`] passing [`Target::Appending`].
+/// its [`Target`] and its predicate as independent parameters; the entry
+/// points above it each threw one of them away.
 ///
-/// The caller that needs both is the aggregate build. It is the one
-/// `nix build` xi runs whose *wrapper* flake is read-only by
-/// construction, so it is the one that must suppress nix's
-/// "not writing modified lock file" warning; and it is also the one
-/// building every output of a flake, so it is the one with the most to
-/// draw. Before this it had to choose, and it chose the filter, which
-/// meant `xi build --all` opened a live region and then built with no
-/// way to feed it.
+/// The predicate suppresses a message block by its text, as the operator
+/// would read it: escapes interpreted, not as nix wrote it. Two callers
+/// need it. `nix flake check` emits two lines about incompatible systems
+/// that `xi-flake` has suppressed since long before the parsed stream,
+/// and the suppression had to survive the cutover or it would have been a
+/// visible regression wearing an architecture improvement's name. The
+/// aggregate build is the other: it is the one `nix build` xi runs whose
+/// *wrapper* flake is read-only by construction, so it is the one that
+/// must suppress nix's "not writing modified lock file" warning; and it
+/// is also the one building every output of a flake, so it is the one
+/// with the most to draw. Before this it had to choose, and it chose the
+/// filter, which meant `xi build --all` opened a live region and then
+/// built with no way to feed it.
+///
+/// The predicate sees the message, never the event, so it cannot suppress
+/// a fact - only a row. It is also not consulted at
+/// [`Verbosity::Error`]: see [`show_message`] for why a filter that could
+/// hide a failure is not a filter worth having.
 ///
 /// # Errors
 ///
-/// As [`run`].
+/// As [`run_live`].
 pub fn run_live_filtered(
   base: Exec,
   sink: &Sink,
@@ -184,34 +189,12 @@ pub fn run_live_filtered(
   }
 }
 
-/// [`run`], with a predicate that suppresses a message block by its text,
-/// as the operator would read it: escapes interpreted, not as nix wrote it.
-///
-/// This exists for one caller: `nix flake check` emits two lines about
-/// incompatible systems that `xi-flake` has suppressed since long before
-/// this change, and the suppression has to survive the move to a parsed
-/// stream or the cutover would be a visible regression wearing an
-/// architecture improvement's name. The predicate sees the message, never
-/// the event, so it cannot suppress a fact - only a row. It is also not
-/// consulted at [`Verbosity::Error`]: see [`show_message`] for why a
-/// filter that could hide a failure is not a filter worth having.
+/// The body of [`run_live_filtered`], over whichever [`Target`] was
+/// chosen.
 ///
 /// # Errors
 ///
-/// As [`run`].
-pub fn run_filtered(
-  base: Exec,
-  sink: &Sink,
-  suppress: impl Fn(&str) -> bool,
-) -> Result<Session> {
-  drive(base, Target::Appending(sink), suppress)
-}
-
-/// The body of [`run_filtered`], over whichever [`Target`] was chosen.
-///
-/// # Errors
-///
-/// As [`run`].
+/// As [`run_live`].
 fn drive(
   base: Exec,
   mut target: Target<'_>,
@@ -232,13 +215,20 @@ fn drive(
     drain_into(BufReader::new(stderr), &mut target, suppress)
   });
 
-  let status = popen.wait()?;
+  // Not `wait()?`: by here the drain above has drawn frames, so the
+  // region holds rows on the screen and only `finish` gives them back.
+  // A `wait` that fails is the one path in this function that really can
+  // leave a block and a displaced cursor behind, and it counts as a
+  // failure - the run produced no exit status, so it did not answer the
+  // question it was asked.
+  let waited = popen.wait();
   // The outcome before the error, so a frozen crash frame exists by the
   // time the failure travels up. `xi-output-live`: "on failure MUST
   // freeze its last frame into scrollback rather than erasing it".
   if let Target::Live(monitor) = &mut target {
-    monitor.finish(!status.success());
+    monitor.finish(!matches!(&waited, Ok(status) if status.success()));
   }
+  let status = waited?;
   if !status.success() {
     bail!(ExitError::new(status));
   }
@@ -249,12 +239,19 @@ fn drive(
 /// Fold `reader` to its end, passing nix's message blocks through to
 /// `sink`, and return everything the stream said.
 ///
-/// Separated from [`run_filtered`] because one caller cannot use it: a
-/// remote build's log arrives down an `ssh` pipe that `xi-remote` opened
-/// itself, beside an interrupt poll it cannot give up. That caller drains
-/// here from its own thread. The alternative was a second copy of this
-/// loop, which is the shape bead xi-w0ie exists to stop repeating - three
-/// crates had each written their own.
+/// Separated from [`run_live_filtered`] because one caller cannot use
+/// it: a remote build's log arrives down an `ssh` pipe that `xi-remote`
+/// opened itself, beside an interrupt poll it cannot give up. That caller
+/// drains here from its own thread. The alternative was a second copy of
+/// this loop, which is the shape bead xi-w0ie exists to stop repeating -
+/// three crates had each written their own.
+///
+/// This is therefore the one append-only door bead xi-amyk could not
+/// delete: it takes no `monitor` and cannot grow one, because
+/// `&mut dyn Monitor` is not `Send` and the caller drains off-thread. The
+/// remote build is consequently mute, bead xi-yghl owns making it draw,
+/// and `xtask arch`'s `build-submission-without-monitor` class allowlists
+/// the submission site naming that bead.
 ///
 /// **Drain it from somewhere that keeps draining.** A piped stream nobody
 /// reads fills, and a producer blocked writing into a full pipe never
@@ -265,7 +262,7 @@ pub fn drain<R: BufRead>(reader: R, sink: &Sink) -> Session {
   drain_filtered(reader, sink, |_| false)
 }
 
-/// [`drain`], with [`run_filtered`]'s suppression predicate.
+/// [`drain`], with [`run_live_filtered`]'s suppression predicate.
 pub fn drain_filtered<R: BufRead>(
   reader: R,
   sink: &Sink,
@@ -651,8 +648,8 @@ mod tests {
     assert_eq!(session.graph().len(), 1, "the activity is modelled");
   }
 
-  /// A shell that writes `script` and exits `code`, as `run` would be
-  /// handed a nix invocation.
+  /// A shell that writes `script` and exits `code`, as `run_live` would
+  /// be handed a nix invocation.
   fn fake_nix(script: &str, code: i32) -> Exec {
     Exec::cmd("sh")
       .arg("-c")
@@ -660,17 +657,19 @@ mod tests {
   }
 
   #[test]
-  fn run_reads_the_stream_and_appends_the_readable_log_flags() {
-    // End to end through `run`, not through `drain_filtered`: the parts
-    // only this path owns are the two flags, the stdout/stderr split and
-    // the exit status, and none of them is visible to a `Cursor`.
+  fn run_live_reads_the_stream_and_appends_the_readable_log_flags() {
+    // End to end through `run_live`, not through `drain_filtered`: the
+    // parts only this path owns are the two flags, the stdout/stderr split
+    // and the exit status, and none of them is visible to a `Cursor`.
+    // `None` is the append-only arm - the arm the deleted `run` was a
+    // separate function for, so this is still the same code under test.
     //
     // `--log-format internal-json` is appended AFTER the script, so `sh`
     // takes the two words as positional parameters. Echoing them back is
     // how the appending is observed from inside the process that received
     // it, rather than asserted against the constant that produced it.
     let sink = Sink::capture();
-    let session = run(
+    let session = run_live(
       fake_nix(
         r#"printf 'flags: %s %s\n' "$0" "$1" >&2
 printf '@nix {"action":"msg","level":0,"msg":"error: from the child"}\n' >&2
@@ -678,6 +677,7 @@ printf 'the answer\n'"#,
         0,
       ),
       &sink,
+      None,
     )
     .expect("the child exited zero");
 
@@ -697,14 +697,15 @@ printf 'the answer\n'"#,
   }
 
   #[test]
-  fn run_fails_on_a_non_zero_exit_and_still_shows_what_was_said() {
+  fn run_live_fails_on_a_non_zero_exit_and_still_shows_what_was_said() {
     let sink = Sink::capture();
-    let outcome = run(
+    let outcome = run_live(
       fake_nix(
         r#"printf '@nix {"action":"msg","level":0,"msg":"error: boom"}\n' >&2"#,
         1,
       ),
       &sink,
+      None,
     );
 
     assert!(outcome.is_err(), "a non-zero exit is an error");
@@ -721,5 +722,69 @@ printf 'the answer\n'"#,
     // edit that looks like an improvement.
     assert_eq!(READABLE_LOG, ["--log-format", "internal-json"]);
     assert!(!READABLE_LOG.contains(&"--verbose"));
+  }
+
+  /// A monitor that records the outcome it was told and draws nothing.
+  #[derive(Default)]
+  struct Watched {
+    lines:  usize,
+    closed: Option<bool>,
+  }
+
+  impl Monitor for Watched {
+    fn line(&mut self, _text: &str) {
+      self.lines += 1;
+    }
+
+    fn graph(&mut self, _graph: DependencyGraph) {}
+
+    fn finish(&mut self, failed: bool) {
+      self.closed = Some(failed);
+    }
+  }
+
+  #[test]
+  fn a_live_run_is_finished_with_the_exit_it_had() {
+    // Both outcomes, asserted against each other: a `finish` hardcoded
+    // either way would pass one of these alone, and which one it is
+    // decides whether the crash frame survives into scrollback.
+    //
+    // This is the coverage the region threading never had. The scenario
+    // it still cannot reach is a `wait` that itself fails - see `drive`
+    // for why that is the path that can really leave rows behind, and
+    // `fake_nix` spawns a real child whose `wait` succeeds.
+    let mut failed = Watched::default();
+    let outcome = run_live(
+      fake_nix(
+        r#"printf '@nix {"action":"msg","level":0,"msg":"error: boom"}\n' >&2"#,
+        1,
+      ),
+      &Sink::capture(),
+      Some(&mut failed),
+    );
+
+    assert!(outcome.is_err(), "a non-zero exit is an error");
+    assert_eq!(
+      failed.closed,
+      Some(true),
+      "a failed run must finish the region as a failure, or the last frame is \
+       erased instead of frozen"
+    );
+    assert_eq!(
+      failed.lines, 1,
+      "the control: the message reached the region, so `closed` is not \
+       `Some(true)` on a region nothing was ever drawn into"
+    );
+
+    let mut passed = Watched::default();
+    run_live(fake_nix("", 0), &Sink::capture(), Some(&mut passed))
+      .expect("the child exited zero");
+
+    assert_eq!(
+      passed.closed,
+      Some(false),
+      "a successful run must finish the region as a success, or every build \
+       leaves a stale frame above its summary"
+    );
   }
 }

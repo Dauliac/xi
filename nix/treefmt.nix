@@ -58,6 +58,33 @@
         # because it shares a directory with the artifacts whose bytes may
         # not move.
         #
+        # `a4960e6` then proved the list was drawn one directory too tight.
+        # Only `lab/*/harness/**` was excluded, so all three formatters above
+        # reached the lab's case files and its recorded logs, and all three
+        # did it again (bead `xi-l9d4`):
+        #
+        #   `typos` turned `cfg.settings.bindAdress` into `bindAddress` in
+        #   `eval/e04-missing-attribute.nix`. The attribute then RESOLVED, so
+        #   the case could no longer produce the error it is named after, and
+        #   the harness could never regenerate it. The eight recorded logs
+        #   were corrected to match, leaving nix's own "Did you mean
+        #   bindAddress?" line naming an attribute that exists.
+        #
+        #   `deadnix` removed `self` from `outputs = { self, vendored }:` in
+        #   `cases/subflakes/bad-input/flake.nix` - the identical mistake it
+        #   made on the xi-repl fixture above, in a second file - and `pkgs`
+        #   from `cases/build/b11-wrong-system.nix`.
+        #
+        #   `nixfmt` rewrapped `cases/eval/e08-abort.nix` and the lab flake.
+        #   Harmless to evaluate, and not harmless here: a `path:` flake is
+        #   content-addressed, so moving a byte anywhere under `flake/`
+        #   changes the store hash that every recorded log quotes.
+        #
+        # `_typos.toml` argues against path excludes because one would also
+        # stop rustfmt reaching the same files. That objection does not apply
+        # below: there is no Rust under `lab/*/flake` or `lab/*/logs`, so the
+        # path is the right instrument there and a per-word exception is not.
+        #
         # These excludes bind treefmt only. treefmt hands each formatter an
         # explicit file list, but `just check` and `just fix` run `deno fmt`
         # over the whole tree, and that traversal reads `fmt.exclude` in
@@ -79,8 +106,10 @@
           "crates/*/tests/snapshots/**"
           "crates/*/tests/fixtures/**"
           "lab/*/harness/**"
+          # Deliberately-broken Nix: every case file IS a failure mode.
           "lab/*/flake/**"
           "lab/*/design/**"
+          # Verbatim captures, and the source of `crates/*/tests/corpus`.
           "lab/*/logs/**"
           # A spike's recorded evidence, for the same reason as the
           # golden models above. `spike-rustfs/evidence.log` is a

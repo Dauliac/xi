@@ -82,7 +82,7 @@ use crate::{
 
 /// Which layer of the stack the failure happened in.
 ///
-/// The set is taken from the failure corpus, whose 43 captures are
+/// The set is taken from the failure corpus, whose 44 captures are
 /// grouped by exactly this question: `e*` evaluates, `b*` builds, `f*`
 /// resolves a flake, `m*` composes modules, `p*` is refused on policy,
 /// `s*` substitutes, `x*` is the command line. The two that are not

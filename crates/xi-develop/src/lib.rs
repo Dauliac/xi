@@ -71,7 +71,16 @@ impl DevelopArgs {
   /// `status` was a fourth until bead xi-nrwd.2.9. It owns its own view,
   /// which is a reason for the view model to live in `status.rs` and not
   /// a reason to pick the *renderer* there, so it takes this one too.
-  pub fn run(self, sink: &Sink, renderer: &dyn Renderer) -> Result<()> {
+  ///
+  /// `monitor` reaches exactly one arm, the bare verb's, because that is
+  /// the only arm that submits a build. See [`DevelopArgs::builds`] for
+  /// why the root must not open a region for the other ten.
+  pub fn run(
+    self,
+    sink: &Sink,
+    renderer: &dyn Renderer,
+    monitor: Option<&mut dyn xi_core::nixlog::Monitor>,
+  ) -> Result<()> {
     match self.action {
       Some(DevelopAction::Trust(ref a)) => {
         let flake = a.flake.clone().unwrap_or_else(|| self.resolve_flake());
@@ -93,7 +102,7 @@ impl DevelopArgs {
       Some(DevelopAction::Daemon(ref a)) => run_daemon(a, sink, renderer),
       Some(DevelopAction::Prompt(ref a)) => prompt::handle_prompt(a, sink),
       Some(DevelopAction::Status) => status::report(sink, renderer),
-      None => enter::enter(&self, sink, renderer),
+      None => enter::enter(&self, sink, renderer, monitor),
     }
   }
 

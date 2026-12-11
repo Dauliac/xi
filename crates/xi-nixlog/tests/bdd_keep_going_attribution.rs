@@ -12,9 +12,9 @@
 //!
 //! # Why the corpus could not answer it
 //!
-//! Measured, not assumed: all 43 captures in `tests/corpus` are
+//! Measured, not assumed: all 44 captures in `tests/corpus` are
 //! single-target invocations and none passes `--keep-going`. Ten open
-//! exactly one `actBuild` and thirty-three open none, so nothing there
+//! exactly one `actBuild` and thirty-four open none, so nothing there
 //! shows a failed build beside a succeeded one. `bdd_graph_view.rs` had
 //! already hit the same wall from the other side and says so: its
 //! settled-ok arm runs against a hand-written wire fixture, "which no

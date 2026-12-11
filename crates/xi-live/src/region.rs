@@ -632,6 +632,29 @@ impl Region {
   /// `tests/bdd_passthrough.rs` pins both halves in
   /// `a_line_that_moves_the_cursor_up_is_passed_through_and_miscounted`,
   /// so the cost is a recorded property and not a surprise.
+  ///
+  /// # A frame that consumed no log line cannot shrink, by construction
+  ///
+  /// `scrolled` is zero on a frame driven by a graph change rather than
+  /// by output, so `held` is the whole of the last frame's height and no
+  /// smaller `body` can win. Across a run of silent frames the height is
+  /// therefore monotonic: it is the tallest `body` ever drawn, given back
+  /// one row per log line and by nothing else. That is the module
+  /// header's arithmetic being obeyed rather than a case it missed -
+  /// `n + h = d` with `n = 0` forces `h = d` - so there is no shrink
+  /// owing here, and the one that was tried is reverted in 5056bba.
+  ///
+  /// The part worth saying out loud, because this has already been read
+  /// as a defect in this function: a `body` that tracks how many nodes
+  /// are live pins its own transient peak for the rest of a quiet build,
+  /// so a dozen lanes each drawing a row make a block the two lanes
+  /// still running cannot undo. A height that is a function of live node
+  /// count was never a final height, and the place to bound it is the
+  /// composer that turns nodes into rows, by folding the surplus into a
+  /// summary row so `body` never exceeds what the plan's drawing
+  /// reserved at open. Lowering the floor here instead unwelds the block
+  /// from the bottom of the screen for every caller, which is the thing
+  /// the holding exists to prevent.
   const fn occupancy(&self, scrolled: u16, body: u16) -> u16 {
     let held = self.height.saturating_sub(scrolled);
     let anchored = if held > body { held } else { body };

@@ -1,7 +1,8 @@
 # Words this repository misspells ON PURPOSE, so `typos` stops correcting them.
 #
 # `typos` runs as part of `nix/treefmt.nix` and has now corrupted test data
-# twice (bead `xi-nrwd.17`, then again in the test sources themselves):
+# three times (bead `xi-nrwd.17`, then the test sources themselves, then the
+# `xi-nixlog` golden in `a4960e6`):
 #
 #   `buidl` is the deliberate typo in the parse-error and probe suites. The
 #   whole point of those cases is that an operator typed it and xi suggests
@@ -12,96 +13,109 @@
 #   `formatt` is a word truncated by an elision marker in an insta snapshot,
 #   not a misspelling. Clipping its final `t` changes recorded output.
 #
-#   `hed` is the second half of `unfinis` + `hed` = `unfinished` in
-#   `bdd_commit_protocol.rs`: the whole point of
-#   `only_complete_lines_are_committed` is feeding a line in two pieces.
-#   Rewritten to `head`, the assertion reads `unfinishead` and the test
-#   fails for a reason nothing in the diff explains.
+#   `adress` is the misspelled half of `bindAdress`, the attribute name in the
+#   `e04-missing-attribute` capture. nix emitted that error BECAUSE the name
+#   was misspelled, and the same capture holds its "Did you mean bindAddress?"
+#   suggestion; correcting it describes an attribute that resolves.
+#
+#   `mport` and `abd` are not words at all. `mport` is the `m` terminating an
+#   SGR sequence followed by `port` inside the `e10-arity-mismatch` capture;
+#   `abd` is what a backspace leaves behind in the `ansi::render` assertion.
+#   Both are byte-exact recordings that a correction would silently change.
+#
+#   `caf` is the hex tail of `7551caf`, the git rev the reference design in
+#   `lab/nix-error-dx/design/` prints and `AtRev` pins as its sample. `l` is
+#   not a hex digit, so `7551calf` is a string no git rev can contain - and
+#   `a_rev_is_word_shaped_or_it_is_not_a_rev` already caught one corpus
+#   snapshot asserting that it was a valid rev.
+#
+#   `hel` is a deliberately truncated keystroke in `xi-repl`'s completion
+#   suite: the daemon offers `hello`, and the tests type `h`, `he`, `hel` to
+#   watch one segment narrow. `help` is not a prefix of `hello`, so the
+#   correction makes every one of those cases expect zero suggestions.
+#
+#   `hed` is the second half of `unfinis` + `hed` in
+#   `crates/xi-live/tests/bdd_commit_protocol.rs`. The test feeds a line in
+#   two writes and asserts the assembled result is `unfinished\n`; `head`
+#   assembles `unfinishead`.
+#
+#   `onwer` is quoted by the assertion that reads it: `an_unknown_key_is_
+#   rejected_with_a_line` requires the message to contain
+#   `unknown key 'onwer'`. Correcting the key makes it a key that EXISTS,
+#   so the parse succeeds and `expect_err` panics.
+#
+#   `mis` is never a word here, only the prefix in `mis-keyed`,
+#   `mis-classified`, `mis-named`, `mis-parsed`. That is correct English and
+#   `miss-keyed` is not. Fifteen sites, two of them inside asserted
+#   messages in the manifest-discipline suites. Cost accepted knowingly: a
+#   real `miss` typed as `mis` now goes unflagged, which is the narrowest
+#   loss available short of rewriting the prose unhyphenated.
+#
+#   `facter` is `nixos-facter`, the hardware-detection tool, and the
+#   `hasNixOSFacter` fact `get-facts.sh` emits. Both are quoted from
+#   nixos-anywhere's source in `openspec/research/xi-sources/`, with line
+#   numbers, so a correction misquotes a flag an operator would type.
+#
+# `61094c3` restored five such captures without declaring any of these words,
+# which is why the next formatter run reached the golden that records them. A
+# restore without an exception only buys time.
 #
 # A path exclude is the wrong instrument for these: it would also stop
 # rustfmt touching the same files. The words are the exception, so the words
-# are what gets declared.
+# are what gets declared. (`nix/treefmt.nix` does exclude `lab/*/flake/**`
+# and `lab/*/logs/**`, because deadnix and nixfmt reach those and no Rust
+# lives there - that objection is specific to Rust paths.)
 #
-# Bead `xi-yex5` found two more of the same kind, both of which `typos
-# --write-changes` was silently applying on every `nix fmt .`, and each of
-# which kills its own test:
+# Not declared, FIXED instead, because neither was load-bearing and a
+# declaration would have turned the checker off for a real mistake:
+# `processs` in a `xi-deploy` test name, and `unparseable` in an
+# `orchestrate.rs` comment.
 #
-#   `onwer` is the unknown key fed to the secrets parser in
-#   `crates/xi-core/src/sources/secrets.rs`. `owner` is a REAL key, so the
-#   correction makes the stanza valid and `expect_err("typo")` panics.
 #
-#   `hed` is the tail of a line split mid-word in
-#   `crates/xi-live/tests/bdd_commit_protocol.rs`: `"unfinis"` + `"hed\n"`
-#   is what the next assertion expects to read back as `"unfinished\n"`.
-#   `"head\n"` assembles `"unfinishead\n"` instead.
+# Four more, found by merging and then running `nix fmt` on the merged tree
+# rather than trusting it. Each follows the naming rule stated below:
 #
-# The rest below are not misspellings at all, and `typos` only failed the
-# check on them because it had two candidate corrections and so refused to
-# pick one. They are words the repository means:
+#   `ba` is the tail of the bead id `xi-q8ba`, which names a repro script, a
+#   probe, a nix fixture and prose in three test files. A bead id is a
+#   generated identifier and no part of it is a word. `typos` offers both
+#   `by` and `be`, cannot choose, and so fails the check without even
+#   writing - a path exclude is wrong because the id lives in `.rs`, `.py`
+#   and `.nix` sources that must keep being formatted.
 #
-#   `mis` is the prefix in `mis-read`, `mis-keyed`, `mis-named`. `typos`
-#   splits on the hyphen and judges the prefix alone.
-#   `hel` is a half-typed completion prefix the xi-repl tests complete from.
-#   `abd` is what rendering `"abc\u{8}d"` is supposed to produce.
-#   `facter` is the tool `nixos-facter`.
+#   `rror` is a SUBSTRING `crates/xi-core/src/sources/args.rs` asserts
+#   against deliberately: it is the tail `error` and `Error` share, so one
+#   assertion covers either spelling. Rewritten to `error` the assertion
+#   still compiles, still passes, and stops catching `Error:`. That is a
+#   silent weakening of a "no write error may surface" test, which is the
+#   worst of the shapes in this file: nothing goes red.
 #
-# And two that only this repository's own PROSE needs, because a comment
-# explaining a corruption has to be able to quote it:
+#   `ded` is how the tool reads the tail of `ANDed` in CHANGELOG.md ("gets
+#   an implicit `success()` ANDed in"). The correction is `ANDead`.
 #
-#   `Adress` is the attribute spelling in a golden model under
-#   `crates/*/tests/golden/**`. The tree is excluded so the recording keeps
-#   it, but nix/treefmt.nix's comment EXPLAINING why has to name it, and
-#   that file is not excluded - so `typos --write-changes` rewrote the
-#   comment to `bindAddress` and deleted the explanation.
-#   `Pn` is iPXE's `PnP` in `spike-rustfs/evidence.log`, and the same thing
-#   happened to the comment excluding it: "rewrites iPXE's own `PnP` to
-#   `OnP`" became "rewrites iPXE's own `OnP` to `OnP`".
-#
-# Two more of the first kind, each caught by running `nix fmt` on the
-# merged tree and reading the diff rather than trusting it:
-#
-#   `rror` is the SUBSTRING `crates/xi-core/src/sources/args.rs` asserts
-#   against, deliberately: it is the tail both `error` and `Error` share,
-#   so one assertion covers either spelling. Rewritten to `error` the
-#   assertion still compiles, still passes, and no longer catches
-#   `Error:` - a silent weakening of a "no write error may surface" test.
-#   `Ded` is how `typos` reads the tail of `ANDed`, a verb in CHANGELOG.md
-#   ("gets an implicit `success()` ANDed in"). It splits on the case
-#   boundary, so declaring `ANDed` does nothing and the word to declare is
-#   `Ded`. Its correction is `ANDead`, which is not a word. Found by
-#   re-running `nix fmt` after declaring the wrong one and reading the diff
-#   again - the first declaration looked right and changed nothing.
-#
-# The cost is real and accepted: a genuine `Adress` typed anywhere in this
-# repository is now no longer caught. The alternative is prose that cannot
-# say what it is documenting, which is how both of these corruptions got
-# through in the first place.
-#   `ba` is the tail of the bead id `xi-q8ba`, which names a repro script,
-#   a probe, a nix fixture and the prose in three test files. A bead id is
-#   a generated identifier and no part of it is a word; `typos` offers `by`
-#   and `be`, cannot choose, and so fails the treefmt check without even
-#   writing. Declared rather than path-excluded because the id appears in
-#   `.rs`, `.py` and `.nix` sources that must keep being formatted.
-#
-# And one more of the first kind, caught by this merge rather than by a test:
-#
-#   `caf` is the sample short sha `7551caf` in design-system/semantic's
-#   `AtRev` doc and corpus. `typos --write-changes` had already rewritten it
-#   to `7551calf` on impl/xi-package-verbs-w2-s5 - an eight-character string
-#   containing an `l`, which no sha can be. Verified by running `typos` on
-#   the literal: "error: `caf` should be `calf`".
+#   `pn` is iPXE's `PnP` in `spike-rustfs/evidence.log`. The log itself is
+#   path-excluded in nix/treefmt.nix, but the comment there EXPLAINING the
+#   exclusion has to quote it and that file is not excluded, so
+#   "rewrites iPXE's own `PnP` to `OnP`" became "rewrites `OnP` to `OnP`".
+#   `adress` below is needed for exactly the same reason, one comment up.
+# A declaration must name the WORD typos reports, not the identifier it
+# sits in: the tool splits on case and digit boundaries, so `7551caf`
+# reports `caf` and `hasNixOSFacter` reports `Facter`. Declaring the
+# identifier silences nothing. Each key below was probed against the real
+# surrounding text before it was written here; the lowercase key does cover
+# the capitalised occurrence.
 [default.extend-words]
-Adress  = "Adress"
-Ded     = "Ded"
-Pn      = "Pn"
 abd     = "abd"
+adress  = "adress"
 ba      = "ba"
 buidl   = "buidl"
 caf     = "caf"
+ded     = "ded"
 facter  = "facter"
 formatt = "formatt"
 hed     = "hed"
 hel     = "hel"
 mis     = "mis"
+mport   = "mport"
 onwer   = "onwer"
+pn      = "pn"
 rror    = "rror"

@@ -75,7 +75,7 @@ fn the_tail_a_trailing_newline_produces_is_not_a_line() {
 /// `progress()`, with no third place to look, it would be a census and a
 /// ledger disagreeing with nothing recording why - and a future nix that
 /// added a fifth field to `resProgress` would drain the ledger while all
-/// 43 goldens kept passing.
+/// 44 goldens kept passing.
 #[test]
 fn a_payload_of_the_wrong_arity_is_counted_where_it_can_be_seen() {
   // GIVEN a progress result carrying three fields instead of four

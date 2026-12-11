@@ -1,0 +1,50 @@
+@nix {"action":"msg","level":4,"msg":"evaluating file '«nix-internal»/derivation-internal.nix'"}
+@nix {"action":"start","id":11536355171500032,"level":4,"parent":0,"text":"evaluating derivation 'path:/home/juliendauliac/.herdr/worktrees/xi/build-path-parity/lab/nix-error-dx/flake#c01-success'","type":0}
+@nix {"action":"start","id":11536355171500033,"level":4,"parent":0,"text":"copying \"/home/juliendauliac/.herdr/worktrees/xi/build-path-parity/lab/nix-error-dx/flake\" to the store","type":0}
+@nix {"action":"stop","id":11536355171500033}
+@nix {"action":"msg","level":4,"msg":"evaluating file '/nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/flake.nix'"}
+@nix {"action":"msg","level":4,"msg":"evaluating file '/nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/flake.nix'"}
+@nix {"action":"stop","id":11536355171500032}
+@nix {"action":"start","id":11536355171500034,"level":6,"parent":0,"text":"querying info about missing paths","type":0}
+@nix {"action":"stop","id":11536355171500034}
+@nix {"action":"msg","level":3,"msg":"don't know how to build these paths:"}
+@nix {"action":"msg","level":3,"msg":"  /nix/store/pdzhip0wbli7m0gn6zz6dq62bsswf1jz-c01-success.drv"}
+@nix {"action":"start","id":11536355171500035,"level":0,"parent":0,"text":"","type":102}
+@nix {"action":"start","id":11536355171500036,"level":0,"parent":0,"text":"","type":104}
+@nix {"action":"start","id":11536355171500037,"level":0,"parent":0,"text":"","type":103}
+@nix {"action":"result","fields":[0,0,0,0],"id":11536355171500036,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":11536355171500037,"type":105}
+@nix {"action":"result","fields":[101,0],"id":11536355171500035,"type":106}
+@nix {"action":"result","fields":[100,0],"id":11536355171500035,"type":106}
+@nix {"action":"start","id":11536355171500038,"level":6,"parent":0,"text":"querying info about missing paths","type":0}
+@nix {"action":"stop","id":11536355171500038}
+@nix {"action":"result","fields":[0,1,0,0],"id":11536355171500036,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":11536355171500037,"type":105}
+@nix {"action":"result","fields":[101,0],"id":11536355171500035,"type":106}
+@nix {"action":"result","fields":[100,0],"id":11536355171500035,"type":106}
+@nix {"action":"start","fields":["/nix/store/rrj9bk48fgppawy8wgx2cr9sr2csxk5f-c01-success","file:///home/juliendauliac/.herdr/worktrees/xi/build-path-parity/lab/nix-error-dx/.sub-fixture/cache"],"id":11536355171500039,"level":4,"parent":0,"text":"querying info about '/nix/store/rrj9bk48fgppawy8wgx2cr9sr2csxk5f-c01-success' on 'file:///home/juliendauliac/.herdr/worktrees/xi/build-path-parity/lab/nix-error-dx/.sub-fixture/cache'","type":109}
+@nix {"action":"stop","id":11536355171500039}
+@nix {"action":"result","fields":[0,1,0,0],"id":11536355171500036,"type":105}
+@nix {"action":"result","fields":[0,1,0,0],"id":11536355171500037,"type":105}
+@nix {"action":"result","fields":[101,168],"id":11536355171500035,"type":106}
+@nix {"action":"result","fields":[100,288],"id":11536355171500035,"type":106}
+@nix {"action":"result","fields":[0,1,0,0],"id":11536355171500036,"type":105}
+@nix {"action":"result","fields":[0,1,1,0],"id":11536355171500037,"type":105}
+@nix {"action":"result","fields":[101,168],"id":11536355171500035,"type":106}
+@nix {"action":"result","fields":[100,288],"id":11536355171500035,"type":106}
+@nix {"action":"start","fields":["/nix/store/rrj9bk48fgppawy8wgx2cr9sr2csxk5f-c01-success","file:///home/juliendauliac/.herdr/worktrees/xi/build-path-parity/lab/nix-error-dx/.sub-fixture/cache"],"id":11536355171500040,"level":0,"parent":0,"text":"","type":108}
+@nix {"action":"start","fields":["/nix/store/rrj9bk48fgppawy8wgx2cr9sr2csxk5f-c01-success","file:///home/juliendauliac/.herdr/worktrees/xi/build-path-parity/lab/nix-error-dx/.sub-fixture/cache","local://"],"id":11536355171500041,"level":3,"parent":11536355171500040,"text":"copying path '/nix/store/rrj9bk48fgppawy8wgx2cr9sr2csxk5f-c01-success' from 'file:///home/juliendauliac/.herdr/worktrees/xi/build-path-parity/lab/nix-error-dx/.sub-fixture/cache'","type":100}
+@nix {"action":"result","fields":[288,288,0,0],"id":11536355171500041,"type":105}
+@nix {"action":"stop","id":11536355171500041}
+@nix {"action":"stop","id":11536355171500040}
+@nix {"action":"result","fields":[0,1,0,0],"id":11536355171500036,"type":105}
+@nix {"action":"result","fields":[1,1,0,0],"id":11536355171500037,"type":105}
+@nix {"action":"result","fields":[101,168],"id":11536355171500035,"type":106}
+@nix {"action":"result","fields":[100,288],"id":11536355171500035,"type":106}
+@nix {"action":"result","fields":[0,0,0,0],"id":11536355171500036,"type":105}
+@nix {"action":"result","fields":[1,1,0,0],"id":11536355171500037,"type":105}
+@nix {"action":"result","fields":[101,168],"id":11536355171500035,"type":106}
+@nix {"action":"result","fields":[100,288],"id":11536355171500035,"type":106}
+@nix {"action":"stop","id":11536355171500037}
+@nix {"action":"stop","id":11536355171500036}
+@nix {"action":"stop","id":11536355171500035}

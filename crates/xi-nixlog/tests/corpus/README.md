@@ -1,6 +1,6 @@
 # `crates/xi-nixlog/tests/corpus`
 
-The 43 captures taken by `lab/nix-error-dx/harness/run.sh`, vendored into this
+The 44 captures taken by `lab/nix-error-dx/harness/run.sh`, vendored into this
 crate. Each directory holds one invocation:
 
 | file             | what it is                                              |
@@ -13,7 +13,7 @@ crate. Each directory holds one invocation:
 
 `human.ansi` and `human.txt` are a **pair**, and that pair is the oracle for
 `bdd_ansi_interpretation.rs`: the Rust interpreter must reproduce the second
-from the first, byte for byte, on all 43.
+from the first, byte for byte, on all 44.
 
 They live here, inside the crate's own `tests/` tree, rather than being read out
 of `lab/`, because `lab/` is a scratch directory. It is untracked, and it is

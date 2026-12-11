@@ -53,8 +53,8 @@ fn the_same_integer_means_two_different_things() {
 /// Scenario: across the whole corpus, one number, two populations.
 ///
 /// The ratio is the reason this matters. A parser keyed on `type` alone
-/// would read 1001 progress reports as build starts and claim a thousand
-/// derivations were built by 43 invocations that built ten.
+/// would read 1014 progress reports as build starts and claim a thousand
+/// derivations were built by 44 invocations that built ten.
 #[test]
 fn the_corpus_writes_one_hundred_and_five_in_both_spaces() {
   // GIVEN every capture
@@ -66,10 +66,10 @@ fn the_corpus_writes_one_hundred_and_five_in_both_spaces() {
     results += session.count_of(Discriminant::Result(ResultKind::Progress));
   }
 
-  // THEN `105` is a build start ten times and a progress report 1001
+  // THEN `105` is a build start ten times and a progress report 1014
   // times
   assert_eq!(starts, 10, "the corpus builds ten derivations");
-  assert_eq!(results, 1001, "the corpus reports progress 1001 times");
+  assert_eq!(results, 1014, "the corpus reports progress 1014 times");
 }
 
 /// Scenario: every pair the corpus writes is decoded, in its own space.
@@ -89,20 +89,21 @@ fn every_pair_in_the_corpus_decodes_within_its_own_space() {
   // THEN the pairs are exactly these, and each word names its action
   // first so the two spaces can never be read as one
   let expected: BTreeMap<String, usize> = [
-    ("msg", 3682_usize),
-    ("stop", 162),
-    ("start/unknown", 104),
-    ("start/copy-path", 2),
+    ("msg", 3687_usize),
+    ("stop", 172),
+    ("start/unknown", 108),
+    ("start/copy-path", 3),
     ("start/file-transfer", 1),
-    ("start/realise", 14),
-    ("start/copy-paths", 16),
-    ("start/builds", 14),
+    ("start/realise", 15),
+    ("start/copy-paths", 17),
+    ("start/builds", 15),
     ("start/build", 10),
-    ("start/query-path-info", 1),
+    ("start/query-path-info", 2),
+    ("start/substitute", 1),
     ("result/build-log-line", 2049),
     ("result/set-phase", 5),
-    ("result/progress", 1001),
-    ("result/set-expected", 108),
+    ("result/progress", 1014),
+    ("result/set-expected", 120),
   ]
   .into_iter()
   .map(|(word, count)| (word.to_owned(), count))
@@ -126,7 +127,7 @@ fn every_pair_in_the_corpus_decodes_within_its_own_space() {
 /// derivations to every invocation.
 ///
 /// The corpus also shows the limit of the "empty text" heuristic: two of
-/// its 44 aggregates DO carry text (`copying 1 paths`). That is why the
+/// its 47 aggregates DO carry text (`copying 1 paths`). That is why the
 /// model keys on the kind and not on the emptiness, and why the
 /// specification's scenario is asserted here as "every empty-text 102,
 /// 103 or 104 is an aggregate" rather than as its converse.
@@ -164,10 +165,10 @@ fn an_aggregate_start_is_never_a_derivation_build() {
     }
   }
 
-  // AND the corpus has 44 of them against its 10 builds, 42 with the
+  // AND the corpus has 47 of them against its 10 builds, 45 with the
   // empty text the specification describes and two naming their work
-  assert_eq!(aggregates, 44, "14 realise + 16 copy-paths + 14 builds");
-  assert_eq!(empty_text, 42, "two copy-paths aggregates carry text");
+  assert_eq!(aggregates, 47, "15 realise + 17 copy-paths + 15 builds");
+  assert_eq!(empty_text, 45, "two copy-paths aggregates carry text");
 }
 
 /// Scenario: an aggregate's id may parent other activities.

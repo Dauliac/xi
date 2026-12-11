@@ -133,7 +133,7 @@ fn merging_ids_fabricates_an_overflow() {
 
 /// Scenario: no id in the whole corpus ever overflows on its own.
 ///
-/// 1001 progress reports across 43 captures. The overflow is not in the
+/// 1014 progress reports across 44 captures. The overflow is not in the
 /// data.
 #[test]
 fn no_activity_in_the_corpus_overflows_within_its_own_id() {
@@ -150,7 +150,7 @@ fn no_activity_in_the_corpus_overflows_within_its_own_id() {
       );
     }
   }
-  assert_eq!(reports, 1001, "the corpus reports progress 1001 times");
+  assert_eq!(reports, 1014, "the corpus reports progress 1014 times");
 }
 
 /// Scenario: a proportion cannot be built without an id and a unit.

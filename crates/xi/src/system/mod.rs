@@ -157,7 +157,14 @@ impl SystemRebuildArgs {
       .passthrough(&self.common.passthrough)
       .message("Building system-manager configuration")
       .elevate(elevate.clone())
-      .run(sink)
+      // No monitor, because whenever `elevate` above is `Some`,
+      // `Build::run` returns into its elevated path and never reaches
+      // the parsed stream a region is fed from - a monitor handed here
+      // would be closed again having drawn nothing. Bead xi-jyx8 owns
+      // the elevated path; until it lands this scope has no graph to
+      // draw. `elevate` and not `Some(elevation)`: the comment above
+      // explains why it is conditional here.
+      .run(sink, None)
       .wrap_err("Failed to build system-manager configuration")?;
 
     // Push to cache after successful build (best-effort)

@@ -1,0 +1,11 @@
+{
+  "id": "s04-substitute-build",
+  "layer": "cache",
+  "store_reset_ok": true,
+  "exit_human": 0,
+  "exit_pipe": 0,
+  "exit_xi": 2,
+  "duration_ms": 177,
+  "lines": { "human": 1, "pipe": 3, "trace": 3, "raw": 3, "json": 50, "xi": 8 },
+  "bytes": { "human": 1, "pipe": 281, "trace": 281, "raw": 281, "json": 5000, "xi": 231 }
+}

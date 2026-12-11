@@ -157,7 +157,8 @@ fn installable_to_args(
   }
 }
 
-/// Execute a nix build command, reading the stream it starts.
+/// Execute a nix build command, reading the stream it starts, drawing
+/// through the composition root's live region when it supplied one.
 ///
 /// This is the shared build flow used by `build`, `check`, and `ci`.
 ///
@@ -165,22 +166,19 @@ fn installable_to_args(
 /// of "merge stderr into stdout and forward the bytes". It now goes through
 /// `xi-core`'s one reader, so the three crates that used to carry a private
 /// pipe each carry nothing.
-pub(crate) fn execute_build(
-  cmd: &NixCommand,
-  dry: bool,
-  sink: &Sink,
-) -> Result<()> {
-  execute_build_live(cmd, dry, sink, None)
-}
-
-/// [`execute_build`], drawing through the composition root's live region
-/// when it supplied one.
 ///
-/// `None` is byte-for-byte [`execute_build`]: no region, lines append
-/// through the sink. The parameter is an `Option` rather than two call
-/// paths because the region is a property of the *process*, decided once
-/// at the root, and a build does not get to choose whether it is being
-/// watched.
+/// `None` opens no region and the lines append through the sink. The
+/// parameter is an `Option` rather than two call paths because the region
+/// is a property of the *process*, decided once at the root, and a build
+/// does not get to choose whether it is being watched.
+///
+/// Bead xi-amyk deleted the three-argument `execute_build` that stood
+/// here, whose entire body was this call with a hardcoded `None`. Its four
+/// callers had never typed that `None`, so four real nix builds were mute
+/// by inheritance rather than by decision, and a fifth could have joined
+/// them without anybody writing a word. There is no spelling of this left
+/// that omits the monitor: declining to draw now costs a `None` and the
+/// line of reason beside it.
 pub(crate) fn execute_build_live(
   cmd: &NixCommand,
   dry: bool,
@@ -444,10 +442,21 @@ impl CheckArgs {
   /// - Path like `../other`: `nix flake check ../other`
   /// - `ref#attr`: `nix build ref#checks.<system>.attr`
   ///
+  /// All four spellings draw through `monitor` when the composition root
+  /// opened a live region, and all four reach it through `submit`: the
+  /// verb has three submitting sites and threading only some of them
+  /// would make the region depend on how the operator spelled the
+  /// target. `None` is byte-for-byte the append-only output of before.
+  ///
   /// # Errors
   ///
   /// Returns an error if the check fails.
-  pub fn run(self, sink: &Sink) -> Result<()> {
+  pub fn run(
+    self,
+    sink: &Sink,
+    submit: &dyn crate::submit::Submit,
+    monitor: Option<&mut dyn xi_core::nixlog::Monitor>,
+  ) -> Result<()> {
     let passthrough_args = self.passthrough.to_nix_args();
 
     let Some(ref target) = self.target else {
@@ -461,7 +470,7 @@ impl CheckArgs {
         .args(&passthrough_args)
         .args(&self.extra_args);
 
-      return execute_flake_check(&cmd, sink);
+      return execute_flake_check(&cmd, sink, submit, monitor);
     };
 
     // Split on '#' to separate flake ref from attribute
@@ -503,7 +512,14 @@ impl CheckArgs {
         .args(&passthrough_args)
         .args(&self.extra_args);
 
-      let result = execute_build(&cmd, false, sink);
+      // Through the port, not `execute_build`: this is the one spelling
+      // of the verb that builds rather than checks, and leaving it on a
+      // direct spawn would leave `xi check <name>` the only spelling no
+      // fixture can watch - which is exactly the shape of defect the
+      // other two sites just closed. No predicate, because the flake
+      // being locked here is the author's own and the lock warning is
+      // theirs to read; see `submit`'s module documentation.
+      let result = submit.submit(&cmd, sink, monitor, &|_| false);
       if result.is_err() {
         xi_core::suggest::print_suggestions_on_failure(
           &suggest_ref,
@@ -524,7 +540,7 @@ impl CheckArgs {
         .args(&passthrough_args)
         .args(&self.extra_args);
 
-      execute_flake_check(&cmd, sink)
+      execute_flake_check(&cmd, sink, submit, monitor)
     }
   }
 }
@@ -767,7 +783,10 @@ impl FmtArgs {
       .args(passthrough_args)
       .arg("--no-link");
 
-    execute_build(&build_cmd, false, sink)?;
+    // `None`: bead xi-n8ci. `xi fmt` builds the flake's formatter
+    // derivation here and `FmtArgs::run` has no monitor parameter to pass
+    // on, so there is nothing to hand down yet.
+    execute_build_live(&build_cmd, false, sink, None)?;
 
     // Phase 2: run fmt (instant, formatter is cached)
     info!("Formatting");
@@ -1298,11 +1317,25 @@ pub(crate) fn ensure_flake_locked(flake_dir: Option<PathBuf>) -> Result<()> {
 ///
 /// The old body also held the last `writeln!(std::io::stderr(), ...)` on
 /// this path - a direct handle outside the composition root, which is the
-/// class `xtask arch` reports as `stream-write-outside-root`. It goes
-/// through the sink now, so the suppression survives and the write does
-/// not.
-fn execute_flake_check(cmd: &NixCommand, sink: &Sink) -> Result<()> {
-  xi_core::nixlog::run_filtered(cmd.to_exec(), sink, should_filter_check_line)
+/// class `xtask arch` reports as `stream-write-outside-root`. It reaches
+/// `sink`, or the live region when the root opened one, through a single
+/// call now, so the suppression survives and the write does not.
+///
+/// Bead xi-524r is why `run_filtered` is gone from here. Append-only was
+/// never a property of checking - it was all `run_filtered` could offer,
+/// and `nix flake check` realises the same derivations `xi build` does,
+/// so the verb always had the same stream to draw and no way to say so.
+/// Submitting through [`crate::submit::Submit`] rather than spawning is
+/// what lets a fixture observe that `monitor` arrived; the predicate
+/// stays a parameter of the submission for the reason that module gives.
+fn execute_flake_check(
+  cmd: &NixCommand,
+  sink: &Sink,
+  submit: &dyn crate::submit::Submit,
+  monitor: Option<&mut dyn xi_core::nixlog::Monitor>,
+) -> Result<()> {
+  submit
+    .submit(cmd, sink, monitor, &should_filter_check_line)
     .map_err(|e| {
       // `ExitError` names the status; this path has always said which
       // command it was, and a reader of `xi check` should not have to

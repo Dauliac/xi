@@ -142,9 +142,33 @@ fn invocations(text: &str) -> Vec<Vec<String>> {
     }
     let tail = &joined[at + "xi deploy".len()..];
     let end = tail.find(['\n', ';', '|', '&', '`']).unwrap_or(tail.len());
-    found.push(tail[..end].split_whitespace().map(str::to_owned).collect());
+    found.push(
+      tail[..end]
+        .split_whitespace()
+        // An invocation ends where a SENTENCE does. `xi deploy` appears
+        // inside prose - a reason field in `arch-allowlist.json`, a
+        // comment - and the rest of that sentence is not argv. Without
+        // this the scan read "xi deploy --build-host and the remote
+        // branches of os/home/darwin switch. remote.rs:1627 ..." as one
+        // invocation and reported `--build-host` swallowed.
+        .take_while(|token| !ends_a_sentence(token))
+        .map(str::to_owned)
+        .collect(),
+    );
   }
   found
+}
+
+/// Whether this token is the last word of a sentence rather than argv.
+///
+/// A trailing `.` after a letter and with no `/` in the token: `switch.`
+/// is prose, `./flake.nix` and `.` are paths a target may legitimately
+/// be, and `web-01.example.com` does not end in one.
+fn ends_a_sentence(token: &str) -> bool {
+  token.len() > 1
+    && token.ends_with('.')
+    && !token.contains('/')
+    && token.chars().rev().nth(1).is_some_and(char::is_alphabetic)
 }
 
 /// Index of the first token clap would read as a positional.
@@ -160,7 +184,10 @@ fn first_positional(
 ) -> Option<usize> {
   let mut i = 0;
   while let Some(tok) = toks.get(i) {
-    if !tok.starts_with('-') && tok != "..." {
+    // A bare `-` is stdin, not a flag, and in prose it is a dash. It
+    // is what made the sentence above fail even after the sentence
+    // boundary was respected.
+    if (!tok.starts_with('-') || tok == "-") && tok != "..." {
       return Some(i);
     }
     i += if value_taking.contains(tok.as_str()) && !tok.contains('=') {
@@ -270,5 +297,30 @@ fn an_ellipsis_is_an_elision_not_a_positional() {
   assert!(
     real[0][at + 1..].iter().any(|t| t.starts_with('-')),
     "a flag after a real target still fails, ellipsis or not"
+  );
+}
+
+/// Scenario: prose that mentions the verb is not read as argv.
+///
+/// Both narrowings are asserted here, and both are needed: the sentence
+/// below carries a `--build-host` AND a bare `-`, so either rule alone
+/// would have cleared this one case while leaving the other shape live.
+#[test]
+fn a_sentence_mentioning_the_verb_is_not_an_invocation() {
+  let prose = "xi deploy --build-host and the remote branches of os/home/\
+                darwin switch. remote.rs:1627 builds the argv - the one \
+                append-only door left.";
+  let toks = &invocations(prose)[0];
+  assert!(
+    !toks.iter().any(|t| t == "remote.rs:1627"),
+    "the scan must stop at the sentence end, not run on: {toks:?}"
+  );
+
+  let value_taking = value_taking_flags();
+  let dash = vec!["-".to_owned(), "--retry".to_owned(), "5".to_owned()];
+  assert_eq!(
+    first_positional(&dash, &value_taking),
+    Some(0),
+    "a bare `-` is the positional, not a flag that hides one"
   );
 }

@@ -32,7 +32,7 @@
 //! sequences nix actually emits. The behaviour is the behaviour of
 //! `lab/nix-error-dx/harness/clean.py`, which is the reference that
 //! produced every `human.txt` in the corpus, and
-//! `tests/bdd_ansi_interpretation.rs` holds all 43 of those pairs as the
+//! `tests/bdd_ansi_interpretation.rs` holds all 44 of those pairs as the
 //! oracle.
 //!
 //! | sequence         | meaning                   | effect here                      |

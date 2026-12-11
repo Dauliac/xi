@@ -41,20 +41,24 @@
 //! construct the `Line` whose bytes the table above records; the table
 //! was measured from a throwaway crate outside the workspace.
 //!
-//! What is left is still enough to pin the property, because the
-//! property has exactly two halves and both are checkable from here:
+//! What is left is [`the_crate_constructs_no_renderer_of_its_own`], and
+//! it is the half that fails on the actual revert. It is also enough on
+//! its own: this crate renders, and it may construct nothing to render
+//! through, so the renderer reaching the surface is necessarily the one
+//! the composition root measured and handed down.
 //!
-//! * [`the_entry_point_takes_the_composition_roots_renderer`] is a compile-time
-//!   proof that the renderer arrives from outside. Delete the parameter and
-//!   this file stops compiling.
-//! * [`the_crate_constructs_no_renderer_of_its_own`] is the other half: having
-//!   been handed one, nothing here may build a second. Put the `Plain::bare()`
-//!   back in `render` and this fails by name.
-//!
-//! Together they say: the only renderer this crate can reach is the one
-//! the composition root measured. Neither half alone does - a crate can
-//! take a renderer and ignore it, and a crate can construct none while
-//! having none to use.
+//! The other half used to be a scenario here that cast `OsArgs::run` to
+//! a five-arity function pointer and never called it. It is gone,
+//! because it asserted nothing the build does not already assert:
+//! `crates/xi/src/interface.rs` is `run`'s only caller, so deleting a
+//! parameter or reordering two fails to compile there whether or not a
+//! test says so. And what the cast could not see is the thing worth
+//! seeing - whether the `Monitor` it named reaches the eight sites
+//! below `run` that hand it down. Replacing all eight with `None` kept
+//! it green. That gap is real and still unguarded (bead `xi-u3kj`):
+//! closing it needs a submission seam this crate does not have, of the
+//! kind `crates/xi-flake/tests/bdd_build_submission_seam.rs` drives a
+//! recorder through. A dead cast was not a stand-in for one.
 
 #![allow(
   clippy::unwrap_used,
@@ -65,11 +69,6 @@
 )]
 
 use std::{fs, path::PathBuf};
-
-use color_eyre::Result;
-use xi_core::{command::ElevationStrategy, sink::Sink};
-use xi_nixos::args::OsArgs;
-use xi_view::Renderer;
 
 /// `crates/xi-nixos/src`.
 fn src_root() -> PathBuf {
@@ -111,48 +110,6 @@ fn code_of_each_source() -> Vec<(PathBuf, String)> {
     src_root().display()
   );
   out
-}
-
-/// Scenario: the one rendering surface in this crate is reached through
-/// an entry point that takes the composition root's renderer.
-///
-/// GIVEN `OsArgs::run`, the only way into this crate's `os` family
-/// WHEN its signature is named in full
-/// THEN it accepts a `&dyn Renderer` alongside the sink and the
-/// elevation strategy.
-///
-/// A compile-time scenario with no body worth running: the assertion is
-/// that `threaded` type-checks. `OsArgs::run` is the single caller of
-/// `OsGenerationsArgs::info`, which is the single caller of `render`,
-/// which is the single `render_to_string` in the crate - so a renderer
-/// that reaches `run` reaches the surface, and there is no second path
-/// for one to arrive by.
-///
-/// This is deliberately a *signature* test rather than a behaviour one.
-/// `xi os info` reads a real NixOS system profile and its generation
-/// symlinks, so driving it end to end needs a NixOS host; the shape of
-/// the entry point does not, and the shape is what the port changed.
-///
-/// Delete the `renderer` parameter and this file fails to compile,
-/// naming the call. Reorder the parameters and it fails too, which is
-/// the point of spelling all four.
-#[test]
-fn the_entry_point_takes_the_composition_roots_renderer() {
-  fn threaded(
-    args: OsArgs,
-    elevation: ElevationStrategy,
-    sink: &Sink,
-    renderer: &dyn Renderer,
-  ) -> Result<()> {
-    args.run(elevation, sink, renderer)
-  }
-
-  // Never called: a NixOS profile is not available here, and the claim
-  // is about the type, which the compiler has already checked by the
-  // time this runs. The cast is the assertion - it is what fails when
-  // the parameter list changes.
-  let _ = threaded
-    as fn(OsArgs, ElevationStrategy, &Sink, &dyn Renderer) -> Result<()>;
 }
 
 /// Scenario: no source file in this crate builds a renderer.

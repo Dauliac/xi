@@ -266,9 +266,14 @@ fn a_failing_build_is_a_failing_row() {
 /// Scenario: a substitution is a pull, not a build.
 ///
 /// `s01-substitute-local` fetches the output from a cache instead of
-/// building it. The row exists - something is happening and the operator
-/// is waiting on it - and the transfer count is what says it arrived from
-/// somewhere else.
+/// building it, and the transfer count is what says it arrived from
+/// somewhere else rather than being built here.
+///
+/// It draws no row, and that is correct rather than a gap: `nix copy`
+/// walks a path list instead of realising a goal, so it opens `actCopyPath`
+/// and never `actSubstitute`, and `actCopyPath` is an aggregate's member
+/// rather than a row. The row case is
+/// `a_substitution_a_build_performs_is_a_row` below.
 #[test]
 fn a_substitution_is_counted_as_arriving() {
   // GIVEN a capture that substitutes rather than builds
@@ -285,6 +290,38 @@ fn a_substitution_is_counted_as_arriving() {
   );
   // AND nothing left, because this capture copies nothing out
   assert_eq!(graph.transfers.push, 0);
+}
+
+/// Scenario: a substitution a *build* performs is a row.
+///
+/// `is_shown` admits `Substitute`, and until `s04-substitute-build` was
+/// captured no capture in the corpus emitted one: the whole cache layer is
+/// `nix copy`, which never opens that activity. So the one branch of the
+/// projection that draws a fetch was reachable only in theory, in both
+/// directions - nothing proved it drew a row, and nothing would have
+/// noticed if it had stopped.
+///
+/// `s04` is a `nix build` whose output is missing from the target store and
+/// present in a cache, which is what a warm-store build actually is.
+#[test]
+fn a_substitution_a_build_performs_is_a_row() {
+  // GIVEN the capture whose build substituted instead of building
+  let session = support::session("s04-substitute-build");
+
+  // WHEN the session is projected
+  let graph = graph_view::of(&session);
+
+  // THEN the fetch is one row, named for the path it pulled rather than
+  // for a derivation, because there is no derivation: nothing was built
+  let shown = graph.nodes.shown();
+  assert_eq!(shown.len(), 1, "{shown:#?}");
+  assert_eq!(shown[0].name, "c01-success");
+  assert_eq!(
+    session.graph().builds().count(),
+    0,
+    "this capture must not build anything, or it is no longer the \
+     substitute-only case"
+  );
 }
 
 /// Scenario: the aggregates are not rows.
