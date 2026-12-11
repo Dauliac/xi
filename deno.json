@@ -1,4 +1,15 @@
 {
+  // `fmt.exclude` must stay in step with `settings.global.excludes` in
+  // nix/treefmt.nix: that file argues why these trees must keep their exact
+  // bytes (fixtures, corpora, the lab's research artifacts), and `deno fmt`
+  // is a formatter like any other. treefmt invokes deno with an explicit
+  // file list and so obeys its own excludes, but `just fix` (`deno fmt .`)
+  // and `just check` (`deno fmt --check`) traverse the repo themselves and
+  // read only this file. Covering one and not the other is how the treefmt
+  // check went green while `just fix` still reflowed
+  // lab/nix-error-dx/design/xi-design-system.html from 4,924 lines to
+  // 10,520. nix/checks.nix's `deno-fmt-excludes` check now fails when the
+  // two lists drift apart.
   "fmt": {
     "exclude": [
       ".github/workflows/lint-docs.yml",
@@ -9,7 +20,17 @@
       "Cargo.lock",
       "target/",
       "result*/",
-      ".direnv/"
+      ".direnv/",
+      "crates/*/tests/corpus/**",
+      "crates/*/tests/corpus-*/**",
+      "crates/*/tests/golden/**",
+      "crates/*/tests/keep-going/**",
+      "crates/*/tests/snapshots/**",
+      "crates/*/tests/fixtures/**",
+      "lab/*/harness/**",
+      "lab/*/flake/**",
+      "lab/*/design/**",
+      "lab/*/logs/**"
     ]
   }
 }

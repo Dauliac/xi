@@ -21,7 +21,35 @@
 # A path exclude is the wrong instrument for these: it would also stop
 # rustfmt touching the same files. The words are the exception, so the words
 # are what gets declared.
+#
+# Bead `xi-yex5` found two more of the same kind, both of which `typos
+# --write-changes` was silently applying on every `nix fmt .`, and each of
+# which kills its own test:
+#
+#   `onwer` is the unknown key fed to the secrets parser in
+#   `crates/xi-core/src/sources/secrets.rs`. `owner` is a REAL key, so the
+#   correction makes the stanza valid and `expect_err("typo")` panics.
+#
+#   `hed` is the tail of a line split mid-word in
+#   `crates/xi-live/tests/bdd_commit_protocol.rs`: `"unfinis"` + `"hed\n"`
+#   is what the next assertion expects to read back as `"unfinished\n"`.
+#   `"head\n"` assembles `"unfinishead\n"` instead.
+#
+# The rest below are not misspellings at all, and `typos` only failed the
+# check on them because it had two candidate corrections and so refused to
+# pick one. They are words the repository means:
+#
+#   `mis` is the prefix in `mis-read`, `mis-keyed`, `mis-named`. `typos`
+#   splits on the hyphen and judges the prefix alone.
+#   `hel` is a half-typed completion prefix the xi-repl tests complete from.
+#   `abd` is what rendering `"abc\u{8}d"` is supposed to produce.
+#   `facter` is the tool `nixos-facter`.
 [default.extend-words]
+abd     = "abd"
 buidl   = "buidl"
+facter  = "facter"
 formatt = "formatt"
 hed     = "hed"
+hel     = "hel"
+mis     = "mis"
+onwer   = "onwer"

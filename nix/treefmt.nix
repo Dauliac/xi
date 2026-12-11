@@ -31,6 +31,38 @@
         # because its bytes do not move, and a formatter's job is to move
         # bytes. So the exclusion is global rather than per-formatter: a
         # formatter added later inherits it instead of rediscovering this.
+        #
+        # `lab/*/` is the same argument one directory up. The lab is a
+        # research corpus, not source (`lab/nix-error-dx/README.md`: "it is
+        # the research artifact, not a build product"), and bead `xi-yex5`
+        # caught two formatters damaging it:
+        #
+        #   `nixfmt` cannot parse `flake/cases/eval/e01-syntax-error.nix`
+        #   and failed the whole check on it. That file is a flake
+        #   "engineered to break", and what the committed corpus records
+        #   about it is a line and column, so its bytes may not move.
+        #
+        #   `typos` read the tail of a seven-character git short SHA as a
+        #   misspelling and lengthened it to eight. It reports eleven such
+        #   lines, all of them in the one file that carries that SHA,
+        #   `design/xi-design-system.html`, moving a column in an artifact
+        #   whose entire subject is where columns land. (It did the same to
+        #   this comment when the SHA was quoted here, which is why it is
+        #   described rather than written.) `deno` separately reflowed that
+        #   same file from 4924 lines to 10520.
+        #
+        # The globs are directory-shaped, so what stays formatted in the
+        # lab is only what sits at a project's root: `README.md` and
+        # `ANALYSIS.md`, read for their words rather than their bytes.
+        # `design/README.md` is prose too and is excluded all the same,
+        # because it shares a directory with the artifacts whose bytes may
+        # not move.
+        #
+        # These excludes bind treefmt only. treefmt hands each formatter an
+        # explicit file list, but `just check` and `just fix` run `deno fmt`
+        # over the whole tree, and that traversal reads `fmt.exclude` in
+        # deno.json instead. Keep the two lists in step; nix/checks.nix's
+        # `deno-fmt-excludes` check fails when they are not.
         settings.global.excludes = [
           "crates/*/tests/corpus/**"
           "crates/*/tests/corpus-*/**"
@@ -47,6 +79,9 @@
           "crates/*/tests/snapshots/**"
           "crates/*/tests/fixtures/**"
           "lab/*/harness/**"
+          "lab/*/flake/**"
+          "lab/*/design/**"
+          "lab/*/logs/**"
         ];
 
         programs = {

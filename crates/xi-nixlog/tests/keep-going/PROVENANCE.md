@@ -1,7 +1,7 @@
 # `tests/keep-going`
 
-Two real `--log-format internal-json` recordings of a **multi-derivation** build
-under `--keep-going`, in which some leaves fail and others succeed.
+Two real `--log-format internal-json` recordings of a **multi-derivation**
+build under `--keep-going`, in which some leaves fail and others succeed.
 
 They exist because requirement `[BB-005]` of
 `openspec/changes/xi-single-build-backend` has a scenario no capture in this
@@ -31,8 +31,8 @@ purpose, for two reasons:
 - `bdd_corpus_golden.rs` requires every corpus directory to appear in
   `support::CAPTURES` and to carry a `human.ansi` / `human.txt` pair, and that
   pair is the byte-for-byte oracle for `bdd_ansi_interpretation.rs`. The pair
-  has to come from a pty through `lab/nix-error-dx/harness/clean.py`, and `lab/`
-  is untracked and absent here.
+  has to come from a pty through `lab/nix-error-dx/harness/clean.py`, and
+  `lab/` is untracked and absent here.
 - The corpus is a coherent set taken by one harness in one sweep. Adding a
   capture taken another way would make "all 43" mean two different things.
 
@@ -49,11 +49,11 @@ xi nix --unwrap build <leaf> <leaf> ... \
   --keep-going --no-link --log-format internal-json
 ```
 
-| file                          | leaves | failing                                             | exit |
-| ----------------------------- | ------ | --------------------------------------------------- | ---- |
-| `one-failure.jsonl`           | 3      | `cap-bravo` (exit 3)                                | 1    |
-| `two-failures.jsonl`          | 4      | `multi-two` (exit 7), `multi-four` (exit 9)         | 1    |
-| `through-the-aggregate.jsonl` | 3      | `agg-bad-two` (exit 21), reached THROUGH the mirror | 1    |
+| file                 | leaves | failing                                   | exit |
+| -------------------- | ------ | ----------------------------------------- | ---- |
+| `one-failure.jsonl`  | 3      | `cap-bravo` (exit 3)                      | 1    |
+| `two-failures.jsonl` | 4      | `multi-two` (exit 7), `multi-four` (exit 9) | 1    |
+| `through-the-aggregate.jsonl` | 3 | `agg-bad-two` (exit 21), reached THROUGH the mirror | 1 |
 
 `sh: sleep: not found` appears in several builder logs. That is real and is
 kept: the probe's `/bin/sh` has no `sleep` on this machine, the builders carried
@@ -97,10 +97,10 @@ xi nix --unwrap build "path:<mirror>#default" \
 It failed on first run, in the worst direction: the failing leaf was reported as
 having **succeeded**. Measured cause, and it is a one-field difference:
 
-| submission           | `builder for '<drv>' failed` carries `raw_msg` |
-| -------------------- | ---------------------------------------------- |
-| installables, direct | yes                                            |
-| through an aggregate | **no**                                         |
+| submission            | `builder for '<drv>' failed` carries `raw_msg` |
+| --------------------- | ---------------------------------------------- |
+| installables, direct  | yes                                            |
+| through an aggregate  | **no**                                         |
 
 `Session::diagnostics()` filters on `raw_msg` being present, so through the
 aggregate the only error text reaching attribution was nix's own summary,

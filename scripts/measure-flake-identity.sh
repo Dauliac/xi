@@ -194,6 +194,8 @@ prove_path_copies_dotgit() {
   printf '\n== P4 the store copy itself\n'
   printf '  store path     %s\n' "${sp:-<none>}"
   if [ -n "$sp" ] && [ -e "$sp/.git" ]; then
+    # shellcheck disable=SC2012  # a count of entries, not their names;
+    # `find` would recurse and count the directory itself.
     printf '  .git in store  PRESENT (%s entries)\n' \
       "$(ls -a "$sp/.git" | wc -l)"
   else
