@@ -6,12 +6,12 @@ use color_eyre::{
 };
 use spam_db::{FileRecord, OptionRecord, SpamDb};
 use tracing::debug;
-use yansi::{Color, Paint};
+use xi_core::sink::{Sink, Stream};
+use xi_view::{Block, KeyVal, Value};
 
-use crate::types::{
-  OfflineJsonOutput,
-  OfflineOptionResult,
-  OfflinePackageResult,
+use crate::{
+  render::common::print_block,
+  types::{OfflineJsonOutput, OfflineOptionResult, OfflinePackageResult},
 };
 
 #[allow(clippy::cast_possible_truncation)]
@@ -20,6 +20,7 @@ pub fn run(
   json: bool,
   databases: &[PathBuf],
   query: &[String],
+  sink: &Sink,
 ) -> Result<()> {
   let query_s = query.join(" ");
   debug!(?query_s);
@@ -105,50 +106,78 @@ pub fn run(
       packages: offline_pkgs,
     };
 
-    println!("{}", serde_json::to_string_pretty(&json_output)?);
+    sink.line(Stream::Out, serde_json::to_string_pretty(&json_output)?);
     return Ok(());
   }
 
-  println!("Searching {} offline database(s)...", databases.len());
-  println!("Took {}ms", elapsed.as_millis());
-  println!();
+  // The preamble is about the run rather than about its answer, so it is
+  // on stderr: `xi_core::sink::Stream::Err` is "everything *about* the
+  // run rather than its result: progress, warnings, suggestions,
+  // confirmations", where `Stream::Out` is "what a pipe downstream of
+  // `xi` reads". The count of databases is already a field of the JSON
+  // answer above (`db_paths`), and this line is printed after the search
+  // has finished, so it is a preamble and not even live progress. The
+  // separator goes with it, because every block below opens with a blank
+  // of its own and one left here would only be a stray leading blank on
+  // stdout. Bead xi-nrwd.6.
+  sink.line(
+    Stream::Err,
+    format_args!("Searching {} offline database(s)...", databases.len()),
+  );
+  sink.line(Stream::Err, format_args!("Took {}ms", elapsed.as_millis()));
+  sink.blank(Stream::Err);
 
   if !has_results {
-    println!("No results found.");
+    // The verdict, which is the answer the invocation was asked for and
+    // happens to be empty, so it stays on stdout.
+    sink.line(Stream::Out, "No results found.");
     return Ok(());
   }
 
+  // A hit is a record about one thing: where it was found, and what is
+  // known about it. It used to be a hand-formatted `  Source: ` line
+  // followed by prose the consumer wrapped against a width it read
+  // itself through `textwrap::Options::with_termwidth` - two of this
+  // crate's four reads of the terminal from inside a consumer, which is
+  // the defect the design system exists to make unrepresentable. See
+  // `render::common::print_block` for the other two. The facts are rows
+  // now and
+  // the key column is computed by the renderer from the rows it was
+  // given, so the 12-space continuation indent that used to be typed
+  // under `  Packages: ` went with the wrap.
   for (db_path, rec) in &option_results {
-    println!();
-    print!("{}", Paint::new(&rec.name).fg(Color::Blue));
-    println!();
-    println!("  Source: {db_path}");
+    sink.blank(Stream::Out);
+    // Monochrome since task 14.2: the name used to be blue.
+    sink.line(Stream::Out, &rec.name);
 
+    let mut fields = KeyVal::new().with("Source", Value::text(&**db_path));
     if let Some(ref summary) = rec.summary {
-      let summary = summary.replace('\n', " ");
-      for line in textwrap::wrap(&summary, textwrap::Options::with_termwidth())
-      {
-        println!("  {line}");
-      }
+      fields = fields.with("Summary", Value::text(summary.replace('\n', " ")));
     }
+    print_block(Block::KeyVal(fields), sink);
   }
 
   for (db_path, rec) in &package_results {
-    println!();
-    print!("{}", Paint::new(&rec.path).fg(Color::Blue));
-    println!();
-    println!("  Source: {db_path}");
+    sink.blank(Stream::Out);
+    // Monochrome since task 14.2: the path used to be blue.
+    sink.line(Stream::Out, &rec.path);
 
+    let mut fields = KeyVal::new().with("Source", Value::text(&**db_path));
     if !rec.packages.is_empty() {
-      let pkgs = rec.packages.join(", ");
-      let lines = textwrap::wrap(&pkgs, textwrap::Options::with_termwidth());
-      if let Some((first, rest)) = lines.split_first() {
-        println!("  Packages: {first}");
-        for line in rest {
-          println!("            {line}");
-        }
-      }
+      // This read `Value::text(rec.packages.join(", "))`, with a comment
+      // saying the `", "` was the one formatting decision the textwrap
+      // port could not hand over: `Value` had `Text`, `Count`, `Absent`,
+      // `State`, `Path` and `Origin` and no variant carrying a list for
+      // a renderer to join. Bead xi-unv7 added `Value::List`, so the
+      // names cross as names and what goes between them is the
+      // renderer's - `LIST_RULE` in `xi-design-component`'s
+      // `primitives.rs` for `Line`, and its documented twin in
+      // `xi-view`'s `renderers.rs` for the `Plain` this surface draws
+      // through. The separator is unchanged on purpose: the comma was
+      // the right character picked in the wrong place.
+      fields = fields.with("Packages", Value::list(&rec.packages));
     }
+    print_block(Block::KeyVal(fields), sink);
   }
 
   Ok(())

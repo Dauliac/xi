@@ -54,10 +54,15 @@ pub fn update(
 
   info!("{message}");
 
-  let status = cmd.arg("--flake").arg(reference).run_with_logs()?;
+  // `run_inherited`, not `run_with_logs`: this command is built with
+  // `.interactive(true)` above, so `run_with_logs` only ever
+  // short-circuited to the inherited path from here and there were never
+  // any bytes for it to relay. `nix flake update` owns the terminal while
+  // it resolves inputs. The byte stream is unchanged.
+  let status = cmd.arg("--flake").arg(reference).run_inherited()?;
 
   if !status.success() {
-    bail!("{message} (exit status {status:?})");
+    bail!("{message} ({status})");
   }
 
   Ok(())

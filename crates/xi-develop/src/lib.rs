@@ -14,6 +14,7 @@ mod meta;
 pub mod nesting;
 pub mod prompt;
 pub mod shell;
+pub mod status;
 mod store_path;
 pub mod subshell;
 mod switch;
@@ -29,6 +30,24 @@ pub fn compute_flake_id(path: &std::path::Path) -> String {
 }
 
 use color_eyre::Result;
+use xi_core::{
+  glyph,
+  sink::{Sink, Stream},
+};
+use xi_view::{
+  Block,
+  Inventory,
+  InventoryGroup,
+  InventoryItem,
+  Note,
+  Outcome,
+  Renderer,
+  Report,
+  Subject,
+  SubjectKind,
+  View,
+  ViewName,
+};
 
 use crate::args::{DaemonAction, DevelopAction, DevelopArgs};
 
@@ -38,29 +57,43 @@ impl DevelopArgs {
   /// # Errors
   ///
   /// Returns an error if the command fails.
-  pub fn run(self) -> Result<()> {
+  ///
+  /// `renderer` is the composition root's, and it goes to every arm that
+  /// *says something* to an operator - which, now that a status line is a
+  /// `Note` on a `Report` rather than a glyph and a format string, is most
+  /// of them. The doc here used to claim the opposite, that only the two
+  /// arms showing a package delta take one and that receiving one is a
+  /// claim to render a view; that reading inverts. The rule `interface.rs`
+  /// states of the sink still holds - "an arm that takes no `sink` writes
+  /// nothing to a stream at all; giving it one anyway would say it does" -
+  /// so it is now the three arms *without* a renderer that make the claim:
+  /// `activate`, `exec` and `prompt` put bytes a shell consumes on stdout.
+  /// `status` was a fourth until bead xi-nrwd.2.9. It owns its own view,
+  /// which is a reason for the view model to live in `status.rs` and not
+  /// a reason to pick the *renderer* there, so it takes this one too.
+  pub fn run(self, sink: &Sink, renderer: &dyn Renderer) -> Result<()> {
     match self.action {
       Some(DevelopAction::Trust(ref a)) => {
         let flake = a.flake.clone().unwrap_or_else(|| self.resolve_flake());
         let target = a.target.as_deref().unwrap_or("default");
-        trust::trust_flake(&flake, target)
+        trust::trust_flake(&flake, target, sink, renderer)
       },
       Some(DevelopAction::Untrust(ref a)) => {
         let flake = a.flake.clone().unwrap_or_else(|| self.resolve_flake());
         let target = a.target.as_deref().unwrap_or("default");
-        trust::untrust_flake(&flake, target)
+        trust::untrust_flake(&flake, target, sink, renderer)
       },
       Some(DevelopAction::Activate(ref a)) => {
-        activate::generate_activation_script(&a.shell)
+        activate::generate_activation_script(&a.shell, sink)
       },
-      Some(DevelopAction::Switch(ref a)) => switch::switch(a),
+      Some(DevelopAction::Switch(ref a)) => switch::switch(a, sink, renderer),
       Some(DevelopAction::Exec(ref a)) => exec::exec(a),
-      Some(DevelopAction::List(ref a)) => list(a),
-      Some(DevelopAction::Clean(ref a)) => clean(a),
-      Some(DevelopAction::Daemon(ref a)) => run_daemon(a),
-      Some(DevelopAction::Prompt(ref a)) => prompt::handle_prompt(a),
-      Some(DevelopAction::Status) => status(),
-      None => enter::enter(&self),
+      Some(DevelopAction::List(ref a)) => list(a, sink, renderer),
+      Some(DevelopAction::Clean(ref a)) => clean(a, sink, renderer),
+      Some(DevelopAction::Daemon(ref a)) => run_daemon(a, sink, renderer),
+      Some(DevelopAction::Prompt(ref a)) => prompt::handle_prompt(a, sink),
+      Some(DevelopAction::Status) => status::report(sink, renderer),
+      None => enter::enter(&self, sink, renderer),
     }
   }
 
@@ -69,7 +102,11 @@ impl DevelopArgs {
   }
 }
 
-fn run_daemon(args: &args::DaemonArgs) -> Result<()> {
+fn run_daemon(
+  args: &args::DaemonArgs,
+  sink: &Sink,
+  renderer: &dyn Renderer,
+) -> Result<()> {
   match &args.action {
     DaemonAction::Start(a) => {
       let flake_root = std::path::Path::new(&a.flake);
@@ -94,7 +131,7 @@ fn run_daemon(args: &args::DaemonArgs) -> Result<()> {
     },
     DaemonAction::Stop(a) => {
       let flake_ref = a.flake.as_deref().unwrap_or(".");
-      daemon::lifecycle::stop(std::path::Path::new(flake_ref))
+      daemon::lifecycle::stop(std::path::Path::new(flake_ref), sink, renderer)
     },
     DaemonAction::Status(a) => {
       let flake_ref = a.flake.as_deref().unwrap_or(".");
@@ -104,19 +141,23 @@ fn run_daemon(args: &args::DaemonArgs) -> Result<()> {
 
       match daemon::client::status(&socket_path) {
         Ok(s) => {
-          ui::info(format!(
-            "daemon {:?} | uptime {}s | target {} | {} packages | {} \
-             consumers | v{}",
-            s.state,
-            s.uptime_secs,
-            s.current_target,
-            s.package_count,
-            s.consumer_count,
-            s.version
-          ));
+          ui::info(
+            sink,
+            renderer,
+            format!(
+              "daemon {:?} | uptime {}s | target {} | {} packages | {} \
+               consumers | v{}",
+              s.state,
+              s.uptime_secs,
+              s.current_target,
+              s.package_count,
+              s.consumer_count,
+              s.version
+            ),
+          );
         },
         Err(_) => {
-          ui::warn("daemon not running");
+          ui::warn(sink, renderer, "daemon not running");
         },
       }
       Ok(())
@@ -124,17 +165,22 @@ fn run_daemon(args: &args::DaemonArgs) -> Result<()> {
   }
 }
 
-fn clean(args: &args::CleanArgs) -> Result<()> {
+fn clean(
+  args: &args::CleanArgs,
+  sink: &Sink,
+  renderer: &dyn Renderer,
+) -> Result<()> {
   if args.all {
     let state_base = dirs::state_base();
     if state_base.exists() {
-      ui::loading(format!(
-        "removing all cached state: {}",
-        state_base.display()
-      ));
+      ui::loading(
+        sink,
+        renderer,
+        format!("removing all cached state: {}", state_base.display()),
+      );
       std::fs::remove_dir_all(&state_base)?;
     }
-    ui::success("all devshell caches cleared");
+    ui::success(sink, renderer, "all devshell caches cleared");
     return Ok(());
   }
 
@@ -143,7 +189,11 @@ fn clean(args: &args::CleanArgs) -> Result<()> {
   let state_dir = dirs::state_dir(&fid);
 
   if state_dir.exists() {
-    ui::loading(format!("removing cached state: {}", state_dir.display()));
+    ui::loading(
+      sink,
+      renderer,
+      format!("removing cached state: {}", state_dir.display()),
+    );
     std::fs::remove_dir_all(&state_dir)?;
 
     // Check if the flake is trusted and the hook is active
@@ -151,30 +201,88 @@ fn clean(args: &args::CleanArgs) -> Result<()> {
     let is_trusted = canonical.as_deref().is_some_and(trust::is_trusted);
     let hook_active = std::env::var_os("__XI_BIN").is_some();
 
+    // The advice after the aside differs by what is already set up; the
+    // aside itself is `glyph::ASIDE` in all three, because a dash setting
+    // one clause off from the one before it is a single meaning with a
+    // single row, not three literals typed three times.
+    let aside = glyph::ASIDE;
     if is_trusted && hook_active {
-      ui::success("devshell cache cleared — will re-evaluate on next prompt");
+      ui::success(
+        sink,
+        renderer,
+        format!(
+          "devshell cache cleared {aside} will re-evaluate on next prompt"
+        ),
+      );
     } else if is_trusted {
       ui::success(
-        "devshell cache cleared — run eval \"$(xi develop activate zsh)\" to \
-         enable auto-reload",
+        sink,
+        renderer,
+        format!(
+          "devshell cache cleared {aside} run eval \"$(xi develop activate \
+           zsh)\" to enable auto-reload"
+        ),
       );
     } else {
       ui::success(
-        "devshell cache cleared — run \"xi develop trust\" to enable \
-         auto-activation",
+        sink,
+        renderer,
+        format!(
+          "devshell cache cleared {aside} run \"xi develop trust\" to enable \
+           auto-activation"
+        ),
       );
     }
   } else {
-    ui::info("no cached state found for this flake");
+    ui::info(sink, renderer, "no cached state found for this flake");
   }
 
   Ok(())
 }
 
-fn list(args: &args::ListArgs) -> Result<()> {
-  use xi_core::style::{self, Icon, color};
-  use yansi::Paint;
-
+/// Write the devshell package list to `sink`'s stdout, as an
+/// `inventory.list`.
+///
+/// # What this function used to draw, and why none of it was its to draw
+///
+/// This was the crate's densest styling site. Task 14.2 stripped nine
+/// `yansi` and `style` builder calls off it and left the table drawn by
+/// hand, which was the half that still should not have been here: an
+/// `Icon::Info.glyph()` header, a `glyph::STATE_STATED` on every row, a
+/// column width measured from the longest name and capped at thirty, a
+/// `{:<width$}` pad, and `glyph::ELISION` spliced into any name that
+/// overran it. Five layout decisions and two glyph decisions, in a
+/// consumer.
+///
+/// All seven are properties of an [`Inventory`] of [`InventoryItem`]s, and
+/// the item gained `version` in section 8.1 precisely so a caller could
+/// state the version as a fact instead of joining it into a column. The
+/// name's own elision is the renderer's: it is the only party that knows
+/// how wide the surface is, which is why measuring it here produced a
+/// table that was correct for eighty columns and nothing else.
+///
+/// [`InventoryGroup::capped`], never `new`: the component owns both the
+/// threshold and the elision, and its documentation names `xi develop
+/// list` as one of the surfaces that has to agree with `xi vm list` and
+/// `xi test list`. A long devshell now collapses the way they do, with the
+/// omitted count stated rather than silently dropped.
+///
+/// # Why an empty devshell is an inventory and not a message
+///
+/// It used to be `ui::info` plus an early return, which put the answer on
+/// *stderr* and left stdout empty. `xi-output-state` requires the group to
+/// appear with a count of zero instead, "because a dropped group and an
+/// unsupported group are indistinguishable to a reader who does not
+/// already know the schema" - the rule `xi vm list` is built on. So the
+/// empty case takes the same path as every other and carries a note.
+///
+/// Stdout, because this is the answer the invocation was asked for and a
+/// pipe downstream reads it. `--json` goes there too, for the same reason.
+fn list(
+  args: &args::ListArgs,
+  sink: &Sink,
+  renderer: &dyn Renderer,
+) -> Result<()> {
   let flake_ref = args.flake.as_deref().unwrap_or(".");
   let fid = dirs::flake_id_from_ref(flake_ref)?;
   let state_dir = dirs::state_dir(&fid);
@@ -186,366 +294,58 @@ fn list(args: &args::ListArgs) -> Result<()> {
     )
   })?;
 
-  if m.packages.is_empty() {
-    ui::info("devshell has no packages");
-    return Ok(());
-  }
-
   // JSON output
   if args.json {
     let json = serde_json::to_string_pretty(&m.packages)?;
-    println!("{json}");
+    sink.line(Stream::Out, json);
     return Ok(());
   }
 
-  // Sort packages by name
+  // Sorted by name, here rather than in a renderer: reading order is a
+  // property of the answer, and a renderer that re-sorted would be
+  // answering a question nobody asked.
   let mut pkgs = m.packages.clone();
   pkgs.sort_by(|a, b| a.name.cmp(&b.name));
 
-  // Header
-  println!(
-    "{} {} packages in devshell {}",
-    style::colored(Icon::Info.glyph(), color::GREEN),
-    style::bold(&pkgs.len().to_string()),
-    style::dim(&format!("(target: {})", m.target)),
+  let members: Vec<InventoryItem> = pkgs
+    .iter()
+    .map(|pkg| {
+      let mut item = InventoryItem::bare(pkg.name.clone());
+      if let Some(version) = pkg.version.as_deref() {
+        item = item.at_version(version);
+      }
+      // `--paths` asks for the one fact about a package that
+      // `InventoryItem` has no field of its own for, so it goes in the
+      // item's prose rather than becoming a third column measured here.
+      if args.paths {
+        item.description = Some(pkg.store_path.clone());
+      }
+      item
+    })
+    .collect();
+
+  // `devShells.{target}` is the attribute name as it appears in the flake,
+  // which is what an `InventoryGroup` name is; the header this replaces
+  // said the same thing in prose, as `(target: {})`.
+  let group = InventoryGroup::capped(
+    format!("devShells.{}", m.target),
+    "packages",
+    members,
   );
-  println!();
+  let mut report = Report::new()
+    .about(Subject::new(SubjectKind::Flake, flake_ref))
+    .with(Block::Inventory(Inventory::new(vec![group])));
+  if pkgs.is_empty() {
+    report = report.noting(Note::new(
+      Outcome::Info,
+      "this devshell declares no packages",
+    ));
+  }
 
-  // Column widths
-  let max_name = pkgs.iter().map(|p| p.name.len()).max().unwrap_or(20);
-  let name_width = max_name.min(30);
-
-  for pkg in &pkgs {
-    let ver = pkg.version.as_deref().unwrap_or("");
-    let name_display = if pkg.name.len() > name_width {
-      format!("{}…", &pkg.name[..name_width - 1])
-    } else {
-      pkg.name.clone()
-    };
-
-    if args.paths {
-      println!(
-        "  {} {:<width$}  {}  {}",
-        Paint::green("●"),
-        Paint::new(&name_display).bold(),
-        Paint::new(ver).dim(),
-        Paint::new(&pkg.store_path).dim(),
-        width = name_width,
-      );
-    } else {
-      println!(
-        "  {} {:<width$}  {}",
-        Paint::green("●"),
-        Paint::new(&name_display).bold(),
-        Paint::new(ver).dim(),
-        width = name_width,
-      );
-    }
+  let view = View::report(ViewName::InventoryList, report);
+  for line in renderer.render_to_string(&view).lines() {
+    sink.line(Stream::Out, line);
   }
 
   Ok(())
-}
-
-fn status() -> Result<()> {
-  use xi_core::style::{self, Icon, color};
-
-  use crate::daemon::protocol::DaemonState;
-
-  // Current flake context
-  let cwd = std::env::current_dir()?;
-  let flake_root = find_flake_root(&cwd);
-
-  if let Some(ref root) = flake_root {
-    let fid = dirs::flake_id(root);
-    let state_dir = dirs::state_dir(&fid);
-    let socket_path = dirs::daemon_socket_path(&fid);
-    let trusted = trust::is_trusted(root);
-
-    // Header
-    println!("{}", style::bold(&root.display().to_string()));
-    println!("  flake id: {}", style::dim(&fid));
-
-    // Nested: is there an ancestor directory with its own flake.nix that
-    // this one sits inside of? (outermost-first; the current flake is
-    // always the last entry, so the one before it is the immediate
-    // parent.)
-    let stack = flake_detect::find_flake_stack(&cwd);
-    if stack.len() > 1 {
-      let parent = &stack[stack.len() - 2];
-      let parent_fid = dirs::flake_id(parent);
-      println!(
-        "  {} nested under {} ({})",
-        Icon::Info.render(),
-        style::bold(&parent.display().to_string()),
-        style::dim(&parent_fid)
-      );
-    }
-
-    // Trust
-    if trusted {
-      println!("  {} trusted", Icon::Success.render());
-    } else {
-      println!(
-        "  {} untrusted — run {}",
-        Icon::Warn.render(),
-        style::bold("xi develop trust")
-      );
-    }
-
-    // Session: are we actually sitting inside an active devshell for
-    // *this* flake right now (as opposed to merely having one trusted
-    // and a daemon running for it)?
-    let in_sync_devshell =
-      std::env::var("IN_NIX_SHELL").ok().as_deref() == Some("impure");
-    let in_async_devshell = std::env::var_os("__XI_IN_DEVSHELL").is_some()
-      && std::env::var("__XI_FLAKE_ROOT")
-        .is_ok_and(|f| std::path::Path::new(&f) == root.as_path());
-
-    let session_line = if in_sync_devshell {
-      format!("{} active (sync)", Icon::Success.glyph())
-    } else if in_async_devshell {
-      format!("{} active (async)", Icon::Success.glyph())
-    } else {
-      format!("{} not active", Icon::Warn.glyph())
-    };
-    let session_color = if in_sync_devshell || in_async_devshell {
-      color::GREEN
-    } else {
-      color::YELLOW
-    };
-    println!(
-      "  session:  {}",
-      style::colored(&session_line, session_color)
-    );
-
-    // Daemon
-    if let Ok(s) = daemon::client::status(&socket_path) {
-      let state_str = match &s.state {
-        DaemonState::Ready => {
-          format!(
-            "{}{} ready{}",
-            color::GREEN,
-            Icon::Info.glyph(),
-            color::RESET
-          )
-        },
-        DaemonState::Evaluating => {
-          format!(
-            "{}{} building{}",
-            color::BLUE,
-            Icon::Loading.glyph(),
-            color::RESET
-          )
-        },
-        DaemonState::Starting => {
-          format!(
-            "{}{} starting{}",
-            color::BLUE,
-            Icon::Loading.glyph(),
-            color::RESET
-          )
-        },
-        DaemonState::BuildFailed { .. } => {
-          format!(
-            "{}{} error{}",
-            color::RED,
-            Icon::Error.glyph(),
-            color::RESET
-          )
-        },
-        DaemonState::WatcherDegraded => {
-          format!(
-            "{}{} degraded (watcher){}",
-            color::YELLOW,
-            Icon::Warn.glyph(),
-            color::RESET
-          )
-        },
-        DaemonState::ConfigError { .. } => {
-          format!(
-            "{}{} config error{}",
-            color::RED,
-            Icon::Error.glyph(),
-            color::RESET
-          )
-        },
-        DaemonState::ShuttingDown => {
-          format!(
-            "{}{} shutting down{}",
-            color::YELLOW,
-            Icon::Loading.glyph(),
-            color::RESET
-          )
-        },
-        // v3-only variants (Pending, Missing, Degraded, Stuck, SelfHealing)
-        // — v3 protocol renderer lives in a sibling task. For now render
-        // via the state catalog so this call site stays uniform.
-        other => {
-          use crate::daemon::state_meta;
-          // Startup `assert_parity()` guarantees every DaemonState maps to a
-          // catalog entry; None here would already have panicked at boot.
-          #[allow(clippy::expect_used)]
-          let meta =
-            state_meta::meta_for_state(other).expect("state_meta parity");
-          format!(
-            "{}{} {}{}",
-            color::YELLOW,
-            Icon::Info.glyph(),
-            meta.display,
-            color::RESET
-          )
-        },
-      };
-      println!(
-        "  daemon:   {state_str} (uptime {}s, {} consumers)",
-        s.uptime_secs, s.consumer_count
-      );
-      println!("  target:   {}", style::bold(&s.current_target));
-      println!("  packages: {}", s.package_count);
-
-      // Cache push state
-      if !s.active_cache_pushes.is_empty() {
-        let count = s.active_cache_pushes.len();
-        println!(
-          "  cache:    {}",
-          style::colored(
-            &format!(
-              "{} pushing {count} path{}",
-              Icon::Loading.glyph(),
-              if count == 1 { "" } else { "s" }
-            ),
-            color::BLUE,
-          )
-        );
-        for path in &s.active_cache_pushes {
-          tracing::debug!("  cache push: {path}");
-        }
-      }
-    } else {
-      let in_devshell = std::env::var_os("__XI_IN_DEVSHELL").is_some();
-      let msg = if in_devshell {
-        format!(
-          "{} stopped (idle) — will restart on next prompt",
-          Icon::Info.glyph()
-        )
-      } else {
-        format!(
-          "{} not running — will start when entering flake dir",
-          Icon::Info.glyph()
-        )
-      };
-      println!("  daemon:   {}", style::colored(&msg, color::YELLOW));
-    }
-
-    // Cached env
-    if let Ok(m) = meta::load(&state_dir) {
-      let age = meta::now_secs().saturating_sub(m.timestamp);
-      let age_str = if age < 60 {
-        format!("{age}s ago")
-      } else if age < 3600 {
-        format!("{}m ago", age / 60)
-      } else {
-        format!("{}h ago", age / 3600)
-      };
-      #[allow(clippy::cast_precision_loss)]
-      let eval_secs = m.eval_duration_ms as f64 / 1000.0;
-      println!(
-        "  last eval: {} ({eval_secs:.1}s, {} packages)",
-        age_str,
-        m.packages.len()
-      );
-
-      // Store path (derivation output)
-      if let Some(ref sp) = m.store_path {
-        println!("  drv path: {}", style::dim(sp));
-      }
-
-      // Show env file
-      let env_link =
-        dirs::current_link(&state_dir, &format!("env-{}", m.target), "sh");
-      if env_link.exists() || std::fs::read_link(&env_link).is_ok() {
-        println!(
-          "  env file: {}",
-          style::dim(&env_link.display().to_string())
-        );
-      }
-
-      // Eval cache info
-      if let Some(ref ih) = m.input_hash {
-        println!(
-          "  eval cache: {} ({})",
-          style::dim(ih),
-          style::dim("lock mode")
-        );
-      }
-    } else {
-      println!("  last eval: {}", style::dim("none"));
-    }
-
-    // Watched files count (only files matching default + extra patterns)
-    if let Ok(repo) = git2::Repository::open(root)
-      && let Ok(index) = repo.index()
-    {
-      let count = index
-        .iter()
-        .filter(|e| {
-          let p = String::from_utf8_lossy(&e.path);
-          let filename = p.rsplit('/').next().unwrap_or(&p);
-          filename == "flake.nix" || filename == "flake.lock"
-        })
-        .count();
-      println!("  watched:  {count} files (flake.nix + flake.lock)");
-    }
-
-    // Cache push queue
-    let queue_count = xi_core::cache_queue::pending_count();
-    if queue_count > 0 {
-      println!(
-        "  queue:    {} — run {} to flush",
-        style::colored(
-          &format!(
-            "{} {queue_count} pending push{}",
-            Icon::Warn.glyph(),
-            if queue_count == 1 { "" } else { "es" }
-          ),
-          color::YELLOW,
-        ),
-        style::bold("xi cache retry"),
-      );
-    }
-
-    // Error details
-    if let Ok(s) = daemon::client::status(&socket_path)
-      && matches!(s.state, DaemonState::BuildFailed { .. })
-    {
-      println!();
-      println!("  {}", style::colored("Last error:", color::RED));
-      let cwd = root.display().to_string();
-      if let Ok(prompt_resp) = daemon::client::prompt(
-        &socket_path,
-        0,
-        &s.current_target,
-        &cwd,
-        false,
-        None,
-      ) {
-        for notif in &prompt_resp.notifications {
-          if notif.kind == crate::daemon::protocol::NotifKind::Error {
-            for line in notif.message.lines() {
-              println!("    {line}");
-            }
-          }
-        }
-      }
-    }
-  } else {
-    println!("{}", style::dim("Not in a flake directory"));
-  }
-
-  Ok(())
-}
-
-/// Walk up to find flake.nix. Delegates to `flake_detect::find_flake_root`.
-fn find_flake_root(start: &std::path::Path) -> Option<std::path::PathBuf> {
-  flake_detect::find_flake_root(start)
 }

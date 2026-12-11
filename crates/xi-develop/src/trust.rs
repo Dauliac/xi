@@ -1,6 +1,8 @@
 use std::{fs, path::Path};
 
 use color_eyre::Result;
+use xi_core::sink::{Sink, Stream};
+use xi_view::Renderer;
 
 use crate::{dirs, ui};
 
@@ -18,7 +20,12 @@ pub fn is_trusted(flake_root: &Path) -> bool {
 /// # Errors
 ///
 /// Returns an error if the trust marker cannot be written.
-pub fn trust_flake(flake_ref: &str, _target: &str) -> Result<()> {
+pub fn trust_flake(
+  flake_ref: &str,
+  _target: &str,
+  sink: &Sink,
+  renderer: &dyn Renderer,
+) -> Result<()> {
   let canonical = fs::canonicalize(flake_ref).map_err(|e| {
     color_eyre::eyre::eyre!("Cannot resolve flake path '{}': {}", flake_ref, e)
   })?;
@@ -28,21 +35,32 @@ pub fn trust_flake(flake_ref: &str, _target: &str) -> Result<()> {
   let trust_path = trust_dir.join(&fid);
   fs::write(&trust_path, "")?;
 
-  ui::success(format!("trusted {}", canonical.display()));
+  ui::success(sink, renderer, format!("trusted {}", canonical.display()));
 
   // Only show shell setup instructions if the hook is not loaded.
   // Every activation script (bash/zsh/fish) exports __XI_BIN as one of
   // its first lines, so its presence means the hook is already sourced
   // in this shell. (The previous check was __XI_ORIG_PATH, which no
   // activation script has ever written  -  it always showed this message.)
+  //
+  // Stderr, like the status line above it: this is advice about the run,
+  // and `xi develop activate` is the command whose *stdout* a shell
+  // sources. Putting the advice there would be shell code the shell could
+  // not parse.
   if std::env::var_os("__XI_BIN").is_none() {
-    ui::info("to activate automatically, add to your shell config:");
-    eprintln!("    bash (~/.bashrc):  eval \"$(xi develop activate bash)\"");
-    eprintln!("    zsh (~/.zshrc):    eval \"$(xi develop activate zsh)\"");
-    eprintln!(
-      "    fish (~/.config/fish/config.fish):  xi develop activate fish | \
-       source"
+    ui::info(
+      sink,
+      renderer,
+      "to activate automatically, add to your shell config:",
     );
+    for advice in [
+      "    bash (~/.bashrc):  eval \"$(xi develop activate bash)\"",
+      "    zsh (~/.zshrc):    eval \"$(xi develop activate zsh)\"",
+      "    fish (~/.config/fish/config.fish):  xi develop activate fish | \
+       source",
+    ] {
+      sink.line(Stream::Err, advice);
+    }
   }
 
   Ok(())
@@ -53,16 +71,27 @@ pub fn trust_flake(flake_ref: &str, _target: &str) -> Result<()> {
 /// # Errors
 ///
 /// Returns an error if the trust marker cannot be removed.
-pub fn untrust_flake(flake_ref: &str, _target: &str) -> Result<()> {
+pub fn untrust_flake(
+  flake_ref: &str,
+  _target: &str,
+  sink: &Sink,
+  renderer: &dyn Renderer,
+) -> Result<()> {
   let canonical = fs::canonicalize(flake_ref).map_err(|e| {
     color_eyre::eyre::eyre!("Cannot resolve flake path '{}': {}", flake_ref, e)
   })?;
   let fid = dirs::flake_id(&canonical);
   let trust_path = dirs::trust_dir().join(&fid);
   match fs::remove_file(&trust_path) {
-    Ok(()) => ui::success(format!("untrusted {}", canonical.display())),
+    Ok(()) => {
+      ui::success(sink, renderer, format!("untrusted {}", canonical.display()));
+    },
     Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-      ui::warn(format!("already untrusted: {}", canonical.display()));
+      ui::warn(
+        sink,
+        renderer,
+        format!("already untrusted: {}", canonical.display()),
+      );
     },
     Err(e) => return Err(e.into()),
   }

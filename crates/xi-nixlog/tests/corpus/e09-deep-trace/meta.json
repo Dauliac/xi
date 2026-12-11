@@ -1,0 +1,24 @@
+{
+  "id": "e09-deep-trace",
+  "layer": "eval",
+  "exit_human": 1,
+  "exit_pipe": 1,
+  "exit_xi": 1,
+  "duration_ms": 154,
+  "lines": {
+    "human": 9,
+    "pipe": 9,
+    "trace": 60,
+    "raw": 9,
+    "json": 15,
+    "xi": 9
+  },
+  "bytes": {
+    "human": 381,
+    "pipe": 381,
+    "trace": 2631,
+    "raw": 381,
+    "json": 3585,
+    "xi": 381
+  }
+}

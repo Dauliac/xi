@@ -1,0 +1,10 @@
+[0m[Kcopying "/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake" to the store[0m[K[K[31;1merror:[0m
+       … while evaluating a path segment
+         [34;1mat [35;1m/nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/cases/eval/e11-coerce-error.nix:11:16[0m:
+           10| in
+           11| "connecting to ${endpoint}"
+             |                [31;1m^[0m
+           12|
+
+       [31;1merror:[0m cannot coerce [35;1ma set[0m to a string: { host = [35;1m"alpha"[0m; port = [36;1m8080[0m; }[0m
+[0m[K[K

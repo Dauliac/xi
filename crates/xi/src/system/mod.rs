@@ -7,11 +7,14 @@ use color_eyre::{
   Result,
   eyre::{Context, bail},
 };
+use nix_command::find_real_nix_binary;
 use tracing::{debug, warn};
 use xi_core::{
   args::DiffType,
-  command::{Command, ElevationStrategy, find_real_nix_binary},
+  command::{Command, ElevationStrategy},
   installable::{CommandContext, resolve_toplevel},
+  prompt::Confirmation,
+  sink::Sink,
   update::update,
   util::get_hostname,
 };
@@ -27,19 +30,27 @@ impl SystemArgs {
   /// # Errors
   ///
   /// Returns an error if build or activation operations fail.
-  pub fn run(self, elevation: ElevationStrategy) -> Result<()> {
+  pub fn run(self, elevation: ElevationStrategy, sink: &Sink) -> Result<()> {
     use SystemRebuildVariant::{Build, Switch};
     match self.subcommand {
-      SystemSubcommand::Switch(args) => args.rebuild(&Switch, elevation),
+      SystemSubcommand::Switch(args) => args.rebuild(&Switch, elevation, sink),
       SystemSubcommand::Build(args) => {
         if args.common.ask || args.common.dry {
           warn!("`--ask` and `--dry` have no effect for `xi system build`");
         }
-        args.rebuild(&Build, elevation)
+        args.rebuild(&Build, elevation, sink)
       },
-      SystemSubcommand::Sources(proxy) => proxy.run(Self::scope()),
-      SystemSubcommand::Status(args) => args.run(Self::scope()),
-      SystemSubcommand::Uninstall => crate::bootstrap::run(Self::scope()),
+      // Same drop as `crates/xi-nixos/src/nixos.rs` had, same fix:
+      // `Self::scope()` is `System` on the system-manager head too, so
+      // this head reaches a `/etc/nix` write and must pass the strategy
+      // its siblings get. See `openspec/changes/xi-binary-cache-pull`.
+      SystemSubcommand::Sources(proxy) => {
+        proxy.run(Self::scope(), Some(&elevation), sink)
+      },
+      // `Status` stays without a strategy on purpose: it is a read path,
+      // and no read path in this change may elevate.
+      SystemSubcommand::Status(args) => args.run(Self::scope(), sink),
+      SystemSubcommand::Uninstall => crate::bootstrap::run(Self::scope(), sink),
     }
   }
 }
@@ -54,6 +65,7 @@ impl SystemRebuildArgs {
     self,
     variant: &SystemRebuildVariant,
     elevation: ElevationStrategy,
+    sink: &Sink,
   ) -> Result<()> {
     use SystemRebuildVariant::{Build, Switch};
 
@@ -105,6 +117,7 @@ impl SystemRebuildArgs {
       crate::system::args::SystemArgs::scope(),
       self.common.installable.clone(),
       &self.common.sources,
+      sink,
     )?;
     let installable = prepared
       .installable()
@@ -143,9 +156,8 @@ impl SystemRebuildArgs {
       .extra_args(&self.extra_args)
       .passthrough(&self.common.passthrough)
       .message("Building system-manager configuration")
-      .nom(!self.common.no_nom)
       .elevate(elevate.clone())
-      .run()
+      .run(sink)
       .wrap_err("Failed to build system-manager configuration")?;
 
     // Push to cache after successful build (best-effort)
@@ -170,18 +182,15 @@ impl SystemRebuildArgs {
         "Comparing with target profile: {}",
         target_profile.display()
       );
-      let _ = print_dix_diff(&PathBuf::from(SYSTEM_PROFILE), &target_profile);
+      let _ =
+        print_dix_diff(&PathBuf::from(SYSTEM_PROFILE), &target_profile, sink);
     }
 
-    if self.common.ask && !self.common.dry && !matches!(variant, Build) {
-      let confirmation = inquire::Confirm::new("Apply the config?")
-        .with_default(false)
-        .prompt()?;
-
-      if !confirmation {
-        bail!("User rejected the new config");
-      }
-    }
+    let asked =
+      self.common.ask && !self.common.dry && !matches!(variant, Build);
+    Confirmation::new("Apply the config?")
+      .assume_yes_when(!asked)
+      .ask_or_refuse("User rejected the new config")?;
 
     if matches!(variant, Switch) {
       // Register: set the system-manager nix profile to the new build

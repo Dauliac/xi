@@ -45,6 +45,14 @@ fn run(xdg_state_home: &std::path::Path, args: &[&str]) -> (String, bool) {
   let out = Command::new(xi())
     .args(args)
     .env("XI_NO_CHECKS", "1")
+    // `Capabilities::detect` allows colour whenever `TERM` is not dumb -
+    // piped or not, deliberately, so a CI log keeps its severities. Bead
+    // xi-nrwd.4 put the tracing channel through the design system, so a
+    // `contains(..)` over a line whose severity marker the formatter
+    // inked would be false on output that was drawn perfectly. This
+    // fixture asks for the one tier with no ink to vary. Task 8.3
+    // learned this on the help pages first.
+    .env("NO_COLOR", "1")
     .env("XDG_STATE_HOME", xdg_state_home)
     .output()
     .expect("spawn xi");
@@ -76,7 +84,11 @@ fn log_tail_does_not_create_a_top_level_command_either() {
   let tmp = fixture();
   let (out, ok) = run(tmp.path(), &["sources", "log", "tail"]);
   assert!(!ok, "a top-level `xi sources log tail` must not exist");
-  assert!(out.contains("unrecognized subcommand"), "got: {out}");
+  // Task 2.6 reworded clap's rejection; the fact of it is unchanged.
+  assert!(
+    out.contains("there is no `xi sources` command"),
+    "got: {out}"
+  );
 }
 
 // -- Requirement: Operator readout verbs -----------------------------------
@@ -181,6 +193,7 @@ fn follow_keeps_the_process_alive_instead_of_exiting() {
   let mut child = Command::new(xi())
     .args(["home", "sources", "log", "tail", "--follow"])
     .env("XI_NO_CHECKS", "1")
+    .env("NO_COLOR", "1")
     .env("XDG_STATE_HOME", tmp.path())
     .stdout(Stdio::piped())
     .stderr(Stdio::piped())

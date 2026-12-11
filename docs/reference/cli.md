@@ -12,6 +12,7 @@ not instruct. For task-oriented instructions, see the
 | Flake operations | `build`, `check`, `run`, `fmt`, `show`, `init`, `update`, `ci`, `lib`, `test`, `doctor` |
 | Deployment       | `deploy`                                                                                |
 | Development      | `develop`, `search`, `repl`, `vm`                                                       |
+| Agentic          | `agent`, `auth`                                                                         |
 | Maintenance      | `cache`, `clean`, `nix`, `completions`                                                  |
 
 Activation is owned by one verb,
@@ -222,9 +223,8 @@ xi build [INSTALLABLE] [OPTIONS]
 
 | Option                  | Description                                        |
 | ----------------------- | -------------------------------------------------- |
-| `--all`                 | Build every buildable output via devour-flake      |
+| `--all`                 | Build every buildable output in one aggregate      |
 | `--recursive`           | Build subflakes recursively (implies `--all`)      |
-| `--backend <BACKEND>`   | `auto` (default), `devour-flake`, `nix-fast-build` |
 | `-o, --out-link <PATH>` | Result symlink location                            |
 | `--no-link`             | Don't create result symlink                        |
 
@@ -328,7 +328,6 @@ xi ci [FLAKE_REF] [OPTIONS]
 | Option                  | Description                                        |
 | ----------------------- | -------------------------------------------------- |
 | `-n, --dry-run`         | Print the plan without executing                   |
-| `--backend <BACKEND>`   | `auto` (default), `devour-flake`, `nix-fast-build` |
 | `--no-lock-check`       | Skip `flake.lock` sync verification                |
 | `--no-eval`             | Skip all-systems evaluation                        |
 | `--no-build`            | Skip building (validation-only run)                |
@@ -451,7 +450,6 @@ force the installable reading.
 | `-d, --diff <DIFF>`               | Package diff display                                             |
 | `-o, --out-link <PATH>`           | Where to save the result link                                    |
 | `--show-activation-logs`          | Show the activation script's own output                          |
-| `--no-nom`                        | Disable nix-output-monitor                                       |
 
 `--backend auto` probes the flake: a `deploy.*` output selects deploy-rs, a
 `colmenaHive` output selects colmena, otherwise xi's own SSH pipeline runs.
@@ -488,7 +486,7 @@ Plus the [common build options](#common-build-options) and
 commands only.
 
 For worked invocations, see `xi deploy --help`, which prints an examples section
-below its flag list, and the [deploy guide](../guides/deploy.md).
+below its flag list, and the [deploy guide](../guides/deploy/deploy.md).
 
 ## Development
 
@@ -562,7 +560,7 @@ xi vm [--flake <REF>] <SUBCOMMAND>
 ```
 
 Operates on `xi.vm.<name>` entries declared by the flake at `--flake` (default
-`.`). See [`docs/guides/vm.md`](../guides/vm.md).
+`.`). See [`docs/guides/develop/vm.md`](../guides/develop/vm.md).
 
 | Subcommand             | Description                                                                                |
 | ---------------------- | ------------------------------------------------------------------------------------------ |
@@ -571,11 +569,136 @@ Operates on `xi.vm.<name>` entries declared by the flake at `--flake` (default
 | `check [NAME\|--all]`  | `--json`, `--build-only` (boot-free pre-check)                                             |
 | `start [NAME\|--all]`  | `--graphical`/`--headless`, `--background`, `--allow-port-fallback`, `-B`                  |
 | `stop [NAME\|--all]`   | Terminate a backgrounded instance                                                          |
-| `connect NAME`         | SSH in with the xi-managed keypair; `--console` is unimplemented (see `docs/guides/vm.md`) |
+| `connect NAME`         | SSH in with the xi-managed keypair; `--console` is unimplemented (see `docs/guides/develop/vm.md`) |
 | `status [NAME\|--all]` | `--json`                                                                                   |
 
 `kind = "nixos"` only for `start`/`stop`/`connect`; `kind = "distro"` supports
 `list`/`build`/`check`/`start` (foreground only).
+
+## Agentic
+
+### xi agent: structured project context
+
+```
+xi agent <SUBCOMMAND> [OPTIONS]
+```
+
+Every subcommand writes one or more `xi.agent/v1` JSON envelopes to stdout and
+human-readable progress to stderr. The envelope is specified in
+[The `xi.agent/v1` Envelope](agent-envelope.md).
+
+| Subcommand | Description                                                   |
+| ---------- | ------------------------------------------------------------- |
+| `context`  | One-shot context: outputs, devshell, git, and validation plan |
+| `outputs`  | Enumerate flake outputs classified by kind                    |
+| `devshell` | Report the xi-develop daemon's view of the current devshell   |
+| `stage`    | List files that would not be visible to a Nix build           |
+| `manifest` | List files reachable from `flake.nix`                         |
+| `validate` | Emit or execute the validation plan for this project          |
+| `install`  | Install embedded skills into agent runtimes                   |
+
+#### xi agent context
+
+| Option              | Description                                                      |
+| ------------------- | ---------------------------------------------------------------- |
+| `--system <SYSTEM>` | Override the current system (defaults to running system)         |
+| `--no-daemon`       | Do not open the daemon socket; `devshell.state` is `not-running` |
+
+#### xi agent outputs
+
+| Option              | Description                                           |
+| ------------------- | ----------------------------------------------------- |
+| `--all-systems`     | Enumerate outputs for every system the flake declares |
+| `--system <SYSTEM>` | Restrict enumeration to this system                   |
+| `--include-hidden`  | Include categories normally hidden from `xi show`     |
+
+#### xi agent devshell
+
+| Option              | Description                                                                        |
+| ------------------- | ---------------------------------------------------------------------------------- |
+| `--timeout-ms <MS>` | Milliseconds to wait for the daemon before degrading the response (default: `500`) |
+
+#### xi agent stage
+
+No options.
+
+#### xi agent manifest
+
+No options.
+
+#### xi agent validate
+
+| Option        | Description                                     |
+| ------------- | ----------------------------------------------- |
+| `--run`       | Execute the plan instead of emitting it         |
+| `--fail-fast` | Stop at the first blocking failure when running |
+
+With `--run`, this command emits a stream of envelopes rather than one. See
+[the `validate --run` stream](agent-envelope.md#the-validate---run-stream).
+
+#### xi agent install
+
+| Option              | Description                                                                              |
+| ------------------- | ---------------------------------------------------------------------------------------- |
+| `--scope <SCOPE>`   | `user` (`~/.claude`, `~/.codex`) or `project` (`./.claude`, `./.codex`). Default: `user` |
+| `--target <TARGET>` | `all`, `claude-code`, or `codex`. Default: `all`                                         |
+| `--force`           | Rewrite files even when their SHA-256 already matches                                    |
+| `--dry-run`         | Print the plan without writing anything                                                  |
+
+### xi auth: Nix access tokens
+
+```
+xi auth <SUBCOMMAND> [ARGS]...
+```
+
+Manages the `access-tokens` Nix needs to fetch a private flake input. Not a
+command of xi's own: it runs [`nix-auth`](https://github.com/numtide/nix-auth)
+and gets out of the way.
+
+| Subcommand | Description                                                   |
+| ---------- | ------------------------------------------------------------- |
+| `login`    | Log in to a git forge: GitHub, GitLab, Gitea, Forgejo, others |
+| `status`   | Show configured tokens and their validity                     |
+| `logout`   | Remove a stored token                                         |
+
+Requires no flake. `xi auth` is one of the few commands that declares no flake
+features, so it works from any directory.
+
+#### Arguments are forwarded verbatim
+
+Every subcommand takes trailing arguments and passes them to `nix-auth`
+unchanged, including ones that start with a hyphen. xi parses the subcommand
+name and nothing after it:
+
+```sh
+xi auth login gitlab.company.com --provider gitlab --client-id <id>
+```
+
+So `nix-auth`'s own documentation is the reference for everything past the
+subcommand. xi adds no flags of its own and renames none of its.
+
+#### What xi does and does not do
+
+`stdin`, `stdout` and `stderr` are inherited by the child process, so the OAuth
+device flow is interactive and the output you see is `nix-auth`'s, not styled by
+xi. The exit status is passed through: when `nix-auth` exits non-zero, xi exits
+with that same code.
+
+Writing the token is `nix-auth`'s job, not xi's. It stores tokens in
+`~/.config/nix/access-tokens.conf` with mode 0600, which `nix.conf` picks up
+through an `!include access-tokens.conf` line. No xi code reads or writes that
+file.
+
+#### `nix-auth` must be on PATH
+
+xi resolves the binary by searching `PATH` at the moment you run the command.
+When it is absent, the command fails before anything else happens, and says:
+
+```
+could not find `nix-auth` on PATH: <reason>
+install it with `nix profile install github:numtide/nix-auth`, or ensure the
+xi package's runtime PATH includes it
+```
 
 ## Maintenance
 
@@ -677,7 +800,6 @@ Applied to every command that ends up invoking `nix build` (`os`, `home`,
 | `--refresh`                      | —                        | Force refresh of flake inputs         |
 | `--override-input <INPUT> <REF>` | `XI_OVERRIDE_INPUT`      | Override a flake input (repeatable)   |
 | `--option <NAME> <VALUE>`        | —                        | Nix configuration option (repeatable) |
-| `--no-nom`                       | `XI_NO_NOM`              | Disable nix-output-monitor            |
 
 ## Cache push options
 

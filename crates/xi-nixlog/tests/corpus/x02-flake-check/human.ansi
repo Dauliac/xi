@@ -1,0 +1,42 @@
+[0m[Kcopying "/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake" to the store[0m[K[0m[K[K[35;1mwarning:[0m unknown flake output 'eval'[0m
+[K[35;1mwarning:[0m unknown flake output 'modules'[0m
+checking derivation packages.x86_64-linux.p01-unfree[0m[K[K[31;1merror:[0m
+       … while checking flake output '[35;1mpackages[0m'
+         [34;1mat [35;1m/nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/flake.nix:53:7[0m:
+           52|       # `nix flake check` for the whole flake.
+           53|       packages.${system} = (discover ./cases/build) // (discover ./cases/policy);
+             |       [31;1m^[0m
+           54|     };
+
+       … while checking the derivation '[35;1mpackages.x86_64-linux.p01-unfree[0m'
+         [34;1mat [35;1m«https://releases.nixos.org/nixos/unstable/nixos-26.11pre1027867.d407951447dc/nixexprs.tar.xz?lastModified=1783224372&narHash=sha256-FGQ8TfSm9WviNE/fQAWsKs%2By4GkX8fU4EScewpw54Y8%3D&rev=d407951447dcd00442e97087bf374aad70c04cea»/lib/attrsets.nix:987:47[0m:
+          986|   */
+          987|   nameValuePair = name: value: { inherit name value; };
+             |                                               [31;1m^[0m
+          988|
+
+       [35;1m(stack trace truncated; use '--show-trace' to show the full, detailed trace)[0m
+
+       [31;1merror:[0m Refusing to evaluate package 'p01-unfree' in /nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/cases/policy/p01-unfree.nix:10 because it has an unfree license (‘unfree’)
+       a) To temporarily allow unfree packages, you can use an environment variable
+          for a single invocation of the nix tools.
+
+            $ export NIXPKGS_ALLOW_UNFREE=1
+
+          Note: When using `nix shell`, `nix build`, `nix develop`, etc with a flake,
+                then pass `--impure` in order to allow use of environment variables.
+
+       b) For `nixos-rebuild` you can set
+         { nixpkgs.config.allowUnfree = true; }
+       in configuration.nix to override this.
+
+       Alternatively you can configure a predicate to allow specific packages:
+         { nixpkgs.config.allowUnfreePredicate = pkg: builtins.elem (lib.getName pkg) [
+             "p01-unfree"
+           ];
+         }
+
+       c) For `nix-env`, `nix-build`, `nix-shell` or any other Nix command you can add
+         { allowUnfree = true; }
+       to ~/.config/nixpkgs/config.nix.[0m
+[0m[K[K

@@ -1,0 +1,51 @@
+@nix {"action":"msg","level":4,"msg":"evaluating file '«nix-internal»/derivation-internal.nix'"}
+@nix {"action":"start","id":16565869249298432,"level":4,"parent":0,"text":"evaluating derivation 'path:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake#b03-compile-error'","type":0}
+@nix {"action":"start","id":16565869249298433,"level":4,"parent":0,"text":"copying \"/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake\" to the store","type":0}
+@nix {"action":"stop","id":16565869249298433}
+@nix {"action":"msg","level":4,"msg":"evaluating file '/nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/flake.nix'"}
+@nix {"action":"msg","level":4,"msg":"evaluating file '/nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/flake.nix'"}
+@nix {"action":"stop","id":16565869249298432}
+@nix {"action":"start","id":16565980918448128,"level":6,"parent":0,"text":"querying info about missing paths","type":0}
+@nix {"action":"stop","id":16565980918448128}
+@nix {"action":"msg","level":3,"msg":"this derivation will be built:"}
+@nix {"action":"msg","level":3,"msg":"  /nix/store/r6n03rdd3x14ql8008iiwkwgdxmzks67-b03-compile-error.drv"}
+@nix {"action":"start","id":16565980918448129,"level":0,"parent":0,"text":"","type":102}
+@nix {"action":"start","id":16565980918448130,"level":0,"parent":0,"text":"","type":104}
+@nix {"action":"start","id":16565980918448131,"level":0,"parent":0,"text":"","type":103}
+@nix {"action":"result","fields":[0,1,0,0],"id":16565980918448130,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":16565980918448131,"type":105}
+@nix {"action":"result","fields":[101,0],"id":16565980918448129,"type":106}
+@nix {"action":"result","fields":[100,0],"id":16565980918448129,"type":106}
+@nix {"action":"result","fields":[0,3,0,0],"id":16565980918448130,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":16565980918448131,"type":105}
+@nix {"action":"result","fields":[101,0],"id":16565980918448129,"type":106}
+@nix {"action":"result","fields":[100,0],"id":16565980918448129,"type":106}
+@nix {"action":"result","fields":[0,1,0,0],"id":16565980918448130,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":16565980918448131,"type":105}
+@nix {"action":"result","fields":[101,0],"id":16565980918448129,"type":106}
+@nix {"action":"result","fields":[100,0],"id":16565980918448129,"type":106}
+@nix {"action":"start","fields":["/nix/store/r6n03rdd3x14ql8008iiwkwgdxmzks67-b03-compile-error.drv","",1,1],"id":16565980918448132,"level":3,"parent":0,"text":"building '/nix/store/r6n03rdd3x14ql8008iiwkwgdxmzks67-b03-compile-error.drv'","type":105}
+@nix {"action":"result","fields":[0,1,1,0],"id":16565980918448130,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":16565980918448131,"type":105}
+@nix {"action":"result","fields":[101,0],"id":16565980918448129,"type":106}
+@nix {"action":"result","fields":[100,0],"id":16565980918448129,"type":106}
+@nix {"action":"result","fields":["compiling main.c"],"id":16565980918448132,"type":101}
+@nix {"action":"result","fields":["\u001b[01m\u001b[Kmain.c:\u001b[m\u001b[K In function '\u001b[01m\u001b[Kmain\u001b[m\u001b[K':"],"id":16565980918448132,"type":101}
+@nix {"action":"result","fields":["\u001b[01m\u001b[Kmain.c:5:20:\u001b[m\u001b[K \u001b[01;31m\u001b[Kerror: \u001b[m\u001b[K'\u001b[01m\u001b[Kcuont\u001b[m\u001b[K' undeclared (first use in this function); did you mean '\u001b[01m\u001b[Kcount\u001b[m\u001b[K'?"],"id":16565980918448132,"type":101}
+@nix {"action":"result","fields":["    5 |     printf(\"%d\\n\", \u001b[01;31m\u001b[Kcuont\u001b[m\u001b[K);"],"id":16565980918448132,"type":101}
+@nix {"action":"result","fields":["      |                    \u001b[01;31m\u001b[K^~~~~\u001b[m\u001b[K"],"id":16565980918448132,"type":101}
+@nix {"action":"result","fields":["      |                    \u001b[32m\u001b[Kcount\u001b[m\u001b[K"],"id":16565980918448132,"type":101}
+@nix {"action":"result","fields":["\u001b[01m\u001b[Kmain.c:5:20:\u001b[m\u001b[K \u001b[01;36m\u001b[Knote: \u001b[m\u001b[Keach undeclared identifier is reported only once for each function it appears in"],"id":16565980918448132,"type":101}
+@nix {"action":"result","fields":["\u001b[01m\u001b[Kmain.c:4:9:\u001b[m\u001b[K \u001b[01;31m\u001b[Kerror: \u001b[m\u001b[Kunused variable '\u001b[01m\u001b[Kcount\u001b[m\u001b[K' [\u001b[01;31m\u001b[K\u001b]8;;https://gcc.gnu.org/onlinedocs/gcc-15.2.0/gcc/Warning-Options.html#index-Wno-unused-variable\u0007-Werror=unused-variable\u001b]8;;\u0007\u001b[m\u001b[K]"],"id":16565980918448132,"type":101}
+@nix {"action":"result","fields":["    4 |     int \u001b[01;31m\u001b[Kcount\u001b[m\u001b[K = 3;"],"id":16565980918448132,"type":101}
+@nix {"action":"result","fields":["      |         \u001b[01;31m\u001b[K^~~~~\u001b[m\u001b[K"],"id":16565980918448132,"type":101}
+@nix {"action":"result","fields":["cc1: all warnings being treated as errors"],"id":16565980918448132,"type":101}
+@nix {"action":"stop","id":16565980918448132}
+@nix {"action":"result","fields":[0,0,0,1],"id":16565980918448130,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":16565980918448131,"type":105}
+@nix {"action":"result","fields":[101,0],"id":16565980918448129,"type":106}
+@nix {"action":"result","fields":[100,0],"id":16565980918448129,"type":106}
+@nix {"action":"stop","id":16565980918448131}
+@nix {"action":"stop","id":16565980918448130}
+@nix {"action":"stop","id":16565980918448129}
+@nix {"action":"msg","column":null,"file":null,"level":0,"line":null,"msg":"\u001b[31;1merror:\u001b[0m \u001b[0mbuilder for '\u001b[35;1m/nix/store/r6n03rdd3x14ql8008iiwkwgdxmzks67-b03-compile-error.drv\u001b[0m' failed with exit code 1;\n       last 11 log lines:\n       > compiling main.c\n       > \u001b[01m\u001b[Kmain.c:\u001b[m\u001b[K In function '\u001b[01m\u001b[Kmain\u001b[m\u001b[K':\n       > \u001b[01m\u001b[Kmain.c:5:20:\u001b[m\u001b[K \u001b[01;31m\u001b[Kerror: \u001b[m\u001b[K'\u001b[01m\u001b[Kcuont\u001b[m\u001b[K' undeclared (first use in this function); did you mean '\u001b[01m\u001b[Kcount\u001b[m\u001b[K'?\n       >     5 |     printf(\"%d\\n\", \u001b[01;31m\u001b[Kcuont\u001b[m\u001b[K);\n       >       |                    \u001b[01;31m\u001b[K^~~~~\u001b[m\u001b[K\n       >       |                    \u001b[32m\u001b[Kcount\u001b[m\u001b[K\n       > \u001b[01m\u001b[Kmain.c:5:20:\u001b[m\u001b[K \u001b[01;36m\u001b[Knote: \u001b[m\u001b[Keach undeclared identifier is reported only once for each function it appears in\n       > \u001b[01m\u001b[Kmain.c:4:9:\u001b[m\u001b[K \u001b[01;31m\u001b[Kerror: \u001b[m\u001b[Kunused variable '\u001b[01m\u001b[Kcount\u001b[m\u001b[K' [\u001b[01;31m\u001b[K\u001b]8;;https://gcc.gnu.org/onlinedocs/gcc-15.2.0/gcc/Warning-Options.html#index-Wno-unused-variable\u0007-Werror=unused-variable\u001b]8;;\u0007\u001b[m\u001b[K]\n       >     4 |     int \u001b[01;31m\u001b[Kcount\u001b[m\u001b[K = 3;\n       >       |         \u001b[01;31m\u001b[K^~~~~\u001b[m\u001b[K\n       > cc1: all warnings being treated as errors\n       For full logs, run:\n       \t\u001b[1mnix log /nix/store/r6n03rdd3x14ql8008iiwkwgdxmzks67-b03-compile-error.drv\u001b[0m","raw_msg":"\u001b[0mbuilder for '\u001b[35;1m/nix/store/r6n03rdd3x14ql8008iiwkwgdxmzks67-b03-compile-error.drv\u001b[0m' failed with exit code 1;\nlast 11 log lines:\n> compiling main.c\n> \u001b[01m\u001b[Kmain.c:\u001b[m\u001b[K In function '\u001b[01m\u001b[Kmain\u001b[m\u001b[K':\n> \u001b[01m\u001b[Kmain.c:5:20:\u001b[m\u001b[K \u001b[01;31m\u001b[Kerror: \u001b[m\u001b[K'\u001b[01m\u001b[Kcuont\u001b[m\u001b[K' undeclared (first use in this function); did you mean '\u001b[01m\u001b[Kcount\u001b[m\u001b[K'?\n>     5 |     printf(\"%d\\n\", \u001b[01;31m\u001b[Kcuont\u001b[m\u001b[K);\n>       |                    \u001b[01;31m\u001b[K^~~~~\u001b[m\u001b[K\n>       |                    \u001b[32m\u001b[Kcount\u001b[m\u001b[K\n> \u001b[01m\u001b[Kmain.c:5:20:\u001b[m\u001b[K \u001b[01;36m\u001b[Knote: \u001b[m\u001b[Keach undeclared identifier is reported only once for each function it appears in\n> \u001b[01m\u001b[Kmain.c:4:9:\u001b[m\u001b[K \u001b[01;31m\u001b[Kerror: \u001b[m\u001b[Kunused variable '\u001b[01m\u001b[Kcount\u001b[m\u001b[K' [\u001b[01;31m\u001b[K\u001b]8;;https://gcc.gnu.org/onlinedocs/gcc-15.2.0/gcc/Warning-Options.html#index-Wno-unused-variable\u0007-Werror=unused-variable\u001b]8;;\u0007\u001b[m\u001b[K]\n>     4 |     int \u001b[01;31m\u001b[Kcount\u001b[m\u001b[K = 3;\n>       |         \u001b[01;31m\u001b[K^~~~~\u001b[m\u001b[K\n> cc1: all warnings being treated as errors\nFor full logs, run:\n\t\u001b[1mnix log /nix/store/r6n03rdd3x14ql8008iiwkwgdxmzks67-b03-compile-error.drv\u001b[0m"}

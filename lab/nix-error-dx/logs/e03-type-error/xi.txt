@@ -1,0 +1,9 @@
+error:
+       … while selecting an attribute
+         at /nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/cases/eval/e03-type-error.nix:7:1:
+            6| in
+            7| settings.listenAddress
+             | ^
+            8|
+
+       error: expected a set but found a string: "listenAddress=0.0.0.0"

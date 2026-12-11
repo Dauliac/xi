@@ -32,9 +32,7 @@ let
   # matter whose remote it polls - two daemons touching the same
   # activation path is the conflict, not two daemons touching the same
   # git history.
-  gitopsEnabledHmUsers = lib.filter (user: gitopsEnabledAt hmUsers.${user}) (
-    lib.attrNames hmUsers
-  );
+  gitopsEnabledHmUsers = lib.filter (user: gitopsEnabledAt hmUsers.${user}) (lib.attrNames hmUsers);
 in
 {
   options.programs.xi.sources = lib.mkOption {

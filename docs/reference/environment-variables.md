@@ -49,7 +49,6 @@ Fallback order for a missing installable: `XI_OS_FLAKE` → `XI_HOME_FLAKE` →
 
 | Variable                  | Description                                                                              |
 | ------------------------- | ---------------------------------------------------------------------------------------- |
-| `XI_NO_NOM`               | Disable nix-output-monitor                                                               |
 | `XI_SHOW_TRACE`           | Enable `--show-trace`                                                                    |
 | `XI_KEEP_GOING`           | Enable `--keep-going`                                                                    |
 | `XI_IMPURE`               | Enable `--impure`                                                                        |
@@ -58,7 +57,7 @@ Fallback order for a missing installable: `XI_OS_FLAKE` → `XI_HOME_FLAKE` →
 | `XI_MAX_JOBS`             | Set `--max-jobs`                                                                         |
 | `XI_OVERRIDE_INPUT`       | Flake input overrides, whitespace-separated `NAME=FLAKEREF` pairs                        |
 | `XI_CONNECT_TIMEOUT`      | Substituter connection timeout in seconds (0 = off)                                      |
-| `XI_CI_BACKEND`           | Default backend for `xi ci` / `xi build --all`: `auto`, `devour-flake`, `nix-fast-build` |
+| `XI_CI_BACKEND`           | **Removed.** Still parsed so existing scripts run; ignored, and xi warns by name          |
 | `XI_NO_CHECKS`            | Skip startup checks (Nix version, experimental features)                                 |
 | `XI_NO_VALIDATE`          | Skip pre-activation validation                                                           |
 | `XI_SHOW_ACTIVATION_LOGS` | Show activation output (`1` to enable)                                                   |
@@ -87,7 +86,7 @@ Fallback order for a missing installable: `XI_OS_FLAKE` → `XI_HOME_FLAKE` →
 ## Run + locate
 
 Locate mode for `xi run`. See the
-[run and locate guide](../guides/run-and-locate.md).
+[run and locate guide](../guides/explore/run-and-locate.md).
 
 | Variable          | Description                                                           |
 | ----------------- | --------------------------------------------------------------------- |
@@ -119,9 +118,9 @@ Consumed by `xi develop` and its background daemon.
 
 ## Push
 
-| Variable                | Description                                                                                                                                                                      |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `XI_BUILD_FLOOR_REMOTE` | One-release opt-in: unconfigured remote targets default to remote-build instead of closure. See the [remote build guide](../guides/remote-build.md#build-location-floor-opt-in). |
+| Variable                | Description                                                                                                                                                                             |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `XI_BUILD_FLOOR_REMOTE` | One-release opt-in: unconfigured remote targets default to remote-build instead of closure. See the [remote build guide](../guides/deploy/remote-build.md#build-location-floor-opt-in). |
 
 ## Sources (`xi sources`)
 

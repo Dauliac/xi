@@ -1,4 +1,6 @@
-//! Wire schema — every subcommand emits `Envelope<T>` on stdout.
+//! Wire schema: every subcommand emits one
+//! `Envelope<T>` JSON line onto `Stream::Out` of the sink the
+//! composition root hands down.
 //!
 //! Version discipline (per `specs/001-xi-agent/data-model.md`):
 //! - `schema` string starts with `xi.agent/v` and an integer major.
@@ -9,6 +11,7 @@ use std::path::PathBuf;
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use xi_core::sink::{Sink, Stream};
 
 pub const SCHEMA_V1: &str = "xi.agent/v1";
 
@@ -348,16 +351,34 @@ pub enum InstallAction {
 
 // ---------- emitters ----------
 
-/// Serialize an envelope to stdout as a single JSON line.
+/// Serialize an envelope as a single JSON line onto the sink the
+/// composition root handed down.
+///
+/// Held a locked `std::io::stdout()` until this port. That handle made
+/// this crate the one that decides where bytes land, which is the
+/// composition root's decision and nobody else's, and `xtask arch`'s
+/// `stream-write-outside-root` class counted it as such.
+///
+/// It does not go through `xi_view::Block::Envelope`, on purpose.
+/// `xi.agent/v1` is a machine wire format: its key order is fixed by
+/// `serde`, and the `Line` renderer the composition root builds from
+/// terminal capabilities would wrap the payload in `schema:` and
+/// `command:` lines, which would break every reader of the stream. The
+/// bytes have to stay the bytes, so the sink is the whole of what this
+/// function needs.
 ///
 /// # Errors
-/// Returns an error only if the process cannot write to stdout at all.
-pub fn emit<T: Serialize>(env: &Envelope<T>) -> std::io::Result<()> {
-  use std::io::Write as _;
-  let mut stdout = std::io::stdout().lock();
-  serde_json::to_writer(&mut stdout, env).map_err(std::io::Error::other)?;
-  stdout.write_all(b"\n")?;
-  stdout.flush()
+/// Returns an error only when the payload cannot be serialised, which
+/// for these payloads is unreachable. A closed pipe is deliberately no
+/// longer one: [`Sink`] drops write failures because `xi agent context
+/// | head` is not a fault the operator can act on.
+pub fn emit<T: Serialize>(
+  sink: &Sink,
+  env: &Envelope<T>,
+) -> std::io::Result<()> {
+  let line = serde_json::to_string(env).map_err(std::io::Error::other)?;
+  sink.line(Stream::Out, line);
+  Ok(())
 }
 
 /// Return the elapsed milliseconds since `start`, saturating on overflow.

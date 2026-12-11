@@ -1,0 +1,10 @@
+[0m[Kcopying "/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake" to the store[0m[K[K[31;1merror:[0m
+       … while selecting an attribute
+         [34;1mat [35;1m/nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/cases/eval/e03-type-error.nix:7:1[0m:
+            6| in
+            7| settings.listenAddress
+             | [31;1m^[0m
+            8|
+
+       [31;1merror:[0m expected a set but found [35;1ma string[0m: [35;1m"listenAddress=0.0.0.0"[0m[0m
+[0m[K[K

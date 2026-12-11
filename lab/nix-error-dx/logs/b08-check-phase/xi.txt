@@ -1,0 +1,99 @@
+> nix build → xi build
+> Building flake output "path:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake#b08-check-phase"
+this derivation will be built:
+nix-output-monitor error: DerivationReadError /nix/store/gpnbaf3km91p4518kzqxvdcjdwnwi89z-xgcc-15.2.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/l5v9p9a83fwhbpjg1dkif81czzysb6lx-gettext-1.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/gpnbaf3km91p4518kzqxvdcjdwnwi89z-xgcc-15.2.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/gpnbaf3km91p4518kzqxvdcjdwnwi89z-xgcc-15.2.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/l5v9p9a83fwhbpjg1dkif81czzysb6lx-gettext-1.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/gpnbaf3km91p4518kzqxvdcjdwnwi89z-xgcc-15.2.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/qlb1647jp7grq5fgp66fhk5qr9rzr1j6-gcc-15.2.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/9ca645c8sncnhqbnyv978j1f9ibafhq5-gettext-1.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/9ca645c8sncnhqbnyv978j1f9ibafhq5-gettext-1.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/9ca645c8sncnhqbnyv978j1f9ibafhq5-gettext-1.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/9ca645c8sncnhqbnyv978j1f9ibafhq5-gettext-1.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/9ca645c8sncnhqbnyv978j1f9ibafhq5-gettext-1.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/qlb1647jp7grq5fgp66fhk5qr9rzr1j6-gcc-15.2.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/qlb1647jp7grq5fgp66fhk5qr9rzr1j6-gcc-15.2.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/gpnbaf3km91p4518kzqxvdcjdwnwi89z-xgcc-15.2.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/qlb1647jp7grq5fgp66fhk5qr9rzr1j6-gcc-15.2.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+  /nix/store/csk2wwy3q7bxiw4iqnpaz3xz6jfz1r6s-b08-check-phase-0.1.0.drv
+b08-check-phase> building '/nix/store/csk2wwy3q7bxiw4iqnpaz3xz6jfz1r6s-b08-check-phase-0.1.0.drv'
+b08-check-phase> Running phase: patchPhase
+b08-check-phase> Running phase: updateAutotoolsGnuConfigScriptsPhase
+b08-check-phase> Running phase: configurePhase
+b08-check-phase> no configure script, doing nothing
+b08-check-phase> Running phase: buildPhase
+b08-check-phase> compiling 42 modules
+b08-check-phase> Running phase: checkPhase
+b08-check-phase> running 3 tests
+b08-check-phase> test config::parses_minimal ............ ok
+b08-check-phase> test config::rejects_bad_port .......... FAILED
+b08-check-phase> test config::roundtrips ................ ok
+b08-check-phase>
+b08-check-phase> failures:
+b08-check-phase>     config::rejects_bad_port
+b08-check-phase>       assertion failed: port <= 65535
+b08-check-phase>       left:  99999
+b08-check-phase>       right: 65535
+b08-check-phase>
+b08-check-phase> test result: FAILED. 2 passed; 1 failed
+error: builder for '/nix/store/csk2wwy3q7bxiw4iqnpaz3xz6jfz1r6s-b08-check-phase-0.1.0.drv' failed with exit code 1;
+       last 19 log lines:
+       > Running phase: patchPhase
+       > Running phase: updateAutotoolsGnuConfigScriptsPhase
+       > Running phase: configurePhase
+       > no configure script, doing nothing
+       > Running phase: buildPhase
+       > compiling 42 modules
+       > Running phase: checkPhase
+       > running 3 tests
+       > test config::parses_minimal ............ ok
+       > test config::rejects_bad_port .......... FAILED
+       > test config::roundtrips ................ ok
+       >
+       > failures:
+       >     config::rejects_bad_port
+       >       assertion failed: port <= 65535
+       >       left:  99999
+       >       right: 65535
+       >
+       > test result: FAILED. 2 passed; 1 failed
+       For full logs, run:
+        nix log /nix/store/csk2wwy3q7bxiw4iqnpaz3xz6jfz1r6s-b08-check-phase-0.1.0.drv
+┏━ 1 Errors:
+┃ error: builder for '/nix/store/csk2wwy3q7bxiw4iqnpaz3xz6jfz1r6s-b08-check-phase-0.1.0.drv' failed with exit code 1;
+┃        last 19 log lines:
+┃        > Running phase: patchPhase
+┃        > Running phase: updateAutotoolsGnuConfigScriptsPhase
+┃        > Running phase: configurePhase
+┃        > no configure script, doing nothing
+┃        > Running phase: buildPhase
+┃        > compiling 42 modules
+┃        > Running phase: checkPhase
+┃        > running 3 tests
+┃        > test config::parses_minimal ............ ok
+┃        > test config::rejects_bad_port .......... FAILED
+┃        > test config::roundtrips ................ ok
+┃        >
+┃        > failures:
+┃        >     config::rejects_bad_port
+┃        >       assertion failed: port <= 65535
+┃        >       left:  99999
+┃        >       right: 65535
+┃        >
+┃        > test result: FAILED. 2 passed; 1 failed
+┃        For full logs, run:
+┃               nix log /nix/store/csk2wwy3q7bxiw4iqnpaz3xz6jfz1r6s-b08-check-phase-0.1.0.drv
+┣━ Dependency Graph:
+┃ ⚠ b08-check-phase-0.1.0 failed with exit code 1 after ⏱ 0s in checkPhase
+┣━━━
+┗━ ∑ ⚠ Exited after 1 build failures at 23:26:40 after 0s
+
+Did you mean one of these?
+  path:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake#packages.x86_64-linux.b08-check-phase
+Error:
+   0: Command exited with status ExitStatus(Exited(1))
+
+Location:
+   crates/xi-flake/src/lib.rs:1266

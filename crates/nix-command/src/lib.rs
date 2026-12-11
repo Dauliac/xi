@@ -236,6 +236,25 @@ enum PipeEvent {
   Error(io::Error),
 }
 
+/// Hand one drained pipe event to the writer for the stream it came from.
+///
+/// Split out of the drain loop in [`NixCommand::run_with_logs`] so the one
+/// regression that matters here, crossing the two streams, can be pinned by
+/// a unit test without spawning a child process.
+fn relay(event: &PipeEvent, out: &mut dyn Write, err: &mut dyn Write) {
+  match event {
+    PipeEvent::Stdout(data) => {
+      let _ = out.write_all(data);
+    },
+    PipeEvent::Stderr(data) => {
+      let _ = err.write_all(data);
+    },
+    // An `Error` event ends the run at the call site and carries no child
+    // bytes, so there is nothing to relay.
+    PipeEvent::Error(_) => {},
+  }
+}
+
 fn read_pipe<R: Read>(
   mut reader: R,
   tx: &mpsc::Sender<PipeEvent>,
@@ -604,29 +623,69 @@ impl NixCommand {
     Self::raw().binary("nix-instantiate")
   }
 
-  /// Run the command, streaming stdout and stderr.
+  /// Run the command with the parent's stdio inherited, relaying nothing.
   ///
-  /// Interactive commands inherit stdio directly, while non-interactive
-  /// commands stream stdout and stderr while the process runs.
+  /// This is the whole of `run_with_logs` for a command the schema marks
+  /// interactive: the child owns the terminal, so there is nothing for
+  /// this crate to copy. It is a separate entry point so a call site that
+  /// only ever launches `nix repl`, `nix develop` or `nix run` does not
+  /// have to conjure two writers the inherited path never touches. Reach
+  /// for [`NixCommand::run_with_logs`] when the command may be
+  /// non-interactive: it keeps its own guard and falls back here.
+  ///
+  /// # Errors
+  ///
+  /// Returns an error if the command cannot be started or waiting for it
+  /// fails.
+  pub fn run_inherited(&self) -> Result<ExitStatus> {
+    Ok(
+      self
+        .to_std_command()
+        .stdout(Stdio::inherit())
+        .stderr(Stdio::inherit())
+        .stdin(Stdio::inherit())
+        .status()?,
+    )
+  }
+
+  /// Run the command, relaying the child's stdout and stderr to the two
+  /// writers the caller supplies.
+  ///
+  /// The writers are why this takes parameters at all. The body used to
+  /// hold `io::stdout()`/`io::stderr()`, which made the lowest-level
+  /// command builder in the tree the one place deciding where
+  /// operator-facing bytes land: a caller could neither capture them in a
+  /// test nor route them through its own sink. `&mut dyn Write` is `std`
+  /// only, so this crate keeps its two dependencies, and a
+  /// `xi_core::sink::Sink` writer (which implements `std::io::Write`)
+  /// drops straight in. Naming `Sink` here is impossible anyway -
+  /// `xi-core` depends on this crate, so the edge would be a cycle.
+  ///
+  /// Taking two writers rather than one keeps the streams apart; a caller
+  /// that wants them merged can pass the same writer twice, but it has to
+  /// say so.
+  ///
+  /// Interactive commands inherit stdio instead and the writers go
+  /// unused: see [`NixCommand::run_inherited`].
+  ///
+  /// Write errors stay dropped, as they were before. The common one is a
+  /// closed pipe (`xi build | head`), which is not the nix run failing.
   ///
   /// # Errors
   ///
   /// Returns an error if the command cannot be started, stdout or stderr
   /// cannot be captured, a pipe read fails, waiting for the process fails, or
   /// the configured timeout expires.
-  pub fn run_with_logs(&self) -> Result<ExitStatus> {
-    let mut cmd = self.to_std_command();
-
+  pub fn run_with_logs(
+    &self,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+  ) -> Result<ExitStatus> {
     if self.interactive {
-      return Ok(
-        cmd
-          .stdout(Stdio::inherit())
-          .stderr(Stdio::inherit())
-          .stdin(Stdio::inherit())
-          .status()?,
-      );
+      return self.run_inherited();
     }
 
+    let mut cmd = self.to_std_command();
     cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = cmd.spawn()?;
     let stdout = child.stdout.take().ok_or_else(|| self.command_failed())?;
@@ -648,11 +707,8 @@ impl NixCommand {
       }
 
       match rx.recv_timeout(Duration::from_millis(100)) {
-        Ok(PipeEvent::Stdout(data)) => {
-          let _ = io::stdout().write_all(&data);
-        },
-        Ok(PipeEvent::Stderr(data)) => {
-          let _ = io::stderr().write_all(&data);
+        Ok(event @ (PipeEvent::Stdout(_) | PipeEvent::Stderr(_))) => {
+          relay(&event, out, err);
         },
         Ok(PipeEvent::Error(e)) => {
           kill_wait_join(&mut child, stdout_thread, stderr_thread)?;
@@ -923,10 +979,44 @@ mod tests {
 
   #[test]
   fn interactive_defaults_come_from_schema() {
+    assert!(NixCommand::new(CommandKind::Repl).interactive);
     assert!(NixCommand::new(CommandKind::Run).interactive);
     assert!(NixCommand::new(CommandKind::Shell).interactive);
     assert!(NixCommand::new(CommandKind::Develop).interactive);
     assert!(!NixCommand::new(CommandKind::Build).interactive);
+  }
+
+  /// The streams must not cross. Before `run_with_logs` took writers that
+  /// was only observable by running a real `nix` and watching a terminal;
+  /// now it is a two-buffer assertion. Kept ASCII on purpose: a capturing
+  /// writer decodes per call, so a multi-byte character split across two
+  /// 4096-byte pipe reads would be lossy and make this flaky.
+  #[test]
+  fn relay_keeps_the_two_streams_apart() {
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+
+    relay(&PipeEvent::Stdout(b"to-out".to_vec()), &mut out, &mut err);
+    relay(&PipeEvent::Stderr(b"to-err".to_vec()), &mut out, &mut err);
+
+    assert_eq!(out, b"to-out");
+    assert_eq!(err, b"to-err");
+  }
+
+  /// An `Error` event is answered by ending the run, not by writing. If
+  /// `relay` ever grew a write for it, those bytes would be xi's own
+  /// words appearing in the middle of nix's log.
+  #[test]
+  fn relay_writes_nothing_for_an_error_event() {
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+
+    relay(
+      &PipeEvent::Error(io::Error::other("boom")),
+      &mut out,
+      &mut err,
+    );
+
+    assert!(out.is_empty());
+    assert!(err.is_empty());
   }
 
   #[test]

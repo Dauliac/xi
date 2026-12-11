@@ -1,7 +1,7 @@
 //! Locate-and-run: comma-style execution via nix-index.
 //!
 //! Resolves a bare command name (e.g. `cowsay`) to a nixpkgs derivation
-//! using `nix-locate`, builds it with nom progress, then executes the
+//! using `nix-locate`, builds it, then executes the
 //! binary directly from the store path.
 
 use std::{
@@ -13,6 +13,8 @@ use std::{
 
 use color_eyre::{Result, eyre::bail};
 use tracing::{debug, info};
+use xi_core::sink::{Sink, Stream};
+use xi_view::{Note, Outcome, Plain, Renderer as _, Report, View, ViewName};
 
 // ---------------------------------------------------------------------------
 // Source of packages (which nixpkgs to build against)
@@ -326,7 +328,11 @@ pub fn nix_locate(command: &str) -> Result<Vec<String>> {
 /// Pick one derivation from a list of candidates using an interactive picker.
 ///
 /// Tries `fzy` first, then `fzf`, then falls back to a simple numbered menu.
-pub fn pick(candidates: &[String], command: &str) -> Result<String> {
+pub fn pick(
+  candidates: &[String],
+  command: &str,
+  sink: &Sink,
+) -> Result<String> {
   if candidates.is_empty() {
     bail!(
       "command '{command}' not found in nix-index database.\nMake sure your \
@@ -348,7 +354,7 @@ pub fn pick(candidates: &[String], command: &str) -> Result<String> {
   }
 
   // Fallback: numbered menu on stderr
-  pick_numbered_menu(candidates, command)
+  pick_numbered_menu(candidates, command, sink)
 }
 
 fn run_picker(
@@ -392,13 +398,23 @@ fn run_picker(
   Ok(choice)
 }
 
-fn pick_numbered_menu(candidates: &[String], command: &str) -> Result<String> {
-  eprintln!("Multiple packages provide '{command}':");
+fn pick_numbered_menu(
+  candidates: &[String],
+  command: &str,
+  sink: &Sink,
+) -> Result<String> {
+  sink.line(
+    Stream::Err,
+    format_args!("Multiple packages provide '{command}':"),
+  );
   for (i, candidate) in candidates.iter().enumerate() {
-    eprintln!("  [{}] {}", i + 1, candidate);
+    sink.line(Stream::Err, format_args!("  [{}] {candidate}", i + 1));
   }
-  eprint!("Pick [1-{}]: ", candidates.len());
-  std::io::stderr().flush()?;
+  sink.fragment(Stream::Err, format_args!("Pick [1-{}]: ", candidates.len()));
+  // The prompt has to be on screen before the read blocks, and the sink's
+  // line writers deliberately drop errors, so the flush goes through
+  // `Sink::writer`, which reports them.
+  sink.writer(Stream::Err).flush()?;
 
   let mut input = String::new();
   std::io::stdin().lock().read_line(&mut input)?;
@@ -421,26 +437,26 @@ fn pick_numbered_menu(candidates: &[String], command: &str) -> Result<String> {
 
 /// Build a nixpkgs derivation and return its store path.
 ///
-/// Phase 1: build with nom for pretty progress.
+/// Phase 1: build the package.
 /// Phase 2: query `--print-out-paths` (instant, already cached in store).
 pub fn build_and_resolve_path(
   source: &LocateSource,
   attr: &str,
   passthrough_args: &[String],
-  no_nom: bool,
+  sink: &Sink,
 ) -> Result<PathBuf> {
   let installable = source.installable(attr);
 
   info!("Building {installable}");
 
-  // Phase 1: build (with nom progress)
+  // Phase 1: build
   let build_cmd = nix_command::NixCommand::new(nix_command::CommandKind::Build)
     .print_build_logs(false)
     .arg(&installable)
     .arg("--no-link")
     .args(passthrough_args);
 
-  crate::execute_build(&build_cmd, no_nom, false)?;
+  crate::execute_build(&build_cmd, false, sink)?;
 
   // Phase 2: resolve store path (instant — derivation is cached)
   let path_cmd = nix_command::NixCommand::new(nix_command::CommandKind::Build)
@@ -486,13 +502,11 @@ pub fn locate_and_run(
   command: &str,
   extra_args: &[String],
   passthrough_args: &[String],
-  no_nom: bool,
   cache_level: CacheLevel,
   shell_mode: bool,
   install_mode: bool,
+  sink: &Sink,
 ) -> Result<()> {
-  use xi_core::style;
-
   let cache = LocateCache::new(cache_level, source);
 
   // --- Cache level 2: direct store path exec ---
@@ -507,7 +521,7 @@ pub fn locate_and_run(
         let derivation = cache
           .get_choice(command)
           .unwrap_or_else(|| command.to_string());
-        return install_package(&derivation);
+        return install_package(&derivation, sink);
       }
       return exec_from_store(&bin_path, command, extra_args);
     }
@@ -519,13 +533,10 @@ pub fn locate_and_run(
     debug!("[locate] cache hit (choice): {cached_choice}");
     cached_choice
   } else {
-    eprintln!(
-      "{}",
-      style::labeled_status(
-        style::Icon::Loading,
-        "locate",
-        &format!("searching {} for '{command}'", source.label()),
-      )
+    say(
+      sink,
+      Outcome::Info,
+      format!("searching {} for {command}", source.label()),
     );
 
     let candidates = nix_locate(command)?;
@@ -537,15 +548,12 @@ pub fn locate_and_run(
       );
     }
 
-    let chosen = pick(&candidates, command)?;
+    let chosen = pick(&candidates, command, sink)?;
     cache.save_choice(command, &chosen);
-    eprintln!(
-      "{}",
-      style::labeled_status(
-        style::Icon::Success,
-        "locate",
-        &format!("found {}", source.installable(&chosen)),
-      )
+    say(
+      sink,
+      Outcome::Ok,
+      format!("found {}", source.installable(&chosen)),
     );
     chosen
   };
@@ -554,12 +562,12 @@ pub fn locate_and_run(
   // Only meaningful against system nixpkgs — flake-input builds don't
   // belong in the user's profile.
   if install_mode {
-    return install_package(&source.installable(&attr));
+    return install_package(&source.installable(&attr), sink);
   }
 
   // --- Build + resolve store path ---
   let store_path =
-    build_and_resolve_path(source, &attr, passthrough_args, no_nom)?;
+    build_and_resolve_path(source, &attr, passthrough_args, sink)?;
   cache.save_path(&attr, &store_path);
 
   // --- Shell mode: open nix shell ---
@@ -587,6 +595,44 @@ pub fn locate_and_run(
   }
 
   exec_from_store(&bin_path, command, extra_args)
+}
+
+/// Say one thing about the locate run, with its severity, through the
+/// design system.
+///
+/// The three call sites wrote `style::labeled_status(icon, "locate", msg)`,
+/// which renders `"{glyph} [locate] {msg}"`: two decisions no call site may
+/// take, a glyph chosen as ink and the bracketed label section 8.1 removed
+/// from `xi show`.
+///
+/// The label is dropped rather than redrawn, and that is the finding.
+/// `"locate"` was a constant at all three sites, so it was neither a
+/// subject nor arbitrary text - it named this module, and each of the three
+/// sentences already says what the module just did. A delimited tag over
+/// arbitrary prose is the one thing `xi-view` has no row for; nothing here
+/// needed one.
+///
+/// A [`Note`] and not a status row in [`xi_view::RowState::Running`], which
+/// is what `xi_core::style`'s own table maps `Icon::Loading` to.
+/// `xi-develop`'s `ui::loading` settled that for this exact shape and
+/// recorded why: an append-only line cannot be revised when the work it
+/// announces finishes, so a line that says `running` on a stderr that
+/// scrolls says it forever. [`Outcome::Info`] is the honest severity for a
+/// statement about work in flight, and the words carry the rest.
+///
+/// `Plain::bare()` because `locate_and_run` is reached through `run` and
+/// `run_locate_via`, neither of which is handed a `&dyn Renderer`; it is
+/// what this crate's five other render sites do, and bead xi-dqc4 is the
+/// one that converts them together. Threading the composition root's
+/// renderer down to here crosses crates this change does not own.
+fn say(sink: &Sink, outcome: Outcome, text: impl Into<String>) {
+  let view = View::report(
+    ViewName::StatusReport,
+    Report::new().noting(Note::new(outcome, text)),
+  );
+  for line in Plain::bare().render_to_string(&view).lines() {
+    sink.line(Stream::Err, line);
+  }
 }
 
 /// Execute a binary directly from the nix store.
@@ -621,7 +667,7 @@ fn open_shell_from_cache(
 }
 
 /// Install a package via `nix profile install`.
-fn install_package(installable: &str) -> Result<()> {
+fn install_package(installable: &str, sink: &Sink) -> Result<()> {
   info!("Installing {installable}");
 
   let status = Command::new(nix_command::find_real_nix_binary())
@@ -638,14 +684,7 @@ fn install_package(installable: &str) -> Result<()> {
     bail!("nix profile install exited with status {status}");
   }
 
-  eprintln!(
-    "{}",
-    xi_core::style::labeled_status(
-      xi_core::style::Icon::Success,
-      "locate",
-      &format!("installed {installable}"),
-    )
-  );
+  say(sink, Outcome::Ok, format!("installed {installable}"));
 
   Ok(())
 }

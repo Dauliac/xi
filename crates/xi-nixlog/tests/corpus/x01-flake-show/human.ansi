@@ -1,0 +1,23 @@
+[0m[Kcopying "/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake" to the store[0m[K[K[1mpath:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake?lastModified=1794403566&narHash=sha256-dHXTtQ4Ry3p7rBWlgQBSFcHWAJoxq3K3OVbCnFdhmG8%3D[0m
+[0m[K[K[32;1m├───[0m[1meval[0m: [35;1munknown[0m
+[K[32;1m├───[0m[1mmodules[0m: [35;1munknown[0m
+[K[32;1m└───[0m[1mpackages[0m
+[K[32;1m    └───[0m[1mx86_64-linux[0m
+[K[32;1m        ├───[0m[1mb01-exit-one[0m: package 'b01-exit-one'
+[K[32;1m        ├───[0m[1mb02-command-not-found[0m: package 'b02-command-not-found'
+[K[32;1m        ├───[0m[1mb03-compile-error[0m: package 'b03-compile-error'
+[K[32;1m        ├───[0m[1mb04-no-output[0m: package 'b04-no-output'
+[K[32;1m        ├───[0m[1mb05-hash-mismatch[0m: package 'b05-hash-mismatch'
+[K[32;1m        ├───[0m[1mb06-network-in-sandbox[0m: package 'b06-network-in-sandbox'
+[K[32;1m        ├───[0m[1mb07-long-log[0m: package 'b07-long-log'
+[K[32;1m        ├───[0m[1mb08-check-phase[0m: package 'b08-check-phase-0.1.0'
+[K[32;1m        ├───[0m[1mb09-timeout[0m: package 'b09-timeout'
+[K[32;1m        ├───[0m[1mb10-collision[0m: package 'b10-collision'
+[K[32;1m        ├───[0m[1mb11-wrong-system[0m: package 'b11-wrong-system'
+[K[32;1m        ├───[0m[1mc01-success[0m: package 'c01-success'
+[K[35;1mwarning:[0m packages.x86_64-linux.f02-not-a-derivation.name is not a derivation[0m
+[K[32;1m        ├───[0m[1mp01-unfree[0m: package 'p01-unfree'
+[K[32;1m        ├───[0m[1mp02-broken[0m: package 'p02-broken'
+[K[32;1m        ├───[0m[1mp03-insecure[0m: package 'p03-insecure'
+[K[32;1m        └───[0m[1mp04-unsupported-platform[0m: package 'p04-unsupported-platform'
+[K

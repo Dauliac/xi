@@ -1,0 +1,24 @@
+{
+  "id": "x02-flake-check",
+  "layer": "cli",
+  "exit_human": 1,
+  "exit_pipe": 1,
+  "exit_xi": 1,
+  "duration_ms": 755,
+  "lines": {
+    "human": 41,
+    "pipe": 46,
+    "trace": 86,
+    "raw": 46,
+    "json": 204,
+    "xi": 95
+  },
+  "bytes": {
+    "human": 2075,
+    "pipe": 2254,
+    "trace": 4964,
+    "raw": 2254,
+    "json": 66259,
+    "xi": 4644
+  }
+}

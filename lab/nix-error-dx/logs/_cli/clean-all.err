@@ -1,0 +1,12 @@
+refused here: blast class "host" mutates the machine itself.
+No environment variable relocates a system-manager generation,
+a bootloader entry or the real store, so this probe runs in a
+machine that is thrown away afterwards:
+
+  nix build '.#checks.x86_64-linux.xi-host-probe'
+
+Declared in nix/host-probe.nix, which owns this set.
+On a green run the captures are copied out as
+result/clean-all.{rc,out,err}, and each probe also prints its own
+capture into the driver log before the assertions, so a red
+run does not destroy its own evidence.

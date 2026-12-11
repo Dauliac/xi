@@ -224,7 +224,11 @@ fn opens_completes_and_evaluates_a_derivation_end_to_end() {
     },
     other => unreachable!("expected a Ready reply, got {other:?}"),
   };
-  let preview = xi_repl::render::render(&preview_value);
+  // The preview pane is measured by `unicode_width`, which has no notion
+  // of an escape sequence, so `completion` renders it with the plain
+  // palette - the same one asked for here.
+  let preview =
+    xi_repl::render::render(xi_repl::theme::Palette::plain(), &preview_value);
   assert!(
     preview.contains("hello") && preview.contains("2.12"),
     "preview should show the completed candidate's name/version, got: \
@@ -239,7 +243,10 @@ fn opens_completes_and_evaluates_a_derivation_end_to_end() {
     "pkgs.hello should classify as a derivation, got {result:?}"
   );
 
-  let card = xi_repl::render::render(&result);
+  let card = xi_repl::render::render(
+    xi_repl::theme::Palette::of(xi_repl::theme::ThemeName::Default),
+    &result,
+  );
   assert_eq!(
     card.lines().count(),
     1,

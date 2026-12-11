@@ -1,0 +1,29 @@
+subject: flake .
+  inventory:
+    packages (2 derivations)
+      - nix-lib-docs
+      - xi (4.5.0-e01b3e2) [default] -- Yet another nix cli helper
+    devShells (1 derivations)
+      - default -- nix-shell
+    checks (15 derivations)
+      - lint-vale
+      - treefmt -- treefmt-check Check that the project tree is formatted
+      - xi (4.5.0-e01b3e2) -- Yet another nix cli helper
+      - xi-arch (4.5.0-e01b3e2)
+      - xi-clippy (4.5.0-e01b3e2)
+      - xi-doc (4.5.0-e01b3e2)
+      - xi-host-probe -- vm-test-run-xi-host-probe
+      - xi-inventory (4.5.0-e01b3e2)
+      - xi-sources-home-manager-activation
+      - xi-sources-module-fixtures
+      ... 5 more (capped at 10)
+    formatter (1 formatter)
+      - treefmt
+    overlays (1 overlays)
+      - nixWrapper -- nixpkgs-overlay
+    nixosModules (2 modules)
+      - sources -- nixos-module [default]
+      - vmGuest -- nixos-module
+    homeManagerModules (1 modules)
+      - default -- module [default]
+    ... 2 group(s) hidden (`--all` shows them)

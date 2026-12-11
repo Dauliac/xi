@@ -1,0 +1,16 @@
+[0m[Kcopying "/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake" to the store[0m[K[K[31;1merror:[0m
+       … from call site
+         [34;1mat [35;1m/nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/cases/eval/e10-arity-mismatch.nix:13:1[0m:
+           12| in
+           13| mkService {
+             | [31;1m^[0m
+           14|   name = "api";
+
+       [31;1merror:[0m function '[35;1mmkService[0m' called with unexpected argument '[35;1mprot[0m'
+       [34;1mat [35;1m/nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/cases/eval/e10-arity-mismatch.nix:7:5[0m:
+            6|   mkService =
+            7|     {
+             |     [31;1m^[0m
+            8|       name,
+       Did you mean [35;1mport[0m?[0m
+[0m[K[K

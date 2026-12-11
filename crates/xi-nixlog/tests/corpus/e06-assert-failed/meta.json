@@ -1,0 +1,24 @@
+{
+  "id": "e06-assert-failed",
+  "layer": "eval",
+  "exit_human": 1,
+  "exit_pipe": 1,
+  "exit_xi": 1,
+  "duration_ms": 148,
+  "lines": {
+    "human": 6,
+    "pipe": 6,
+    "trace": 35,
+    "raw": 6,
+    "json": 15,
+    "xi": 6
+  },
+  "bytes": {
+    "human": 240,
+    "pipe": 240,
+    "trace": 1604,
+    "raw": 240,
+    "json": 3536,
+    "xi": 240
+  }
+}

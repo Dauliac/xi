@@ -1,0 +1,25 @@
+[32m>[0m nix build → xi build
+[32m>[0m Building flake output "path:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake#b10-collision"
+[?25l[0m[K[K[?2026h[2K[1F[2K[1F[2K[1F[2K[1F[2K[1F[2K[1F[2K[1F[2K[1F[2K[1F[2K[1F[2K[1F[2K[1F[2K[1F[2K[1F[2K┏━[1;31m 1 Errors: [0m
+┃ [31;1merror:[0m [0mbuilder for '[35;1m/nix/store/43bqfnn08k0gqb0il2z39b7p91kwcvnf-b10-collision.drv[0m' failed with exit code 255;
+┃        last 6 log lines:
+┃        > structuredAttrs is enabled
+┃        > pkgs.buildEnv error: two given paths contain a conflicting subpath:
+┃        >   `/nix/store/yiby4i3p62wmbv0zjmhimwjnc5j41aca-xi-tool/bin/xi-tool' and
+┃        >   `/nix/store/rwg96fzg3swqs7ri5nap9nqcmqb98kbk-xi-tool/bin/xi-tool'
+┃        > hint: this may be caused by two different versions of the same package in buildEnv's `paths` parameter
+┃        > hint: `pkgs.nix-diff` can be used to compare derivations
+┃        For full logs, run:
+┃        	[1mnix log /nix/store/43bqfnn08k0gqb0il2z39b7p91kwcvnf-b10-collision.drv[0m[0m
+┣━ [1mDependency Graph[0m:
+┃ [31m[1m⚠ b10-collision failed with exit code 255 after ⏱ 0s[0m[0m[0m
+┣━━━                                                     
+┗━ ∑ [1m[31m⚠ Exited after 1 build failures at 23:27:16 after 0s[0m[0m[?2026l[?25h
+
+[1mDid you mean one of these?[0m
+  [36mpath:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake#packages.x86_64-linux.b10-collision[0m
+Error: 
+   0: [91mCommand exited with status ExitStatus(Exited(1))[0m
+
+Location:
+   [35mcrates/xi-flake/src/lib.rs[0m:[35m1266[0m

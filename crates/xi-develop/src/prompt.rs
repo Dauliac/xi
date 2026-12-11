@@ -6,10 +6,27 @@
 //!   exit), exit (deregister consumer)
 //! - Communicates with daemon via Unix socket for all state
 //! - Outputs shell commands to stdout (eval'd by shell)
-//! - Outputs notifications to stderr (rendered with colors)
+//! - Outputs notifications to stderr
+//!
+//! # Why the two streams matter more here than anywhere else in the crate
+//!
+//! Everything this module puts on **stdout is shell source code**, and the
+//! activation hook runs it through `eval`. One stray diagnostic on stdout
+//! is not a cosmetic defect: the shell tries to execute it, and the
+//! operator gets a syntax error from their prompt on every command. That
+//! is why task 14.4's [`Stream`] is a required argument rather than a
+//! default, and why every scenario that covers this module asserts on
+//! both streams, including the one that has to stay empty.
+//!
+//! Notifications go to **stderr** and are monochrome since task 14.2;
+//! [`Notification::render`] resolves its glyph from `xi_core::glyph`.
 
 use color_eyre::Result;
 use tracing::debug;
+use xi_core::{
+  glyph,
+  sink::{Sink, Stream},
+};
 
 use crate::{
   args::PromptArgs,
@@ -33,16 +50,22 @@ use crate::{
 /// # Errors
 ///
 /// Returns an error only on critical failures (not on missing daemon etc.).
-pub fn handle_prompt(args: &PromptArgs) -> Result<()> {
+pub fn handle_prompt(args: &PromptArgs, sink: &Sink) -> Result<()> {
   let start = std::time::Instant::now();
   let shell = ShellType::parse(&args.shell)?;
 
+  // The one mode label that names a transition builds it from
+  // `glyph::TRANSITION` rather than typing the arrow. It is a tracing
+  // field rather than operator output, which is exactly why it is worth
+  // governing: a vocabulary that holds only on the surfaces someone
+  // remembered to check is not a vocabulary.
+  let parent_to_subshell = format!("parent{}subshell", glyph::TRANSITION);
   let mode = if args.exit {
     "exit"
   } else if args.subshell {
     "subshell"
   } else if std::env::var_os("__XI_IN_DEVSHELL").is_some() {
-    "parent→subshell"
+    parent_to_subshell.as_str()
   } else {
     "parent"
   };
@@ -51,9 +74,9 @@ pub fn handle_prompt(args: &PromptArgs) -> Result<()> {
   let result = if args.exit {
     handle_exit(args)
   } else if args.subshell {
-    handle_subshell(args, shell)
+    handle_subshell(args, shell, sink)
   } else {
-    handle_parent(args, shell)
+    handle_parent(args, shell, sink)
   };
 
   debug!(
@@ -68,7 +91,11 @@ pub fn handle_prompt(args: &PromptArgs) -> Result<()> {
 ///
 /// Called from the parent shell's prompt hook (the activation script).
 /// Outputs a subshell spawn command to stdout if a trusted flake is found.
-fn handle_parent(args: &PromptArgs, shell: ShellType) -> Result<()> {
+fn handle_parent(
+  args: &PromptArgs,
+  shell: ShellType,
+  sink: &Sink,
+) -> Result<()> {
   // Guard: if already inside a devshell, delegate to subshell mode.
   // The user's .zshrc/.bashrc contains the activation hook which calls
   // this (parent mode), but we're already in a subshell. Instead of
@@ -76,7 +103,7 @@ fn handle_parent(args: &PromptArgs, shell: ShellType) -> Result<()> {
   // which does the right thing (re-source env/hook if needed).
   if std::env::var_os("__XI_IN_DEVSHELL").is_some() {
     debug!("already in devshell, redirecting to subshell mode");
-    return handle_subshell(args, shell);
+    return handle_subshell(args, shell, sink);
   }
 
   let cwd = std::env::current_dir()?;
@@ -91,7 +118,7 @@ fn handle_parent(args: &PromptArgs, shell: ShellType) -> Result<()> {
     }
     // CWD moved away from suppressed flake — clear suppress
     debug!(suppress = %suppress, "clearing stale suppress");
-    println!("{}", shell.unset("__XI_SUPPRESS"));
+    sink.line(Stream::Out, shell.unset("__XI_SUPPRESS"));
   }
 
   // Detect nearest flake root
@@ -112,10 +139,10 @@ fn handle_parent(args: &PromptArgs, shell: ShellType) -> Result<()> {
 
   // Trust check
   if !trust::is_trusted(flake_root) {
-    eprintln!(
-      "{}",
+    sink.line(
+      Stream::Err,
       Notification::warn("run \"xi develop trust\" to activate devshell")
-        .render()
+        .render(),
     );
     return Ok(());
   }
@@ -125,9 +152,9 @@ fn handle_parent(args: &PromptArgs, shell: ShellType) -> Result<()> {
     Ok(path) => path,
     Err(e) => {
       debug!("daemon not available: {e}");
-      eprintln!(
-        "{}",
-        Notification::warn("devshell daemon could not start").render()
+      sink.line(
+        Stream::Err,
+        Notification::warn("devshell daemon could not start").render(),
       );
       return Ok(());
     },
@@ -146,7 +173,7 @@ fn handle_parent(args: &PromptArgs, shell: ShellType) -> Result<()> {
     None,
   ) {
     Ok(response) => {
-      render_notifications(&response);
+      render_notifications(&response, sink);
     },
     Err(e) => {
       debug!("daemon prompt call failed: {e}");
@@ -159,7 +186,7 @@ fn handle_parent(args: &PromptArgs, shell: ShellType) -> Result<()> {
     subshell::generate_spawn_command(shell, flake_root, &cwd, &xi_bin, true);
 
   // Output spawn command to stdout (shell evals this)
-  println!("{spawn_cmd}");
+  sink.line(Stream::Out, spawn_cmd);
 
   Ok(())
 }
@@ -168,7 +195,11 @@ fn handle_parent(args: &PromptArgs, shell: ShellType) -> Result<()> {
 ///
 /// Called from inside the devshell subshell's prompt hook.
 /// Outputs source commands, "exit 0", or a nested subshell spawn to stdout.
-fn handle_subshell(args: &PromptArgs, shell: ShellType) -> Result<()> {
+fn handle_subshell(
+  args: &PromptArgs,
+  shell: ShellType,
+  sink: &Sink,
+) -> Result<()> {
   let cwd = std::env::current_dir()?;
   let cwd_str = cwd.display().to_string();
 
@@ -183,7 +214,9 @@ fn handle_subshell(args: &PromptArgs, shell: ShellType) -> Result<()> {
   // Case 1: No flake at all — left all flake directories → exit (cd-out)
   let Some(ref nearest) = nearest_flake else {
     debug!("left all flake directories, signaling cd-out exit");
-    print!("{}", subshell::generate_cd_out_exit(shell));
+    // `fragment`, not `line`: the cd-out script already ends with a
+    // newline, and a second one would feed the shell an empty line.
+    sink.fragment(Stream::Out, subshell::generate_cd_out_exit(shell));
     return Ok(());
   };
 
@@ -192,7 +225,9 @@ fn handle_subshell(args: &PromptArgs, shell: ShellType) -> Result<()> {
     && !cwd.starts_with(our_root)
   {
     debug!(our_root = %our_root.display(), cwd = %cwd.display(), "left our flake directory, signaling cd-out exit");
-    print!("{}", subshell::generate_cd_out_exit(shell));
+    // `fragment`, not `line`: the cd-out script already ends with a
+    // newline, and a second one would feed the shell an empty line.
+    sink.fragment(Stream::Out, subshell::generate_cd_out_exit(shell));
     return Ok(());
   }
 
@@ -229,20 +264,20 @@ fn handle_subshell(args: &PromptArgs, shell: ShellType) -> Result<()> {
         let spawn_cmd = subshell::generate_spawn_command(
           shell, nearest, &cwd, &xi_bin, false,
         );
-        println!("{spawn_cmd}");
+        sink.line(Stream::Out, spawn_cmd);
         return Ok(());
       }
       // Child flake untrusted or suppressed — ignore, stay in parent.
       // Clear suppress if user cd'd back to parent from the suppressed child.
       if suppressed && !cwd.starts_with(nearest) {
         debug!("clearing suppress for nested flake");
-        println!("{}", shell.unset("__XI_SUPPRESS"));
+        sink.line(Stream::Out, shell.unset("__XI_SUPPRESS"));
       }
       our_root.as_path()
     } else {
       // nearest == our_root — no nesting, clear any stale suppress
       if std::env::var("__XI_SUPPRESS").is_ok() {
-        println!("{}", shell.unset("__XI_SUPPRESS"));
+        sink.line(Stream::Out, shell.unset("__XI_SUPPRESS"));
       }
       nearest.as_path()
     }
@@ -253,11 +288,13 @@ fn handle_subshell(args: &PromptArgs, shell: ShellType) -> Result<()> {
   // Case 4: Trust check on our flake (not a nested child)
   if !trust::is_trusted(effective_root) {
     debug!("flake untrusted, signaling exit");
-    eprintln!(
-      "{}",
-      Notification::warn("devshell deactivated (untrusted)").render()
+    sink.line(
+      Stream::Err,
+      Notification::warn("devshell deactivated (untrusted)").render(),
     );
-    print!("{}", subshell::generate_cd_out_exit(shell));
+    // `fragment`, not `line`: the cd-out script already ends with a
+    // newline, and a second one would feed the shell an empty line.
+    sink.fragment(Stream::Out, subshell::generate_cd_out_exit(shell));
     return Ok(());
   }
 
@@ -301,11 +338,14 @@ fn handle_subshell(args: &PromptArgs, shell: ShellType) -> Result<()> {
     },
   };
 
-  render_notifications(&response);
+  render_notifications(&response, sink);
 
   let output = generate_subshell_output(&response, shell, args);
   if !output.is_empty() {
-    print!("{output}");
+    // `fragment`, not `line`: `generate_subshell_output` already ends its
+    // last command with a newline, and a second one would feed the shell
+    // an empty line to eval.
+    sink.fragment(Stream::Out, output);
   }
 
   Ok(())
@@ -407,10 +447,13 @@ fn source_command(_shell: ShellType, path: &str) -> String {
   format!("source '{path}'")
 }
 
-/// Render notifications from daemon response to stderr.
-fn render_notifications(response: &PromptResponse) {
+/// Write the daemon's notifications to `sink`'s stderr.
+///
+/// Stderr without exception: stdout is shell source the activation hook
+/// feeds to `eval`, so a notification landing there would be executed.
+fn render_notifications(response: &PromptResponse, sink: &Sink) {
   for notif in &response.notifications {
-    eprintln!("{}", notif.render());
+    sink.line(Stream::Err, notif.render());
   }
 }
 

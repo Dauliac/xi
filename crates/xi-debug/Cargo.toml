@@ -1,0 +1,37 @@
+[package]
+name                   = "xi-debug"
+description            = "The debug session: a cursor over a failed derivation, and what it injected"
+version.workspace      = true
+publish                = false
+edition.workspace      = true
+license.workspace      = true
+rust-version.workspace = true
+
+# A consumer, in the sense `xtask arch` means it: it knows what happened
+# and emits view models. The facade is the only UI crate it may name, and
+# `tests/bdd_manifest_discipline.rs` holds that as a regression.
+[dependencies]
+# The store-path grammar, which this crate used to carry a second copy
+# of: its own `NIX_BASE32`, `HASH_LEN` and `STORE_DIR` plus the same five
+# rules, at `src/resolve.rs:40-51` and `:215-247`. Bead `xi-xf9e`
+# collapsed them onto `nix_facts::StorePath`, because two copies of one
+# grammar drift and the drift would be silent: a reference this crate
+# resolved and the fact store refused to key, or the reverse.
+#
+# THE DIRECTION IS THE LEGAL ONE and the reverse is forbidden. This
+# crate is a consumer, so it may name `nix-facts`; `nix-facts` may name
+# no xi crate at all (`docs/adr/0001-three-crates-for-nix-state.md`), so
+# the dependency can only point this way. `nix-facts` performs no IO and
+# names zero xi crates, which is why a consumer can take it without
+# taking a Nix store with it - see `tests/bdd_manifest_discipline.rs`
+# for the allowlist entry that records the same reason.
+nix-facts = { workspace = true }
+# `toml_edit` and not `toml`: only the immutable `Document` parse retains
+# source spans, and without spans every configuration error reports line
+# 1. `xi-core`'s `[sources]` reader takes it for the same reason, so the
+# two config surfaces report a bad key the same way rather than two ways.
+toml_edit = { workspace = true }
+xi-view   = { workspace = true }
+
+[lints]
+workspace = true

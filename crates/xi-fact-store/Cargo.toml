@@ -1,0 +1,122 @@
+[package]
+name                   = "xi-fact-store"
+description            = "Lifetime and invalidation for the facts xi learned from Nix - the only module that obtains one"
+version.workspace      = true
+publish                = true
+edition.workspace      = true
+license.workspace      = true
+rust-version.workspace = true
+
+# WHY THIS NAME, since the other two crates of the split are spelled
+# without a prefix and task 1.1 of
+# `openspec/changes/xi-nix-fact-repository/tasks.md` says of `nix-facts`
+# that "the name omits the `xi-` prefix deliberately: a crate whose name is
+# not xi's is inverted by construction rather than by rule".
+#
+# This crate is the one the sentence does not apply to. `nix-command` and
+# `nix-facts` are xi-agnostic and publishable on their own
+# (`docs/adr/0001-three-crates-for-nix-state.md`), and their manifests may
+# name no `xi-*` crate at all - so nothing in them needs a rule, because
+# the absence of any xi name is the whole property. This one MAY name xi
+# crates and is held back only from naming a CONSUMER, which is a rule
+# rather than a construction, so the prefix says which of the two
+# disciplines a reader is holding.
+#
+# `fact store` is `GLOSSARY.md`'s own term, where "store" is the
+# Repository sense and explicitly "nothing to do with the Nix store". The
+# words that were rejected are rejected there too: `cache` is reserved for
+# the BINARY cache, because `crates/xi-core/src/cache.rs` uses it 126
+# times in that sense and an operator reads it in remedy text.
+#
+# Not `xi-nix-facts`, which is the CAPABILITY's name in
+# `openspec/changes/xi-nix-fact-repository/specs/`. A capability spans all
+# three crates, and two crate names differing only by a prefix would sit
+# in one `use` block - `nix_facts::Question` beside
+# `xi_nix_facts::Facts` - while carrying opposite rules about what they
+# may name. The names that can be confused are the ones that get confused.
+#
+# WHAT THE PREFIX CLAIMS, measured rather than assumed. The brief for this
+# crate said it "knows xi's state directory and the develop daemon", and
+# TODAY it knows neither and names zero xi crates:
+#
+# * the state directory arrives through `Env`, because `open` takes its
+#   environment and never samples one (design.md section 3). A store that read
+#   `$XDG_STATE_HOME` itself would make a consumer's BDD test pollute it.
+# * the develop daemon tier CANNOT be an edge from here. The daemon lives in
+#   `xi-develop`, which is a fact consumer, so naming it is both forbidden by
+#   the rule below and a dependency cycle Cargo would refuse. That tier has to
+#   arrive by inversion - the daemon hands this crate a transport - and bead
+#   xi-watm.6.1 is where that gets decided rather than here.
+#
+# So the prefix is about the RULE this manifest lives under and about
+# release cadence, not about an edge that exists. If the rule's permission
+# is still unused when every tier has landed, the honest move is to delete
+# the permission and drop the prefix, not to keep both warm.
+
+# The version is the workspace's, which is the opposite of what
+# `crates/nix-facts/Cargo.toml` does and for the reason that manifest
+# gives: a crate published on its own cadence cannot take its version
+# from a release it is not part of. This crate is part of xi's release -
+# it encodes xi's policy about which facts xi trusts for how long - so it
+# moves when xi moves, and `tests/bdd_manifest_discipline.rs` asserts the
+# spelling so that copying `nix-facts`' manifest wholesale fails rather
+# than quietly implying this crate is independent.
+
+# Every edge below is argued for in `tests/bdd_manifest_discipline.rs`,
+# and a name that is not in that file's `ALLOWED` - paired with the TABLE
+# it is declared in - fails the build. The
+# rule this crate has is NOT `nix-facts`' rule: it may name an `xi-*`
+# crate, but never a CONSUMER - a crate that asks for facts - because a
+# store that can reach its own caller is a store that caller cannot be
+# changed without. That is the same shape as the architecture gate's
+# `renderer-names-consumer` class (`crates/xtask/src/arch/edges.rs`).
+[dependencies]
+# How a `nix` invocation is spelled, and the thing that spawns it. This is
+# the crate the architecture gate's `nix-command-outside-facts` class names
+# as the door, and this manifest is the one place it may be named from:
+# `FACT_HOMES` in `crates/xtask/src/arch/facts.rs` moved to this crate's
+# name in the same commit that added this line (bead xi-yrrm), because
+# `Facts::get` must OBTAIN and the crate that obtains is this one.
+#
+# The edge used to sit on `crates/nix-facts`, which could not use it:
+# `nix_command` appeared there in two doc comments and nothing else, and
+# dropping it left `cargo check -p nix-facts --all-targets` at exit 0. Its
+# own manifest conceded the point in a comment - "running one happens a
+# crate out" - and this is that crate.
+nix-command.workspace = true
+# The vocabulary a question is stated in: `Question`, `Recipe`, `Env`, the
+# fact types and the decode. It performs no IO and names no xi crate, so
+# naming it from here is the direction the inversion runs in: the store
+# names the representation, and the representation names nobody.
+nix-facts.workspace = true
+
+# One entry, and everything else here is still reached through
+# `[dependencies]`: `tests/bdd_seam.rs` names `nix-facts` for the question
+# vocabulary without a line in this table. The test files construct every
+# value from literals - no Nix store, no flake, no subprocess - which is
+# what `docs/adr/0001-three-crates-for-nix-state.md` split three crates to
+# buy.
+#
+# This table was EMPTY, and the sentence that kept it empty was
+# "`tests/bdd_manifest_discipline.rs` reads manifests with `std` alone so
+# that it cannot stop being runnable". Both halves of that have been
+# measured since (beads xi-pjlg, xi-2xli):
+#
+# * ELEVEN TOML spellings got past that `std` reader, each found by someone
+#   attacking the previous fix and each measured at exit 0 with
+#   `cargo tree -p xi-fact-store --depth 1` listing the forbidden crate. The
+#   gate the guard is modelled on, `crates/xtask/src/arch/graph.rs`, already
+#   read the same manifests with `toml_edit` and caught all eleven.
+# * the runnability claim is FALSE as stated: this test binary already does not
+#   link unless `nix-command` and `nix-facts` resolve. The honest claim was the
+#   narrower "no dependency added FOR THE TEST", and that is what is traded
+#   away here.
+#
+# The entry is argued for in the DEV table specifically, and that pairing is
+# enforced rather than promised: `ALLOWED` in the guard carries a table per
+# name, so `toml_edit` appearing in `[dependencies]` reds.
+[dev-dependencies]
+toml_edit.workspace = true
+
+[lints]
+workspace = true

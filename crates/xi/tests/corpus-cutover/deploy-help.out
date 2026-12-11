@@ -1,0 +1,82 @@
+subject: command xi deploy
+  usage: xi deploy [OPTIONS] [TARGETS]...
+  about: Resolve and activate: the one verb that replaces `os switch`, `home switch`, `darwin switch`, `system switch`, and `push`
+  examples:
+    xi deploy -n -- show what would happen, without doing it
+    xi deploy -- activate this host from its adopted sources
+    xi deploy web1 web2 -- roll out to two named fleet targets
+  Where:
+    targets <TARGETS>        A fleet target name, a path/URL/scp-spec installable to adopt or build, or several target names (two or more positionals are always read as a target list)
+    --target <TARGET>        Force every positional to be read as a fleet target name
+    --scope <SCOPE>          Which half of the machine to deploy
+    --mechanism <MECHANISM>  Force a specific activation mechanism, bypassing host detection
+    --local                  Activate locally, bypassing the fleet-rollout branch of the decision tree
+    --fleet                  Force a whole-fleet rollout, bypassing the local-activation branches of the decision tree
+    --on <ON>                Filter discovered targets by tag (`@tag`) or by regex
+    --branch <BRANCH>        Branch to track on the adopted remote
+    --adopt                  Read the positional as a config repo to adopt, whatever its shape
+    --no-adopt               Read the positional as a flake installable, whatever its shape
+    --force                  Allow re-pointing this scope at a different remote
+    --force-dirty            Evaluate the working dir even when its tree is dirty
+    --force-working-dir      Build from an explicit positional that disagrees with this scope's configured `working_dir`, without the interactive prompt
+  How it builds:
+    -d, --diff <DIFF>                        Whether to display a package diff
+    -o, --out-link <OUT_LINK>                Path to save the result link, defaults to using a temporary directory
+    --show-activation-logs                   Show activation logs
+    -j, --max-jobs <MAX_JOBS>                Number of concurrent jobs Nix should run
+    --cores <CORES>                          Number of cores Nix should utilize
+    --log-format <LOG_FORMAT>                Logging format used by Nix
+    -k, --keep-going                         Continue building despite encountering errors
+    -K, --keep-failed                        Keep build outputs from failed builds
+    --fallback                               Attempt to build locally if substituters fail
+    --repair                                 Repair corrupted store paths
+    --builders <BUILDERS>                    Explicitly define remote builders
+    -I, --include <INCLUDE>                  Paths to include
+    -L, --print-build-logs                   Print build logs directly to stdout
+    -t, --show-trace                         Display tracebacks on errors
+    --accept-flake-config                    Accept configuration from flakes
+    --refresh                                Refresh flakes to the latest revision
+    --impure                                 Allow impure builds
+    --offline                                Build without internet access
+    --no-net                                 Prohibit network usage
+    --recreate-lock-file                     Recreate the flake.lock file entirely
+    --no-update-lock-file                    Do not update the flake.lock file
+    --no-write-lock-file                     Do not write a lock file
+    --no-use-registries                      Do not use registries
+    --no-registries                          Do not use registries (deprecated, use --no-use-registries)
+    --commit-lock-file                       Commit the lock file after updates
+    -Q, --no-build-output                    Suppress build output
+    --use-substitutes                        Use substitutes when copying
+    --json                                   Output results in JSON format
+    --option <NAME>                          Set a Nix configuration option (may be given multiple times)
+    --override-input <INPUT>                 Override a specific flake input (may be given multiple times)
+    --push-to <PUSH_TO>                      Push build output to a binary cache via `nix copy --to`. Accepts any Nix store URI (s3://, ssh://, file://, etc.)
+    --push-cmd <PUSH_COMMAND>                Push build output using an external command. The store path is appended as the last argument. Example: --push-cmd cachix --push-cmd push --push-cmd mycache
+    --sign-key <SIGN_KEY>                    Path to a secret key file for signing store paths before push
+    --no-push                                Disable cache push even if configured
+    --async-push                             Push to cache asynchronously in the background. The CLI returns immediately after build; push runs detached. Can also be enabled via `XI_CACHE_ASYNC=1` or xi config
+    --max-parallel-jobs <MAX_PARALLEL_JOBS>  Bound on concurrent `nix copy` child processes a single push cycle (current build + queue drain) may run. CLI > env > config.toml `[cache] max_parallel_jobs` > `min(available_parallelism(), 8)`
+    --backend <BACKEND>                      Force a specific deployment backend
+    --phase <CSV>                            Bring-up phases to run, comma separated
+    --mode <MODE>                            Evaluate locally and copy a closure, or sync the sources dir
+    --remote-build <REMOTE_BUILD>            Build on the target instead of copying a closure in
+    --sources-transport <SOURCES_TRANSPORT>  Order the target to pull its own sources, or have the operator copy them
+    --retry <N>                              Retry attempts for a transient SSH/rsync/`nix copy` failure
+    --parallel <N>                           Number of targets to activate concurrently
+    --copy-via <COPY_VIA>                    Upload the closure from here, or let the target substitute it
+    --interactive-sudo                       Allocate a PTY so a remote sudo password prompt reaches the terminal
+    --build-strategy <BUILD_STRATEGY>        Build every target upfront, or interleave building with shipping
+    --build-only                             Build every selected target upfront, write its manifest, and stop before shipping anything
+    --from-manifest <PATH>                   Ship a previously built manifest instead of building anything
+  Safety:
+    -n, --dry                   Only print the resolved plan, without building, copying, or activating anything
+    -a, --ask                   Ask for confirmation
+    --magic-rollback <SECONDS>  Seconds to confirm the new generation in before rolling back (0 = off)
+    --fail-fast                 Stop at the first failing target instead of finishing the rest
+    --reattach <PUSH_ID>        Reattach to a remote-build push instead of starting a new one
+    --notify <COMMAND>          Run `command` exactly once, the first time a terminal outcome (success or failure) for this push's remote unit is observed and its local receipt is removed - by this process, or by a later `xi push --reattach`
+  Options:
+    -v, --verbose                                  Increase logging verbosity
+    -q, --quiet                                    Decrease logging verbosity
+    -e, --elevation-strategy <ELEVATION_STRATEGY>  Choose the privilege elevation strategy
+    -h, --help                                     Print help (see more with '--help')

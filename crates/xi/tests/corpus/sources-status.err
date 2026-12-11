@@ -1,0 +1,5 @@
+Error: 
+   0: [91mPermission denied (os error 13)[0m
+
+Location:
+   [35mcrates/xi-core/src/sources/args.rs[0m:[35m730[0m

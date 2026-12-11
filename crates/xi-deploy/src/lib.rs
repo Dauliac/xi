@@ -11,6 +11,7 @@ pub mod backend;
 pub mod decision;
 pub mod fleet_digest;
 pub mod plan;
+pub mod plan_view;
 pub mod push;
 pub mod scope;
 pub mod target;
@@ -20,6 +21,7 @@ use color_eyre::{Result, eyre::bail};
 // Re-exports for convenience.
 pub use target::{DeployProfile, DeployTarget, ProfileKind};
 use tracing::info;
+use xi_core::sink::Sink;
 
 use crate::{
   args::DeployArgs,
@@ -50,7 +52,7 @@ use crate::{
 /// # Errors
 ///
 /// Returns an error if no backend can be detected or if deployment fails.
-pub fn detect_and_deploy(args: &DeployArgs) -> Result<()> {
+pub fn detect_and_deploy(args: &DeployArgs, sink: &Sink) -> Result<()> {
   let flake_ref = args.flake_ref.as_deref().unwrap_or(".");
 
   let backend: Box<dyn DeployBackend> = if let Some(ref name) = args.backend {
@@ -61,7 +63,7 @@ pub fn detect_and_deploy(args: &DeployArgs) -> Result<()> {
 
   info!("Using {} backend", backend.name());
 
-  backend.deploy(flake_ref, args)
+  backend.deploy(flake_ref, args, sink)
 }
 
 /// Resolve a backend by explicit name.

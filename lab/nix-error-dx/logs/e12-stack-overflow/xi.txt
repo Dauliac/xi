@@ -1,0 +1,6 @@
+error: stack overflow; max-call-depth exceeded
+       at /nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/cases/eval/e12-stack-overflow.nix:6:13:
+            5| let
+            6|   spin = n: spin (n + 1);
+             |             ^
+            7| in

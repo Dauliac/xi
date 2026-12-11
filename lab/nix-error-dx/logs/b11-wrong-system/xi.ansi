@@ -1,0 +1,19 @@
+[32m>[0m nix build → xi build
+[32m>[0m Building flake output "path:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake#b11-wrong-system"
+[?25l[0m[K[K[?2026hthis derivation will be built:
+  /nix/store/h165nc1kf95ka6m6wdzwnaxri1nlbvpa-b11-wrong-system.drv
+[31;1merror:[0m a '[35;1maarch64-darwin[0m' with features {[35;1m[0m} is required to build '[35;1m/nix/store/h165nc1kf95ka6m6wdzwnaxri1nlbvpa-b11-wrong-system.drv[0m', but I am a '[35;1mx86_64-linux[0m' with features {[35;1mbenchmark, big-parallel, kvm, nixos-test, uid-range[0m}
+┏━[1;31m 1 Errors: [0m
+┃ [31;1merror:[0m a '[35;1maarch64-darwin[0m' with features {[35;1m[0m} is required to build '[35;1m/nix/store/h165nc1kf95ka6m6wdzwnaxri1nlbvpa-b11-wrong-system.drv[0m', but I am a '[35;1mx86_64-linux[0m' with features {[35;1mbenchmark, big-parallel, kvm, nixos-test, uid-range[0m}[0m
+┣━ [1mDependency Graph[0m:
+┃ [34m⏸ b11-wrong-system-aarch64-darwin[0m[0m
+┣━━━ [1mBuilds         [0m
+┗━ ∑ [33m⏵ 0[0m │ [32m✔ 0[0m │ [34m⏸ [1m1[0m[0m │ [1m[31m⚠ Exited with 1 errors reported by nix at 23:27:18 after 0s[0m[0m[?2026l[?25h
+
+[1mDid you mean one of these?[0m
+  [36mpath:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake#packages.x86_64-linux.b11-wrong-system[0m
+Error: 
+   0: [91mCommand exited with status ExitStatus(Exited(1))[0m
+
+Location:
+   [35mcrates/xi-flake/src/lib.rs[0m:[35m1266[0m

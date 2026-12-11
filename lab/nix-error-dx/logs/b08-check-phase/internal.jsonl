@@ -1,0 +1,64 @@
+@nix {"action":"msg","level":4,"msg":"evaluating file '«nix-internal»/derivation-internal.nix'"}
+@nix {"action":"start","id":16613478961774592,"level":4,"parent":0,"text":"evaluating derivation 'path:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake#b08-check-phase'","type":0}
+@nix {"action":"start","id":16613478961774593,"level":4,"parent":0,"text":"copying \"/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake\" to the store","type":0}
+@nix {"action":"stop","id":16613478961774593}
+@nix {"action":"msg","level":4,"msg":"evaluating file '/nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/flake.nix'"}
+@nix {"action":"msg","level":4,"msg":"evaluating file '/nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/flake.nix'"}
+@nix {"action":"stop","id":16613478961774592}
+@nix {"action":"start","id":16613582040989696,"level":6,"parent":0,"text":"querying info about missing paths","type":0}
+@nix {"action":"stop","id":16613582040989696}
+@nix {"action":"msg","level":3,"msg":"this derivation will be built:"}
+@nix {"action":"msg","level":3,"msg":"  /nix/store/csk2wwy3q7bxiw4iqnpaz3xz6jfz1r6s-b08-check-phase-0.1.0.drv"}
+@nix {"action":"start","id":16613582040989697,"level":0,"parent":0,"text":"","type":102}
+@nix {"action":"start","id":16613582040989698,"level":0,"parent":0,"text":"","type":104}
+@nix {"action":"start","id":16613582040989699,"level":0,"parent":0,"text":"","type":103}
+@nix {"action":"result","fields":[0,1,0,0],"id":16613582040989698,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":16613582040989699,"type":105}
+@nix {"action":"result","fields":[101,0],"id":16613582040989697,"type":106}
+@nix {"action":"result","fields":[100,0],"id":16613582040989697,"type":106}
+@nix {"action":"result","fields":[0,3,0,0],"id":16613582040989698,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":16613582040989699,"type":105}
+@nix {"action":"result","fields":[101,0],"id":16613582040989697,"type":106}
+@nix {"action":"result","fields":[100,0],"id":16613582040989697,"type":106}
+@nix {"action":"result","fields":[0,1,0,0],"id":16613582040989698,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":16613582040989699,"type":105}
+@nix {"action":"result","fields":[101,0],"id":16613582040989697,"type":106}
+@nix {"action":"result","fields":[100,0],"id":16613582040989697,"type":106}
+@nix {"action":"start","fields":["/nix/store/csk2wwy3q7bxiw4iqnpaz3xz6jfz1r6s-b08-check-phase-0.1.0.drv","",1,1],"id":16613582040989700,"level":3,"parent":0,"text":"building '/nix/store/csk2wwy3q7bxiw4iqnpaz3xz6jfz1r6s-b08-check-phase-0.1.0.drv'","type":105}
+@nix {"action":"result","fields":[0,1,1,0],"id":16613582040989698,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":16613582040989699,"type":105}
+@nix {"action":"result","fields":[101,0],"id":16613582040989697,"type":106}
+@nix {"action":"result","fields":[100,0],"id":16613582040989697,"type":106}
+@nix {"action":"result","fields":["Running phase: patchPhase"],"id":16613582040989700,"type":101}
+@nix {"action":"result","fields":["patchPhase"],"id":16613582040989700,"type":104}
+@nix {"action":"result","fields":["Running phase: updateAutotoolsGnuConfigScriptsPhase"],"id":16613582040989700,"type":101}
+@nix {"action":"result","fields":["updateAutotoolsGnuConfigScriptsPhase"],"id":16613582040989700,"type":104}
+@nix {"action":"result","fields":["Running phase: configurePhase"],"id":16613582040989700,"type":101}
+@nix {"action":"result","fields":["configurePhase"],"id":16613582040989700,"type":104}
+@nix {"action":"result","fields":["no configure script, doing nothing"],"id":16613582040989700,"type":101}
+@nix {"action":"result","fields":["Running phase: buildPhase"],"id":16613582040989700,"type":101}
+@nix {"action":"result","fields":["buildPhase"],"id":16613582040989700,"type":104}
+@nix {"action":"result","fields":["compiling 42 modules"],"id":16613582040989700,"type":101}
+@nix {"action":"result","fields":["Running phase: checkPhase"],"id":16613582040989700,"type":101}
+@nix {"action":"result","fields":["checkPhase"],"id":16613582040989700,"type":104}
+@nix {"action":"result","fields":["running 3 tests"],"id":16613582040989700,"type":101}
+@nix {"action":"result","fields":["test config::parses_minimal ............ ok"],"id":16613582040989700,"type":101}
+@nix {"action":"result","fields":["test config::rejects_bad_port .......... FAILED"],"id":16613582040989700,"type":101}
+@nix {"action":"result","fields":["test config::roundtrips ................ ok"],"id":16613582040989700,"type":101}
+@nix {"action":"result","fields":[""],"id":16613582040989700,"type":101}
+@nix {"action":"result","fields":["failures:"],"id":16613582040989700,"type":101}
+@nix {"action":"result","fields":["    config::rejects_bad_port"],"id":16613582040989700,"type":101}
+@nix {"action":"result","fields":["      assertion failed: port <= 65535"],"id":16613582040989700,"type":101}
+@nix {"action":"result","fields":["      left:  99999"],"id":16613582040989700,"type":101}
+@nix {"action":"result","fields":["      right: 65535"],"id":16613582040989700,"type":101}
+@nix {"action":"result","fields":[""],"id":16613582040989700,"type":101}
+@nix {"action":"result","fields":["test result: FAILED. 2 passed; 1 failed"],"id":16613582040989700,"type":101}
+@nix {"action":"stop","id":16613582040989700}
+@nix {"action":"result","fields":[0,0,0,1],"id":16613582040989698,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":16613582040989699,"type":105}
+@nix {"action":"result","fields":[101,0],"id":16613582040989697,"type":106}
+@nix {"action":"result","fields":[100,0],"id":16613582040989697,"type":106}
+@nix {"action":"stop","id":16613582040989699}
+@nix {"action":"stop","id":16613582040989698}
+@nix {"action":"stop","id":16613582040989697}
+@nix {"action":"msg","column":null,"file":null,"level":0,"line":null,"msg":"\u001b[31;1merror:\u001b[0m \u001b[0mbuilder for '\u001b[35;1m/nix/store/csk2wwy3q7bxiw4iqnpaz3xz6jfz1r6s-b08-check-phase-0.1.0.drv\u001b[0m' failed with exit code 1;\n       last 19 log lines:\n       > Running phase: patchPhase\n       > Running phase: updateAutotoolsGnuConfigScriptsPhase\n       > Running phase: configurePhase\n       > no configure script, doing nothing\n       > Running phase: buildPhase\n       > compiling 42 modules\n       > Running phase: checkPhase\n       > running 3 tests\n       > test config::parses_minimal ............ ok\n       > test config::rejects_bad_port .......... FAILED\n       > test config::roundtrips ................ ok\n       >\n       > failures:\n       >     config::rejects_bad_port\n       >       assertion failed: port <= 65535\n       >       left:  99999\n       >       right: 65535\n       >\n       > test result: FAILED. 2 passed; 1 failed\n       For full logs, run:\n       \t\u001b[1mnix log /nix/store/csk2wwy3q7bxiw4iqnpaz3xz6jfz1r6s-b08-check-phase-0.1.0.drv\u001b[0m","raw_msg":"\u001b[0mbuilder for '\u001b[35;1m/nix/store/csk2wwy3q7bxiw4iqnpaz3xz6jfz1r6s-b08-check-phase-0.1.0.drv\u001b[0m' failed with exit code 1;\nlast 19 log lines:\n> Running phase: patchPhase\n> Running phase: updateAutotoolsGnuConfigScriptsPhase\n> Running phase: configurePhase\n> no configure script, doing nothing\n> Running phase: buildPhase\n> compiling 42 modules\n> Running phase: checkPhase\n> running 3 tests\n> test config::parses_minimal ............ ok\n> test config::rejects_bad_port .......... FAILED\n> test config::roundtrips ................ ok\n> \n> failures:\n>     config::rejects_bad_port\n>       assertion failed: port <= 65535\n>       left:  99999\n>       right: 65535\n> \n> test result: FAILED. 2 passed; 1 failed\nFor full logs, run:\n\t\u001b[1mnix log /nix/store/csk2wwy3q7bxiw4iqnpaz3xz6jfz1r6s-b08-check-phase-0.1.0.drv\u001b[0m"}

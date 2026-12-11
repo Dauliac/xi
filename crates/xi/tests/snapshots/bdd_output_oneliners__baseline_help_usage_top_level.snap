@@ -1,0 +1,56 @@
+---
+source: crates/xi/tests/bdd_output_oneliners.rs
+description: "The page `xi help` and `xi --help` print: the `help.usage` view, with the six bounded contexts as the flag groups of one `UsageBlock` (task 8.3)."
+expression: page
+---
+command xi
+
+usage: xi [OPTIONS] <COMMAND>
+Yet Another Nix Helper
+
+Per-scope ops:
+  os       `NixOS` builds, generations, and images
+  home     Home-manager builds, sources, and status
+  darwin   Nix-darwin builds and sources
+  system   system-manager builds, sources, status, and uninstall
+
+Flake ops:
+  build    Build a flake output (defaults to current directory)
+  check    Check a flake for errors (defaults to current directory)
+  run      Run a flake app, or a bare command from nixpkgs (comma-style)
+  fmt      Format source code using the flake's formatter (defaults to current ⋮
+  show     Show the outputs of a flake (defaults to current directory)
+  init     Initialize a flake in the current directory from a template
+  update   Update flake inputs (defaults to current directory)
+  ci       Run CI pipeline: validate, then build all flake outputs
+  lib      Inspect or evaluate flake lib outputs
+  test     Run Nix code tests across multiple backends
+  doctor   Check flake health: input freshness, nixpkgs branch, source, formatt⋮
+
+Deployment:
+  deploy   Build and activate a configuration, here or across a fleet
+
+Development:
+  develop   Enter or manage development shells
+  search    Searches packages or NixOS/home-manager options via search.nixos.or⋮
+  repl      Open an interactive repl against a flake's Nix evaluation context
+  vm        Declarative multi-VM dev-space lifecycle
+
+Agentic:
+  agent   Structured project context for AI coding agents
+  auth    Manage Nix `access-tokens` via `nix-auth` (OAuth device flow)
+
+Other:
+  cache         Manage the binary cache push queue
+  clean         Enhanced nix cleanup
+  nix           Raw arguments captured from `xi nix <args...>`. Nix CLI proxy —⋮
+  completions   Generate shell completions for xi
+  help          Print this message or the help of the given subcommand(s)
+
+Options:
+  -v, --verbose                                   Increase logging verbosity
+  -q, --quiet                                     Decrease logging verbosity
+  -e, --elevation-strategy <ELEVATION_STRATEGY>   Choose the privilege elevatio⋮
+  --config <CONFIG>                               Path to the general settings ⋮
+  -h, --help                                      Print help (see more with '--⋮
+  -V, --version                                   Print version

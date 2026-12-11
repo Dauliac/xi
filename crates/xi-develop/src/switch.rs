@@ -1,4 +1,6 @@
 use color_eyre::Result;
+use xi_core::sink::{Sink, Stream};
+use xi_view::Renderer;
 
 use crate::{
   args::SwitchArgs,
@@ -16,7 +18,11 @@ use crate::{
 /// # Errors
 ///
 /// Returns an error if eval or env file writing fails.
-pub fn switch(args: &SwitchArgs) -> Result<()> {
+pub fn switch(
+  args: &SwitchArgs,
+  sink: &Sink,
+  renderer: &dyn Renderer,
+) -> Result<()> {
   let flake_ref = args.flake.as_deref().unwrap_or(".");
   let target = &args.target;
 
@@ -29,7 +35,7 @@ pub fn switch(args: &SwitchArgs) -> Result<()> {
   let old_target =
     std::env::var("__XI_TARGET").unwrap_or_else(|_| "default".into());
   if old_target == *target {
-    ui::info(format!("already on devshell '{target}'"));
+    ui::info(sink, renderer, format!("already on devshell '{target}'"));
     return Ok(());
   }
 
@@ -51,7 +57,7 @@ pub fn switch(args: &SwitchArgs) -> Result<()> {
       env_file::eval_devshell_niced(flake_ref, target, Some(&profile_path))?;
     dev_env.packages
   } else {
-    ui::loading(format!("evaluating devshell '{target}'"));
+    ui::loading(sink, renderer, format!("evaluating devshell '{target}'"));
     let dev_env =
       env_file::eval_devshell_niced(flake_ref, target, Some(&profile_path))?;
 
@@ -79,12 +85,14 @@ pub fn switch(args: &SwitchArgs) -> Result<()> {
   // Show diff
   let pkg_diff = PackageDiff::compute(&old_packages, &new_packages);
   if !pkg_diff.is_empty() {
-    pkg_diff.print_full();
+    pkg_diff.show(sink, renderer);
   }
 
-  // Output export statement for the shell to eval
-  println!("export __XI_TARGET={target}");
-  println!("unset __XI_HOOK_RAN 2>/dev/null");
+  // Output export statements for the shell to eval. Stdout, and nothing
+  // but shell code on stdout: the caller runs this through `eval`, so the
+  // diff above had to go to stderr.
+  sink.line(Stream::Out, format_args!("export __XI_TARGET={target}"));
+  sink.line(Stream::Out, "unset __XI_HOOK_RAN 2>/dev/null");
 
   Ok(())
 }

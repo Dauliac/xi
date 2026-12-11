@@ -1,0 +1,6 @@
+agrees: 4 host probe(s) match /home/juliendauliac/.herdr/worktrees/xi/impl-wire-live/nix/host-probe.nix
+
+clean-all clean all
+clean-user clean user
+os-boot os boot
+os-build os build

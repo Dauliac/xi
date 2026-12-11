@@ -1,0 +1,1 @@
+nix eval path:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake#modules.m02-conflict --option warn-dirty false

@@ -1,0 +1,6 @@
+error: assertion '(__lessThan port 65536)' failed
+       at /nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/cases/eval/e06-assert-failed.nix:8:1:
+            7| in
+            8| assert port < 65536;
+             | ^
+            9| port

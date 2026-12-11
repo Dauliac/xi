@@ -40,7 +40,7 @@
 //!    5.2) with a `meta.description`/version preview, one further shallow
 //!    `ExprEval` per candidate, rendered through the same
 //!    [`crate::render::render`] this crate already uses for top-level results
-//!    (which itself defers to [`xi_core::nix_value::render_entry`] for
+//!    (which itself defers to [`xi_core::nix_value::render_name_version`] for
 //!    derivations) - or, for a function, real documentation (see
 //!    [`doc_preview_or_fallback`]).
 //!
@@ -83,13 +83,24 @@
 //! would need a `reedline` API change (or forking the crate) to expose the
 //! menu's visible range to the completer.
 //!
-//! The preview itself also can't carry `yansi` color codes as `reedline`
+//! The preview itself also can't carry colour codes as `reedline`
 //! renders it: `IdeMenu`'s description box measures line width with
 //! `unicode_width`, which doesn't know about ANSI escapes and would
 //! miscount them as visible columns, corrupting the box's wrapping/padding.
-//! [`strip_ansi`] in [`crate::render`] strips them back out before the text
-//! reaches `Suggestion::description`, so the preview pane is the shared
-//! renderer's *text*, not its color.
+//! The lever for that is `Palette::plain`, which resolves every role and
+//! emits no escape byte, so the preview pane is the shared renderer's
+//! *text* and not its colour. Two tests are the braces on that:
+//! `crate::theme`'s `a_plain_palette_emits_no_escape_byte` and
+//! `crate::render`'s
+//! `a_plain_palette_renders_the_same_text_with_no_escapes`.
+//!
+//! `crate::render::strip_ansi` still runs over the result, and it is not
+//! redundant with the palette - it answers the half a palette cannot. An
+//! escape can arrive inside the *value*: a Nix string read off disk, a
+//! `meta.description` somebody coloured by hand. That is content and not
+//! ink, so no choice of palette un-writes it, and it is exactly the byte
+//! that would make `IdeMenu` miscount this box. Evaluated Nix text is the
+//! one untrusted input that lands in this pane, so it is sanitised here.
 
 use std::{path::PathBuf, sync::mpsc, thread};
 
@@ -426,7 +437,10 @@ impl AttrCompleter {
               &value,
             )
           } else {
-            crate::render::strip_ansi(&crate::render::render(&value))
+            crate::render::strip_ansi(&crate::render::render(
+              crate::theme::Palette::plain(),
+              &value,
+            ))
           });
       }
 
@@ -530,7 +544,10 @@ fn doc_preview_or_fallback(
     });
 
   let result = doc.unwrap_or_else(|| {
-    crate::render::strip_ansi(&crate::render::render(fallback))
+    crate::render::strip_ansi(&crate::render::render(
+      crate::theme::Palette::plain(),
+      fallback,
+    ))
   });
   doc_cache
     .lock()
@@ -1316,17 +1333,12 @@ mod tests {
     let settle = |completer: &mut AttrCompleter| {
       let deadline =
         std::time::Instant::now() + std::time::Duration::from_secs(5);
-      loop {
-        match completer.poll_completion() {
-          CompletionStatus::Idle => break,
-          _ => {
-            assert!(
-              std::time::Instant::now() < deadline,
-              "enrichment never settled"
-            );
-            thread::sleep(std::time::Duration::from_millis(5));
-          },
-        }
+      while !matches!(completer.poll_completion(), CompletionStatus::Idle) {
+        assert!(
+          std::time::Instant::now() < deadline,
+          "enrichment never settled"
+        );
+        thread::sleep(std::time::Duration::from_millis(5));
       }
     };
 

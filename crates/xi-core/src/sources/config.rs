@@ -1396,21 +1396,34 @@ impl Layers {
   #[must_use]
   pub fn resolve(&self) -> ResolvedSources {
     let mut provenance = BTreeMap::new();
+    let mut shadowed = BTreeMap::new();
 
-    // One rung-walk per key. The closure returns the first layer that set
-    // the key and records its provenance; `default` fills the last rung.
+    // One rung-walk per key. Records the first layer that set the key,
+    // and the next one down when there is one; `default` fills the last
+    // rung.
+    //
+    // The runner-up is what `ConfigLocation` prints as the shadowed
+    // rung (task 2.7). Without it, an operator who edits the rung the
+    // report names and sees no change has no way to learn that a lower
+    // rung was holding the same key all along - which is the whole
+    // question "which file do I edit" is asked to answer.
     macro_rules! pick {
       ($key:literal, $field:ident, $default:expr) => {{
-        let found = [
+        let candidates: Vec<_> = [
           (Provenance::CliFlag, self.cli.$field.clone()),
           (Provenance::EnvVar, self.env.$field.clone()),
           (Provenance::TomlFile, self.toml.$field.clone()),
           (Provenance::NixModule, self.nix_module.$field.clone()),
         ]
         .into_iter()
-        .find_map(|(rung, value)| value.map(|v| (rung, v)));
+        .filter_map(|(rung, value)| value.map(|v| (rung, v)))
+        .collect();
 
-        match found {
+        if let Some((rung, _)) = candidates.get(1) {
+          shadowed.insert($key.to_owned(), *rung);
+        }
+
+        match candidates.into_iter().next() {
           Some((rung, value)) => {
             provenance.insert($key.to_owned(), rung);
             Some(value)
@@ -1425,7 +1438,13 @@ impl Layers {
 
     ResolvedSources {
       remote:          pick!("remote", remote, None),
-      remotes:         pick!("remote", remotes, None).unwrap_or_default(),
+      // `remotes`, not `remote`. Both walks recorded under one key, so
+      // the second overwrote the first and the provenance map reported
+      // whichever rung set `remotes` as the rung that answered for
+      // `remote` - usually `default`, because `remotes` is rarely set.
+      // `--explain` has been naming the wrong file to edit since the
+      // ladder was written. Found by task 2.7's shadowed-rung test.
+      remotes:         pick!("remotes", remotes, None).unwrap_or_default(),
       branch:          pick!("branch", branch, Some(DEFAULT_BRANCH.to_owned()))
         .unwrap_or_else(|| DEFAULT_BRANCH.to_owned()),
       working_dir:     pick!("working-dir", working_dir, None),
@@ -1476,6 +1495,7 @@ impl Layers {
       .into_iter()
       .fold(BTreeMap::new(), |acc, layer| merge_secrets(layer, &acc)),
       provenance:      Provenances(provenance),
+      shadowed:        Provenances(shadowed),
     }
   }
 }
@@ -1534,6 +1554,11 @@ pub struct ResolvedSources {
   pub secrets:         BTreeMap<String, SecretSpec>,
   /// Which rung answered for each key.
   pub provenance:      Provenances,
+  /// The next rung down, for each key that has one.
+  ///
+  /// Empty for a key only one rung set. See [`Layers::resolve`] for why
+  /// the runner-up is worth carrying.
+  pub shadowed:        Provenances,
 }
 
 impl ResolvedSources {
@@ -1747,6 +1772,343 @@ mod multi_remote_tests {
     assert_eq!(remotes[0].poll_interval, Duration::from_secs(60));
     assert_eq!(remotes[1].branch, "staging");
     assert_eq!(remotes[1].poll_interval, Duration::from_secs(30));
+  }
+}
+
+#[cfg(test)]
+#[expect(clippy::expect_used, reason = "Fine in tests")]
+mod provenance_key_tests {
+  //! Bead `xi-uhvs`: every `pick!` key reports the rung that set its own
+  //! field.
+  //!
+  //! # The defect these exist for
+  //!
+  //! `pick!`'s first argument is the provenance-map key and its second is
+  //! the field to walk. Nothing tied the two together, so two walks could
+  //! name the same key and the later one would overwrite the earlier.
+  //! That happened: `remote` and `remotes` both wrote `"remote"`, and the
+  //! provenance reported for `remote` was whichever rung had set
+  //! `remotes`.
+  //!
+  //! The failure is silent. Not a missing answer, a confidently wrong
+  //! one, surfaced through `xi sources status --explain` and through the
+  //! `--json` envelope.
+  //!
+  //! # Why the existing tests could not catch it
+  //!
+  //! They assert the shape of the resolved value: that a scalar remote
+  //! yields one entry, that an inline array matches a table array. A
+  //! shape assertion cannot see a wrong rung, because the rung is not
+  //! part of the shape. These assert the VALUE of each provenance entry
+  //! instead, which is the only thing that goes red on this bug.
+
+  use std::{path::PathBuf, time::Duration};
+
+  use super::{
+    super::credentials::StrictHostKeyChecking,
+    Installer,
+    Layers,
+    Provenance,
+    RebootWindow,
+    SourcesConfig,
+    SyncMode,
+  };
+
+  /// A provenance key paired with a setter for the field it describes.
+  type KeySetters = Vec<(&'static str, fn(&mut SourcesConfig))>;
+
+  /// Every key `Layers::resolve` is expected to record, with a function
+  /// that sets exactly the field that key is supposed to describe.
+  ///
+  /// The pairing is the whole point. A test that only listed keys would
+  /// catch a duplicate but not a key attached to the wrong field, and
+  /// both are the same silent-wrong-rung defect.
+  fn key_to_its_own_field() -> KeySetters {
+    let mut all = config_keys();
+    all.extend(credential_keys());
+    all
+  }
+
+  /// The fourteen keys the `pick!` in this file walks.
+  fn config_keys() -> KeySetters {
+    vec![
+      ("remote", |c| {
+        c.remote = Some("https://example.org/r".into());
+      }),
+      ("remotes", |c| {
+        c.remotes = Some(Vec::new());
+      }),
+      ("branch", |c| {
+        c.branch = Some("trunk".into());
+      }),
+      ("working-dir", |c| {
+        c.working_dir = Some(PathBuf::from("/tmp/wd"));
+      }),
+      ("poll-interval", |c| {
+        c.poll_interval = Some(Duration::from_secs(97));
+      }),
+      ("require-signed", |c| {
+        c.require_signed = Some(true);
+      }),
+      ("allowed-signers", |c| {
+        c.allowed_signers = Some(PathBuf::from("/tmp/as"));
+      }),
+      ("gpg-public-keys", |c| {
+        c.gpg_public_keys = Some(PathBuf::from("/tmp/gpg"));
+      }),
+      ("sync-mode", |c| {
+        c.sync_mode = Some(SyncMode::Prompt);
+      }),
+      ("installer", |c| {
+        c.installer = Some(Installer::Lix);
+      }),
+      ("reboot-window", |c| {
+        c.reboot_window = Some(RebootWindow::Always);
+      }),
+      ("on-advance", |c| {
+        c.on_advance = Some("true".into());
+      }),
+      ("on-build", |c| {
+        c.on_build = Some("true".into());
+      }),
+      ("on-switch", |c| {
+        c.on_switch = Some("true".into());
+      }),
+    ]
+  }
+
+  /// The nine credential leaves.
+  ///
+  /// Written by a SECOND `pick!` macro, in `credentials.rs`, into the
+  /// SAME provenance map, so they share the collision space with the
+  /// fourteen above and belong in the same audit. Nothing in the bead's
+  /// framing pointed at them; `every_pick_key_is_present_exactly_once`
+  /// found them by reporting nine keys it did not expect.
+  ///
+  /// Kept in their own list because the two macros are NOT equivalent:
+  /// that one records no shadowed rung. See
+  /// `a_credential_leaf_records_no_shadow_today` and bead `xi-rl99`.
+  fn credential_keys() -> KeySetters {
+    vec![
+      ("credentials.ssh.identity-file", |c| {
+        c.credentials.ssh.identity_file = Some(PathBuf::from("/tmp/id"));
+      }),
+      ("credentials.ssh.use-agent", |c| {
+        c.credentials.ssh.use_agent = Some(false);
+      }),
+      ("credentials.ssh.known-hosts-file", |c| {
+        c.credentials.ssh.known_hosts_file = Some(PathBuf::from("/tmp/kh"));
+      }),
+      ("credentials.ssh.strict-host-key-checking", |c| {
+        c.credentials.ssh.strict_host_key_checking =
+          Some(StrictHostKeyChecking::Yes);
+      }),
+      ("credentials.https.token-file", |c| {
+        c.credentials.https.token_file = Some(PathBuf::from("/tmp/tok"));
+      }),
+      ("credentials.https.credential-helper", |c| {
+        c.credentials.https.credential_helper = Some("helper".into());
+      }),
+      ("credentials.https.username", |c| {
+        c.credentials.https.username = Some("someone".into());
+      }),
+      ("credentials.oauth.askpass", |c| {
+        c.credentials.oauth.askpass = Some(PathBuf::from("/tmp/ap"));
+      }),
+      ("credentials.anonymous.allow", |c| {
+        c.credentials.anonymous.allow = Some(false);
+      }),
+    ]
+  }
+
+  /// Scenario: the key set is complete and has no duplicates.
+  ///
+  /// A duplicate is invisible in the map itself, because the second write
+  /// replaces the first rather than appending. What it changes is the
+  /// COUNT: two walks sharing a key produce one entry, not two. So the
+  /// exact key set is the assertion that goes red, and it does so at the
+  /// seam the operator reads rather than by scanning source text.
+  #[test]
+  fn every_pick_key_is_present_exactly_once() {
+    let resolved = Layers::default().resolve();
+
+    let mut got: Vec<&str> =
+      resolved.provenance.0.keys().map(String::as_str).collect();
+    got.sort_unstable();
+
+    let mut want: Vec<&str> =
+      key_to_its_own_field().iter().map(|(k, _)| *k).collect();
+    let before_dedup = want.len();
+    want.sort_unstable();
+    want.dedup();
+    assert_eq!(
+      want.len(),
+      before_dedup,
+      "the expected list itself must not repeat a key, or this test would \
+       tolerate the very collision it exists to catch"
+    );
+
+    assert_eq!(
+      got, want,
+      "every pick! key appears exactly once. A short map means two walks \
+       share a key and one overwrote the other"
+    );
+  }
+
+  /// Scenario: each key reports the rung that set its own field.
+  ///
+  /// GIVEN one field set, on one rung, and nothing else set anywhere
+  /// WHEN the ladder is resolved
+  /// THEN that field's key reports that rung and every other key reports
+  ///      `Default`
+  ///
+  /// This is the assertion a shape test cannot make. It fails on a
+  /// duplicate key, because the overwritten key reports the other
+  /// field's rung; and it fails on a key attached to the wrong field,
+  /// because the wrong key moves off `Default`.
+  #[test]
+  fn each_key_reports_the_rung_that_set_its_own_field() {
+    for (key, set_field) in key_to_its_own_field() {
+      let mut nix_module = SourcesConfig::default();
+      set_field(&mut nix_module);
+
+      let resolved = Layers {
+        nix_module,
+        ..Layers::default()
+      }
+      .resolve();
+
+      assert_eq!(
+        resolved.provenance.0.get(key),
+        Some(&Provenance::NixModule),
+        "setting only the `{key}` field must make `{key}` report NixModule"
+      );
+
+      for (other, _) in key_to_its_own_field() {
+        if other == key {
+          continue;
+        }
+        assert_eq!(
+          resolved.provenance.0.get(other),
+          Some(&Provenance::Default),
+          "setting `{key}` must not move `{other}` off Default; if it did, \
+           the two walks share a key or `{other}` is attached to the wrong \
+           field"
+        );
+      }
+    }
+  }
+
+  /// Scenario: a higher rung wins and the rung it shadowed is recorded.
+  ///
+  /// The specific-winning-rung half, per key. `pick!` walks
+  /// `CliFlag`, `EnvVar`, `TomlFile`, `NixModule` in that order, so with
+  /// a field
+  /// set at the top and the bottom the answer must be the top and the
+  /// shadow must be the bottom.
+  #[test]
+  fn a_higher_rung_wins_and_the_shadowed_rung_is_recorded() {
+    for (key, set_field) in config_keys() {
+      let mut cli = SourcesConfig::default();
+      let mut nix_module = SourcesConfig::default();
+      set_field(&mut cli);
+      set_field(&mut nix_module);
+
+      let resolved = Layers {
+        cli,
+        nix_module,
+        ..Layers::default()
+      }
+      .resolve();
+
+      assert_eq!(
+        resolved.provenance.0.get(key),
+        Some(&Provenance::CliFlag),
+        "a CLI flag outranks a Nix module for `{key}`"
+      );
+      assert_eq!(
+        resolved.shadowed.0.get(key),
+        Some(&Provenance::NixModule),
+        "and the rung it shadowed is recorded for `{key}`"
+      );
+    }
+  }
+
+  /// A credential leaf picks the right winner and records no shadow.
+  ///
+  /// This asserts a DEFECT, deliberately, and it is scoped to exactly
+  /// that. `CredentialsConfig::resolve` takes only a provenance map; no
+  /// shadowed map is in its signature, so the nine leaves structurally
+  /// cannot report that a lower rung also set them. `branch` can. Same
+  /// ladder, same two rungs, different answer, which means
+  /// `--explain` can tell an operator their token file came from the CLI
+  /// but never that a Nix module also set one.
+  ///
+  /// Filed as bead `xi-rl99`. Asserted here rather than skipped so that
+  /// fixing it turns this test RED and whoever fixes it is told to
+  /// delete the assertion, instead of the gap sitting behind a loop that
+  /// quietly never checked these keys.
+  #[test]
+  fn a_credential_leaf_records_no_shadow_today() {
+    for (key, set_field) in credential_keys() {
+      let mut cli = SourcesConfig::default();
+      let mut nix_module = SourcesConfig::default();
+      set_field(&mut cli);
+      set_field(&mut nix_module);
+
+      let resolved = Layers {
+        cli,
+        nix_module,
+        ..Layers::default()
+      }
+      .resolve();
+
+      assert_eq!(
+        resolved.provenance.0.get(key),
+        Some(&Provenance::CliFlag),
+        "the WINNER is tracked correctly for `{key}`"
+      );
+      assert_eq!(
+        resolved.shadowed.0.get(key),
+        None,
+        "bead xi-rl99: `{key}` cannot record a shadow because \
+         CredentialsConfig::resolve takes no shadowed map. If this now fails, \
+         the gap is fixed: move `{key}` into the shadow test above and delete \
+         this one"
+      );
+    }
+  }
+
+  /// The control: these tests can actually go red.
+  ///
+  /// Everything above asserts that a rung IS something. An assertion of
+  /// that form passes just as happily against a resolve that reports
+  /// `Default` everywhere, if the fixtures silently set nothing. So this
+  /// proves a populated rung is distinguishable from an empty one before
+  /// the assertions above are trusted.
+  #[test]
+  fn an_unset_field_reports_default_and_a_set_one_does_not() {
+    let empty = Layers::default().resolve();
+    for (key, _) in key_to_its_own_field() {
+      assert_eq!(
+        empty.provenance.0.get(key),
+        Some(&Provenance::Default),
+        "with nothing set, `{key}` is Default"
+      );
+      assert_eq!(empty.shadowed.0.get(key), None, "and nothing is shadowed");
+    }
+
+    // AND every fixture really does populate its field, so none of the
+    // loops above is silently iterating over no-ops.
+    for (key, set_field) in key_to_its_own_field() {
+      let mut layer = SourcesConfig::default();
+      set_field(&mut layer);
+      assert_ne!(
+        layer,
+        SourcesConfig::default(),
+        "the fixture for `{key}` must actually set something"
+      );
+    }
   }
 }
 

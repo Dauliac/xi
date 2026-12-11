@@ -1,0 +1,16 @@
+capture: m06-nixos-undefined-option
+lines: 2371
+events: 2371
+foreign: 0
+unreadable: 0
+shapes:
+  start/unknown 1
+  stop 1
+  msg 2369
+activities: 1
+  a1 unknown parent=root level=talkative log=0 text="copying \"/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/f..." stopped=true
+progress: 0
+expectations: 0
+diagnostics: 1
+  level=error position=none raw-styled=false frames=3 raw="The option `services.openssh.enabled' does not exist. Definition values:"
+messages: 2369

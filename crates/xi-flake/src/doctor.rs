@@ -7,8 +7,12 @@ use std::{
 
 use color_eyre::{Result, eyre::bail};
 use tracing::debug;
-use xi_core::flake_output::FlakeOutput;
-use yansi::{Color, Paint};
+use xi_core::{
+  flake_output::FlakeOutput,
+  glyph,
+  sink::{Sink, Stream},
+};
+use xi_view::Renderer;
 
 use crate::{
   args::DoctorArgs,
@@ -59,39 +63,14 @@ pub struct CheckResult {
 }
 
 impl CheckResult {
-  fn print(&self) {
-    match &self.status {
-      CheckStatus::Ok(msg) => {
-        println!(
-          "    {} {} [{}]",
-          Paint::new(self.name).bold(),
-          Paint::new(format!("ok — {msg}")).fg(Color::Green),
-          self.code,
-        );
-      },
-      CheckStatus::Warn(msg) => {
-        println!(
-          "    {} {} [{}]",
-          Paint::new(self.name).bold(),
-          Paint::new(format!("warn — {msg}")).fg(Color::Yellow),
-          self.code,
-        );
-      },
-      CheckStatus::Fail(msg) => {
-        println!(
-          "    {} {} [{}]",
-          Paint::new(self.name).bold(),
-          Paint::new(format!("FAIL — {msg}")).fg(Color::Red),
-          self.code,
-        );
-      },
-    }
-  }
-
+  /// Whether this check warned.
+  #[must_use]
   pub const fn is_warn(&self) -> bool {
     matches!(self.status, CheckStatus::Warn(_))
   }
 
+  /// Whether this check failed.
+  #[must_use]
   pub const fn is_fail(&self) -> bool {
     matches!(self.status, CheckStatus::Fail(_))
   }
@@ -414,17 +393,24 @@ fn check_input_freshness(
       code:   "input-freshness",
       name:   "Input freshness",
       status: CheckStatus::Ok(format!(
-        "{} — {} days old (threshold: {})",
-        input.name, age_days, max_age_days
+        "{} {} {} days old (threshold: {})",
+        input.name,
+        glyph::ASIDE,
+        age_days,
+        max_age_days
       )),
     })
   } else {
     Some(CheckResult {
       code:   "input-freshness",
       name:   "Input freshness",
+      // The remedy is NOT in this sentence. It was, and that is why
+      // `xi doctor` printed "Run `xi update` to refresh" seven times on
+      // the xi flake: a message is per instance, and seven inputs are
+      // seven instances. `doctor_view::remedy_for` attaches it to the
+      // check, where one fold prints it once. See SC-ODS-017.
       status: CheckStatus::Warn(format!(
-        "input '{}' is {} days old (threshold: {}). Run `xi update` to \
-         refresh.",
+        "input '{}' is {} days old (threshold: {})",
         input.name, age_days, max_age_days
       )),
     })
@@ -1138,6 +1124,16 @@ fn rejoin<T>(r: std::thread::Result<T>) -> T {
 }
 
 /// Run all flake health checks and return results.
+///
+/// # Errors
+///
+/// Returns an error when the flake has no `flake.lock`, or when
+/// `nix flake metadata` / `nix flake show` cannot be evaluated.
+///
+/// # Panics
+///
+/// Panics if a check thread panics, which is a bug in that check
+/// rather than a condition a caller can handle.
 pub fn run_health_checks(
   flake_dir: &Path,
   flake_ref: &str,
@@ -1200,6 +1196,23 @@ pub fn run_health_checks(
   // MAX of whichever group is slowest. Only the subprocess calls
   // themselves are parallelized here -- interpreting each result into
   // `CheckResult`s afterward is cheap, in-memory, and stays sequential.
+  // Each group's opt-out is read once, here, where the decision is
+  // taken and the notice belongs. Every consumer below then matches the
+  // `Option` the decision produced. Reading the flag a second time at
+  // the consumer and `expect`ing the `Option` asserted that two
+  // spellings of one fact agreed, and wrote the assertion out as a panic
+  // message: "structure group is enabled, so the metadata thread was
+  // spawned". One fact, one reader.
+  if config.disable_structure_checks {
+    debug!("structure check group disabled via .xi.toml [doctor]");
+  }
+  if config.disable_metadata_checks {
+    debug!("metadata check group disabled via .xi.toml [doctor]");
+  }
+  if config.disable_output_checks {
+    debug!("output check group disabled via .xi.toml [doctor]");
+  }
+
   let (
     formatter_result,
     metadata_result,
@@ -1222,6 +1235,13 @@ pub fn run_health_checks(
     let show_handle = (!config.disable_output_checks)
       .then(|| scope.spawn(|| crate::fetch_flake_show_json(flake_ref)));
 
+    // `join()` errs only when the scoped thread itself panicked, so
+    // these re-raise a panic that has already happened rather than
+    // introducing one. Swallowing it would be worse: a check group that
+    // died would read as a group that found nothing, which is "absence
+    // reported as success" inverted. `thread::scope` would panic at the
+    // end of the scope anyway for a thread nobody joined, so this is
+    // that propagation made explicit and attributable to a named group.
     (
       rejoin(formatter_handle.join()),
       metadata_handle.map(|h| rejoin(h.join())),
@@ -1240,9 +1260,7 @@ pub fn run_health_checks(
   // `disable-structure-checks` opt-out (xi-spmx.5.1), mirroring the
   // metadata/output groups below -- skipped entirely, including their
   // subprocess calls, rather than run and discarded.
-  if config.disable_structure_checks {
-    debug!("structure check group disabled via .xi.toml [doctor]");
-  } else {
+  if let Some(metadata) = metadata_result {
     // flake.lock present-but-gitignored check.
     results.push(check_lock_present_and_tracked(flake_dir));
 
@@ -1255,15 +1273,12 @@ pub fn run_health_checks(
 
     // Flake description + dirty-tree checks share the one `nix flake
     // metadata --json` call fetched concurrently above.
-    match metadata_result {
-      Some(Ok(metadata)) => {
+    match metadata {
+      Ok(metadata) => {
         results.push(check_flake_description(&metadata));
         results.push(check_dirty_tree(&metadata));
       },
-      Some(Err(e)) => {
-        debug!("failed to fetch nix flake metadata --json: {e}");
-      },
-      None => debug!("metadata thread was not spawned"),
+      Err(e) => debug!("failed to fetch nix flake metadata --json: {e}"),
     }
 
     // nixConfig substituter/trusted-key pairing -- textual flake.nix parse.
@@ -1277,11 +1292,11 @@ pub fn run_health_checks(
   // --apply --json` calls across `packages.<system>.*` and
   // `apps.<system>.*` were fetched concurrently above, gated by the
   // `disable-metadata-checks` opt-out (xi-spmx.3.6).
-  if config.disable_metadata_checks {
-    debug!("metadata check group disabled via .xi.toml [doctor]");
-  } else {
+  if let (Some(package_meta_result), Some(app_names_result)) =
+    (package_meta_result, app_names_result)
+  {
     match package_meta_result {
-      Some(Ok(package_meta)) => {
+      Ok(package_meta) => {
         for (name, info) in &package_meta {
           results.extend(check_package_meta_completeness(name, info));
           if let Some(r) = check_package_version(name, info) {
@@ -1296,7 +1311,7 @@ pub fn run_health_checks(
         // identical attribute name -- see check_app_main_program's doc
         // comment for the heuristic limitation this carries.
         match app_names_result {
-          Some(Ok(app_names)) => {
+          Ok(app_names) => {
             for app_name in &app_names {
               if let Some(info) = package_meta.get(app_name)
                 && let Some(r) = check_app_main_program(app_name, info)
@@ -1305,31 +1320,24 @@ pub fn run_health_checks(
               }
             }
           },
-          Some(Err(e)) => debug!("failed to discover app names: {e}"),
-          None => debug!("app-names thread was not spawned"),
+          Err(e) => debug!("failed to discover app names: {e}"),
         }
       },
-      Some(Err(e)) => debug!("failed to discover package meta: {e}"),
-      None => debug!("package-meta thread was not spawned"),
+      Err(e) => debug!("failed to discover package meta: {e}"),
     }
   }
 
   // Output hygiene checks (xi-spmx.4.2 - 4.4) -- the `nix flake show
   // --json` call shared across all three was fetched concurrently above,
   // gated by the `disable-output-checks` opt-out.
-  if config.disable_output_checks {
-    debug!("output check group disabled via .xi.toml [doctor]");
-  } else {
+  if let Some(show_result) = show_result {
     match show_result {
-      Some(Ok(show_json)) => {
+      Ok(show_json) => {
         results.extend(check_per_system_output_gaps(&show_json));
         results.push(check_checks_output_present(&show_json));
         results.extend(check_nonstandard_output_keys(&show_json));
       },
-      Some(Err(e)) => {
-        debug!("failed to fetch nix flake show --json: {e}");
-      },
-      None => debug!("flake-show thread was not spawned"),
+      Err(e) => debug!("failed to fetch nix flake show --json: {e}"),
     }
   }
 
@@ -1463,10 +1471,45 @@ fn check_active_overrides(flake_dir: &Path) -> Vec<CheckResult> {
 impl DoctorArgs {
   /// Run the doctor command.
   ///
+  /// # Why `terminal` is handed in rather than built here
+  ///
+  /// `--capabilities` reports `TERM`, `XI_LIVE` and `isatty(stderr)`,
+  /// and this crate may not read any of them: the composition root is
+  /// the only layer that touches process state, which is the rule
+  /// `renderer` beside it already obeys for the same reason. So the
+  /// root builds the view and this verb prints it, exactly as it prints
+  /// a view it built from `flake.lock`.
+  ///
+  /// It arrives unconditionally rather than as an `Option`, so the flag
+  /// is read here - by the function the flag is documented on - and not
+  /// at the match arm that dispatches to it. A flag whose only reader is
+  /// the caller is a flag `DoctorArgs::run` silently ignores, which is
+  /// one direct call away from doing nothing.
+  ///
+  /// # Why a flag and not an extra section on every run
+  ///
+  /// `xi doctor` bails without a local flake, so a capability section
+  /// appended to the normal output would be missing in exactly the
+  /// directories an operator debugging their terminal is standing in.
+  /// `--capabilities` answers before the flake is resolved and therefore
+  /// works anywhere.
+  ///
   /// # Errors
   ///
   /// Returns an error if no flake.lock is found.
-  pub fn run(self) -> Result<()> {
+  pub fn run(
+    self,
+    sink: &Sink,
+    renderer: &dyn Renderer,
+    terminal: &xi_view::View,
+  ) -> Result<()> {
+    if self.capabilities {
+      for line in renderer.render_to_string(terminal).lines() {
+        sink.line(Stream::Out, line);
+      }
+      return Ok(());
+    }
+
     let flake_ref = self.flake_ref.as_deref().unwrap_or(".");
     let local_dir = resolve_local_flake_dir(Some(flake_ref));
 
@@ -1476,47 +1519,27 @@ impl DoctorArgs {
 
     let config = crate::project_config::load_project_config(Some(flake_dir));
 
-    println!();
-    println!(
-      "  {}",
-      Paint::new(format!("Flake health ({flake_ref})")).bold()
-    );
-    println!();
-
     let results = run_health_checks(flake_dir, flake_ref, &config.doctor)?;
+    let view = crate::doctor_view::view(flake_ref, &results);
 
-    for result in &results {
-      result.print();
+    for line in renderer.render_to_string(&view).lines() {
+      sink.line(Stream::Out, line);
     }
 
-    let warnings = results.iter().filter(|r| r.is_warn()).count();
-    let failures = results.iter().filter(|r| r.is_fail()).count();
-
-    println!();
-
-    if failures > 0 {
-      println!(
-        "  {}",
-        Paint::new(format!("{failures} issue(s), {warnings} warning(s)"))
-          .fg(Color::Red)
-          .bold()
-      );
-      bail!("{failures} health check(s) failed");
-    } else if warnings > 0 {
-      println!(
-        "  {}",
-        Paint::new(format!("{warnings} warning(s)"))
-          .fg(Color::Yellow)
-          .bold()
-      );
-    } else {
-      println!(
-        "  {}",
-        Paint::new("All checks passed").fg(Color::Green).bold()
+    // The exit code comes from the view, not from a second count. The
+    // tally the operator reads and the status the shell reads are now
+    // the same fold, so they cannot disagree.
+    //
+    // The count is still named here: the tally on stdout states it, but
+    // a caller that reads only stderr would otherwise lose it, and the
+    // replaced code said `1 health check(s) failed`.
+    if view.is_failure() {
+      let failures = results.iter().filter(|r| r.is_fail()).count();
+      bail!(
+        "{failures} health check{} failed",
+        if failures == 1 { "" } else { "s" }
       );
     }
-
-    println!();
     Ok(())
   }
 }
@@ -2711,5 +2734,128 @@ mod tests {
     let overridden = apply_rule_overrides(&config, results);
     assert_eq!(overridden.len(), 1);
     assert_eq!(overridden[0].code, "y");
+  }
+
+  // -- The remedy is keyed on the code, not on the message -----------------
+
+  /// A `flake.lock` with `count` stale root inputs and nothing else to
+  /// report.
+  ///
+  /// Each input's `locked.lastModified` is 100 days back so
+  /// [`check_input_freshness`] fires; `original.rev` is explicit and
+  /// `original.ref` is absent so [`check_floating_input_refs`] stays
+  /// quiet; the owner and repo are not nixpkgs so the branch and owner
+  /// checks stay quiet. What is left is `count` findings under one code,
+  /// which is the shape the remedy has to deduplicate.
+  fn stale_lock(count: usize) -> String {
+    let now = SystemTime::now()
+      .duration_since(UNIX_EPOCH)
+      .unwrap_or_default()
+      .as_secs();
+    let stale_at = now.saturating_sub(100 * SECONDS_PER_DAY);
+
+    let mut nodes = serde_json::Map::new();
+    let mut root_inputs = serde_json::Map::new();
+    for index in 0..count {
+      let name = format!("dep-{index}");
+      let owner = format!("example-{index}");
+      root_inputs.insert(name.clone(), serde_json::Value::String(name.clone()));
+      nodes.insert(
+        name.clone(),
+        serde_json::json!({
+          "locked": {
+            "lastModified": stale_at,
+            "owner": owner,
+            "repo": name,
+            "rev": "0".repeat(40),
+            "type": "github",
+          },
+          "original": {
+            "owner": owner,
+            "repo": name,
+            "rev": "0".repeat(40),
+            "type": "github",
+          },
+        }),
+      );
+    }
+    nodes.insert(
+      "root".to_owned(),
+      serde_json::json!({ "inputs": root_inputs }),
+    );
+
+    serde_json::json!({ "nodes": nodes, "root": "root", "version": 7 })
+      .to_string()
+  }
+
+  /// The message an operator reads for one check, whatever its outcome.
+  fn message(result: &CheckResult) -> &str {
+    match &result.status {
+      CheckStatus::Ok(text)
+      | CheckStatus::Warn(text)
+      | CheckStatus::Fail(text) => text,
+    }
+  }
+
+  /// SC-ODS-017, over the sentences this module itself formats.
+  ///
+  /// `tests/bdd_doctor_view.rs` asserts the same requirement over
+  /// hand-written `CheckResult`s, and that cannot catch the remedy
+  /// moving back into [`check_input_freshness`]'s message: the fixture
+  /// there writes its own messages, so it would keep passing while
+  /// `xi doctor` printed the remedy seven times again. This one runs the
+  /// real checks over a real `flake.lock`.
+  ///
+  /// Hermetic: a `flake.lock` with no `flake.nix` beside it makes every
+  /// check group that shells out to `nix` contribute nothing, and the
+  /// bytes asserted below are identical with `nix` and `git` both absent
+  /// from `PATH`.
+  #[test]
+  fn seven_findings_under_one_code_carry_one_remedy() {
+    const STALE_INPUTS: usize = 7;
+
+    let dir = tempfile::tempdir().expect("create tempdir");
+    std::fs::write(dir.path().join("flake.lock"), stale_lock(STALE_INPUTS))
+      .expect("write the fixture flake.lock");
+
+    let results =
+      run_health_checks(dir.path(), ".", &ProjectDoctorConfig::default())
+        .expect("health checks over a lock with seven stale inputs");
+
+    let stale: Vec<&CheckResult> = results
+      .iter()
+      .filter(|result| result.code == "input-freshness")
+      .collect();
+    assert_eq!(
+      stale.len(),
+      STALE_INPUTS,
+      "the fixture must produce {STALE_INPUTS} findings under one code: \
+       {results:?}"
+    );
+
+    // The keying under test. A remedy inside the message is per
+    // instance, and seven instances are seven copies of it; no fold can
+    // take them back out.
+    for result in &stale {
+      assert!(
+        !message(result).contains("xi update"),
+        "the remedy must not be a sentence inside an instance's message: {:?}",
+        message(result)
+      );
+    }
+
+    let rendered = xi_view::Plain::bare()
+      .render_to_string(&crate::doctor_view::view(".", &results));
+    assert_eq!(
+      rendered.matches("xi update").count(),
+      1,
+      "{STALE_INPUTS} stale inputs print one remedy, not \
+       {STALE_INPUTS}:\n{rendered}"
+    );
+    assert_eq!(
+      rendered.matches("input-freshness").count(),
+      1,
+      "the {STALE_INPUTS} stale inputs are one finding:\n{rendered}"
+    );
   }
 }

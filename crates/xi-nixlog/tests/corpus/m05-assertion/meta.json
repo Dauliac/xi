@@ -1,0 +1,24 @@
+{
+  "id": "m05-assertion",
+  "layer": "module",
+  "exit_human": 1,
+  "exit_pipe": 1,
+  "exit_xi": 1,
+  "duration_ms": 190,
+  "lines": {
+    "human": 10,
+    "pipe": 10,
+    "trace": 38,
+    "raw": 10,
+    "json": 20,
+    "xi": 10
+  },
+  "bytes": {
+    "human": 445,
+    "pipe": 445,
+    "trace": 1807,
+    "raw": 445,
+    "json": 5257,
+    "xi": 445
+  }
+}

@@ -1,0 +1,22 @@
+[0m[Kcopying "/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake" to the store[0m[K[0m[K[K[31;1merror:[0m
+       … while evaluating the attribute '[35;1mvalue[0m'
+         [34;1mat [35;1m«https://releases.nixos.org/nixos/unstable/nixos-26.11pre1027867.d407951447dc/nixexprs.tar.xz?lastModified=1783224372&narHash=sha256-FGQ8TfSm9WviNE/fQAWsKs%2By4GkX8fU4EScewpw54Y8%3D&rev=d407951447dcd00442e97087bf374aad70c04cea»/lib/modules.nix:1149:7[0m:
+         1148|     // {
+         1149|       value = addErrorContext "while evaluating the option `${showOption loc}':" value;
+             |       [31;1m^[0m
+         1150|       inherit (res.defsFinal') highestPrio;
+
+       … while evaluating the option `networking.hostName':
+
+       … while evaluating the attribute '[35;1mmergedValue[0m'
+         [34;1mat [35;1m«https://releases.nixos.org/nixos/unstable/nixos-26.11pre1027867.d407951447dc/nixexprs.tar.xz?lastModified=1783224372&narHash=sha256-FGQ8TfSm9WviNE/fQAWsKs%2By4GkX8fU4EScewpw54Y8%3D&rev=d407951447dcd00442e97087bf374aad70c04cea»/lib/modules.nix:1246:5[0m:
+         1245|     # Type-check the remaining definitions, and merge them. Or throw if no definitions.
+         1246|     mergedValue =
+             |     [31;1m^[0m
+         1247|       if isDefined then
+
+       [35;1m(stack trace truncated; use '--show-trace' to show the full, detailed trace)[0m
+
+       [31;1merror:[0m A definition for option `networking.hostName' is not of type `string'. Definition values:
+       - In `modules/hosts/alpha.nix': 42[0m
+[K

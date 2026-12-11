@@ -1,0 +1,112 @@
+error:
+       … from call site
+         at /nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/flake.nix:36:83:
+           35|         in
+           36|         lib.mapAttrs' (name: _: lib.nameValuePair (lib.removeSuffix ".nix" name) (load name)) (
+             |                                                                                   ^
+           37|           lib.filterAttrs isCase (builtins.readDir dir)
+
+       … while calling 'load'
+         at /nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/flake.nix:34:18:
+           33|           isCase = n: t: t == "regular" && lib.hasSuffix ".nix" n;
+           34|           load = name: import (dir + ("/" + name)) ctx;
+             |                  ^
+           35|         in
+
+       … from call site
+         at /nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/flake.nix:34:24:
+           33|           isCase = n: t: t == "regular" && lib.hasSuffix ".nix" n;
+           34|           load = name: import (dir + ("/" + name)) ctx;
+             |                        ^
+           35|         in
+
+       … while calling anonymous lambda
+         at /nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/cases/module/m02-conflict.nix:4:1:
+            3| # is the only thing the operator actually needs.
+            4| { lib, ... }:
+             | ^
+            5| (lib.evalModules {
+
+       … from call site
+         at /nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/cases/module/m02-conflict.nix:5:1:
+            4| { lib, ... }:
+            5| (lib.evalModules {
+             | ^
+            6|   modules = [
+
+       … while calling anonymous lambda
+         at «https://releases.nixos.org/nixos/unstable/nixos-26.11pre1027867.d407951447dc/nixexprs.tar.xz?lastModified=1783224372&narHash=sha256-FGQ8TfSm9WviNE/fQAWsKs%2By4GkX8fU4EScewpw54Y8%3D&rev=d407951447dcd00442e97087bf374aad70c04cea»/lib/attrsets.nix:1192:17:
+         1191|         mapAttrs (
+         1192|           name: value:
+             |                 ^
+         1193|           if isAttrs value && cond value then recurse (path ++ [ name ]) value else f (path ++ [ name ]) value
+
+       … from call site
+         at «https://releases.nixos.org/nixos/unstable/nixos-26.11pre1027867.d407951447dc/nixexprs.tar.xz?lastModified=1783224372&narHash=sha256-FGQ8TfSm9WviNE/fQAWsKs%2By4GkX8fU4EScewpw54Y8%3D&rev=d407951447dcd00442e97087bf374aad70c04cea»/lib/attrsets.nix:1193:85:
+         1192|           name: value:
+         1193|           if isAttrs value && cond value then recurse (path ++ [ name ]) value else f (path ++ [ name ]) value
+             |                                                                                     ^
+         1194|         );
+
+       … while calling anonymous lambda
+         at «https://releases.nixos.org/nixos/unstable/nixos-26.11pre1027867.d407951447dc/nixexprs.tar.xz?lastModified=1783224372&narHash=sha256-FGQ8TfSm9WviNE/fQAWsKs%2By4GkX8fU4EScewpw54Y8%3D&rev=d407951447dcd00442e97087bf374aad70c04cea»/lib/modules.nix:282:71:
+          281|           # For definitions that have an associated option
+          282|           declaredConfig = mapAttrsRecursiveCond (v: !isOption v) (_: v: v.value) options;
+             |                                                                       ^
+          283|
+
+       … while evaluating the attribute 'value'
+         at «https://releases.nixos.org/nixos/unstable/nixos-26.11pre1027867.d407951447dc/nixexprs.tar.xz?lastModified=1783224372&narHash=sha256-FGQ8TfSm9WviNE/fQAWsKs%2By4GkX8fU4EScewpw54Y8%3D&rev=d407951447dcd00442e97087bf374aad70c04cea»/lib/modules.nix:1149:7:
+         1148|     // {
+         1149|       value = addErrorContext "while evaluating the option `${showOption loc}':" value;
+             |       ^
+         1150|       inherit (res.defsFinal') highestPrio;
+
+       … while evaluating the option `networking.hostName':
+
+       … while evaluating the attribute 'mergedValue'
+         at «https://releases.nixos.org/nixos/unstable/nixos-26.11pre1027867.d407951447dc/nixexprs.tar.xz?lastModified=1783224372&narHash=sha256-FGQ8TfSm9WviNE/fQAWsKs%2By4GkX8fU4EScewpw54Y8%3D&rev=d407951447dcd00442e97087bf374aad70c04cea»/lib/modules.nix:1246:5:
+         1245|     # Type-check the remaining definitions, and merge them. Or throw if no definitions.
+         1246|     mergedValue =
+             |     ^
+         1247|       if isDefined then
+
+       … from call site
+         at «https://releases.nixos.org/nixos/unstable/nixos-26.11pre1027867.d407951447dc/nixexprs.tar.xz?lastModified=1783224372&narHash=sha256-FGQ8TfSm9WviNE/fQAWsKs%2By4GkX8fU4EScewpw54Y8%3D&rev=d407951447dcd00442e97087bf374aad70c04cea»/lib/modules.nix:1256:11:
+         1255|         else if all (def: type.check def.value) defsFinal then
+         1256|           type.merge loc defsFinal
+             |           ^
+         1257|         else
+
+       … while calling 'mergeEqualOption'
+         at «https://releases.nixos.org/nixos/unstable/nixos-26.11pre1027867.d407951447dc/nixexprs.tar.xz?lastModified=1783224372&narHash=sha256-FGQ8TfSm9WviNE/fQAWsKs%2By4GkX8fU4EScewpw54Y8%3D&rev=d407951447dcd00442e97087bf374aad70c04cea»/lib/options.nix:500:10:
+          499|   mergeEqualOption =
+          500|     loc: defs:
+             |          ^
+          501|     if defs == [ ] then
+
+       … while calling the 'foldl'' builtin
+         at «https://releases.nixos.org/nixos/unstable/nixos-26.11pre1027867.d407951447dc/nixexprs.tar.xz?lastModified=1783224372&narHash=sha256-FGQ8TfSm9WviNE/fQAWsKs%2By4GkX8fU4EScewpw54Y8%3D&rev=d407951447dcd00442e97087bf374aad70c04cea»/lib/options.nix:509:8:
+          508|     else
+          509|       (foldl' (
+             |        ^
+          510|         first: def:
+
+       … while calling anonymous lambda
+         at «https://releases.nixos.org/nixos/unstable/nixos-26.11pre1027867.d407951447dc/nixexprs.tar.xz?lastModified=1783224372&narHash=sha256-FGQ8TfSm9WviNE/fQAWsKs%2By4GkX8fU4EScewpw54Y8%3D&rev=d407951447dcd00442e97087bf374aad70c04cea»/lib/options.nix:510:16:
+          509|       (foldl' (
+          510|         first: def:
+             |                ^
+          511|         if def.value != first.value then
+
+       … while calling the 'throw' builtin
+         at «https://releases.nixos.org/nixos/unstable/nixos-26.11pre1027867.d407951447dc/nixexprs.tar.xz?lastModified=1783224372&narHash=sha256-FGQ8TfSm9WviNE/fQAWsKs%2By4GkX8fU4EScewpw54Y8%3D&rev=d407951447dcd00442e97087bf374aad70c04cea»/lib/options.nix:512:11:
+          511|         if def.value != first.value then
+          512|           throw "The option `${showOption loc}' has conflicting definition values:${
+             |           ^
+          513|             showDefs [
+
+       error: The option `networking.hostName' has conflicting definition values:
+       - In `modules/overrides.nix': "beta"
+       - In `modules/base.nix': "alpha"
+       Use `lib.mkForce value` or `lib.mkDefault value` to change the priority on any of these definitions.

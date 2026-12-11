@@ -422,7 +422,6 @@ checksum = "4fe5f465a4f6fee88fad41b85d990f84c835335e85b5d9e6e63e0d06d28cba7c"
 dependencies = [
  "encode_unicode",
  "libc",
- "unicode-width",
  "windows-sys 0.61.2",
 ]
 
@@ -776,6 +775,15 @@ name = "find-msvc-tools"
 version = "0.1.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5baebc0774151f905a1a2cc41989300b1e6fbb29aff0ceffa1064fdd3088d582"
+
+[[package]]
+name = "flake-mirror"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "nix-flake-output",
+ "tempfile",
+]
 
 [[package]]
 name = "fnv"
@@ -1139,9 +1147,9 @@ dependencies = [
 
 [[package]]
 name = "icu_collections"
-version = "2.2.0"
+version = "2.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2984d1cd16c883d7935b9e07e44071dca8d917fd52ecc02c04d5fa0b5a3f191c"
+checksum = "fe090a42a0d3140fed8c63263ed1fecc02422cb2f4bfe55cd8de2de1b8e105dd"
 dependencies = [
  "displaydoc",
  "potential_utf",
@@ -1153,9 +1161,9 @@ dependencies = [
 
 [[package]]
 name = "icu_locale_core"
-version = "2.2.0"
+version = "2.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "92219b62b3e2b4d88ac5119f8904c10f8f61bf7e95b640d25ba3075e6cac2c29"
+checksum = "25d29b57c17c6528d0dc4c2141cfa2d08200465acb537a3909c8b9b8a4a984c0"
 dependencies = [
  "displaydoc",
  "litemap",
@@ -1166,9 +1174,9 @@ dependencies = [
 
 [[package]]
 name = "icu_normalizer"
-version = "2.2.0"
+version = "2.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c56e5ee99d6e3d33bd91c5d85458b6005a22140021cc324cea84dd0e72cff3b4"
+checksum = "404a3b8c486f205c87fe7f23ab6894d84a4ad76d6e4671ae1981ba7def87c599"
 dependencies = [
  "icu_collections",
  "icu_normalizer_data",
@@ -1180,16 +1188,17 @@ dependencies = [
 
 [[package]]
 name = "icu_normalizer_data"
-version = "2.2.0"
+version = "2.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "da3be0ae77ea334f4da67c12f149704f19f81d1adf7c51cf482943e84a2bad38"
+checksum = "20f0088bfb7441f7a37fa0c9e20cb1e9cba1cac6b9ce8cd2a6dc44294f8e8cbc"
 
 [[package]]
 name = "icu_properties"
-version = "2.2.0"
+version = "2.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bee3b67d0ea5c2cca5003417989af8996f8604e34fb9ddf96208a033901e70de"
+checksum = "2ea83d991c56158f7cf898bf86436c1dfe7c07ee82fe88951f2695c9f37a379f"
 dependencies = [
+ "displaydoc",
  "icu_collections",
  "icu_locale_core",
  "icu_properties_data",
@@ -1200,15 +1209,15 @@ dependencies = [
 
 [[package]]
 name = "icu_properties_data"
-version = "2.2.0"
+version = "2.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8e2bbb201e0c04f7b4b3e14382af113e17ba4f63e2c9d2ee626b720cbce54a14"
+checksum = "b98f29af82d02b163fe50161388350e743bb3107cc8e8c2f7314cb505faddfcf"
 
 [[package]]
 name = "icu_provider"
-version = "2.2.0"
+version = "2.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "139c4cf31c8b5f33d7e199446eff9c1e02decfc2f0eec2c8d71f65befa45b421"
+checksum = "413099315636c588ee8f011190b329b971a09a8fae9d157e01dcae8379468514"
 dependencies = [
  "displaydoc",
  "icu_locale_core",
@@ -1276,19 +1285,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "indicatif"
-version = "0.18.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9433806cd6b4ec1aba79c021c7e4c58fb4c3b9977c085062e611ac929998fb0c"
-dependencies = [
- "console",
- "portable-atomic",
- "unicode-width",
- "unit-prefix",
- "web-time",
-]
-
-[[package]]
 name = "inotify"
 version = "0.10.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1329,8 +1325,10 @@ checksum = "86f0f8fee8c926415c58d6ae43a08523a26faccb2323f5e6b644fe7dd4ef6b82"
 dependencies = [
  "console",
  "once_cell",
+ "regex",
  "serde",
  "similar",
+ "strip-ansi-escapes",
  "tempfile",
 ]
 
@@ -1673,6 +1671,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "nix-facts"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 2.0.19",
+ "toml_edit",
+]
+
+[[package]]
+name = "nix-flake-output"
+version = "0.1.0"
+
+[[package]]
 name = "notify"
 version = "7.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1951,9 +1964,9 @@ dependencies = [
 
 [[package]]
 name = "prost"
-version = "0.14.5"
+version = "0.14.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c9f016da56b311cff4659f5e7335c4d5fda5ca86cae4f48b8ce1cf3335246a7d"
+checksum = "528ac67416ff8646872a3c02cad9cc4ee5dc9f9540c9b10771855c95cb2e5ae1"
 dependencies = [
  "bytes",
  "prost-derive",
@@ -1961,9 +1974,9 @@ dependencies = [
 
 [[package]]
 name = "prost-derive"
-version = "0.14.5"
+version = "0.14.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c9a367f131d93b3395fc6207c11e67098493ab040def4ce3085adbf186687f7e"
+checksum = "b570b25f7617e43d59005d0990ccb79e950a423952cea19671b7a876da390adf"
 dependencies = [
  "anyhow",
  "itertools 0.14.0",
@@ -2664,12 +2677,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8ed6a63f02c8539c91a8685a86f4099661ba3da017932f6ebbea6de3f0fa7c90"
 
 [[package]]
-name = "smawk"
-version = "0.3.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e8e2fb0f499abb4d162f2bedad68f5ef91a1682b5a03596ddb67efd37768d100"
-
-[[package]]
 name = "socket2"
 version = "0.6.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2807,6 +2814,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "synstructure"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "901704edd0dfe137f1987838ee4f259e4e063c31371bdb423f7ae38ec6f77f02"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.3",
+]
+
+[[package]]
 name = "system-configuration"
 version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2841,32 +2859,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "terminal_size"
-version = "0.4.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "230a1b821ccbd75b185820a1f1ff7b14d21da1e442e22c0863ea5f08771a8874"
-dependencies = [
- "rustix",
- "windows-sys 0.61.2",
-]
-
-[[package]]
 name = "text-size"
 version = "1.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f18aa187839b2bdb1ad2fa35ead8c4c2976b64e4363c386d45ac0f7ee85c9233"
-
-[[package]]
-name = "textwrap"
-version = "0.16.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c13547615a44dc9c452a8a534638acdf07120d4b6847c8178705da06306a3057"
-dependencies = [
- "smawk",
- "terminal_size",
- "unicode-linebreak",
- "unicode-width",
-]
 
 [[package]]
 name = "thiserror"
@@ -2919,9 +2915,9 @@ dependencies = [
 
 [[package]]
 name = "tinystr"
-version = "0.8.3"
+version = "0.8.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c8323304221c2a851516f22236c5722a72eaa19749016521d6dff0824447d96d"
+checksum = "abc840c238154d58f9e86b2792261edfde565a17696e1cda1a449de27979801a"
 dependencies = [
  "displaydoc",
  "zerovec",
@@ -3184,12 +3180,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e6e4313cd5fcd3dad5cafa179702e2b244f760991f45397d14d4ebf38247da75"
 
 [[package]]
-name = "unicode-linebreak"
-version = "0.1.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3b09c83c3c29d37506a3e260c08c03743a6bb66a9cd432c6934ab501a190571f"
-
-[[package]]
 name = "unicode-segmentation"
 version = "1.13.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3206,12 +3196,6 @@ name = "unicode-xid"
 version = "0.2.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ebc1c04c71510c7f702b52b7c350734c9ff1295c464a03335b00bb84fc54f853"
-
-[[package]]
-name = "unit-prefix"
-version = "0.5.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "81e544489bf3d8ef66c953931f56617f423cd4b5494be343d9b9d3dda037b9a3"
 
 [[package]]
 name = "untrusted"
@@ -3661,27 +3645,27 @@ checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
 
 [[package]]
 name = "writeable"
-version = "0.6.3"
+version = "0.6.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1ffae5123b2d3fc086436f8834ae3ab053a283cfac8fe0a0b8eaae044768a4c4"
+checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "xi"
 version = "4.5.0"
 dependencies = [
  "anstream",
- "anstyle",
  "clap",
  "clap-verbosity-flag",
  "clap_complete",
  "clap_complete_nushell",
  "color-eyre",
  "humantime",
- "inquire",
+ "insta",
  "nix",
  "nix-command",
  "regex",
  "rusqlite",
+ "rustix",
  "serde_json",
  "serial_test",
  "tempfile",
@@ -3694,15 +3678,19 @@ dependencies = [
  "xi-core",
  "xi-darwin",
  "xi-deploy",
+ "xi-design-component",
+ "xi-design-semantic",
  "xi-develop",
  "xi-diff",
  "xi-flake",
  "xi-home",
+ "xi-live",
+ "xi-nixlog",
  "xi-nixos",
  "xi-repl",
  "xi-search",
+ "xi-view",
  "xi-vm",
- "yansi",
 ]
 
 [[package]]
@@ -3738,21 +3726,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "xi-build-plan"
+version = "0.1.0"
+dependencies = [
+ "nix-flake-output",
+ "serde_json",
+]
+
+[[package]]
 name = "xi-core"
 version = "4.5.0"
 dependencies = [
- "anstream",
- "anstyle",
  "chrono",
  "clap",
  "clap_complete",
  "color-eyre",
  "humantime",
- "indicatif",
  "inquire",
  "nix",
- "nix-build-log",
  "nix-command",
+ "nix-flake-output",
  "proptest",
  "regex",
  "reqwest",
@@ -3773,7 +3766,9 @@ dependencies = [
  "tracing",
  "url",
  "which",
- "yansi",
+ "xi-design-primitive",
+ "xi-nixlog",
+ "xi-view",
 ]
 
 [[package]]
@@ -3783,13 +3778,22 @@ dependencies = [
  "clap",
  "clap_complete",
  "color-eyre",
- "inquire",
  "nix",
+ "nix-command",
  "tempfile",
  "tracing",
  "xi-core",
  "xi-diff",
  "xi-remote",
+]
+
+[[package]]
+name = "xi-debug"
+version = "4.5.0"
+dependencies = [
+ "nix-facts",
+ "toml_edit",
+ "xi-view",
 ]
 
 [[package]]
@@ -3810,7 +3814,27 @@ dependencies = [
  "which",
  "xi-core",
  "xi-sources-daemon",
- "yansi",
+ "xi-view",
+]
+
+[[package]]
+name = "xi-design-component"
+version = "4.5.0"
+dependencies = [
+ "xi-design-semantic",
+ "xi-view",
+]
+
+[[package]]
+name = "xi-design-primitive"
+version = "4.5.0"
+
+[[package]]
+name = "xi-design-semantic"
+version = "4.5.0"
+dependencies = [
+ "xi-design-primitive",
+ "xi-view",
 ]
 
 [[package]]
@@ -3841,7 +3865,7 @@ dependencies = [
  "ulid",
  "xi-core",
  "xi-diff",
- "yansi",
+ "xi-view",
 ]
 
 [[package]]
@@ -3850,10 +3874,20 @@ version = "4.5.0"
 dependencies = [
  "color-eyre",
  "dix",
+ "size",
  "tracing",
  "xi-core",
  "xi-remote",
- "yansi",
+ "xi-view",
+]
+
+[[package]]
+name = "xi-fact-store"
+version = "4.5.0"
+dependencies = [
+ "nix-command",
+ "nix-facts",
+ "toml_edit",
 ]
 
 [[package]]
@@ -3863,9 +3897,8 @@ dependencies = [
  "clap",
  "clap_complete",
  "color-eyre",
+ "flake-mirror",
  "glob",
- "indicatif",
- "nix-build-log",
  "nix-command",
  "serde",
  "serde_json",
@@ -3876,8 +3909,9 @@ dependencies = [
  "tracing",
  "walkdir",
  "which",
+ "xi-build-plan",
  "xi-core",
- "yansi",
+ "xi-view",
 ]
 
 [[package]]
@@ -3887,12 +3921,29 @@ dependencies = [
  "clap",
  "clap_complete",
  "color-eyre",
- "inquire",
+ "nix-command",
  "tempfile",
  "tracing",
  "xi-core",
  "xi-diff",
  "xi-remote",
+]
+
+[[package]]
+name = "xi-live"
+version = "4.5.0"
+dependencies = [
+ "xi-design-semantic",
+ "xi-view",
+]
+
+[[package]]
+name = "xi-nixlog"
+version = "4.5.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "xi-view",
 ]
 
 [[package]]
@@ -3903,14 +3954,15 @@ dependencies = [
  "clap",
  "clap_complete",
  "color-eyre",
- "inquire",
  "nix",
+ "nix-command",
  "serde_json",
  "tempfile",
  "tracing",
  "xi-core",
  "xi-diff",
  "xi-remote",
+ "xi-view",
 ]
 
 [[package]]
@@ -3919,8 +3971,6 @@ version = "4.5.0"
 dependencies = [
  "color-eyre",
  "dix",
- "inquire",
- "nix-build-log",
  "nix-command",
  "proptest",
  "secrecy",
@@ -3949,7 +3999,7 @@ dependencies = [
  "thiserror 2.0.19",
  "xi-core",
  "xi-develop",
- "yansi",
+ "xi-view",
 ]
 
 [[package]]
@@ -3960,7 +4010,7 @@ dependencies = [
  "clap",
  "color-eyre",
  "elasticsearch-dsl",
- "inquire",
+ "nix-command",
  "regex",
  "reqwest",
  "secrecy",
@@ -3971,10 +4021,9 @@ dependencies = [
  "subprocess",
  "supports-hyperlinks",
  "tempfile",
- "textwrap",
  "tracing",
  "xi-core",
- "yansi",
+ "xi-view",
 ]
 
 [[package]]
@@ -4024,6 +4073,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "xi-timings"
+version = "4.5.0"
+dependencies = [
+ "xi-view",
+]
+
+[[package]]
+name = "xi-view"
+version = "4.5.0"
+
+[[package]]
 name = "xi-vm"
 version = "4.5.0"
 dependencies = [
@@ -4037,6 +4097,7 @@ dependencies = [
  "tempfile",
  "tracing",
  "xi-core",
+ "xi-view",
 ]
 
 [[package]]
@@ -4048,6 +4109,9 @@ dependencies = [
  "clap_complete_nushell",
  "clap_mangen",
  "roff",
+ "serde",
+ "serde_json",
+ "toml_edit",
  "xi",
  "xi-core",
 ]
@@ -4063,9 +4127,9 @@ dependencies = [
 
 [[package]]
 name = "yoke"
-version = "0.8.3"
+version = "0.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "709fe23a0424b6a435d82152b1bd3fdfb0833487d5fa90d05d42762a9891fef5"
+checksum = "417ef3fcf6c300b7dbd25c85531a746931c02ad536f3cf4786ed1e88223340b3"
 dependencies = [
  "stable_deref_trait",
  "yoke-derive",
@@ -4074,14 +4138,14 @@ dependencies = [
 
 [[package]]
 name = "yoke-derive"
-version = "0.8.2"
+version = "0.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "de844c262c8848816172cef550288e7dc6c7b7814b4ee56b3e1553f275f1858e"
+checksum = "ec8ebde2db3681e8c9980cc27822030e68752690ddfa9473e739aeb4dbde6d71"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 2.0.119",
- "synstructure",
+ "syn 3.0.3",
+ "synstructure 0.14.0",
 ]
 
 [[package]]
@@ -4122,7 +4186,7 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
- "synstructure",
+ "synstructure 0.13.2",
 ]
 
 [[package]]
@@ -4133,9 +4197,9 @@ checksum = "e13c156562582aa81c60cb29407084cdb54c4164760106ab78e6c5b0858cf64e"
 
 [[package]]
 name = "zerotrie"
-version = "0.2.4"
+version = "0.2.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0f9152d31db0792fa83f70fb2f83148effb5c1f5b8c7686c3459e361d9bc20bf"
+checksum = "4ea269c3bd32f0a32c321907a2ae912ba6f4649bb0fc764a15627e99a7095a3f"
 dependencies = [
  "displaydoc",
  "yoke",
@@ -4144,9 +4208,9 @@ dependencies = [
 
 [[package]]
 name = "zerovec"
-version = "0.11.6"
+version = "0.11.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "90f911cbc359ab6af17377d242225f4d75119aec87ea711a880987b18cd7b239"
+checksum = "f58a2799cfe9a1670c7ea8edbd52ef8edb93cb37a7f83bf31ba9e35d9dae6a40"
 dependencies = [
  "yoke",
  "zerofrom",
@@ -4155,13 +4219,13 @@ dependencies = [
 
 [[package]]
 name = "zerovec-derive"
-version = "0.11.3"
+version = "0.11.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "625dc425cab0dca6dc3c3319506e6593dcb08a9f387ea3b284dbd52a92c40555"
+checksum = "c3743ddbf47738d929cd1ae2e199d40d0162979dfe31aef8ae646d2bf00bf97a"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 2.0.119",
+ "syn 3.0.3",
 ]
 
 [[package]]

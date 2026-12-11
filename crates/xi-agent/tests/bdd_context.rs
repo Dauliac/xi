@@ -7,9 +7,17 @@
 //!   - schema == "xi.agent/v1", command == "context"
 //!   - `--no-daemon` forces `DevshellState::NotRunning` and does not touch the
 //!     daemon socket
-//!   - a parseable envelope is always emitted (even under errors[]), which —
-//!     together with emit() writing only to stdout — is the library-level
-//!     guarantee behind the "exit 0 on any parseable response" contract.
+//!   - a parseable envelope is always emitted (even under errors[]), which,
+//!     together with `emit` writing only to the out stream of the sink, is the
+//!     library-level guarantee behind the "exit 0 on any parseable response"
+//!     contract.
+
+#![allow(
+  clippy::unwrap_used,
+  clippy::expect_used,
+  clippy::panic,
+  clippy::missing_panics_doc
+)]
 
 use std::fs;
 

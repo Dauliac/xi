@@ -1,0 +1,19 @@
+@nix {"action":"msg","level":4,"msg":"evaluating file '«nix-internal»/derivation-internal.nix'"}
+@nix {"action":"start","id":16780991276253184,"level":4,"parent":0,"text":"evaluating derivation 'path:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake#c01-success'","type":0}
+@nix {"action":"start","id":16780991276253185,"level":4,"parent":0,"text":"copying \"/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake\" to the store","type":0}
+@nix {"action":"stop","id":16780991276253185}
+@nix {"action":"msg","level":4,"msg":"evaluating file '/nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/flake.nix'"}
+@nix {"action":"msg","level":4,"msg":"evaluating file '/nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/flake.nix'"}
+@nix {"action":"stop","id":16780991276253184}
+@nix {"action":"start","id":16781102945402880,"level":6,"parent":0,"text":"querying info about missing paths","type":0}
+@nix {"action":"stop","id":16781102945402880}
+@nix {"action":"start","id":16781102945402881,"level":0,"parent":0,"text":"","type":102}
+@nix {"action":"start","id":16781102945402882,"level":0,"parent":0,"text":"","type":104}
+@nix {"action":"start","id":16781102945402883,"level":0,"parent":0,"text":"","type":103}
+@nix {"action":"result","fields":[0,1,0,0],"id":16781102945402882,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":16781102945402883,"type":105}
+@nix {"action":"result","fields":[101,0],"id":16781102945402881,"type":106}
+@nix {"action":"result","fields":[100,0],"id":16781102945402881,"type":106}
+@nix {"action":"stop","id":16781102945402883}
+@nix {"action":"stop","id":16781102945402882}
+@nix {"action":"stop","id":16781102945402881}

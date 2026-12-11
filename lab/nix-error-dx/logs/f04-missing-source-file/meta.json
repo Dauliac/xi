@@ -1,0 +1,17 @@
+{
+  "id": "f04-missing-source-file",
+  "layer": "flake",
+  "exit_human": 1,
+  "exit_pipe": 1,
+  "exit_xi": 1,
+  "duration_ms": 145,
+  "lines": { "human": 9, "pipe": 9, "trace": 9, "raw": 9, "json": 7, "xi": 9 },
+  "bytes": {
+    "human": 406,
+    "pipe": 406,
+    "trace": 406,
+    "raw": 406,
+    "json": 1461,
+    "xi": 406
+  }
+}

@@ -1,0 +1,26 @@
+@nix {"action":"msg","level":4,"msg":"evaluating file '«nix-internal»/derivation-internal.nix'"}
+@nix {"action":"start","id":16691454093033472,"level":4,"parent":0,"text":"evaluating derivation 'path:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake#b11-wrong-system'","type":0}
+@nix {"action":"start","id":16691454093033473,"level":4,"parent":0,"text":"copying \"/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake\" to the store","type":0}
+@nix {"action":"stop","id":16691454093033473}
+@nix {"action":"msg","level":4,"msg":"evaluating file '/nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/flake.nix'"}
+@nix {"action":"msg","level":4,"msg":"evaluating file '/nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/flake.nix'"}
+@nix {"action":"stop","id":16691454093033472}
+@nix {"action":"start","id":16691660251463680,"level":6,"parent":0,"text":"querying info about missing paths","type":0}
+@nix {"action":"stop","id":16691660251463680}
+@nix {"action":"msg","level":3,"msg":"this derivation will be built:"}
+@nix {"action":"msg","level":3,"msg":"  /nix/store/h165nc1kf95ka6m6wdzwnaxri1nlbvpa-b11-wrong-system.drv"}
+@nix {"action":"start","id":16691660251463681,"level":0,"parent":0,"text":"","type":102}
+@nix {"action":"start","id":16691660251463682,"level":0,"parent":0,"text":"","type":104}
+@nix {"action":"start","id":16691660251463683,"level":0,"parent":0,"text":"","type":103}
+@nix {"action":"result","fields":[0,1,0,0],"id":16691660251463682,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":16691660251463683,"type":105}
+@nix {"action":"result","fields":[101,0],"id":16691660251463681,"type":106}
+@nix {"action":"result","fields":[100,0],"id":16691660251463681,"type":106}
+@nix {"action":"result","fields":[0,1,0,0],"id":16691660251463682,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":16691660251463683,"type":105}
+@nix {"action":"result","fields":[101,0],"id":16691660251463681,"type":106}
+@nix {"action":"result","fields":[100,0],"id":16691660251463681,"type":106}
+@nix {"action":"stop","id":16691660251463683}
+@nix {"action":"stop","id":16691660251463682}
+@nix {"action":"stop","id":16691660251463681}
+@nix {"action":"msg","column":null,"file":null,"level":0,"line":null,"msg":"\u001b[31;1merror:\u001b[0m a '\u001b[35;1maarch64-darwin\u001b[0m' with features {\u001b[35;1m\u001b[0m} is required to build '\u001b[35;1m/nix/store/h165nc1kf95ka6m6wdzwnaxri1nlbvpa-b11-wrong-system.drv\u001b[0m', but I am a '\u001b[35;1mx86_64-linux\u001b[0m' with features {\u001b[35;1mbenchmark, big-parallel, kvm, nixos-test, uid-range\u001b[0m}","raw_msg":"a '\u001b[35;1maarch64-darwin\u001b[0m' with features {\u001b[35;1m\u001b[0m} is required to build '\u001b[35;1m/nix/store/h165nc1kf95ka6m6wdzwnaxri1nlbvpa-b11-wrong-system.drv\u001b[0m', but I am a '\u001b[35;1mx86_64-linux\u001b[0m' with features {\u001b[35;1mbenchmark, big-parallel, kvm, nixos-test, uid-range\u001b[0m}"}

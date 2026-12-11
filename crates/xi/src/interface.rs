@@ -6,8 +6,19 @@ use xi_core::{
   args::{HasBuildArgs, HasCacheArgs, HasInstallableArgs},
   checks::{FeatureRequirements, NoFeatures},
   command::ElevationStrategy,
+  sink::Sink,
+  usage_view::Depth,
 };
 use xi_nixos;
+use xi_view::{
+  Block,
+  Renderer as _,
+  Report,
+  Subject,
+  SubjectKind,
+  View,
+  ViewName,
+};
 
 use crate::{
   Result,
@@ -69,8 +80,9 @@ pub struct Main {
   pub command: XiCommand,
 }
 
+// SC-ODS-019: clap's built-in `help` subcommand stays enabled, so `xi help`
+// and `xi help <cmd>` work and agree with `xi --help` / `xi <cmd> --help`.
 #[derive(Subcommand, Debug)]
-#[command(disable_help_subcommand = true)]
 pub enum XiCommand {
   // -- Per-scope ops --
   // These four no longer own activation - `xi deploy` does. What is left
@@ -153,39 +165,105 @@ pub enum XiCommand {
 /// Bounded-context groups for the top-level command list, in display order.
 ///
 /// clap has no native concept of subcommand groups (only a single
-/// app-wide `subcommand_help_heading`), so [`grouped_help`] delegates to
-/// [`xi_core::cli_help::grouped_help`], which renders clap's own help
-/// text and splices these headings into the `Commands:` section by
-/// matching each line's command name against this table. Keep it in
-/// sync with the `// -- Group --` comments on [`XiCommand`] above  - those
-/// comments are what a human reads when adding a command; this table is
-/// what the renderer reads.
-const COMMAND_GROUPS: &[(&str, &[&str])] = &[
+/// app-wide `subcommand_help_heading`), so [`help_view`] hands this table
+/// to [`xi_core::usage_view::usage_of_grouped`], which files each
+/// subcommand into the group that names it and turns each group into a
+/// `FlagGroup` of the one `UsageBlock`. Keep it in sync with the
+/// `// -- Group --` comments on [`XiCommand`] above - those comments are
+/// what a human reads when adding a command; this table is what the view
+/// reads, and `bdd_help_usage` fails the build when the two disagree in
+/// either direction.
+///
+/// A command this table does not name is not lost: it lands in a
+/// trailing `Commands` group of its own, visibly unfiled. The textual
+/// splicer this replaced gave it whatever heading happened to precede
+/// it, which misfiled it and looked deliberate.
+///
+/// `help` is clap's own synthetic subcommand rather than an arm of
+/// [`XiCommand`], and it is named here anyway: it is a command an
+/// operator can type, and "Other" is where it belongs.
+///
+/// `pub` so `bdd_help_usage` can read it. Drift has two directions and
+/// the rendered page only shows one of them: a command missing from the
+/// table is visible on the page (it lands under `Commands`), but a name
+/// in the table with no command behind it is SKIPPED by
+/// `usage_view::commands` and leaves no trace at all. Asserting the
+/// second direction needs the table itself, not its rendering.
+pub const COMMAND_GROUPS: &[(&str, &[&str])] = &[
   ("Per-scope ops", &["os", "home", "darwin", "system"]),
   ("Flake ops", &[
     "build", "check", "run", "fmt", "show", "init", "update", "ci", "lib",
     "test", "doctor",
   ]),
-  ("Deployment", &["deploy", "deploy-legacy", "push"]),
+  ("Deployment", &["deploy"]),
   ("Development", &["develop", "search", "repl", "vm"]),
   ("Agentic", &["agent", "auth"]),
-  ("Other", &["cache", "clean", "nix", "completions"]),
+  ("Other", &["cache", "clean", "nix", "completions", "help"]),
 ];
 
-/// Render the top-level `xi` help with its `Commands:` section grouped by
-/// bounded context, instead of the flat alphabetical-by-declaration list
-/// clap renders by default.
+/// The top-level `xi` help page, as a `help.usage` view.
 ///
-/// Delegates all formatting (column alignment, wrapping, color styling)
-/// to [`xi_core::cli_help::grouped_help`], which renders clap's own long
-/// help and only splices group headings into the `Commands:` block, so
-/// this stays correct as commands are added, renamed, or re-described
-/// without any hand-maintained duplicate text, and stays in sync with
-/// clap's own `--help` styling.
+/// Task 8.3. The page used to be clap's own long help with
+/// `"  [{group}]"` lines spliced into its `Commands:` block; it is now
+/// the same view a subcommand's `--help` is, differing only in that its
+/// command list is filed into [`COMMAND_GROUPS`] instead of arriving as
+/// one list. One vocabulary for one surface, which is what the root page
+/// was the last holdout against.
+///
+/// # What this page no longer carries
+///
+/// clap's `help_template` opened with `{name} {version}`, so the root
+/// page - and only the root page, since `propagate_version` is off -
+/// printed the build's version. `UsageBlock` does not model a version
+/// and `Subject` carries only a kind and a name, so the line is gone
+/// rather than hand-joined into the subject's name. `xi --version` is
+/// unaffected. Recorded rather than quietly dropped; closing it is an
+/// additive `Subject` field in the facade, which this change does not
+/// own.
+///
+/// No worked examples: [`crate::help::examples_for`] has none filed
+/// under `xi`, and a root-page example assembled from the command list
+/// would be a guess presented as documentation.
+#[must_use]
+pub fn help_view(depth: xi_core::usage_view::Depth) -> View {
+  let mut cmd = <Main as CommandFactory>::command();
+  // `Command::command()` augments args and subcommands but never runs
+  // clap's build pass, so without this the synthetic `help` subcommand
+  // is not there to be filed and `COMMAND_GROUPS` would list a name
+  // nothing matches. Same reason `help::target` forces it.
+  cmd.build();
+  let usage = xi_core::usage_view::usage_of_grouped(
+    &mut cmd,
+    Vec::new(),
+    depth,
+    COMMAND_GROUPS,
+  );
+  View::report(
+    ViewName::HelpUsage,
+    Report::new()
+      .about(Subject::new(SubjectKind::Command, cmd.get_name()))
+      .with(Block::Usage(usage)),
+  )
+}
+
+/// The top-level `xi` help, drawn.
+///
+/// `Depth::Full` unconditionally, which keeps today's behaviour: `xi -h`
+/// and `xi --help` are both intercepted at the same site in
+/// [`crate::main`] and that site cannot tell them apart without being
+/// handed argv. `-h` therefore does not yet collapse the root page the
+/// way it collapses a subcommand's; [`help_view`] takes the depth so
+/// that stays a one-line change at the call site rather than a reshape
+/// here.
+///
+/// Through [`crate::live::renderer`], which is the composition root's
+/// one answer to "how should output look". The alternative - `Plain` -
+/// is the conformance renderer, and using it for a page an operator
+/// reads on a terminal that has just been measured is exactly what bead
+/// `xi-dqc4` forbids.
 #[must_use]
 pub fn grouped_help() -> String {
-  let mut cmd = <Main as CommandFactory>::command();
-  xi_core::cli_help::grouped_help(&mut cmd, COMMAND_GROUPS)
+  crate::live::renderer().render_to_string(&help_view(Depth::Full))
 }
 
 #[derive(Parser, Debug)]
@@ -385,7 +463,6 @@ impl XiCommand {
   /// build-related args. Config values are lowest priority (CLI > env >
   /// config).
   pub fn apply_build_config(&mut self, build_config: &BuildConfig) {
-    let no_nom = !build_config.nom;
     let show_trace = build_config.show_trace;
     let keep_going = build_config.keep_going;
     let impure = build_config.impure;
@@ -407,23 +484,24 @@ impl XiCommand {
       );
     };
 
-    // Helper: apply no_nom default (only if not already set by flag/env)
-    let apply_nom = |no_nom_field: &mut bool| {
-      if !*no_nom_field {
-        *no_nom_field = no_nom;
+    // Carry the removed config key into the removed flag's field, so
+    // whichever spelling an operator still has is warned about ONCE, by
+    // the two commands that ever honoured it. Warning from the config
+    // load instead would fire on every xi invocation, including
+    // `--json` ones whose callers parse the stream.
+    let carried = build_config.ci_backend.clone();
+    let carry = |field: &mut xi_flake::args::RemovedBackend| {
+      if field.is_none() {
+        field.clone_from(&carried);
       }
     };
 
-    // Helper: apply ci_backend default (only if CLI is Auto = not overridden)
-    let apply_ci_backend = |backend_field: &mut xi_flake::args::CiBackend| {
-      if matches!(backend_field, xi_flake::args::CiBackend::Auto) {
-        *backend_field = match build_config.ci_backend.as_str() {
-          "devour-flake" => xi_flake::args::CiBackend::DevourFlake,
-          "nix-fast-build" => xi_flake::args::CiBackend::NixFastBuild,
-          _ => xi_flake::args::CiBackend::Auto,
-        };
-      }
-    };
+    // `apply_ci_backend` stood here, and it is the whole of `xi-6jes`:
+    // it promoted `[build] ci_backend` into an explicit choice, which
+    // made `resolve_backend` take its first arm and never probe `$PATH`,
+    // so a missing nix-fast-build was a hard failure instead of a
+    // fallback. The bug is deleted rather than fixed, because with one
+    // build path there is no selection left to get wrong.
 
     // Config-management commands: use HasBuildArgs trait for passthrough
     {
@@ -448,47 +526,26 @@ impl XiCommand {
       }
     }
 
-    // Config-management commands: use HasBuildArgs trait for no_nom
-    {
-      let no_nom_field = match self {
-        Self::Os(args) => args.no_nom_mut(),
-        Self::Home(args) => args.no_nom_mut(),
-        Self::Darwin(args) => args.no_nom_mut(),
-        Self::System(args) => args.no_nom_mut(),
-        Self::Develop(args) => Some(&mut args.no_nom),
-        _ => None,
-      };
-      if let Some(field) = no_nom_field {
-        apply_nom(field);
-      }
-    }
-
     // Flake commands: use xi-flake's NixPassthroughArgs directly
     match self {
       Self::Build(args) => {
-        apply_nom(&mut args.no_nom);
-        apply_ci_backend(&mut args.backend);
+        carry(&mut args.backend);
         apply_flake(&mut args.passthrough);
       },
       Self::Check(args) => {
-        apply_nom(&mut args.no_nom);
         apply_flake(&mut args.passthrough);
       },
       Self::Run(args) => {
-        apply_nom(&mut args.no_nom);
         apply_flake(&mut args.passthrough);
       },
       Self::Fmt(args) => {
-        apply_nom(&mut args.no_nom);
         apply_flake(&mut args.passthrough);
       },
       Self::Ci(args) => {
-        apply_nom(&mut args.no_nom);
-        apply_ci_backend(&mut args.backend);
+        carry(&mut args.backend);
         apply_flake(&mut args.passthrough);
       },
       Self::Test(args) => {
-        apply_nom(&mut args.no_nom);
         apply_flake(&mut args.passthrough);
       },
       _ => {},
@@ -719,6 +776,11 @@ impl XiCommand {
   /// resolved public key into every embedded build-passthrough struct
   /// as additive `extra-substituters`/`extra-trusted-public-keys`
   /// (`xi-binary-cache-targets`' pull-as-flags requirement).
+  ///
+  /// It also *reports* what it resolved when it resolved nothing, which
+  /// it did not do before: see [`PullConfigReport`] for the three
+  /// different causes of an empty list and why they do not share one
+  /// sentence.
   pub fn apply_cache_pull_config(&mut self, cache_config: &CacheConfig) {
     let explicit_flake_ref = self.explicit_flake_ref();
     let git_remote = std::env::current_dir().ok().and_then(|cwd| {
@@ -736,19 +798,69 @@ impl XiCommand {
     );
     let mut substituters = Vec::new();
     let mut trusted_public_keys = Vec::new();
+    let mut unmet = Vec::new();
     for target in selected {
       if let Some(url) = &target.pull_url {
         substituters.push(url.clone());
+      } else {
+        // Named rather than dropped. This `else` is the whole of the
+        // proposal's first silence: a matched target with no `pull_url`
+        // left the list one element shorter and said nothing, so the
+        // operator inferred the omission from a tree that rebuilt from
+        // source.
+        unmet.push(xi_core::sources::cache_prestage::pull_not_configured_note(
+          &target.name,
+          target.is_configured(),
+        ));
       }
       if let Some(key) = xi_core::cache::resolve_pull_public_key(target) {
         trusted_public_keys.push(key);
       }
     }
 
+    // Decided before `candidate` is moved into the push-side args below,
+    // and emitted after the flags are applied, so nothing is said about a
+    // list this invocation never consults.
+    let report = PullConfigReport::resolve(
+      candidate.as_deref(),
+      cache_config.targets.len(),
+      &substituters,
+      unmet,
+    );
+
     if let Some(cache) = self.cache_args_mut() {
       cache.set_match_candidate(candidate);
     }
 
+    // Reported only where the list would have been used. This function
+    // runs for every invocation, `xi cache status` and `xi vm list`
+    // included, and a cache warning on a verb that spawns no build would
+    // be noise about a list nothing read - the spec's own scenario is
+    // "xi resolves pull config *for a build*".
+    if self.apply_cache_pull_flags(substituters, trusted_public_keys) {
+      report.emit();
+    }
+  }
+
+  /// Hand the resolved pull flags to whichever embedded
+  /// build-passthrough struct this invocation has, and answer whether it
+  /// had one.
+  ///
+  /// The answer is what decides whether an empty resolution is worth
+  /// saying out loud, and it is returned from the one place that knows
+  /// rather than re-derived from the variant: `xi os info` is an `Os`
+  /// invocation with no passthrough at all, so a `matches!` over the
+  /// variants would warn about a list that verb never consults.
+  ///
+  /// The two arms are mutually exclusive - `Build` is the `_ => None` of
+  /// the first match - which is what lets each take the vectors by value.
+  /// They were cloned for both arms before, so that one of two arms could
+  /// have them.
+  fn apply_cache_pull_flags(
+    &mut self,
+    substituters: Vec<String>,
+    trusted_public_keys: Vec<String>,
+  ) -> bool {
     if let Some(passthrough) = match self {
       Self::Os(args) => args.build_passthrough_mut(),
       Self::Home(args) => args.build_passthrough_mut(),
@@ -757,17 +869,18 @@ impl XiCommand {
       Self::Deploy(args) => Some(&mut args.passthrough),
       _ => None,
     } {
-      passthrough.apply_cache_pull_flags(
-        substituters.clone(),
-        trusted_public_keys.clone(),
-      );
+      passthrough.apply_cache_pull_flags(substituters, trusted_public_keys);
+      return true;
     }
 
     if let Self::Build(args) = self {
       args
         .passthrough
         .apply_cache_pull_flags(substituters, trusted_public_keys);
+      return true;
     }
+
+    false
   }
 
   /// Apply locate defaults from config.toml to the run command.
@@ -798,46 +911,260 @@ impl XiCommand {
 
   /// Run the selected subcommand.
   ///
+  /// `sink` is the process's one [`Sink`], constructed by
+  /// [`crate::main`] and handed down from here. This match is the seam
+  /// task 15.3 of `openspec/changes/xi-output-design-system/tasks.md`
+  /// names: every arm that writes to a stream receives the sink rather
+  /// than constructing one, so "exactly one site constructs a renderer"
+  /// is a property of the call graph and not of a convention. An arm
+  /// that takes no `sink` writes nothing to a stream at all; giving it
+  /// one anyway would say it does.
+  ///
   /// # Errors
   ///
   /// Returns an error if required Nix features are unavailable or if the
   /// selected subcommand fails.
-  pub fn run(self, elevation: ElevationStrategy) -> Result<()> {
+  pub fn run(self, elevation: ElevationStrategy, sink: &Sink) -> Result<()> {
     // Check features specific to this command
     let requirements = self.get_feature_requirements();
     requirements.check_features()?;
 
     match self {
-      Self::Os(args) => args.run(elevation),
-      Self::Home(args) => args.run(),
-      Self::Darwin(args) => args.run(elevation),
-      Self::System(args) => args.run(elevation),
-      Self::Build(args) => args.run(),
-      Self::Check(args) => args.run(),
-      Self::Run(args) => args.run(),
-      Self::Fmt(args) => args.run(),
-      Self::FlakeShow(args) => args.run(),
-      Self::Develop(args) => args.run(),
+      // `xi-nixos` has no arm of its own: `xi os info` is reached
+      // through here, and it is the one settled view in that family.
+      // The renderer is built here for the same reason every arm below
+      // builds it here, and `xi-nixos` no longer constructs a `Plain`
+      // for a terminal whose capabilities were already measured.
+      Self::Os(args) => args.run(elevation, sink, &crate::live::renderer()),
+      Self::Home(args) => args.run(sink),
+      Self::Darwin(args) => args.run(elevation, sink),
+      Self::System(args) => args.run(elevation, sink),
+      // The one verb wired to the live region so far. The region is
+      // opened here, at the composition root, because `xi-live` is a
+      // renderer and no other crate may name one. `Driver::open` returns
+      // `None` on a pipe, a file or a CI log, and that path is
+      // byte-for-byte what this arm did before.
+      Self::Build(args) => {
+        let mut driver = crate::live::Driver::open(sink);
+        args.run_live(
+          sink,
+          driver
+            .as_mut()
+            .map(|d| d as &mut dyn xi_core::nixlog::Monitor),
+        )
+      },
+      Self::Check(args) => args.run(sink),
+      Self::Run(args) => args.run(sink),
+      Self::Fmt(args) => args.run(sink),
+      Self::FlakeShow(args) => args.run(sink, &crate::live::renderer()),
+      // The verb that first wired a settled renderer, and the seam
+      // the three `xi-flake` arms above and below now copy (`show`,
+      // `lib`, `doctor`, bead xi-nrwd.2.1.1). It is the same seam
+      // `Self::Build` uses for the live region one line up: the root
+      // constructs it from the capability cascade and hands it down
+      // as a trait object, so no consumer names a renderer and none
+      // can tell which it was given.
+      Self::Develop(args) => args.run(sink, &crate::live::renderer()),
       Self::Init(args) => args.run(),
       Self::Update(args) => args.run(),
-      Self::Ci(args) => args.run(),
-      Self::Lib(args) => args.run(),
-      Self::Test(args) => args.run(),
-      Self::Doctor(args) => args.run(),
-      Self::Deploy(args) => crate::deploy::run(&args, &elevation),
-      Self::Agent(args) => xi_agent::run(args),
-      Self::Search(args) => args.run(),
-      Self::Repl(args) => args.run(),
-      Self::Vm(args) => xi_vm::vm::run(args),
+      // The second verb wired to the live region. Same shape as the
+      // Build arm above and for the same reason: `xi-live` is a renderer
+      // and only this file may name one. `StepDriver::open` answers
+      // `None` on a pipe, a file or a CI log, and that path renders
+      // `pipeline.ci` through the sink instead, which is byte-for-byte
+      // what this arm did before.
+      Self::Ci(args) => {
+        let mut board = crate::live::StepDriver::open(sink);
+        args.run_live(
+          sink,
+          board
+            .as_mut()
+            .map(|b| b as &mut dyn xi_core::steps::StepBoard),
+        )
+      },
+      Self::Lib(args) => args.run(sink, &crate::live::renderer()),
+      // The third verb wired to the live region, with one condition the
+      // other two do not have. `xi test --watch` runs an endless loop
+      // that clears the screen on every file change, so a region would
+      // lose rows it still believes it owns and would never reach a
+      // `finish`. The region is therefore not opened in watch mode, and
+      // `xi test` falls back to the append-only board, which survives a
+      // clear because it is scrollback.
+      Self::Test(args) => {
+        let mut board = if args.watch {
+          None
+        } else {
+          crate::live::StepDriver::open(sink)
+        };
+        args.run_live(
+          sink,
+          board
+            .as_mut()
+            .map(|b| b as &mut dyn xi_core::steps::StepBoard),
+        )
+      },
+      // `--capabilities` reports the cascade, and the cascade's inputs
+      // are process state, so the view is built here and handed over.
+      // `xi-flake` may no more read `TERM` than it may name a renderer.
+      Self::Doctor(args) => {
+        args.run(
+          sink,
+          &crate::live::renderer(),
+          &crate::live::capability_report(&crate::live::environment()),
+        )
+      },
+      Self::Deploy(args) => crate::deploy::run(&args, &elevation, sink),
+      Self::Agent(args) => xi_agent::run(args, sink),
+      Self::Search(args) => args.run(sink),
+      Self::Repl(args) => args.run(sink),
+      Self::Vm(args) => xi_vm::vm::run(args, sink, &crate::live::renderer()),
       Self::Auth(args) => xi_auth::run(&args),
       Self::Switch => crate::sources::verbless_switch(),
-      Self::Cache(proxy) => proxy.run(),
-      Self::Clean(proxy) => proxy.command.run(elevation),
+      Self::Cache(proxy) => proxy.run(sink),
+      Self::Clean(proxy) => proxy.command.run(elevation, sink),
       Self::Nix(args) => args.run(),
       Self::Completions(args) => {
         args.run();
         Ok(())
       },
+    }
+  }
+}
+
+/// What [`XiCommand::apply_cache_pull_config`] resolved, when what it
+/// resolved was nothing.
+///
+/// # Why this exists at all
+///
+/// `cache_match`'s own module header ends "nothing is selected and the
+/// caller is expected to warn". This is that caller, and it never did:
+/// the reproduction in
+/// `openspec/changes/xi-binary-cache-pull/proposal.md` had one
+/// `[cache.*]` target, no `pull_url` on it, an empty substituter list
+/// out of this function, no `--option extra-substituters` on the
+/// subprocess, and not one word anywhere. The whole
+/// `cargo-package-*` tree then rebuilt from source while the live view
+/// listed `localhost` and `cache.nixos.org` as the only hosts it had.
+///
+/// # Why four variants and not a boolean
+///
+/// "No substituter resolved" has three different causes and they need
+/// three different sentences. Nothing configured is not a problem and
+/// must not shout (it is the state of every machine that has never heard
+/// of `[cache.*]`). A configured target that matched nothing is the
+/// `cache_match` header's own case, and the remedy is a `match` pattern
+/// or `default = true`. A target that matched and named no `pull_url` is
+/// the proposal's case, and the remedy is a `pull_url`. Collapsing them
+/// would print the wrong remedy two times out of three.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum PullConfigReport {
+  /// At least one substituter resolved, so there is nothing to report.
+  Resolved,
+  /// No `[cache.*]` target is configured. An empty list is the correct
+  /// answer to a question nobody asked.
+  NotConfigured(String),
+  /// Targets are configured and none of them matched this invocation's
+  /// candidate.
+  Unmatched(String),
+  /// Targets matched and none of them names a `pull_url`.
+  Unmet {
+    /// The headline: the candidate, and the empty result.
+    summary: String,
+    /// One line per matched target that contributed nothing.
+    targets: Vec<String>,
+  },
+}
+
+impl PullConfigReport {
+  /// Which of the four this invocation is.
+  fn resolve(
+    candidate: Option<&str>,
+    configured: usize,
+    substituters: &[String],
+    unmet: Vec<String>,
+  ) -> Self {
+    if !substituters.is_empty() {
+      return Self::Resolved;
+    }
+    let candidate = Self::describe(candidate);
+    if configured == 0 {
+      return Self::NotConfigured(format!(
+        "[cache] no pull substituter for {candidate}: no [cache.*] target is \
+         configured, so there is nothing to add"
+      ));
+    }
+    if unmet.is_empty() {
+      return Self::Unmatched(format!(
+        "[cache] no pull substituter for {candidate}: {configured} [cache.*] \
+         target(s) are configured and none of them matches it; add a `match` \
+         pattern or `default = true` to the one that should"
+      ));
+    }
+    Self::Unmet {
+      summary: format!(
+        "[cache] no pull substituter for {candidate}: every matching \
+         [cache.*] target is configured for push only, so this build reads \
+         only the substituters nix.conf and the flake already declare; run \
+         `xi cache doctor`"
+      ),
+      targets: unmet
+        .into_iter()
+        .map(|note| format!("[cache] {note}"))
+        .collect(),
+    }
+  }
+
+  /// The resolved match candidate, named - which is the half of the
+  /// report that makes it actionable.
+  ///
+  /// A missing candidate is spelled out rather than left as an absence,
+  /// because "xi matched nothing" and "xi had nothing to match against"
+  /// send the operator to different files: the first to `config.toml`'s
+  /// `match` patterns, the second to `git remote -v`.
+  fn describe(candidate: Option<&str>) -> String {
+    candidate.map_or_else(
+      || {
+        "no match candidate (no flake-ref on the command line and no git \
+         remote for this checkout)"
+          .to_owned()
+      },
+      |candidate| format!("'{candidate}'"),
+    )
+  }
+
+  /// What to say, in order. Empty when there is nothing to say.
+  fn lines(&self) -> Vec<String> {
+    match self {
+      Self::Resolved => Vec::new(),
+      Self::NotConfigured(line) | Self::Unmatched(line) => {
+        vec![line.clone()]
+      },
+      Self::Unmet { summary, targets } => {
+        let mut lines = vec![summary.clone()];
+        lines.extend(targets.iter().cloned());
+        lines
+      },
+    }
+  }
+
+  /// Whether this is the operator's problem or merely a fact.
+  ///
+  /// The task's own rule - warn when at least one `[cache.*]` target is
+  /// configured, debug when none is - as a property of the value rather
+  /// than a choice made at the macro call, so it can be asserted without
+  /// capturing a log.
+  const fn is_warning(&self) -> bool {
+    matches!(self, Self::Unmatched(_) | Self::Unmet { .. })
+  }
+
+  /// Say it.
+  fn emit(&self) {
+    for line in self.lines() {
+      if self.is_warning() {
+        tracing::warn!("{line}");
+      } else {
+        tracing::debug!("{line}");
+      }
     }
   }
 }
@@ -971,5 +1298,113 @@ mod tests {
     command.apply_cache_config(&example_cache_config());
     // No assertion beyond "did not panic": VmSubcommand::List carries
     // no cache args, so apply_cache_config has nothing to do.
+  }
+}
+
+/// The reporting half of [`XiCommand::apply_cache_pull_config`], which
+/// is the half that can be asserted without a git checkout, a flake or
+/// a `nix`.
+///
+/// Every case here resolves to an *empty* substituter list, because an
+/// empty list is the only thing this type has an opinion about - and
+/// because the empty list reaching a build in silence is the defect the
+/// whole change was reported for.
+#[cfg(test)]
+mod pull_config_report_tests {
+  use super::PullConfigReport;
+
+  /// The proposal's own target: `provider`, `bucket`, `credentials`,
+  /// and no `pull_url`.
+  fn push_only() -> Vec<String> {
+    vec![xi_core::sources::cache_prestage::pull_not_configured_note(
+      "dauliac-r2",
+      true,
+    )]
+  }
+
+  // 9.4, the reproduction: the candidate and the target are both named.
+  #[test]
+  fn a_push_only_target_is_warned_about_by_name_with_its_candidate() {
+    let report = PullConfigReport::resolve(
+      Some("github.com/dauliac/xi"),
+      1,
+      &[],
+      push_only(),
+    );
+
+    assert!(
+      report.is_warning(),
+      "a target was configured, so the empty list is the operator's problem"
+    );
+    let lines = report.lines();
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert!(lines[0].contains("github.com/dauliac/xi"), "{:?}", lines[0]);
+    assert!(lines[1].contains("dauliac-r2"), "{:?}", lines[1]);
+    assert!(
+      lines[1].contains("pull not configured"),
+      "the sentence is `pull_not_configured_note`'s, not a second        \
+       spelling: {:?}",
+      lines[1]
+    );
+  }
+
+  // 9.4: debug when none is configured.
+  #[test]
+  fn nothing_configured_is_a_fact_rather_than_a_warning() {
+    let report =
+      PullConfigReport::resolve(Some("github.com/dauliac/xi"), 0, &[], vec![]);
+
+    assert!(
+      !report.is_warning(),
+      "a machine that never heard of [cache.*] is not misconfigured"
+    );
+    let lines = report.lines();
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].contains("github.com/dauliac/xi"), "{:?}", lines[0]);
+  }
+
+  #[test]
+  fn a_resolved_substituter_says_nothing_at_all() {
+    let report = PullConfigReport::resolve(
+      None,
+      1,
+      &["https://cache.example.com".to_owned()],
+      vec![],
+    );
+
+    assert_eq!(report, PullConfigReport::Resolved);
+    assert!(report.lines().is_empty(), "nothing went wrong");
+  }
+
+  // `cache_match`'s header names this case specifically: nothing
+  // matched, and the caller is expected to warn.
+  #[test]
+  fn a_configured_target_that_matched_nothing_is_warned_about_differently() {
+    let report =
+      PullConfigReport::resolve(Some("github.com/other/repo"), 2, &[], vec![]);
+
+    assert!(report.is_warning());
+    let first = report.lines().first().cloned().unwrap_or_default();
+    assert!(first.contains("none of them matches"), "{first}");
+    assert!(
+      first.contains("default = true"),
+      "the remedy for an unmatched target is a pattern, not a pull_url:        {first}"
+    );
+    assert!(
+      !first.contains("pull_url"),
+      "that is the other case's remedy: {first}"
+    );
+  }
+
+  #[test]
+  fn an_unresolved_candidate_is_spelled_out_rather_than_left_absent() {
+    let report = PullConfigReport::resolve(None, 1, &[], push_only());
+
+    let first = report.lines().first().cloned().unwrap_or_default();
+    assert!(first.contains("no match candidate"), "{first}");
+    assert!(
+      first.contains("git remote"),
+      "`git remote -v` is the file to look at, and the message has to say        so: {first}"
+    );
   }
 }

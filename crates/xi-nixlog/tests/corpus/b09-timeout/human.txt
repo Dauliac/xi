@@ -1,0 +1,1 @@
+error: building of '/nix/store/sw5zb6ph2wkr7a2p0n8p1czg79lyhaix-b09-timeout.drv^out' from .drv file timed out after 5 seconds

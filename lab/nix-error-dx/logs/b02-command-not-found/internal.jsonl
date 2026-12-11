@@ -1,0 +1,42 @@
+@nix {"action":"msg","level":4,"msg":"evaluating file '«nix-internal»/derivation-internal.nix'"}
+@nix {"action":"start","id":16556768213598208,"level":4,"parent":0,"text":"evaluating derivation 'path:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake#b02-command-not-found'","type":0}
+@nix {"action":"start","id":16556768213598209,"level":4,"parent":0,"text":"copying \"/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake\" to the store","type":0}
+@nix {"action":"stop","id":16556768213598209}
+@nix {"action":"msg","level":4,"msg":"evaluating file '/nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/flake.nix'"}
+@nix {"action":"msg","level":4,"msg":"evaluating file '/nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/flake.nix'"}
+@nix {"action":"stop","id":16556768213598208}
+@nix {"action":"start","id":16556888472682496,"level":6,"parent":0,"text":"querying info about missing paths","type":0}
+@nix {"action":"stop","id":16556888472682496}
+@nix {"action":"msg","level":3,"msg":"this derivation will be built:"}
+@nix {"action":"msg","level":3,"msg":"  /nix/store/f2zm4jmyrs6kx8rs00g2wrxmn3blway3-b02-command-not-found.drv"}
+@nix {"action":"start","id":16556888472682497,"level":0,"parent":0,"text":"","type":102}
+@nix {"action":"start","id":16556888472682498,"level":0,"parent":0,"text":"","type":104}
+@nix {"action":"start","id":16556888472682499,"level":0,"parent":0,"text":"","type":103}
+@nix {"action":"result","fields":[0,1,0,0],"id":16556888472682498,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":16556888472682499,"type":105}
+@nix {"action":"result","fields":[101,0],"id":16556888472682497,"type":106}
+@nix {"action":"result","fields":[100,0],"id":16556888472682497,"type":106}
+@nix {"action":"result","fields":[0,3,0,0],"id":16556888472682498,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":16556888472682499,"type":105}
+@nix {"action":"result","fields":[101,0],"id":16556888472682497,"type":106}
+@nix {"action":"result","fields":[100,0],"id":16556888472682497,"type":106}
+@nix {"action":"result","fields":[0,1,0,0],"id":16556888472682498,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":16556888472682499,"type":105}
+@nix {"action":"result","fields":[101,0],"id":16556888472682497,"type":106}
+@nix {"action":"result","fields":[100,0],"id":16556888472682497,"type":106}
+@nix {"action":"start","fields":["/nix/store/f2zm4jmyrs6kx8rs00g2wrxmn3blway3-b02-command-not-found.drv","",1,1],"id":16556888472682500,"level":3,"parent":0,"text":"building '/nix/store/f2zm4jmyrs6kx8rs00g2wrxmn3blway3-b02-command-not-found.drv'","type":105}
+@nix {"action":"result","fields":[0,1,1,0],"id":16556888472682498,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":16556888472682499,"type":105}
+@nix {"action":"result","fields":[101,0],"id":16556888472682497,"type":106}
+@nix {"action":"result","fields":[100,0],"id":16556888472682497,"type":106}
+@nix {"action":"result","fields":["generating parser"],"id":16556888472682500,"type":101}
+@nix {"action":"result","fields":["/build/.attr-0l2nkwhif96f51f4amnlf414lhl4rv9vh8iffyp431v6s28gsr90: line 2: bison: command not found"],"id":16556888472682500,"type":101}
+@nix {"action":"stop","id":16556888472682500}
+@nix {"action":"result","fields":[0,0,0,1],"id":16556888472682498,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":16556888472682499,"type":105}
+@nix {"action":"result","fields":[101,0],"id":16556888472682497,"type":106}
+@nix {"action":"result","fields":[100,0],"id":16556888472682497,"type":106}
+@nix {"action":"stop","id":16556888472682499}
+@nix {"action":"stop","id":16556888472682498}
+@nix {"action":"stop","id":16556888472682497}
+@nix {"action":"msg","column":null,"file":null,"level":0,"line":null,"msg":"\u001b[31;1merror:\u001b[0m \u001b[0mbuilder for '\u001b[35;1m/nix/store/f2zm4jmyrs6kx8rs00g2wrxmn3blway3-b02-command-not-found.drv\u001b[0m' failed with exit code 127;\n       last 2 log lines:\n       > generating parser\n       > /build/.attr-0l2nkwhif96f51f4amnlf414lhl4rv9vh8iffyp431v6s28gsr90: line 2: bison: command not found\n       For full logs, run:\n       \t\u001b[1mnix log /nix/store/f2zm4jmyrs6kx8rs00g2wrxmn3blway3-b02-command-not-found.drv\u001b[0m","raw_msg":"\u001b[0mbuilder for '\u001b[35;1m/nix/store/f2zm4jmyrs6kx8rs00g2wrxmn3blway3-b02-command-not-found.drv\u001b[0m' failed with exit code 127;\nlast 2 log lines:\n> generating parser\n> /build/.attr-0l2nkwhif96f51f4amnlf414lhl4rv9vh8iffyp431v6s28gsr90: line 2: bison: command not found\nFor full logs, run:\n\t\u001b[1mnix log /nix/store/f2zm4jmyrs6kx8rs00g2wrxmn3blway3-b02-command-not-found.drv\u001b[0m"}

@@ -102,8 +102,21 @@ fn one_terminal_exit_others_unaffected() {
 }
 
 /// BDD: 17_notifications.feature#Notification types and rendering
+///
+/// Renamed from `notification_kinds_render_with_label`, because the
+/// label is gone and the old name pinned it. A notification used to
+/// render `{glyph} [xi] {message}` through
+/// `xi_core::style::Icon::render_with_label`; it now renders a `Note`
+/// on a `Report`, which carries the outcome's word beside its mark so
+/// stripping the ink costs the colour and not the severity.
+///
+/// The `[xi]` label was DROPPED rather than redrawn, for the reason
+/// `xi-flake`'s `locate::say` records about its own `[locate]`: these
+/// lines go to xi's OWN stderr, so an operator who is reading them ran
+/// xi, and the label spends a column telling them so. What a reader
+/// needs is the severity and the sentence, and this now asserts both.
 #[test]
-fn notification_kinds_render_with_label() {
+fn notification_kinds_render_their_severity_and_message() {
   let cases = vec![
     (Notification::loading("building..."), NotifKind::Loading),
     (Notification::success("ready"), NotifKind::Success),
@@ -115,10 +128,15 @@ fn notification_kinds_render_with_label() {
   for (notif, expected_kind) in cases {
     assert_eq!(notif.kind, expected_kind);
     let rendered = notif.render();
-    // All rendered notifications contain [xi] label
+    // The severity, as the word the tier floor keeps beside the mark.
+    // Asserted rather than the glyph, because the glyph is the channel
+    // that disappears when unicode does and the word is the one that
+    // does not.
+    let severity = expected_kind.outcome().word();
     assert!(
-      rendered.contains("xi"),
-      "Rendered notification should contain 'xi': {rendered}"
+      rendered.contains(severity),
+      "rendered notification does not state its severity ({severity}): \
+       {rendered}"
     );
     assert!(
       rendered.contains(&notif.message),

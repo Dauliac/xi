@@ -1,0 +1,90 @@
+# nix-error-dx case manifest.
+#
+# Pipe-separated (NOT tab: tab is IFS whitespace, so bash collapses runs of
+# them and an empty column silently disappears).
+#
+#   id | layer | opts | argv
+#
+#   id     stable case id, also the logs/<id>/ directory name
+#   layer  eval | flake | build | module | policy | cli | control
+#   opts   extra nix options for this case only (may be empty)
+#   argv   the nix argv after `nix`; the literal token FLAKE is replaced
+#          with the lab's path: flakeref, SUB with the subflakes dir
+#
+# Every case is expected to FAIL except those in the `control` layer.
+
+e01-syntax-error|eval||eval FLAKE#eval.e01-syntax-error
+e02-undefined-variable|eval||eval FLAKE#eval.e02-undefined-variable
+e03-type-error|eval||eval FLAKE#eval.e03-type-error
+e04-missing-attribute|eval||eval FLAKE#eval.e04-missing-attribute
+e05-infinite-recursion|eval||eval FLAKE#eval.e05-infinite-recursion
+e06-assert-failed|eval||eval FLAKE#eval.e06-assert-failed
+e07-throw|eval||eval FLAKE#eval.e07-throw
+e08-abort|eval||eval FLAKE#eval.e08-abort
+e09-deep-trace|eval||eval FLAKE#eval.e09-deep-trace
+e10-arity-mismatch|eval||eval FLAKE#eval.e10-arity-mismatch
+e11-coerce-error|eval||eval FLAKE#eval.e11-coerce-error
+e12-stack-overflow|eval|--option max-call-depth 500|eval FLAKE#eval.e12-stack-overflow
+
+f01-no-such-output|flake||build --no-link FLAKE#totally-bogus-package
+f02-not-a-derivation|flake||build --no-link FLAKE#f02-not-a-derivation
+f03-bad-input|flake||eval SUB/bad-input#value
+f04-missing-source-file|flake||eval SUB/missing-file#value
+
+b01-exit-one|build||build --no-link FLAKE#b01-exit-one
+b02-command-not-found|build||build --no-link FLAKE#b02-command-not-found
+b03-compile-error|build||build --no-link FLAKE#b03-compile-error
+b04-no-output|build||build --no-link FLAKE#b04-no-output
+b05-hash-mismatch|build||build --no-link FLAKE#b05-hash-mismatch
+b06-network-in-sandbox|build||build --no-link FLAKE#b06-network-in-sandbox
+b07-long-log|build||build --no-link FLAKE#b07-long-log
+b08-check-phase|build||build --no-link FLAKE#b08-check-phase
+b09-timeout|build|--option timeout 5|build --no-link FLAKE#b09-timeout
+b10-collision|build||build --no-link FLAKE#b10-collision
+b11-wrong-system|build||build --no-link FLAKE#b11-wrong-system
+
+m01-undefined-option|module||eval FLAKE#modules.m01-undefined-option
+m02-conflict|module||eval FLAKE#modules.m02-conflict
+m03-module-recursion|module||eval FLAKE#modules.m03-module-recursion
+m04-option-type-mismatch|module||eval FLAKE#modules.m04-option-type-mismatch
+m05-assertion|module||eval FLAKE#modules.m05-assertion
+m06-nixos-undefined-option|module||eval FLAKE#modules.m06-nixos-undefined-option
+
+p01-unfree|policy||build --no-link FLAKE#p01-unfree
+p02-broken|policy||build --no-link FLAKE#p02-broken
+p03-insecure|policy||build --no-link FLAKE#p03-insecure
+p04-unsupported-platform|policy||build --no-link FLAKE#p04-unsupported-platform
+
+x01-flake-show|cli||flake show FLAKE
+x02-flake-check|cli||flake check FLAKE
+x03-bad-installable|cli||build --no-link FLAKE#packages.x86_64-linux
+
+c01-success|control||build --no-link FLAKE#c01-success
+
+# The cache layer. These SUCCEED, like the control case: the thing under
+# observation is the substitution event stream, not a failure.
+#
+# `nix copy` rather than `nix build` on purpose. Substituting the inputs of a
+# real build into an empty store means pulling an entire stdenv, gigabytes per
+# variant, and the extra events are the same two kinds in larger numbers. copy
+# isolates the channel at a cost the harness can pay on every run.
+#
+# `--from` is mandatory, not decoration. Without it nix sees the payload in
+# the local store and copies it from there, so the cache is never consulted
+# and the capture is a local copy wearing a substitution's name. The source
+# store lands in the copy-path event's fields[1], which is how the capture
+# proves which cache answered.
+#
+# Tokens: SUBCACHE/SUBSTORE/LOCALPAYLOAD are the fixture run.sh builds;
+# REMOTEURL/REMOTEPAYLOAD need XI_LAB_SUBSTITUTER and are skipped without it.
+s01-substitute-local|cache|--no-check-sigs|copy --to SUBSTORE --from SUBCACHE LOCALPAYLOAD
+s02-substitute-remote|cache||copy --to SUBSTORE --from REMOTEURL REMOTEPAYLOAD
+
+# s03 closes F10's stated threat to validity: s01 and s02 each substitute
+# exactly ONE path, so the byte counts and the three-denominator finding are
+# confirmed, while contention, ordering and a stall among many are not
+# observed at all. MANYPAYLOAD is a closure of many tiny paths, so one
+# invocation produces many copy-path activities and the interleaving becomes
+# visible. Local flavour (file://) because the question here is concurrency
+# among many, not the transfer lane, which s02 already covers.
+s03-substitute-many|cache|--no-check-sigs|copy --to SUBSTORE --from SUBCACHE MANYPAYLOAD

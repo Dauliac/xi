@@ -7,10 +7,13 @@ use color_eyre::{
   Result,
   eyre::{Context, bail, eyre},
 };
+use nix_command::{CommandKind, NixCommand};
 use tracing::{debug, info, warn};
 use xi_core::{
-  command::{self, Command, CommandKind, NixCommand},
+  command::{self, Command},
   installable::{CommandContext, Installable},
+  prompt::Confirmation,
+  sink::Sink,
   update::update,
   util::get_hostname,
 };
@@ -23,12 +26,9 @@ fn capture_nix_stdout(command: &NixCommand) -> Result<String> {
     let stderr = String::from_utf8_lossy(&output.stderr);
     let stderr = stderr.trim();
     if stderr.is_empty() {
-      bail!("nix command failed (exit status {:?})", output.status);
+      bail!("nix command failed ({})", output.status);
     }
-    bail!(
-      "nix command failed (exit status {:?})\nstderr:\n{stderr}",
-      output.status
-    );
+    bail!("nix command failed ({})\nstderr:\n{stderr}", output.status);
   }
 
   String::from_utf8(output.stdout)
@@ -54,19 +54,30 @@ impl args::HomeArgs {
   /// - Remote operations encounter network or SSH issues
   /// - Nix evaluation or building fails
   /// - File system operations fail
-  pub fn run(self) -> Result<()> {
+  pub fn run(self, sink: &Sink) -> Result<()> {
     use HomeRebuildVariant::{Build, Switch};
     match self.subcommand {
-      HomeSubcommand::Switch(args) => args.rebuild(&Switch),
+      HomeSubcommand::Switch(args) => args.rebuild(&Switch, sink),
       HomeSubcommand::Build(args) => {
         if args.common.ask || args.common.dry {
           warn!("`--ask` and `--dry` have no effect for `xi home build`");
         }
-        args.rebuild(&Build)
+        args.rebuild(&Build, sink)
       },
       HomeSubcommand::Repl(args) => args.run(),
-      HomeSubcommand::Sources(proxy) => proxy.run(Self::scope()),
-      HomeSubcommand::Status(args) => args.run(Self::scope()),
+      // `None`, and that asymmetry with the nixos / darwin / system
+      // heads is deliberate rather than an oversight to be fixed later.
+      // `Self::scope()` is `User`, so every file the `sources` group can
+      // write for this head resolves under the caller's own
+      // `$XDG_CONFIG_HOME` / `$XDG_STATE_HOME`. There is no `/etc/nix`
+      // write reachable from here to elevate for, which is also why
+      // `HomeArgs::run` takes no `ElevationStrategy` in the first place:
+      // this whole head is unprivileged by construction, not by
+      // convention. See `openspec/changes/xi-binary-cache-pull`'s
+      // privilege table - the user-scope row writes
+      // `~/.config/nix/` and never elevates.
+      HomeSubcommand::Sources(proxy) => proxy.run(Self::scope(), None, sink),
+      HomeSubcommand::Status(args) => args.run(Self::scope(), sink),
     }
   }
 }
@@ -78,7 +89,7 @@ enum HomeRebuildVariant {
 }
 
 impl HomeRebuildArgs {
-  fn rebuild(self, variant: &HomeRebuildVariant) -> Result<()> {
+  fn rebuild(self, variant: &HomeRebuildVariant, sink: &Sink) -> Result<()> {
     use HomeRebuildVariant::Build;
 
     let (out_path, _tempdir_guard): (PathBuf, Option<tempfile::TempDir>) =
@@ -102,6 +113,7 @@ impl HomeRebuildArgs {
       crate::args::HomeArgs::scope(),
       self.common.installable.clone(),
       &self.common.sources,
+      sink,
     )?;
     let installable = prepared
       .installable()
@@ -133,7 +145,6 @@ impl HomeRebuildArgs {
       let config = RemoteBuildConfig {
         build_host,
         target_host: None,
-        use_nom: !self.common.no_nom,
         use_substitutes: self.common.passthrough.use_substitutes,
         extra_args: self
           .extra_args
@@ -153,8 +164,9 @@ impl HomeRebuildArgs {
       // Initialize SSH control - guard will cleanup connections on drop
       let _ssh_guard = xi_remote::init_ssh_control();
 
-      let result = xi_remote::build_remote(&toplevel, &config, Some(&out_path))
-        .wrap_err("Failed to build Home-Manager configuration");
+      let result =
+        xi_remote::build_remote(&toplevel, &config, Some(&out_path), sink)
+          .wrap_err("Failed to build Home-Manager configuration");
       if result.is_err()
         && !suggest_ref.is_empty()
         && !suggest_config.is_empty()
@@ -163,6 +175,7 @@ impl HomeRebuildArgs {
           &suggest_ref,
           &suggest_config,
           Some(xi_core::flake_output::FlakeOutput::HomeConfigurations.as_str()),
+          sink,
         );
       }
       result?;
@@ -173,8 +186,7 @@ impl HomeRebuildArgs {
         .extra_args(&self.extra_args)
         .passthrough(&self.common.passthrough)
         .message("Building Home-Manager configuration")
-        .nom(!self.common.no_nom)
-        .run()
+        .run(sink)
         .wrap_err("Failed to build Home-Manager configuration");
       if result.is_err()
         && !suggest_ref.is_empty()
@@ -184,6 +196,7 @@ impl HomeRebuildArgs {
           &suggest_ref,
           &suggest_config,
           Some(xi_core::flake_output::FlakeOutput::HomeConfigurations.as_str()),
+          sink,
         );
       }
       result?;
@@ -253,7 +266,7 @@ impl HomeRebuildArgs {
           debug!("Not running dix as the --diff flag is set to never.");
         },
         _ => {
-          let _ = print_dix_diff(&generation, &target_profile);
+          let _ = print_dix_diff(&generation, &target_profile, sink);
         },
       }
     }
@@ -265,15 +278,9 @@ impl HomeRebuildArgs {
       return Ok(());
     }
 
-    if self.common.ask {
-      let confirmation = inquire::Confirm::new("Apply the config?")
-        .with_default(false)
-        .prompt()?;
-
-      if !confirmation {
-        bail!("User rejected the new config");
-      }
-    }
+    Confirmation::new("Apply the config?")
+      .assume_yes_when(!self.common.ask)
+      .ask_or_refuse("User rejected the new config")?;
 
     if let Some(ext) = &self.backup_extension {
       info!("Using {} as the backup extension", ext);
@@ -521,9 +528,13 @@ impl HomeReplArgs {
     let status = NixCommand::new(CommandKind::Repl)
       .args(toplevel.to_args())
       .with_required_env()
-      .run_with_logs()?;
+      // `run_inherited`: a repl is interactive by kind, so
+      // `run_with_logs` only ever short-circuited here and had no bytes
+      // to relay. See `NixCommand::run_inherited`, which names this
+      // call shape.
+      .run_inherited()?;
     if !status.success() {
-      bail!("nix repl failed (exit status {status:?})");
+      bail!("nix repl failed ({status})");
     }
 
     Ok(())

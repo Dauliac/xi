@@ -1,0 +1,41 @@
+> nix build → xi build
+> Building flake output "path:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake#b06-network-in-sandbox"
+this derivation will be built:
+nix-output-monitor error: DerivationReadError /nix/store/gpnbaf3km91p4518kzqxvdcjdwnwi89z-xgcc-15.2.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/l5v9p9a83fwhbpjg1dkif81czzysb6lx-gettext-1.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/gpnbaf3km91p4518kzqxvdcjdwnwi89z-xgcc-15.2.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/gpnbaf3km91p4518kzqxvdcjdwnwi89z-xgcc-15.2.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/l5v9p9a83fwhbpjg1dkif81czzysb6lx-gettext-1.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/gpnbaf3km91p4518kzqxvdcjdwnwi89z-xgcc-15.2.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/qlb1647jp7grq5fgp66fhk5qr9rzr1j6-gcc-15.2.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/9ca645c8sncnhqbnyv978j1f9ibafhq5-gettext-1.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/9ca645c8sncnhqbnyv978j1f9ibafhq5-gettext-1.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/9ca645c8sncnhqbnyv978j1f9ibafhq5-gettext-1.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/9ca645c8sncnhqbnyv978j1f9ibafhq5-gettext-1.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/9ca645c8sncnhqbnyv978j1f9ibafhq5-gettext-1.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/qlb1647jp7grq5fgp66fhk5qr9rzr1j6-gcc-15.2.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/qlb1647jp7grq5fgp66fhk5qr9rzr1j6-gcc-15.2.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/gpnbaf3km91p4518kzqxvdcjdwnwi89z-xgcc-15.2.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/qlb1647jp7grq5fgp66fhk5qr9rzr1j6-gcc-15.2.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/gpnbaf3km91p4518kzqxvdcjdwnwi89z-xgcc-15.2.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/qlb1647jp7grq5fgp66fhk5qr9rzr1j6-gcc-15.2.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/qlb1647jp7grq5fgp66fhk5qr9rzr1j6-gcc-15.2.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+┏━ 1 Errors:
+┃ error: builder for '/nix/store/b3qk9ac4kg36drqzlrrn3aa9hjhvqmjp-b06-network-in-sandbox.drv' failed with exit code 6;
+┃        last 2 log lines:
+┃        > fetching dependency manifest
+┃        > curl: (6) Could not resolve host: channels.nixos.org
+┃        For full logs, run:
+┃               nix log /nix/store/b3qk9ac4kg36drqzlrrn3aa9hjhvqmjp-b06-network-in-sandbox.drv
+┣━ Dependency Graph:
+┃ ⚠ b06-network-in-sandbox failed with exit code 6 after ⏱ 0s
+┣━━━
+┗━ ∑ ⚠ Exited after 1 build failures at 23:26:33 after 0s
+
+Did you mean one of these?
+  path:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake#packages.x86_64-linux.b06-network-in-sandbox
+Error:
+   0: Command exited with status ExitStatus(Exited(1))
+
+Location:
+   crates/xi-flake/src/lib.rs:1266

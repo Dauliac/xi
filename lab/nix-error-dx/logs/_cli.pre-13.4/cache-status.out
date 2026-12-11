@@ -1,0 +1,10 @@
+[33m▲[0m 3 pending cache pushes:
+[2m  (max_size: 100, expiry: 7d, drain_interval: 300s)[0m
+  [2m/tmp/claude-1011/demo-result3[0m → [1mdauliac-r2[0m (13h ago, 32 retries)
+    [31m/run/secrets/nix_binary_cache_url: Permission denied (os error 13)[0m
+  [2m/tmp/claude-1011/r9[0m → [1mdauliac-r2[0m (12h ago, 31 retries)
+    [31m/run/secrets/nix_binary_cache_url: Permission denied (os error 13)[0m
+  [2m/tmp/claude-1011/r10[0m → [1mdauliac-r2[0m (12h ago, 30 retries)
+    [31m/run/secrets/nix_binary_cache_url: Permission denied (os error 13)[0m
+
+Run [1mxi cache retry[0m to flush the queue

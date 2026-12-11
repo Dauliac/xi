@@ -1,0 +1,4 @@
+> Updating all flake inputs
+path "/tmp/tmp.AnkcwQTCG7/update-no-flake" does not contain a 'flake.nix', searching up
+error: could not find a flake.nix file
+Error: nix command exited with status exit status: 1

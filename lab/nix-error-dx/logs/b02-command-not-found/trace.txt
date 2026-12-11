@@ -1,0 +1,9 @@
+this derivation will be built:
+  /nix/store/f2zm4jmyrs6kx8rs00g2wrxmn3blway3-b02-command-not-found.drv
+building '/nix/store/f2zm4jmyrs6kx8rs00g2wrxmn3blway3-b02-command-not-found.drv'...
+error: builder for '/nix/store/f2zm4jmyrs6kx8rs00g2wrxmn3blway3-b02-command-not-found.drv' failed with exit code 127;
+       last 2 log lines:
+       > generating parser
+       > /build/.attr-0l2nkwhif96f51f4amnlf414lhl4rv9vh8iffyp431v6s28gsr90: line 2: bison: command not found
+       For full logs, run:
+           nix log /nix/store/f2zm4jmyrs6kx8rs00g2wrxmn3blway3-b02-command-not-found.drv

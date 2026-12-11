@@ -1,0 +1,13 @@
+[1mrunTests[0m [2m(0 tests)[0m
+[1mchecks[0m [2m(11 checks)[0m
+  [32m·[0m lint-vale
+  [32m·[0m treefmt
+  [32m·[0m xi
+  [32m·[0m xi-clippy
+  [32m·[0m xi-doc
+  [32m·[0m xi-sources-home-manager-activation
+  [32m·[0m xi-sources-module-fixtures
+  [32m·[0m xi-sources-nixos
+  [32m·[0m xi-sources-nixos-module-system-manager-clash
+  [32m·[0m xi-sources-nixos-sources-module
+  [32m·[0m xi-sources-option-parity

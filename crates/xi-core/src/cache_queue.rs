@@ -2,6 +2,26 @@
 //!
 //! Queue file: `$XDG_STATE_HOME/xi/cache/queue.json`
 //! Format: JSON array of [`QueueEntry`].
+//!
+//! # Why the drain events carry fields and not a sentence
+//!
+//! Both drain loops used to log
+//! `"[cache] queued push succeeded: {store_path} {TRANSITION} {name}"`,
+//! resolving the arrow from `crate::glyph`. That put a *graphical*
+//! choice - which character separates two values - at a call site, which
+//! is the defect the design system exists to remove.
+//!
+//! The fix is not a different glyph and not a view model either. These
+//! are `tracing` events: they reach a subscriber, never a `Renderer`, so
+//! there is no surface whose capabilities could be measured and nothing
+//! for a `xi_view::DiffRow` to draw. The relation is also not a
+//! transition - the store path did not *become* the cache target, it was
+//! pushed *to* it - so a row with a `before` and an `after` would have
+//! modelled the wrong fact even where one was renderable.
+//!
+//! Naming the two values as structured fields says the same thing, makes
+//! them queryable instead of baked into a message, and matches the
+//! convention `retry.rs` and `sources/transaction.rs` already follow.
 
 use std::{
   path::{Path, PathBuf},
@@ -252,15 +272,18 @@ pub fn drain(
     match push_fn(&target, store_path) {
       Ok(()) => {
         info!(
-          "[cache] queued push succeeded: {} → {}",
-          entry.store_path, entry.target.name
+          store_path = %entry.store_path,
+          target = %entry.target.name,
+          "[cache] queued push succeeded"
         );
         result.succeeded += 1;
       },
       Err(e) => {
         debug!(
-          "[cache] queued push still failing: {} → {}: {e}",
-          entry.store_path, entry.target.name
+          store_path = %entry.store_path,
+          target = %entry.target.name,
+          error = %e,
+          "[cache] queued push still failing"
         );
         entry.retry_count += 1;
         entry.last_error = format!("{e}");
@@ -338,15 +361,18 @@ pub fn drain_bounded(
     match outcome {
       Ok(()) => {
         info!(
-          "[cache] queued push succeeded: {} → {}",
-          entry.store_path, entry.target.name
+          store_path = %entry.store_path,
+          target = %entry.target.name,
+          "[cache] queued push succeeded"
         );
         result.succeeded += 1;
       },
       Err(e) => {
         debug!(
-          "[cache] queued push still failing: {} → {}: {e}",
-          entry.store_path, entry.target.name
+          store_path = %entry.store_path,
+          target = %entry.target.name,
+          error = %e,
+          "[cache] queued push still failing"
         );
         entry.retry_count += 1;
         entry.last_error = format!("{e}");

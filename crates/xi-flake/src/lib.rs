@@ -1,10 +1,15 @@
 pub mod args;
 pub mod ci;
-pub(crate) mod doctor;
+pub mod doctor;
+pub mod doctor_view;
 pub mod flake_lib;
+pub mod flake_lib_view;
 pub(crate) mod locate;
+pub mod pipeline_view;
 pub(crate) mod project_config;
-pub(crate) mod show;
+pub mod show;
+pub mod show_view;
+pub mod submit;
 pub(crate) mod test;
 
 use std::path::{Path, PathBuf};
@@ -29,19 +34,18 @@ pub fn project_override_input(
     .build
     .override_input
 }
-use subprocess::{Exec, Redirection};
 use tracing::{debug, info, warn};
 use walkdir::WalkDir;
 use xi_core::{
-  command::ExitError,
   flake_output::FlakeOutput,
   installable::Installable,
+  sink::{Sink, Stream},
 };
+use xi_view::Renderer;
 
 use crate::args::{
   BuildArgs,
   CheckArgs,
-  CiBackend,
   FmtArgs,
   FmtBackend,
   InitArgs,
@@ -49,6 +53,18 @@ use crate::args::{
   ShowArgs,
   UpdateArgs,
 };
+
+/// Tell an operator their `--backend` or `XI_CI_BACKEND` did nothing.
+///
+/// Through the [`Sink`] rather than `warn!`: this is addressed to the
+/// person who typed the flag, and a `tracing` line is off unless they
+/// already knew to turn it on. The whole point of task 2.9 is that the
+/// removal is noticed before the release that makes it an error.
+pub(crate) fn warn_removed_backend(value: Option<&str>, sink: &Sink) {
+  if let Some(value) = value {
+    sink.line(Stream::Err, crate::args::removed_backend_warning(value));
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Suggestion helpers
@@ -101,11 +117,6 @@ fn suggestion_attr(
   }
 }
 
-/// Pinned devour-flake revision for `--all` builds.
-/// <https://github.com/srid/devour-flake>
-pub(crate) const DEVOUR_FLAKE_REV: &str =
-  "e65d15fd4ef46dbde90ac59be581b2a286c35d0f";
-
 // ---------------------------------------------------------------------------
 // Shared helpers
 // ---------------------------------------------------------------------------
@@ -146,21 +157,51 @@ fn installable_to_args(
   }
 }
 
-/// Execute a nix build command, choosing between nom pipeline and streaming.
+/// Execute a nix build command, reading the stream it starts.
 ///
 /// This is the shared build flow used by `build`, `check`, and `ci`.
+///
+/// Bead xi-w0ie: the body was `run_exec_streaming`, this crate's own copy
+/// of "merge stderr into stdout and forward the bytes". It now goes through
+/// `xi-core`'s one reader, so the three crates that used to carry a private
+/// pipe each carry nothing.
 pub(crate) fn execute_build(
   cmd: &NixCommand,
-  no_nom: bool,
   dry: bool,
+  sink: &Sink,
 ) -> Result<()> {
-  let base = cmd.to_exec();
-  if !no_nom && !dry {
-    run_with_nom(base)
-  } else {
-    run_exec_streaming(base)
-  }
+  execute_build_live(cmd, dry, sink, None)
 }
+
+/// [`execute_build`], drawing through the composition root's live region
+/// when it supplied one.
+///
+/// `None` is byte-for-byte [`execute_build`]: no region, lines append
+/// through the sink. The parameter is an `Option` rather than two call
+/// paths because the region is a property of the *process*, decided once
+/// at the root, and a build does not get to choose whether it is being
+/// watched.
+pub(crate) fn execute_build_live(
+  cmd: &NixCommand,
+  dry: bool,
+  sink: &Sink,
+  monitor: Option<&mut dyn xi_core::nixlog::Monitor>,
+) -> Result<()> {
+  let _ = dry;
+  xi_core::nixlog::run_live(cmd.to_exec(), sink, monitor)?;
+  Ok(())
+}
+
+// `execute_build_filtered` stood here. It was the aggregate build's one
+// caller of `run_filtered`, and its own doc comment recorded the
+// limitation that made it necessary: "`run_live` takes no predicate, so
+// a monitor and a filter cannot be had at once today. The aggregate path
+// has no monitor, so nothing is lost here; when it gains one, the filter
+// has to travel into `xi-core`'s `run_live` with it".
+//
+// Task 2.5 is when it gained one, so the filter travelled:
+// `xi_core::nixlog::run_live_filtered` now takes both, and `Spawn` calls
+// it directly. This wrapper had nothing left to add.
 
 /// Run a nix command interactively, inheriting stdio.
 ///
@@ -197,9 +238,22 @@ impl BuildArgs {
   /// # Errors
   ///
   /// Returns an error if the build fails.
-  pub fn run(self) -> Result<()> {
+  pub fn run(self, sink: &Sink) -> Result<()> {
+    self.run_live(sink, None)
+  }
+
+  /// [`BuildArgs::run`], with the composition root's live region.
+  ///
+  /// # Errors
+  ///
+  /// Returns an error if the build fails.
+  pub fn run_live(
+    self,
+    sink: &Sink,
+    monitor: Option<&mut dyn xi_core::nixlog::Monitor>,
+  ) -> Result<()> {
     if self.all {
-      return self.run_build_all();
+      return self.run_build_all(sink, monitor);
     }
 
     let local_dir = resolve_local_flake_dir_from_installable(&self.installable);
@@ -241,12 +295,17 @@ impl BuildArgs {
       cmd = cmd.arg("--dry-run");
     }
 
-    let result = execute_build(&cmd, self.no_nom, self.dry);
+    let result = execute_build_live(&cmd, self.dry, sink, monitor);
 
     if result.is_err()
       && let Some(ref attr) = suggest_attr
     {
-      xi_core::suggest::print_suggestions_on_failure(&suggest_ref, attr, None);
+      xi_core::suggest::print_suggestions_on_failure(
+        &suggest_ref,
+        attr,
+        None,
+        sink,
+      );
     }
 
     result?;
@@ -267,39 +326,42 @@ impl BuildArgs {
   }
 
   /// Build all flake outputs using the selected backend.
-  fn run_build_all(self) -> Result<()> {
+  fn run_build_all(
+    self,
+    sink: &Sink,
+    monitor: Option<&mut dyn xi_core::nixlog::Monitor>,
+  ) -> Result<()> {
     let flake_ref = extract_flake_ref(&self.installable)?;
 
     if self.recursive {
-      return self.run_build_all_recursive(&flake_ref);
+      return self.run_build_all_recursive(&flake_ref, sink);
     }
 
-    let backend = resolve_backend(&self.backend, &CiBackend::Auto);
+    warn_removed_backend(self.backend.as_deref(), sink);
 
-    if matches!(backend, CiBackend::NixFastBuild) {
-      info!("Building all outputs with nix-fast-build");
-      build_all_nix_fast_build(
-        &flake_ref,
-        &self.passthrough.to_nix_args(),
-        &self.extra_args,
-        self.no_nom,
-        self.dry,
-        false,
-      )
-    } else {
-      info!("Building all outputs with devour-flake");
-      build_all_for_flake_ref(
-        &flake_ref,
-        &self.passthrough.to_nix_args(),
-        &self.extra_args,
-        self.no_nom,
-        self.dry,
-      )
-    }
+    info!("Building all outputs through the flake mirror");
+    // Bound to a local: `Run` borrows it, so the temporary would be
+    // dropped at the end of the constructing expression.
+    let cache_root = xi_core::dirs::xdg_cache_dir();
+    build_all_for_flake_ref(
+      &flake_ref,
+      &self.passthrough.to_nix_args(),
+      &self.extra_args,
+      self.dry,
+      crate::submit::Run {
+        sink,
+        submit: &crate::submit::Spawn,
+        cache_root: &cache_root,
+        // Reborrowed rather than moved. `&mut` is invariant, so passing
+        // the parameter straight in forces its lifetime to equal the
+        // sink's, and the two arrive from different parameters.
+        monitor,
+      },
+    )
   }
 
   /// Discover all subflakes recursively and build each with devour-flake.
-  fn run_build_all_recursive(self, root_ref: &str) -> Result<()> {
+  fn run_build_all_recursive(self, root_ref: &str, sink: &Sink) -> Result<()> {
     let local_dir = resolve_local_flake_dir(Some(root_ref));
     let Some(ref base_dir) = local_dir else {
       bail!(
@@ -337,8 +399,18 @@ impl BuildArgs {
         &flake_ref,
         &passthrough_args,
         &self.extra_args,
-        self.no_nom,
         self.dry,
+        crate::submit::Run {
+          sink,
+          submit: &crate::submit::Spawn,
+          cache_root: &xi_core::dirs::xdg_cache_dir(),
+          // No region here. `--recursive` builds N flakes in sequence
+          // and a `&mut` monitor cannot be handed to every turn of the
+          // loop. One region spanning N builds is a different shape than
+          // the one the composition root opened, so it is left out
+          // rather than faked with a second region per subflake.
+          monitor: None,
+        },
       ) {
         errors.push((flake_ref, e));
       }
@@ -375,7 +447,7 @@ impl CheckArgs {
   /// # Errors
   ///
   /// Returns an error if the check fails.
-  pub fn run(self) -> Result<()> {
+  pub fn run(self, sink: &Sink) -> Result<()> {
     let passthrough_args = self.passthrough.to_nix_args();
 
     let Some(ref target) = self.target else {
@@ -389,7 +461,7 @@ impl CheckArgs {
         .args(&passthrough_args)
         .args(&self.extra_args);
 
-      return execute_flake_check(&cmd, self.no_nom);
+      return execute_flake_check(&cmd, sink);
     };
 
     // Split on '#' to separate flake ref from attribute
@@ -431,12 +503,13 @@ impl CheckArgs {
         .args(&passthrough_args)
         .args(&self.extra_args);
 
-      let result = execute_build(&cmd, self.no_nom, false);
+      let result = execute_build(&cmd, false, sink);
       if result.is_err() {
         xi_core::suggest::print_suggestions_on_failure(
           &suggest_ref,
           attr_name,
           Some(FlakeOutput::Checks.as_str()),
+          sink,
         );
       }
       result
@@ -451,7 +524,7 @@ impl CheckArgs {
         .args(&passthrough_args)
         .args(&self.extra_args);
 
-      execute_flake_check(&cmd, self.no_nom)
+      execute_flake_check(&cmd, sink)
     }
   }
 }
@@ -490,15 +563,15 @@ impl RunArgs {
   /// # Errors
   ///
   /// Returns an error if all tiers fail.
-  pub fn run(self) -> Result<()> {
-    // Explicit override → tier 3 only
+  pub fn run(self, sink: &Sink) -> Result<()> {
+    // Explicit override: tier 3 only
     if self.locate {
-      return self.run_locate_via(&locate::LocateSource::SystemNixpkgs);
+      return self.run_locate_via(&locate::LocateSource::SystemNixpkgs, sink);
     }
 
-    // Explicit flake ref / file / expr / store path → traditional `nix run`
+    // Explicit flake ref / file / expr / store path: traditional `nix run`
     let Some(name) = extract_bare_name(&self.installable) else {
-      return self.run_traditional();
+      return self.run_traditional(sink);
     };
 
     // Locate a flake root (if any) and make sure it's locked.
@@ -517,7 +590,7 @@ impl RunArgs {
         || attr_exists_in_flake(dir, "packages", &system, &name))
     {
       debug!("[run] tier 1 hit: flake apps/packages");
-      return self.run_traditional();
+      return self.run_traditional(sink);
     }
 
     // ---------------------------------------------------------------------
@@ -527,21 +600,23 @@ impl RunArgs {
       && let Some(flakeref) = flake_nixpkgs_flakeref(dir)
     {
       debug!("[run] tier 2: flake's nixpkgs input ({flakeref})");
-      return self
-        .run_locate_via(&locate::LocateSource::FlakeNixpkgs { flakeref });
+      return self.run_locate_via(
+        &locate::LocateSource::FlakeNixpkgs { flakeref },
+        sink,
+      );
     }
 
     // ---------------------------------------------------------------------
     // Tier 3: system nixpkgs
     // ---------------------------------------------------------------------
     debug!("[run] tier 3: system nixpkgs");
-    self.run_locate_via(&locate::LocateSource::SystemNixpkgs)
+    self.run_locate_via(&locate::LocateSource::SystemNixpkgs, sink)
   }
 
   /// Delegate to `nix run` with the installable as-given. Used when the
   /// argument is an explicit flake ref, or when tier 1 has already
   /// confirmed the attribute exists in the local flake.
-  fn run_traditional(self) -> Result<()> {
+  fn run_traditional(self, sink: &Sink) -> Result<()> {
     let suggest_ref = suggestion_flake_ref(&self.installable);
     let suggest_attr = suggestion_attr(&self.installable);
 
@@ -567,14 +642,23 @@ impl RunArgs {
     if result.is_err()
       && let Some(ref attr) = suggest_attr
     {
-      xi_core::suggest::print_suggestions_on_failure(&suggest_ref, attr, None);
+      xi_core::suggest::print_suggestions_on_failure(
+        &suggest_ref,
+        attr,
+        None,
+        sink,
+      );
     }
     result
   }
 
   /// Run via the locate machinery against a specific source (nixpkgs
   /// registry or a locked flake input).
-  fn run_locate_via(self, source: &locate::LocateSource) -> Result<()> {
+  fn run_locate_via(
+    self,
+    source: &locate::LocateSource,
+    sink: &Sink,
+  ) -> Result<()> {
     let command = match &self.installable {
       xi_core::installable::InstallableArgs::Specified(inst) => {
         match inst {
@@ -613,10 +697,10 @@ impl RunArgs {
       &command,
       &self.extra_args,
       &passthrough_args,
-      self.no_nom,
       cache_level,
       self.shell,
       self.install,
+      sink,
     )
   }
 }
@@ -634,7 +718,7 @@ impl FmtArgs {
   /// # Errors
   ///
   /// Returns an error if formatting fails.
-  pub fn run(self) -> Result<()> {
+  pub fn run(self, sink: &Sink) -> Result<()> {
     let local_dir = resolve_local_flake_dir(self.flake_ref.as_deref());
     ensure_flake_locked(local_dir.clone())?;
 
@@ -653,7 +737,7 @@ impl FmtArgs {
     );
 
     if backend.is_flake() {
-      self.run_with_flake_formatter(flake_ref_str, &passthrough_args)
+      self.run_with_flake_formatter(flake_ref_str, &passthrough_args, sink)
     } else {
       info!("Using {backend}");
       self.run_external_formatter(&backend.0, flake_ref_str)
@@ -665,6 +749,7 @@ impl FmtArgs {
     self,
     flake_ref: &str,
     passthrough_args: &[String],
+    sink: &Sink,
   ) -> Result<()> {
     // Phase 1: build the formatter with nom
     info!("Building formatter");
@@ -682,7 +767,7 @@ impl FmtArgs {
       .args(passthrough_args)
       .arg("--no-link");
 
-    execute_build(&build_cmd, self.no_nom, false)?;
+    execute_build(&build_cmd, false, sink)?;
 
     // Phase 2: run fmt (instant, formatter is cached)
     info!("Formatting");
@@ -816,7 +901,7 @@ impl ShowArgs {
   /// # Errors
   ///
   /// Returns an error if the command fails.
-  pub fn run(self) -> Result<()> {
+  pub fn run(self, sink: &Sink, renderer: &dyn Renderer) -> Result<()> {
     ensure_flake_locked(resolve_local_flake_dir(self.flake_ref.as_deref()))?;
 
     // Raw mode: pass through to nix flake show directly
@@ -873,7 +958,10 @@ impl ShowArgs {
     }
 
     if self.json {
-      print!("{}", String::from_utf8_lossy(&output.stdout));
+      // `--json` is the answer the invocation was asked for, so it stays
+      // on stdout and stays unmodified: no trailing newline is added,
+      // exactly as the `print!` it replaces.
+      sink.fragment(Stream::Out, String::from_utf8_lossy(&output.stdout));
       return Ok(());
     }
 
@@ -890,7 +978,8 @@ impl ShowArgs {
       show::enrich_flake_json(&mut json, &discovered);
     }
 
-    show::render_flake_outputs(&json, self.all);
+    let flake_ref_str = self.flake_ref.as_deref().unwrap_or(".");
+    show::render_flake_outputs(&json, flake_ref_str, self.all, sink, renderer);
     Ok(())
   }
 }
@@ -1176,8 +1265,15 @@ pub(crate) fn ensure_flake_locked(flake_dir: Option<PathBuf>) -> Result<()> {
     .arg("lock")
     .arg(dir.to_string_lossy().as_ref());
 
+  // `run_inherited` rather than two writers: this function has no `Sink`
+  // and neither does its caller. It preserves today's bytes exactly -
+  // `run_with_logs` used to hold `io::stdout()`/`io::stderr()` in its own
+  // body, so the destination was already the process's streams. Threading a
+  // `Sink` down to here is the honest fix and is follow-up work; writing
+  // `io::stdout()` here instead would only move the stream-write finding up
+  // one crate.
   let status = cmd
-    .run_with_logs()
+    .run_inherited()
     .map_err(|e| color_eyre::eyre::eyre!("nix flake lock failed: {e}"))?;
 
   if !status.success() {
@@ -1189,49 +1285,30 @@ pub(crate) fn ensure_flake_locked(flake_dir: Option<PathBuf>) -> Result<()> {
 }
 
 // ---------------------------------------------------------------------------
-// Nom & streaming execution
+// Streaming execution
 // ---------------------------------------------------------------------------
 
-/// Execute `nix flake check`, optionally piped through nix-output-monitor.
+/// Execute `nix flake check`, reading the stream it starts.
 ///
-/// When nom is enabled, the build output goes through nom for pretty progress.
-/// When nom is disabled, stderr is filtered to suppress the noisy
-/// "incompatible systems" warning that nix emits.
-fn execute_flake_check(cmd: &NixCommand, no_nom: bool) -> Result<()> {
-  use std::{
-    io::{BufRead, BufReader, Write},
-    process::Stdio,
-  };
-
-  if !no_nom {
-    return run_with_nom(cmd.to_exec());
-  }
-
-  let mut child = cmd
-    .to_std_command()
-    .stdout(Stdio::inherit())
-    .stderr(Stdio::piped())
-    .spawn()
-    .map_err(|e| color_eyre::eyre::eyre!("Failed to start nix: {e}"))?;
-
-  let stderr = child
-    .stderr
-    .take()
-    .ok_or_else(|| color_eyre::eyre::eyre!("Failed to capture stderr"))?;
-
-  for line in BufReader::new(stderr).lines() {
-    let Ok(line) = line else { continue };
-    if should_filter_check_line(&line) {
-      continue;
-    }
-    let _ = writeln!(std::io::stderr(), "{line}");
-  }
-
-  let status = child.wait()?;
-  if !status.success() {
-    bail!("nix flake check exited with status {status}");
-  }
-
+/// Two things changed here in bead xi-w0ie, and the second is the reason
+/// the first was safe. The stream is now parsed rather than read as text,
+/// and the noise filter moved with it: it used to match whole raw stderr
+/// lines, and it now matches a decoded message block, which is the same
+/// text arriving as a value instead of as bytes.
+///
+/// The old body also held the last `writeln!(std::io::stderr(), ...)` on
+/// this path - a direct handle outside the composition root, which is the
+/// class `xtask arch` reports as `stream-write-outside-root`. It goes
+/// through the sink now, so the suppression survives and the write does
+/// not.
+fn execute_flake_check(cmd: &NixCommand, sink: &Sink) -> Result<()> {
+  xi_core::nixlog::run_filtered(cmd.to_exec(), sink, should_filter_check_line)
+    .map_err(|e| {
+      // `ExitError` names the status; this path has always said which
+      // command it was, and a reader of `xi check` should not have to
+      // know that `nix flake check` is what ran.
+      color_eyre::eyre::eyre!("nix flake check failed: {e}")
+    })?;
   Ok(())
 }
 
@@ -1245,42 +1322,75 @@ fn should_filter_check_line(line: &str) -> bool {
     || trimmed == "Use '--all-systems' to check all."
 }
 
-/// Run a build command piped through nix-output-monitor.
-pub(crate) fn run_with_nom(base_command: Exec) -> Result<()> {
-  run_with_nom_recorded(base_command).map(|_| ())
-}
-
-/// [`run_with_nom`], keeping the record of what the invocation built.
+/// Returns true for the one warning an aggregate build cannot avoid and
+/// cannot act on: nix saying it is not writing a lock file xi never
+/// wanted written.
 ///
-/// The rendering and the exit-status rule (nix's status, never nom's)
-/// live in `nix-build-log` now; this is the thin adapter that turns a
-/// failed build into xi's own [`ExitError`].
-pub(crate) fn run_with_nom_recorded(
-  base_command: Exec,
-) -> Result<nix_build_log::BuildRecord> {
-  let run = nix_build_log::run_with_nom(base_command)?;
-
-  if !run.status.success() {
-    bail!(ExitError::new(run.status));
-  }
-
-  Ok(run.record)
-}
-
-/// Run an exec command streaming output directly.
-pub(crate) fn run_exec_streaming(base_command: Exec) -> Result<()> {
-  let cmd = base_command
-    .stderr(Redirection::Merge)
-    .stdout(Redirection::None);
-
-  debug!(?cmd);
-
-  let exit_status = cmd.join()?;
-  if !exit_status.success() {
-    bail!(ExitError::new(exit_status));
-  }
-
-  Ok(())
+/// # What it is, measured rather than quoted
+///
+/// Reproduced on **Lix 2.95.2** and on **Nix 2.34.7**, by adding a
+/// wrapper flake with `inputs.flake = { }` to the store and evaluating it
+/// with `--override-input flake <local path>` - the same shape
+/// [`build_all_for_flake_ref`] submits. Both print, on stderr:
+///
+/// ```text
+/// warning: not writing modified lock file of flake 'path:/nix/store/<hash>-<name>':
+/// • Added input 'flake':
+///     'path:/tmp/...?lastModified=...&narHash=sha256-...' (2026-11-24)
+/// ```
+///
+/// Two things the task text does not say, and both decide this function's
+/// shape:
+///
+/// * **It is one message block, not one line.** On `--log-format internal-json`
+///   the whole thing arrives as a single `{"action":"msg","level":1,...}` whose
+///   `msg` carries two embedded `\n`s and the lock diff. So a predicate
+///   matching the first sentence takes the diff with it, and there is nothing
+///   left over to filter separately. Checked on both implementations.
+/// * **`--no-write-lock-file` really does not suppress it.** Passing it
+///   explicitly, byte-identical output. The task asserted this and it held.
+///
+/// # Why the prefix, and why it cannot swallow something an author needs
+///
+/// The match is `warning: not writing modified lock file of flake` and
+/// stops before the quote, so neither the store hash nor the ref spelling
+/// is in it - Lix names the wrapper `path:/nix/store/...` today and
+/// `github:srid/devour-flake/<rev>` on the unvendored path, and the
+/// prefix is blind to which.
+///
+/// It cannot false-positive on an author-relevant lock message, for a
+/// reason stronger than the wording: nix's other lock sentences are
+/// *different sentences* (`creating lock file '...'`,
+/// `updating lock file '...'`), and this one is only reachable when a
+/// lock would change and nix declines to persist it. On this path the
+/// flake declining is always the wrapper, never the author's, because the
+/// author's lock was already checked one scope up:
+/// [`build_all_for_flake_ref`] runs [`verify_flake_lock_in_sync`], which
+/// is `nix flake lock --no-update-lock-file`, before submitting anything,
+/// and bails with "flake.lock is out of sync" rather than warning. The
+/// drift an author must know about is therefore still an error, not a
+/// filtered line.
+///
+/// # Why this is not [`should_filter_check_line`] widened
+///
+/// Widening it would be worse than risky, it would be inert:
+/// `should_filter_check_line` is consulted from exactly one place,
+/// [`execute_flake_check`], and `nix flake check` is not the invocation
+/// that prints this. `xi check` with no target runs
+/// `nix flake check .` against the author's own writable flake with no
+/// `--override-input`, so there is no modified lock to decline. Adding
+/// the clause there would suppress nothing, and the aggregate build -
+/// which does not consult that predicate at all - would keep printing the
+/// warning. Hence a second predicate, and a second call site.
+///
+/// `pub` so the guard in `tests/bdd_lock_warning_filter.rs` can drive the
+/// real predicate through `xi-core`'s real reader, rather than restating
+/// the string beside a copy of the rule.
+#[must_use]
+pub fn should_filter_lock_warning(line: &str) -> bool {
+  line
+    .trim_start()
+    .starts_with("warning: not writing modified lock file of flake")
 }
 
 // ---------------------------------------------------------------------------
@@ -1509,13 +1619,42 @@ fn extract_flake_ref(
   }
 }
 
-/// Build all outputs of a single flake ref using devour-flake.
-pub(crate) fn build_all_for_flake_ref(
+/// Whether `args` already asks nix to keep going past a failure.
+///
+/// Both spellings nix accepts, because the short one reaches this
+/// function too: `xi build --all -k` emits `--keep-going` through
+/// `NixPassthroughArgs::to_nix_args`, but a user writing
+/// `-- --keep-going` or `-- -k` puts either into `extra_args` verbatim.
+fn carries_keep_going(args: &[String]) -> bool {
+  args.iter().any(|arg| arg == "--keep-going" || arg == "-k")
+}
+
+/// Build all outputs of a single flake ref through xi's own mirror.
+///
+/// `submit` is taken rather than constructed so the submission this
+/// assembles can be asserted without a Nix: see [`crate::submit`] for why
+/// that is the first thing phase 2 of `xi-single-build-backend` lands.
+/// `pub` for the same reason `should_filter_lock_warning` is - the
+/// scenarios that drive it live in `tests/`.
+///
+/// `cache_root` is where a non-packaged xi writes the mirror. It is a
+/// parameter because `flake_mirror::Mirror::prepare` says the policy of
+/// *where* xi keeps things belongs to the caller: `flake-mirror` may not
+/// name an `xi-*` crate, so `xi_core::dirs::xdg_cache_dir` cannot be read
+/// from inside it. A Nix-built xi resolves to a store path and never
+/// writes here at all.
+///
+/// # Errors
+///
+/// Returns an error if the target flake's lock is missing or out of sync
+/// with its inputs, if the mirror could not be placed under `cache_root`,
+/// or if the submission fails.
+pub fn build_all_for_flake_ref(
   flake_ref: &str,
   passthrough_args: &[String],
   extra_args: &[String],
-  no_nom: bool,
   dry: bool,
+  run: crate::submit::Run<'_, '_>,
 ) -> Result<()> {
   let local_dir = resolve_local_flake_dir(Some(flake_ref));
   ensure_flake_locked(local_dir.clone())?;
@@ -1524,26 +1663,56 @@ pub(crate) fn build_all_for_flake_ref(
     verify_flake_lock_in_sync(flake_ref)?;
   }
 
-  let devour_installable =
-    format!("github:srid/devour-flake/{DEVOUR_FLAKE_REV}#default");
-
-  let extra_args = transform_override_inputs(extra_args);
+  // The user named inputs of THEIR flake; the build is aimed at the
+  // mirror, whose only input is `flake`. `flake-mirror` owns both halves
+  // of that namespacing so the two cannot disagree about the prefix.
+  let (overrides, extra_args) = flake_mirror::overrides::split_argv(extra_args);
+  let mirror = flake_mirror::Mirror::generated().prepare(run.cache_root)?;
 
   let mut cmd = NixCommand::new(CommandKind::Build)
     .print_build_logs(false)
-    .arg(&devour_installable)
-    .arg("--override-input")
-    .arg("flake")
-    .arg(flake_ref)
+    .args(mirror.invocation(flake_ref, &overrides).args())
+    // Not emitted by `invocation`: it is submission policy rather than
+    // aim, and dropping it would start leaving a `result` symlink in the
+    // user's working directory on every `xi ci`.
     .arg("--no-link")
     .args(passthrough_args)
     .args(&extra_args);
+
+  // Unconditional on THIS path, and it is a requirement rather than a
+  // preference: `[BB-005]`'s first scenario ends "AND one failure does
+  // not abort the remaining work". Without it nix stops at the first
+  // failing leaf, so an operator who asked to build everything learns
+  // about one broken output and has to re-run to find the second.
+  //
+  // It does mean the passthrough `-k` is redundant here, and that an
+  // operator cannot turn keep-going OFF for `--all` through xi's
+  // surface. That is the honest cost and it is the right way round: the
+  // knob worth adding later is fail-fast, which is a new flag with a
+  // new name, not the absence of this one. `xi build .#thing` is
+  // unaffected - it builds one output, so there is no remaining work to
+  // keep going with.
+  //
+  // Added once. The user may already have passed it, and two
+  // `--keep-going` in one argv is something nix tolerates and a reader
+  // does not.
+  if !carries_keep_going(passthrough_args) && !carries_keep_going(&extra_args) {
+    cmd = cmd.arg("--keep-going");
+  }
 
   if dry {
     cmd = cmd.arg("--dry-run");
   }
 
-  execute_build(&cmd, no_nom, dry)
+  // The one invocation whose wrapper flake is read-only by construction,
+  // and therefore the one that has to suppress the lock warning. See
+  // [`should_filter_lock_warning`] for why that is scoped by call site
+  // rather than by argv, and why the author's own lock drift still
+  // reaches them - `verify_flake_lock_in_sync` above is what makes the
+  // suppression safe here.
+  run
+    .submit
+    .submit(&cmd, run.sink, run.monitor, &should_filter_lock_warning)
 }
 
 /// Discover all directories containing `flake.nix` under `base_dir`.
@@ -1583,7 +1752,9 @@ pub(crate) fn verify_flake_lock_in_sync(flake_ref: &str) -> Result<()> {
     .arg("--no-update-lock-file")
     .arg(flake_ref);
 
-  let status = cmd.run_with_logs().map_err(|e| {
+  // Same as `ensure_flake_locked` above: no `Sink` in scope or in the
+  // caller, and `run_inherited` keeps the bytes where they already went.
+  let status = cmd.run_inherited().map_err(|e| {
     color_eyre::eyre::eyre!("nix flake lock --no-update-lock-file failed: {e}")
   })?;
 
@@ -1592,126 +1763,6 @@ pub(crate) fn verify_flake_lock_in_sync(flake_ref: &str) -> Result<()> {
       "flake.lock is out of sync with flake.nix inputs. Run `nix flake lock` \
        to update it."
     );
-  }
-
-  Ok(())
-}
-
-/// Transform `--override-input` arguments to use `flake/` prefix.
-pub(crate) fn transform_override_inputs(args: &[String]) -> Vec<String> {
-  let mut result = args.to_vec();
-  let mut i = 0;
-  while i < result.len() {
-    if result[i] == "--override-input" {
-      if let Some(name) = result.get_mut(i + 1) {
-        *name = format!("flake/{name}");
-      }
-      i += 3;
-    } else {
-      i += 1;
-    }
-  }
-  result
-}
-
-// ---------------------------------------------------------------------------
-// nix-fast-build backend
-// ---------------------------------------------------------------------------
-
-/// Check whether `nix-fast-build` is available in `$PATH`.
-pub(crate) fn detect_nix_fast_build() -> bool {
-  which::which("nix-fast-build").is_ok()
-}
-
-/// Resolve the effective build backend from CLI flag and config.
-///
-/// Priority: CLI `--backend` > `.xi.toml` `[ci] backend` > auto-detect.
-pub(crate) fn resolve_backend(
-  cli: &CiBackend,
-  config: &CiBackend,
-) -> CiBackend {
-  match cli {
-    CiBackend::DevourFlake | CiBackend::NixFastBuild => cli.clone(),
-    CiBackend::Auto => {
-      match config {
-        CiBackend::DevourFlake | CiBackend::NixFastBuild => config.clone(),
-        CiBackend::Auto => {
-          if detect_nix_fast_build() {
-            CiBackend::NixFastBuild
-          } else {
-            CiBackend::DevourFlake
-          }
-        },
-      }
-    },
-  }
-}
-
-/// Build all outputs of a single flake ref using `nix-fast-build`.
-///
-/// Unlike the devour-flake path, `nix-fast-build`:
-/// - Evaluates your flake directly (no `flake/` prefix needed for overrides)
-/// - Has built-in nom support (no external pipe needed)
-/// - Can skip already-cached derivations (`--skip-cached`)
-/// - Provides failure isolation per-output
-pub(crate) fn build_all_nix_fast_build(
-  flake_ref: &str,
-  passthrough_args: &[String],
-  extra_args: &[String],
-  no_nom: bool,
-  dry: bool,
-  no_ifd: bool,
-) -> Result<()> {
-  let local_dir = resolve_local_flake_dir(Some(flake_ref));
-  ensure_flake_locked(local_dir.clone())?;
-
-  if local_dir.is_some() {
-    verify_flake_lock_in_sync(flake_ref)?;
-  }
-
-  let mut cmd = std::process::Command::new("nix-fast-build");
-  cmd.arg("--flake").arg(flake_ref);
-  cmd.arg("--skip-cached");
-  cmd.arg("--no-link");
-
-  if no_nom {
-    cmd.arg("--no-nom");
-  }
-
-  if dry {
-    cmd.arg("--eval-only");
-  }
-
-  if no_ifd {
-    cmd
-      .arg("--option")
-      .arg("allow-import-from-derivation")
-      .arg("false");
-  }
-
-  // Passthrough args go directly — no flake/ prefix transformation needed
-  for arg in passthrough_args {
-    cmd.arg(arg);
-  }
-  for arg in extra_args {
-    cmd.arg(arg);
-  }
-
-  debug!(cmd = ?cmd, "running nix-fast-build");
-
-  let status = cmd
-    .stdin(std::process::Stdio::inherit())
-    .stdout(std::process::Stdio::inherit())
-    .stderr(std::process::Stdio::inherit())
-    .status()
-    .map_err(|e| {
-      color_eyre::eyre::eyre!(
-        "Failed to run nix-fast-build (is it installed?): {e}"
-      )
-    })?;
-
-  if !status.success() {
-    bail!("nix-fast-build exited with status {status}");
   }
 
   Ok(())
@@ -1798,63 +1849,10 @@ mod tests {
     assert_eq!(resolve_local_flake_dir(Some("nixpkgs#hello")), None);
   }
 
-  #[test]
-  fn transform_override_inputs_prefixes_flake() {
-    let args = vec![
-      "--override-input".to_string(),
-      "nixpkgs".to_string(),
-      "github:NixOS/nixpkgs/unstable".to_string(),
-    ];
-    assert_eq!(transform_override_inputs(&args), vec![
-      "--override-input",
-      "flake/nixpkgs",
-      "github:NixOS/nixpkgs/unstable",
-    ]);
-  }
-
-  #[test]
-  fn transform_override_inputs_multiple() {
-    let args = vec![
-      "--override-input".to_string(),
-      "nixpkgs".to_string(),
-      "github:NixOS/nixpkgs/unstable".to_string(),
-      "--override-input".to_string(),
-      "crane".to_string(),
-      "github:ipetkov/crane".to_string(),
-    ];
-    assert_eq!(transform_override_inputs(&args), vec![
-      "--override-input",
-      "flake/nixpkgs",
-      "github:NixOS/nixpkgs/unstable",
-      "--override-input",
-      "flake/crane",
-      "github:ipetkov/crane",
-    ]);
-  }
-
-  #[test]
-  fn transform_override_inputs_preserves_other_args() {
-    let args = vec![
-      "--verbose".to_string(),
-      "--override-input".to_string(),
-      "nixpkgs".to_string(),
-      "github:NixOS/nixpkgs".to_string(),
-      "--keep-going".to_string(),
-    ];
-    assert_eq!(transform_override_inputs(&args), vec![
-      "--verbose",
-      "--override-input",
-      "flake/nixpkgs",
-      "github:NixOS/nixpkgs",
-      "--keep-going",
-    ]);
-  }
-
-  #[test]
-  fn transform_override_inputs_empty() {
-    let args: Vec<String> = vec![];
-    assert_eq!(transform_override_inputs(&args), Vec::<String>::new());
-  }
+  // The four `transform_override_inputs` scenarios that stood here are
+  // gone with the function. `flake-mirror`'s `bdd_override_rewrite.rs`
+  // covers the same rewrite and three divergences from it, each argued
+  // against what nix actually does with the old spelling.
 
   #[test]
   fn current_system_is_valid() {

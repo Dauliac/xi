@@ -1,0 +1,23 @@
+error:
+       … while evaluating the attribute 'x'
+         at /nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/cases/eval/e05-infinite-recursion.nix:7:5:
+            6|   a = {
+            7|     x = b.x + 1;
+             |     ^
+            8|   };
+
+       … while evaluating the attribute 'x'
+         at /nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/cases/eval/e05-infinite-recursion.nix:10:5:
+            9|   b = {
+           10|     x = a.x + 1;
+             |     ^
+           11|   };
+
+       (stack trace truncated; use '--show-trace' to show the full, detailed trace)
+
+       error: infinite recursion encountered
+       at /nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/cases/eval/e05-infinite-recursion.nix:7:5:
+            6|   a = {
+            7|     x = b.x + 1;
+             |     ^
+            8|   };

@@ -1,0 +1,16 @@
+[0m[Kcopying "/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake" to the store[0m[Kevaluating derivation 'path:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake#b03-compile-error'[0m[Kquerying [1mb03-compile-error[0m on https://cache.nixos.org[0m[K[[32;1m0[0m/1 built, [32;1m0.0[0m KiB DL] [0m[K[[34;1m1[0m/[32;1m0[0m/1 built, [32;1m0.0[0m KiB DL] building [1mb03-compile-error[0m[0m[K[[34;1m1[0m/[32;1m0[0m/1 built, [32;1m0.0[0m KiB DL] building [1mb03-compile-error[0m: compiling main.c[0m[K[[34;1m1[0m/[32;1m0[0m/1 built, [32;1m0.0[0m KiB DL] building [1mb03-compile-error[0m:       |         [01;31m^~~~~[m[0m[K[K[31;1merror:[0m [0mbuilder for '[35;1m/nix/store/r6n03rdd3x14ql8008iiwkwgdxmzks67-b03-compile-error.drv[0m' failed with exit code 1;
+       last 11 log lines:
+       > compiling main.c
+       > [01mmain.c:[m In function '[01mmain[m':
+       > [01mmain.c:5:20:[m [01;31merror: [m'[01mcuont[m' undeclared (first use in this function); did you mean '[01mcount[m'?
+       >     5 |     printf("%d\n", [01;31mcuont[m);
+       >       |                    [01;31m^~~~~[m
+       >       |                    [32mcount[m
+       > [01mmain.c:5:20:[m [01;36mnote: [meach undeclared identifier is reported only once for each function it appears in
+       > [01mmain.c:4:9:[m [01;31merror: [munused variable '[01mcount[m' [[01;31m-Werror=unused-variable[m]
+       >     4 |     int [01;31mcount[m = 3;
+       >       |         [01;31m^~~~~[m
+       > cc1: all warnings being treated as errors
+       For full logs, run:
+             [1mnix log /nix/store/r6n03rdd3x14ql8008iiwkwgdxmzks67-b03-compile-error.drv[0m[0m
+[0 built ([31;1m1 failed[0m), [32;1m0.0[0m KiB DL][0m[K[K

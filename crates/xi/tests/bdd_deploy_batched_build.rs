@@ -27,7 +27,10 @@ use std::{collections::BTreeMap, path::Path, sync::Mutex};
 use clap::Parser;
 use color_eyre::{Result, eyre::bail};
 use tempfile::TempDir;
-use xi_core::sources::{Scope, SourcesContext, SourcesId, secrets::SecretSpec};
+use xi_core::{
+  sink::Sink,
+  sources::{Scope, SourcesContext, SourcesId, secrets::SecretSpec},
+};
 use xi_deploy::{
   push::{
     args::{
@@ -239,6 +242,7 @@ fn deploy_build_strategy_batched_build_only_builds_and_writes_a_manifest_but_shi
     &root.path().join(".xi.toml"),
     &nix,
     &transport,
+    &Sink::capture(),
   )
   .expect("build-only succeeds");
 
@@ -295,6 +299,7 @@ fn deploy_from_manifest_ships_without_rebuilding_after_a_batched_build_only_leg(
     &root.path().join(".xi.toml"),
     &nix,
     &build_transport,
+    &Sink::capture(),
   )
   .expect("build-only leg succeeds");
   assert!(build_report.ok(), "{:?}", build_report.results);
@@ -334,6 +339,7 @@ fn deploy_from_manifest_ships_without_rebuilding_after_a_batched_build_only_leg(
     &root.path().join(".xi.toml"),
     &nix,
     &ship_transport,
+    &Sink::capture(),
   )
   .expect("from-manifest leg succeeds");
 

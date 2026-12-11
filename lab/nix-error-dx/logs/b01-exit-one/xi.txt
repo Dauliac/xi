@@ -1,0 +1,54 @@
+> nix build → xi build
+> Building flake output "path:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake#b01-exit-one"
+this derivation will be built:
+nix-output-monitor error: DerivationReadError /nix/store/gpnbaf3km91p4518kzqxvdcjdwnwi89z-xgcc-15.2.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/l5v9p9a83fwhbpjg1dkif81czzysb6lx-gettext-1.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/gpnbaf3km91p4518kzqxvdcjdwnwi89z-xgcc-15.2.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/gpnbaf3km91p4518kzqxvdcjdwnwi89z-xgcc-15.2.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/l5v9p9a83fwhbpjg1dkif81czzysb6lx-gettext-1.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/gpnbaf3km91p4518kzqxvdcjdwnwi89z-xgcc-15.2.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/qlb1647jp7grq5fgp66fhk5qr9rzr1j6-gcc-15.2.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/9ca645c8sncnhqbnyv978j1f9ibafhq5-gettext-1.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/9ca645c8sncnhqbnyv978j1f9ibafhq5-gettext-1.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/9ca645c8sncnhqbnyv978j1f9ibafhq5-gettext-1.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/9ca645c8sncnhqbnyv978j1f9ibafhq5-gettext-1.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/9ca645c8sncnhqbnyv978j1f9ibafhq5-gettext-1.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/qlb1647jp7grq5fgp66fhk5qr9rzr1j6-gcc-15.2.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/qlb1647jp7grq5fgp66fhk5qr9rzr1j6-gcc-15.2.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/gpnbaf3km91p4518kzqxvdcjdwnwi89z-xgcc-15.2.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/qlb1647jp7grq5fgp66fhk5qr9rzr1j6-gcc-15.2.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+  /nix/store/7mr4hs0kwfzgrvzha2kl1fnccpfcg20d-b01-exit-one.drv
+b01-exit-one> building '/nix/store/7mr4hs0kwfzgrvzha2kl1fnccpfcg20d-b01-exit-one.drv'
+b01-exit-one> preparing workspace
+b01-exit-one> resolving dependencies
+b01-exit-one> step 3/3: linking
+b01-exit-one> fatal: refusing to link against a stale artifact
+error: builder for '/nix/store/7mr4hs0kwfzgrvzha2kl1fnccpfcg20d-b01-exit-one.drv' failed with exit code 1;
+       last 4 log lines:
+       > preparing workspace
+       > resolving dependencies
+       > step 3/3: linking
+       > fatal: refusing to link against a stale artifact
+       For full logs, run:
+        nix log /nix/store/7mr4hs0kwfzgrvzha2kl1fnccpfcg20d-b01-exit-one.drv
+┏━ 1 Errors:
+┃ error: builder for '/nix/store/7mr4hs0kwfzgrvzha2kl1fnccpfcg20d-b01-exit-one.drv' failed with exit code 1;
+┃        last 4 log lines:
+┃        > preparing workspace
+┃        > resolving dependencies
+┃        > step 3/3: linking
+┃        > fatal: refusing to link against a stale artifact
+┃        For full logs, run:
+┃               nix log /nix/store/7mr4hs0kwfzgrvzha2kl1fnccpfcg20d-b01-exit-one.drv
+┣━ Dependency Graph:
+┃ ⚠ b01-exit-one failed with exit code 1 after ⏱ 0s
+┣━━━
+┗━ ∑ ⚠ Exited after 1 build failures at 23:26:11 after 0s
+
+Did you mean one of these?
+  path:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake#packages.x86_64-linux.b01-exit-one
+Error:
+   0: Command exited with status ExitStatus(Exited(1))
+
+Location:
+   crates/xi-flake/src/lib.rs:1266

@@ -1,0 +1,24 @@
+{
+  "id": "b07-long-log",
+  "layer": "build",
+  "exit_human": 1,
+  "exit_pipe": 1,
+  "exit_xi": 1,
+  "duration_ms": 1194,
+  "lines": {
+    "human": 29,
+    "pipe": 32,
+    "trace": 32,
+    "raw": 32,
+    "json": 2042,
+    "xi": 2094
+  },
+  "bytes": {
+    "human": 1345,
+    "pipe": 1514,
+    "trace": 1514,
+    "raw": 1514,
+    "json": 218223,
+    "xi": 102505
+  }
+}

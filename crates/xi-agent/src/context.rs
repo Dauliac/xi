@@ -6,7 +6,7 @@ use std::{
 
 use color_eyre::eyre::Result;
 use sha2::{Digest, Sha256};
-use xi_core::flake_output::current_nix_system;
+use xi_core::{flake_output::current_nix_system, sink::Sink};
 
 use crate::{
   args::{ContextArgs, DevshellArgs, OutputsArgs},
@@ -29,15 +29,15 @@ use crate::{
 
 pub const CMD: &str = "context";
 
-/// Emit the context envelope on stdout.
+/// Emit the context envelope onto the sink's out stream.
 ///
 /// # Errors
 ///
-/// Returns an error only when writing the JSON envelope to stdout fails.
-pub fn run(args: &ContextArgs) -> Result<()> {
+/// Returns an error only when the envelope cannot be serialised.
+pub fn run(args: &ContextArgs, sink: &Sink) -> Result<()> {
   let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
   let env = build(&cwd, args);
-  emit(&env)?;
+  emit(sink, &env)?;
   Ok(())
 }
 

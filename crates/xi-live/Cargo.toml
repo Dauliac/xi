@@ -1,0 +1,43 @@
+[package]
+name                   = "xi-live"
+description            = "The live region: the commit protocol that erases a pinned block upward, scrolls complete log lines past it, and redraws it inside one synchronised update"
+version.workspace      = true
+publish                = true
+edition.workspace      = true
+license.workspace      = true
+rust-version.workspace = true
+
+# Two edges, and both point down the ladder this change defines. They are
+# `xi-design-component`'s two, for `xi-design-component`'s two reasons, because this crate sits beside
+# it rather than above it.
+#
+# `xi-view` is REQUIRED: the pinned block is a rendered view, so this crate
+# reaches its content through the `Renderer` trait that crate declares. The
+# architecture gate's `renderer-skips-facade` class says a renderer that
+# does not depend on the trait it implements is not an implementor, and
+# `Pinned::rendered` is where that stops being paperwork.
+#
+# `xi-design-semantic` is REQUIRED for the capability cascade and the frame
+# interval. `Redraw` decides whether a region may exist at all and
+# `Motion::FRAME_INTERVAL` is the repaint floor; a live region that read
+# `isatty` for itself, or that picked its own cadence, would be the
+# composition root smuggled one layer down and the 166-site drift
+# reappearing as a timing constant.
+#
+# Nothing else. A terminal crate IS permitted here - `xi-live` is one of
+# the three homes `xi-output-architecture` names - and none is taken: the
+# whole of this crate's terminal knowledge is seven escape sequences in
+# `src/csi.rs`, against a crate that would also own the event loop, the
+# alternate screen and a raw-mode guard. `tests/bdd_manifest_discipline.rs`
+# records the choice and fails the build on a third edge.
+[dependencies]
+xi-design-semantic.workspace = true
+xi-view.workspace            = true
+
+# Deliberately empty, for the same reason `xi-view`'s, `xi-design-semantic`' and
+# `xi-design-component`'s are: a test that needs a dependency to assert on bytes is a
+# test that could stop being runnable.
+[dev-dependencies]
+
+[lints]
+workspace = true

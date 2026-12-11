@@ -37,6 +37,7 @@ use color_eyre::{
   eyre::{bail, eyre},
 };
 use tracing::warn;
+use xi_core::sink::{Sink, Stream};
 
 use super::{
   engine::{RemoteCommand, TargetAddr, Transport, shell_quote},
@@ -429,6 +430,11 @@ fn notify_failure(state_dir: &Path, push_id: &str, receipt: &PushReceipt) {
 /// still-running unit's journal live until it reaches one of those same
 /// terminal states.
 ///
+/// Every line here stays on [`Stream::Out`], which is where the
+/// `println!`s this replaced put them: the recovered outcome of a push
+/// is the answer `--reattach` was asked for, not a diagnostic about the
+/// run.
+///
 /// # Errors
 ///
 /// Propagates [`list`]'s error for an empty `id`. For a non-empty `id`,
@@ -443,10 +449,11 @@ pub fn run(
   id: &str,
   state_dir: &Path,
   transport: &dyn Transport,
+  sink: &Sink,
 ) -> Result<()> {
   if id.is_empty() {
     let rows = list(state_dir, transport)?;
-    println!("{}", format_rows(&rows));
+    sink.line(Stream::Out, format_rows(&rows));
     return Ok(());
   }
 
@@ -462,14 +469,20 @@ pub fn run(
 
   match query_unit(transport, &addr, &receipt.unit_name)? {
     ReattachOutcome::Running => {
-      println!(
-        "{} is still running on {}; streaming its journal until it finishes \
-         (Ctrl-C to stop watching without affecting the unit)",
-        receipt.unit_name, receipt.target
+      sink.line(
+        Stream::Out,
+        format_args!(
+          "{} is still running on {}; streaming its journal until it finishes \
+           (Ctrl-C to stop watching without affecting the unit)",
+          receipt.unit_name, receipt.target
+        ),
       );
       if stream_unit(transport, &addr, &receipt.unit_name, &receipt.started_at)?
       {
-        println!("{} succeeded on {}", receipt.unit_name, receipt.target);
+        sink.line(
+          Stream::Out,
+          format_args!("{} succeeded on {}", receipt.unit_name, receipt.target),
+        );
         receipt::remove_and_notify(state_dir, id, &receipt)
       } else {
         notify_failure(state_dir, id, &receipt);
@@ -481,7 +494,10 @@ pub fn run(
       }
     },
     ReattachOutcome::Succeeded => {
-      println!("{} succeeded on {}", receipt.unit_name, receipt.target);
+      sink.line(
+        Stream::Out,
+        format_args!("{} succeeded on {}", receipt.unit_name, receipt.target),
+      );
       receipt::remove_and_notify(state_dir, id, &receipt)
     },
     ReattachOutcome::Failed {
@@ -503,10 +519,13 @@ pub fn run(
         &receipt.started_at,
       )? {
         JournalOutcome::Succeeded => {
-          println!(
-            "{} succeeded on {} (recovered from journalctl - the unit was \
-             already `--collect`ed)",
-            receipt.unit_name, receipt.target
+          sink.line(
+            Stream::Out,
+            format_args!(
+              "{} succeeded on {} (recovered from journalctl - the unit was \
+               already `--collect`ed)",
+              receipt.unit_name, receipt.target
+            ),
           );
           receipt::remove_and_notify(state_dir, id, &receipt)
         },
@@ -651,7 +670,7 @@ mod tests {
   fn dispatching_with_an_unknown_id_errors() {
     let tmp = TempDir::new().expect("tempdir");
     let transport = FixtureTransport::default();
-    let err = run("some-push-id", tmp.path(), &transport)
+    let err = run("some-push-id", tmp.path(), &transport, &Sink::capture())
       .expect_err("no receipt for this id");
     assert!(format!("{err}").contains("some-push-id"), "got: {err}");
   }
@@ -663,7 +682,7 @@ mod tests {
       reachable: true,
       ..FixtureTransport::default()
     };
-    run("", tmp.path(), &transport).expect("lists cleanly");
+    run("", tmp.path(), &transport, &Sink::capture()).expect("lists cleanly");
   }
 
   /// A [`Transport`] that answers every `run` call with one scripted
@@ -821,7 +840,8 @@ mod tests {
       "ActiveState=inactive\nSubState=dead\nExecMainStatus=0\nExecMainCode=1\n",
     ));
 
-    run("web1-push", tmp.path(), &transport).expect("success is not an error");
+    run("web1-push", tmp.path(), &transport, &Sink::capture())
+      .expect("success is not an error");
     assert!(
       receipt::read(tmp.path(), "web1-push")
         .expect("read")
@@ -844,7 +864,8 @@ mod tests {
       "ActiveState=inactive\nSubState=dead\nExecMainStatus=0\nExecMainCode=1\n",
     ));
 
-    run("web1-push", tmp.path(), &transport).expect("success is not an error");
+    run("web1-push", tmp.path(), &transport, &Sink::capture())
+      .expect("success is not an error");
     assert!(
       marker.exists(),
       "expected --notify to run once the unit's success was confirmed"
@@ -860,7 +881,7 @@ mod tests {
       "ActiveState=failed\nSubState=failed\nExecMainStatus=1\nExecMainCode=1\n",
     ));
 
-    let err = run("web1-push", tmp.path(), &transport)
+    let err = run("web1-push", tmp.path(), &transport, &Sink::capture())
       .expect_err("a failed unit must not pass silently");
     assert!(format!("{err}").contains("ExecMainStatus=1"), "got: {err}");
     assert!(
@@ -890,7 +911,7 @@ mod tests {
       "ActiveState=failed\nSubState=failed\nExecMainStatus=1\nExecMainCode=1\n",
     ));
 
-    let _ = run("web1-push", tmp.path(), &transport)
+    let _ = run("web1-push", tmp.path(), &transport, &Sink::capture())
       .expect_err("a failed unit must still error");
     assert!(
       marker.exists(),
@@ -904,9 +925,10 @@ mod tests {
     );
 
     std::fs::remove_file(&marker).expect("clear marker to detect a rerun");
-    let _ = run("web1-push", tmp.path(), &transport).expect_err(
-      "a second reattach against the same still-failed unit still errors",
-    );
+    let _ = run("web1-push", tmp.path(), &transport, &Sink::capture())
+      .expect_err(
+        "a second reattach against the same still-failed unit still errors",
+      );
     assert!(
       !marker.exists(),
       "a second observation of the same confirmed failure must not refire \
@@ -946,7 +968,12 @@ mod tests {
         let barrier = std::sync::Arc::clone(&barrier);
         std::thread::spawn(move || {
           barrier.wait();
-          run("web1-push", &state_dir, transport.as_ref())
+          run(
+            "web1-push",
+            &state_dir,
+            transport.as_ref(),
+            &Sink::capture(),
+          )
         })
       })
       .collect();
@@ -1077,7 +1104,7 @@ mod tests {
       stream:    Outcome::ok(""),
     };
 
-    run("web1-push", tmp.path(), &transport)
+    run("web1-push", tmp.path(), &transport, &Sink::capture())
       .expect("journalctl fallback resolves success");
     assert!(
       receipt::read(tmp.path(), "web1-push")
@@ -1101,7 +1128,7 @@ mod tests {
       stream:    Outcome::ok(""),
     };
 
-    let err = run("web1-push", tmp.path(), &transport)
+    let err = run("web1-push", tmp.path(), &transport, &Sink::capture())
       .expect_err("a failure recovered via journalctl must not pass silently");
     assert!(format!("{err}").contains("exit-code"), "got: {err}");
     assert!(
@@ -1133,7 +1160,7 @@ mod tests {
       stream:    Outcome::ok(""),
     };
 
-    let _ = run("web1-push", tmp.path(), &transport)
+    let _ = run("web1-push", tmp.path(), &transport, &Sink::capture())
       .expect_err("a failure recovered via journalctl must still error");
     assert!(
       marker.exists(),
@@ -1155,7 +1182,7 @@ mod tests {
       stream:    Outcome::ok(""),
     };
 
-    let err = run("web1-push", tmp.path(), &transport)
+    let err = run("web1-push", tmp.path(), &transport, &Sink::capture())
       .expect_err("no terminal status line must error, not silently succeed");
     assert!(
       format!("{err}").contains("no terminal status line"),
@@ -1181,7 +1208,7 @@ mod tests {
       stream:    Outcome::ok(""),
     };
 
-    run("web1-push", tmp.path(), &transport)
+    run("web1-push", tmp.path(), &transport, &Sink::capture())
       .expect("a stream that ends on the success marker is not an error");
     assert!(
       receipt::read(tmp.path(), "web1-push")
@@ -1202,9 +1229,10 @@ mod tests {
       stream:    Outcome::failed(""),
     };
 
-    let err = run("web1-push", tmp.path(), &transport).expect_err(
-      "a stream that ends on the failure marker must not pass silently",
-    );
+    let err = run("web1-push", tmp.path(), &transport, &Sink::capture())
+      .expect_err(
+        "a stream that ends on the failure marker must not pass silently",
+      );
     assert!(format!("{err}").contains("failed on web1"), "got: {err}");
     assert!(
       receipt::read(tmp.path(), "web1-push")
@@ -1232,7 +1260,7 @@ mod tests {
       stream:    Outcome::failed(""),
     };
 
-    let _ = run("web1-push", tmp.path(), &transport)
+    let _ = run("web1-push", tmp.path(), &transport, &Sink::capture())
       .expect_err("a stream that ends on the failure marker must still error");
     assert!(
       marker.exists(),
@@ -1279,7 +1307,12 @@ mod tests {
       let barrier = std::sync::Arc::clone(&barrier);
       std::thread::spawn(move || {
         barrier.wait();
-        run("web1-push", &state_dir, transport.as_ref())
+        run(
+          "web1-push",
+          &state_dir,
+          transport.as_ref(),
+          &Sink::capture(),
+        )
       })
     };
 

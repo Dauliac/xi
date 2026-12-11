@@ -1,0 +1,2 @@
+Error: could not find `nix-auth` on PATH: cannot find binary path
+install it with `nix profile install github:numtide/nix-auth`, or ensure the xi package's runtime PATH includes it

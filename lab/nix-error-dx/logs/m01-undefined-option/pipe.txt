@@ -1,0 +1,21 @@
+error:
+       … while evaluating the attribute 'config'
+         at «https://releases.nixos.org/nixos/unstable/nixos-26.11pre1027867.d407951447dc/nixexprs.tar.xz?lastModified=1783224372&narHash=sha256-FGQ8TfSm9WviNE/fQAWsKs%2By4GkX8fU4EScewpw54Y8%3D&rev=d407951447dcd00442e97087bf374aad70c04cea»/lib/modules.nix:401:9:
+          400|         options = checked options;
+          401|         config = checked (removeAttrs config [ "_module" ]);
+             |         ^
+          402|         _module = checked (config._module);
+
+       … while calling the 'seq' builtin
+         at «https://releases.nixos.org/nixos/unstable/nixos-26.11pre1027867.d407951447dc/nixexprs.tar.xz?lastModified=1783224372&narHash=sha256-FGQ8TfSm9WviNE/fQAWsKs%2By4GkX8fU4EScewpw54Y8%3D&rev=d407951447dcd00442e97087bf374aad70c04cea»/lib/modules.nix:401:18:
+          400|         options = checked options;
+          401|         config = checked (removeAttrs config [ "_module" ]);
+             |                  ^
+          402|         _module = checked (config._module);
+
+       (stack trace truncated; use '--show-trace' to show the full, detailed trace)
+
+       error: The option `services.demo.enabled' does not exist. Definition values:
+       - In `<unknown-file>': true
+
+       Did you mean `services.demo.enable'?

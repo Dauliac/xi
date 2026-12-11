@@ -25,16 +25,6 @@ Xi inherits nh's core architecture:
 
 ## Tools we run under the hood
 
-### nix-output-monitor (nom)
-
-[nix-output-monitor](https://github.com/maralorn/nix-output-monitor) by
-**maralorn** provides the pretty build tree that xi uses by default. Instead of
-raw Nix output, you see a live-updating view of which derivations are building,
-downloading, or waiting.
-
-Xi pipes `nix build` output through nom when `--no-nom` is not set. The nom
-package is injected into PATH by the module system.
-
 ### dix
 
 [dix](https://github.com/faukah/dix) by **[faukah](https://github.com/faukah)**
@@ -45,17 +35,45 @@ generations. It replaced [nvd](https://sr.ht/~khumba/nvd/) by **khumba** in nh
 Xi uses dix for both local and remote diffs, comparing store path closures
 before and after a switch.
 
+## Tools we used to run
+
 ### devour-flake
 
 [devour-flake](https://github.com/srid/devour-flake) by **srid** evaluates all
-flake outputs in a single `nix build` invocation. Xi uses it as the default CI
-backend in `xi ci`.
+flake outputs in a single `nix build` invocation. Xi fetched and built srid's
+flake directly until it grew its own copy of the same mechanism: a wrapper
+flake with one input and an aggregate over every output of it. The design is
+srid's and the file that replaced it says so. What changed is that the
+revision was pinned where `flake.lock` could not see it and no update tooling
+could reach it, and fetching it made `xi ci --offline` impossible on a cold
+store.
 
 ### nix-fast-build
 
 [nix-fast-build](https://github.com/Mic92/nix-fast-build) by **Mic92** provides
-parallel evaluation with pipelined builds. Xi supports it as an alternative CI
-backend, auto-detected when installed.
+parallel evaluation with pipelined builds. Xi offered it as an alternative CI
+backend until the choice itself was removed: one `nix build` over an aggregate
+already evaluates the flake once and schedules every leaf against `max-jobs`,
+so the second backend bought nothing and the machinery that picked between
+them was the source of two filed bugs.
+
+### nix-output-monitor (nom)
+
+[nix-output-monitor](https://github.com/maralorn/nix-output-monitor) by
+**maralorn** gave xi its build tree for years. Instead of raw Nix output, you
+saw a live-updating view of which derivations were building, downloading, or
+waiting, and xi piped `nix build` straight into it.
+
+Xi no longer does. Xi now parses nix's log stream itself and draws the result
+through its own design system, and one stream cannot have two owners, so the
+pipe had to go. The credit stands: nom set the expectation that a Nix build
+should be legible while it runs, and that expectation is the standard xi's own
+renderer is held to.
+
+None of this reflects on nom, which is unchanged and still worth running. Xi no
+longer puts it on PATH, so install it yourself and invoke it directly with
+`nom build .#foo`, or pipe into it with
+`XI_UNWRAP=1 nix build .#foo |& nom --json` when your `nix` is xi's wrapper.
 
 ## Patterns borrowed from the community
 

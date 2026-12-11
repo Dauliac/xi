@@ -1,0 +1,21 @@
+[32m>[0m nix build → xi build
+[32m>[0m Building flake output "path:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake#f02-not-a-derivation"
+[?25l[0m[K[K[?2026h[31;1merror:[0m
+       … while evaluating the flake output attribute 'packages.x86_64-linux.f02-not-a-derivation'
+
+       [31;1merror:[0m string '[35;1mthis is a string, not a derivation[0m' has [35;1m0[0m entries in its context. It should only have exactly one entry
+┏━[1;31m 1 Errors: [0m
+┃ [31;1merror:[0m
+┃        … while evaluating the flake output attribute 'packages.x86_64-linux.f02-not-a-derivation'
+┃ 
+┃        [31;1merror:[0m string '[35;1mthis is a string, not a derivation[0m' has [35;1m0[0m entries in its context. It should only have exactly one entry[0m
+┣━━━                                                            
+┗━ ∑ [1m[31m⚠ Exited with 1 errors reported by nix at 23:26:06 after 0s[0m[0m[?2026l[?25h
+
+[1mDid you mean one of these?[0m
+  [36mpath:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake#packages.x86_64-linux.f02-not-a-derivation[0m
+Error: 
+   0: [91mCommand exited with status ExitStatus(Exited(1))[0m
+
+Location:
+   [35mcrates/xi-flake/src/lib.rs[0m:[35m1266[0m

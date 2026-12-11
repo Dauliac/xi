@@ -147,6 +147,7 @@
                 ".vale.ini"
                 ".vale/**"
                 "nix/lint-vale.nix"
+                "nix/checks.nix"
                 ".github/workflows/lint-docs.yml"
               ];
             };
@@ -171,6 +172,89 @@
               {
                 name = "Lint prose (Vale)";
                 run = "nix build .#checks.x86_64-linux.lint-vale --print-build-logs";
+              }
+              # docs/SUMMARY.md is authored by hand, so nothing else
+              # notices when a page is added and never linked. mdBook
+              # drops such a page silently, which is how
+              # docs/adr/0001-three-crates-for-nix-state.md stayed out of
+              # the published book while nine sites in crates/nix-facts
+              # pointed at it.
+              #
+              # This runs here rather than relying on `nix flake check`
+              # because no workflow runs `nix flake check`: build.yaml
+              # runs `nix build`, check.yaml runs `just check`, test.yaml
+              # runs `cargo test`. A check nothing invokes is not a gate.
+              {
+                name = "Check docs navigation is complete";
+                run = "nix build .#checks.x86_64-linux.docs-nav --print-build-logs";
+              }
+            ];
+          };
+        };
+
+        # The `member-roots` gate of
+        # openspec/changes/nix-workspace-member-roots. It asserts that the
+        # workspace members `Cargo.toml` declares are the workspace members
+        # `nix/crane.nix` stages, both sides derived from the manifest.
+        #
+        # It gets a workflow of its own for the same reason `docs-nav` is a
+        # step in `lint-docs` rather than a `nix flake check` attribute: no
+        # workflow runs `nix flake check`, so an attribute in `checks` that
+        # nothing invokes is not a gate. The change that introduced
+        # `member-roots` landed it as exactly that - a key in the attrset,
+        # reachable only by hand - which reproduced the unconsumed-producer
+        # failure inside the change written to fix it.
+        #
+        # Why not a step beside `docs-nav`: `lint-docs` fires on `**/*.md`,
+        # `.vale*` and `nix/checks.nix`. The edit `member-roots` exists to
+        # catch is a new root in `Cargo.toml`'s `workspace.members` with no
+        # answering edit under `nix/`, and that edit matches none of those
+        # paths. A gate that cannot be triggered by the change it guards is
+        # the same defect in a second costume, so the trigger is scoped to
+        # the manifest, the member roots and the Nix build graph instead.
+        #
+        # `build.yaml` would be the other natural home - it already fires on
+        # these paths - but it is hand-authored and not generated from this
+        # module, and a gate split across both authoring models is a gate
+        # nobody can find.
+        workflows.workspace-members = {
+          name = "Check workspace members";
+
+          on = {
+            pullRequest = {
+              paths = [
+                "Cargo.toml"
+                "Cargo.lock"
+                "crates/**/Cargo.toml"
+                "design-system/**/Cargo.toml"
+                "nix/**"
+                "flake.nix"
+                "flake.lock"
+                ".github/workflows/workspace-members.yml"
+              ];
+            };
+            push.branches = [ "main" ];
+            workflowDispatch = { };
+          };
+
+          jobs.member-roots = {
+            runsOn = "ubuntu-latest";
+            steps = [
+              {
+                name = "Checkout";
+                uses = "actions/checkout@v4";
+              }
+              {
+                name = "Install Nix";
+                uses = "DeterminateSystems/nix-installer-action@main";
+              }
+              {
+                name = "Cache Nix store";
+                uses = "DeterminateSystems/magic-nix-cache-action@main";
+              }
+              {
+                name = "Check staged workspace members match Cargo.toml";
+                run = "nix build .#checks.x86_64-linux.member-roots --print-build-logs";
               }
             ];
           };

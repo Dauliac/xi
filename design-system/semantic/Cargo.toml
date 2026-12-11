@@ -1,0 +1,32 @@
+[package]
+name                   = "xi-design-semantic"
+description            = "Tier two of the design system: meanings and their one resolution - intentions, inks, glyph roles, atoms, molecules, capability and measure"
+version.workspace      = true
+publish                = true
+edition.workspace      = true
+license.workspace      = true
+rust-version.workspace = true
+
+# Two edges. One points at the tier directly below; one points sideways at
+# the facade.
+#
+# `xi-design-primitive` is the tier below, and the only one this crate may
+# name. Naming anything lower is impossible because there is nothing
+# lower.
+#
+# `xi-view` is sideways rather than downward, and it is required: the
+# atoms wrap `xi_view::{Origin, PathKind, PathRef, Timing, Unit}` and the
+# molecules wrap `xi_view::{Elision, ElisionReason}`. It is permitted
+# because `xi-view` carries WHAT HAPPENED and has no field an ink could go
+# in, so naming it cannot smuggle a presentation decision.
+#
+# Nothing else. A colour crate, a width crate or a terminal crate would
+# arrive with an opinion about the thing this tier exists to decide.
+[dependencies]
+xi-design-primitive.workspace = true
+xi-view.workspace             = true
+
+[dev-dependencies]
+
+[lints]
+workspace = true

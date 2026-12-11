@@ -1,0 +1,7 @@
+[0m[Kcopying "/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake" to the store[0m[K[K[31;1merror:[0m assertion '[35;1m(__lessThan port 65536)[0m' failed
+       [34;1mat [35;1m/nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/cases/eval/e06-assert-failed.nix:8:1[0m:
+            7| in
+            8| assert port < 65536;
+             | [31;1m^[0m
+            9| port[0m
+[0m[K[K

@@ -1,0 +1,69 @@
+[package]
+name                   = "flake-mirror"
+description            = "xi's consumer flake: the text, the flake/ override rewrite, the argv contract, and where the expression lives - no IO, no xi"
+version                = "0.1.0"
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+publish                = true
+
+# The version is this crate's own, not `version.workspace = true`, for the
+# reason `crates/nix-command` carries 0.2.3 and `crates/nix-facts` carries
+# 0.1.0 against a workspace at 4.5.0: a crate that is published on its own
+# is versioned on its own, or every xi release becomes a breaking release of
+# a crate nothing in it changed.
+#
+# The rule this manifest exists to hold is not "few dependencies": it is
+# that this crate may not name an `xi-*` crate at all. The mirror is the
+# thing xi depends ON; an edge back would make the inversion a convention
+# instead of a property, and
+# `openspec/changes/xi-single-build-backend/design.md` makes the inversion
+# the whole point of extracting it. That property is a property of this
+# file, so this file is what gets read - see task 5.6, which pins the
+# dependency list in a manifest-discipline test in the shape
+# `crates/nix-facts/tests/bdd_manifest_discipline.rs` already uses.
+[dependencies]
+# ONE edge, and it is the reason the taxonomy left `xi-core` in task 5.1:
+# the mirror's category list is GENERATED from the taxonomy, and a
+# generator that named `xi-core` would pull in the world. `is_per_system`
+# and `DISPLAY_ORDER` are read directly by `src/generate.rs`; nothing here
+# restates them.
+nix-flake-output.workspace = true
+
+# TWO edges now, and the second arrived with task 5.3's materialisation
+# module. Neither is an `xi-*` crate, which is the rule this manifest
+# holds; "few dependencies" never was the rule, and the comment above
+# says so.
+#
+# `blake3` keys the materialised cache by the content hash of the mirror
+# text, which is what makes staleness unrepresentable off the
+# Nix-packaged path - the same property Nix's own content addressing
+# supplies on it. A hash function is the one thing in that module worth
+# taking from outside: `std`'s `DefaultHasher` is documented as unstable
+# across releases, so it would re-key the cache on a rustc bump, and
+# hand-rolling one in a crate that does not otherwise hash is worse than
+# either. `blake3` is already a workspace dependency (`xi-develop`),
+# so this is an edge in the graph and nothing in the build.
+blake3.workspace = true
+
+# This table was empty, and its emptiness was a claim: everything in the
+# crate was a pure function from the taxonomy to text and from a target
+# plus overrides to argv, so the tests needed no temporary directory, no
+# fixture flake, no Nix and no store. The comment that said so also said
+# which commit would end it - "the moment an entry appears here,
+# something in this crate started touching the world - which is task
+# 5.3's materialisation module" - and this is that commit.
+#
+# `tempfile` and nothing else. The materialised arm writes a real file
+# into a real directory, so the scenarios that drive it need a real
+# directory that cleans itself up. Still no Nix, no store and no fixture
+# flake: the write is the only thing in this crate that touches the
+# world, and `cache_root` being a parameter is what lets a test point it
+# at a temporary one. No `serial_test` either - `prepare_from` takes the
+# packaged root as an argument rather than reading the environment, so
+# both arms are drivable without mutating process state.
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

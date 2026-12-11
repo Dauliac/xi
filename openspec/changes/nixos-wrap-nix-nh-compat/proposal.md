@@ -33,11 +33,12 @@ Three concrete edits, all breaking, no compat shims:
    not exist" error.
 2. **Consolidate `wrapper.nix` into `modules/shared/wrapper.nix`**, imported by
    both NixOS and HM module lists. The two current files vanish.
-3. **Docs sweep**: `docs/guides/nix-proxy.md`, `docs/guides/module-setup.md`,
-   `docs/reference/module-options.md` — replace every `wrapAlias` occurrence
-   with `wrapNix`. Add `docs/migrating-from-nh.md` with a one-line note that
-   `programs.nh.wrapNix` maps 1:1 to `programs.xi.wrapNix` (no rename needed on
-   the downstream side — the point of aligning names).
+3. **Docs sweep**: `docs/guides/explore/nix-proxy.md`,
+   `docs/guides/install/module-setup.md`, `docs/reference/module-options.md` —
+   replace every `wrapAlias` occurrence with `wrapNix`. Add
+   `docs/migrating-from-nh.md` with a one-line note that `programs.nh.wrapNix`
+   maps 1:1 to `programs.xi.wrapNix` (no rename needed on the downstream side —
+   the point of aligning names).
 
 ## Not in scope
 

@@ -12,12 +12,13 @@
 //! This is the operator-maintenance surface, not the way a machine is
 //! set up: that is `xi deploy --adopt [<remote-url>]`.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Utc};
 use clap::{Args, Subcommand};
 use color_eyre::{Result, eyre::eyre};
-use tracing::warn;
+use tracing::{debug, warn};
+use xi_view::{Plain, Renderer as _};
 
 use super::{
   GitopsHealth,
@@ -38,6 +39,10 @@ use super::{
   events::{self, EventKind, EventsQuery},
   lock::{ActorName, LockOptions, SourcesLock},
   log::{self, Level as LogLevelFilter, TailFilter, TailRequest},
+};
+use crate::{
+  command::ElevationStrategy,
+  sink::{Sink, Stream},
 };
 
 /// Inspect and manage the config repo this scope deploys from
@@ -135,6 +140,15 @@ pub struct StatusArgs {
   /// Add a `provenance` map naming the rung that answered for each key.
   #[arg(long)]
   pub explain: bool,
+
+  /// Emit the house JSON envelope instead of the resolved-config report.
+  ///
+  /// This surface used to print the envelope and nothing else, so the
+  /// provenance it computed was reachable only by a machine. Task 2.7
+  /// makes the human report the default and keeps the envelope here,
+  /// unchanged, for the readers that parse it.
+  #[arg(long)]
+  pub json: bool,
 }
 
 #[derive(Debug, Clone, Args)]
@@ -217,20 +231,88 @@ impl SourcesProxy {
   /// Dispatch the selected verb at `scope`.
   ///
   /// `scope` is supplied by the parent command, which is the only thing
-  /// that knows it.
+  /// that knows it. `elevation` likewise, and for a sharper reason: the
+  /// strategy comes from the global `-e, --elevation-strategy`, which
+  /// only the composition root parses, and every scope head's `Sources`
+  /// arm used to call `proxy.run(Self::scope(), sink)` and drop it while
+  /// each sibling arm passed it on. So the flag this subcommand's own
+  /// `--help` advertises did nothing at all, and the one verb that needs
+  /// it had to be prefixed with `sudo` by hand. See
+  /// `openspec/changes/xi-binary-cache-pull/design.md`, "the root /
+  /// non-root tension".
+  ///
+  /// `None` means the head that mounted this group cannot reach a
+  /// privileged write. `xi home sources` is the one such head: its scope
+  /// is [`Scope::User`], whose files live under the caller's own
+  /// `$XDG_CONFIG_HOME`.
   ///
   /// # Errors
   ///
   /// Propagates config-load, I/O and serialisation errors.
-  pub fn run(self, scope: Scope) -> Result<()> {
+  pub fn run(
+    self,
+    scope: Scope,
+    elevation: Option<&ElevationStrategy>,
+    sink: &Sink,
+  ) -> Result<()> {
+    // The read-path rule, enforced here rather than trusted to each
+    // verb: a strategy only reaches a verb that is allowed to write.
+    // `SourcesCommand::elevates` is the single place that says which
+    // those are, so a verb added to the wrong arm cannot inherit
+    // privilege by accident.
+    let elevates = self.command.elevates();
+    let elevation = elevation.filter(|_| elevates);
     match self.command {
-      SourcesCommand::Status(args) => args.run(scope),
-      SourcesCommand::Diff(args) => args.run(scope),
-      SourcesCommand::Sync(args) => args.run(scope),
-      SourcesCommand::Cache(proxy) => proxy.run(scope),
-      SourcesCommand::Log(args) => args.run(scope),
-      SourcesCommand::Events(args) => args.run(scope),
+      SourcesCommand::Status(args) => args.run(scope, sink),
+      SourcesCommand::Diff(args) => args.run(scope, sink),
+      SourcesCommand::Sync(args) => args.run(scope, sink),
+      SourcesCommand::Cache(proxy) => proxy.run(scope, elevation, sink),
+      SourcesCommand::Log(args) => args.run(scope, sink),
+      SourcesCommand::Events(args) => args.run(scope, sink),
     }
+  }
+}
+
+impl SourcesCommand {
+  /// Whether this verb may ask for privilege elevation.
+  ///
+  /// Only the cache group contains verbs that write outside the scope's
+  /// own state dir, and only two of its three do. Everything else here
+  /// reads: `status`, `diff`, `log` and `events` answer from the state
+  /// dir and the working tree, and `sync` copies inside the sources dir
+  /// the scope's own user already owns.
+  ///
+  /// This exists for `xi-binary-cache-pull`'s read-path rule, the rule
+  /// that resolves the root / non-root tension rather than papering over
+  /// it: a password prompt appearing in the middle of a read is worse
+  /// than a slow read, because in a non-interactive context it hangs for
+  /// a reason unrelated to what was asked. Filtering the strategy out
+  /// before dispatch is stronger than every read verb remembering to
+  /// ignore it.
+  #[must_use]
+  pub const fn elevates(&self) -> bool {
+    match self {
+      Self::Cache(proxy) => proxy.command.elevates(),
+      Self::Status(_)
+      | Self::Diff(_)
+      | Self::Sync(_)
+      | Self::Log(_)
+      | Self::Events(_) => false,
+    }
+  }
+}
+
+impl CacheCommand {
+  /// Whether this cache verb may ask for privilege elevation.
+  ///
+  /// `prestage` and `unstage` write the directory `nix.conf` lives in,
+  /// which at [`Scope::System`] is `/etc/nix`. `status` reads the
+  /// generated fragment and the receipt and nothing else, so it stays on
+  /// the read side of the contract alongside `xi build` and
+  /// `xi cache doctor`.
+  #[must_use]
+  pub const fn elevates(&self) -> bool {
+    matches!(self, Self::Prestage(_) | Self::Unstage(_))
   }
 }
 
@@ -240,13 +322,124 @@ impl CacheProxy {
   /// # Errors
   ///
   /// Propagates lock, discovery, I/O and serialisation errors.
-  pub fn run(self, scope: Scope) -> Result<()> {
+  pub fn run(
+    self,
+    scope: Scope,
+    elevation: Option<&ElevationStrategy>,
+    sink: &Sink,
+  ) -> Result<()> {
     match self.command {
-      CacheCommand::Prestage(args) => args.run(scope),
-      CacheCommand::Unstage(args) => args.run(scope),
-      CacheCommand::Status(args) => args.run(scope),
+      CacheCommand::Prestage(args) => args.run(scope, elevation, sink),
+      CacheCommand::Unstage(args) => args.run(scope, elevation, sink),
+      // Deliberately not handed the strategy: see
+      // `SourcesCommand::elevates`. The asymmetry with its two siblings
+      // is the contract, not an omission.
+      CacheCommand::Status(args) => args.run(scope, sink),
     }
   }
+}
+
+/// What the invoking user's privileges allow for a cache write at a
+/// given scope.
+///
+/// Resolved once, before the write is attempted, so a `nix.conf`
+/// directory the caller cannot write is announced as a remedy rather
+/// than discovered as a bare `EACCES` out of `cache_prestage`'s
+/// `write_atomic`. That is the house rule the cache doctor's `Remedy`
+/// already follows.
+///
+/// This is deliberately the *naming* half of the privilege contract and
+/// not the applying half. Routing the write itself through
+/// [`Self::Available`]'s program is the plan/apply split, which cannot
+/// land before the `ConfOwner` ownership detector exists: on a
+/// declaratively-managed host the correct answer is to refuse with a
+/// module remedy, and elevating first would write the one file that must
+/// never be written. The program path is carried here so that split has
+/// exactly one place to take it from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum WritePrivilege {
+  /// The write lands as the invoking user: a user scope, or a caller
+  /// that is already root.
+  Direct,
+  /// A system write is needed and `--elevation-strategy` resolved to a
+  /// program that exists.
+  Available(PathBuf),
+  /// A system write is needed and nothing can carry it: the operator
+  /// passed `--elevation-strategy=none`, no elevation program is
+  /// installed, or this head mounts no privileged path at all.
+  Missing,
+}
+
+impl WritePrivilege {
+  /// Resolve against the live process.
+  fn resolve(scope: Scope, elevation: Option<&ElevationStrategy>) -> Self {
+    Self::resolve_as(scope, elevation, nix::unistd::Uid::effective().is_root())
+  }
+
+  /// Resolve against an arbitrary answer to "am I root".
+  ///
+  /// Split out for the same reason `ConfPaths` splits `resolve_with` out
+  /// of `resolve`: the table has a root row, and no test may require
+  /// being root to exercise it.
+  fn resolve_as(
+    scope: Scope,
+    elevation: Option<&ElevationStrategy>,
+    is_root: bool,
+  ) -> Self {
+    if matches!(scope, Scope::User) || is_root {
+      return Self::Direct;
+    }
+    match elevation {
+      // `none` is the operator declining elevation and `None` is a head
+      // with no privileged path; both leave a system write uncarried,
+      // and both deserve the same remedy.
+      None | Some(ElevationStrategy::None) => Self::Missing,
+      Some(strategy) => {
+        strategy.resolve().map_or(Self::Missing, Self::Available)
+      },
+    }
+  }
+
+  /// Say what this means for the write about to be attempted.
+  ///
+  /// [`Self::Missing`] warns, because the write is about to fail and the
+  /// operator can fix it. [`Self::Available`] only debugs: the operator
+  /// asked for elevation and the plan/apply split owes them the real
+  /// thing, so a warning here would cry wolf.
+  fn announce(&self, scope: Scope, verb: &str) {
+    match self {
+      Self::Direct => {},
+      Self::Available(program) => {
+        debug!(
+          "cache {verb} at {scope} scope writes {}, which needs root; \
+           elevation resolved to {}",
+          conf_dir(scope).display(),
+          program.display(),
+        );
+      },
+      Self::Missing => {
+        warn!(
+          "cache {verb} at {scope} scope writes {}, which needs root. This \
+           process is not root and no elevation program is available; re-run \
+           it as `sudo xi {} sources cache {verb}`.",
+          conf_dir(scope).display(),
+          scope.sources_verb(),
+        );
+      },
+    }
+  }
+}
+
+/// The directory a cache write for `scope` lands in, for a message.
+///
+/// Read off `ConfPaths` rather than spelled out, so a fixture sysroot
+/// and the real `/etc/nix` are named by the same code.
+fn conf_dir(scope: Scope) -> PathBuf {
+  let paths = cache_prestage::ConfPaths::resolve(scope);
+  paths
+    .nix_conf
+    .parent()
+    .map_or_else(|| paths.nix_conf.clone(), Path::to_path_buf)
 }
 
 impl LogArgs {
@@ -255,9 +448,9 @@ impl LogArgs {
   /// # Errors
   ///
   /// Propagates [`LogTailArgs::run`]'s errors.
-  pub fn run(self, scope: Scope) -> Result<()> {
+  pub fn run(self, scope: Scope, sink: &Sink) -> Result<()> {
     match self.command {
-      LogCommand::Tail(args) => args.run(scope),
+      LogCommand::Tail(args) => args.run(scope, sink),
     }
   }
 }
@@ -268,10 +461,15 @@ impl LogArgs {
 /// warms a cache, so it is correct for it to queue behind a human at a
 /// terminal, an inbound push, bootstrap or a daemon tick. See
 /// `openspec/changes/xi-sources-cache-prestage/design.md` and xi-wtrq.
-fn take_cache_lock(paths: &ScopePaths, intent: String) -> Result<SourcesLock> {
+fn take_cache_lock(
+  paths: &ScopePaths,
+  intent: String,
+  sink: &Sink,
+) -> Result<SourcesLock> {
   SourcesLock::acquire(
     &paths.state_dir,
     &LockOptions::new(ActorName::CachePrestage, intent),
+    sink,
   )
   .map_err(|err| eyre!("{err}"))
 }
@@ -284,11 +482,24 @@ impl CachePrestageArgs {
   /// race a build triggered the moment it lands. Taking it a second time
   /// at this layer would self-deadlock against the same lock file.
   ///
+  /// `elevation` is the strategy the scope head was given. It is not
+  /// applied here yet - see [`WritePrivilege`] for why the plan/apply
+  /// split waits on the ownership detector - but it is what decides
+  /// whether this write gets a remedy before it fails or an `EACCES`
+  /// after.
+  ///
   /// # Errors
   ///
   /// Propagates the lock, the hostname lookup (when no `#<attr>` is
   /// given), the discovery reader, the key guard and the write.
-  pub fn run(self, scope: Scope) -> Result<()> {
+  pub fn run(
+    self,
+    scope: Scope,
+    elevation: Option<&ElevationStrategy>,
+    sink: &Sink,
+  ) -> Result<()> {
+    WritePrivilege::resolve(scope, elevation).announce(scope, "prestage");
+
     let target = self
       .target
       .unwrap_or_else(|| cache_prestage::default_flake_ref(scope));
@@ -298,36 +509,50 @@ impl CachePrestageArgs {
     let live = cache_prestage::Prestage::live(scope);
     let report = live
       .as_prestage()
-      .run(&flake_ref, &candidates, &PrestageOptions {
-        trust_declared_keys: self.trust_declared_keys,
-      })
+      .run(
+        &flake_ref,
+        &candidates,
+        &PrestageOptions {
+          trust_declared_keys: self.trust_declared_keys,
+        },
+        sink,
+      )
       .map_err(|err| eyre!("{err}"))?;
 
     if self.json {
-      println!("{}", serde_json::to_string_pretty(&report)?);
+      sink.line(Stream::Out, serde_json::to_string_pretty(&report)?);
       return Ok(());
     }
 
     match report.status {
       PrestageStatus::Applied => {
-        println!(
-          "prestaged {} substituter(s) from {} ({}): wrote {}",
-          report.settings.substituters.len(),
-          flake_ref,
-          report.attr_path.as_deref().unwrap_or("?"),
-          report.paths.xi_conf.display()
+        sink.line(
+          Stream::Out,
+          format_args!(
+            "prestaged {} substituter(s) from {} ({}): wrote {}",
+            report.settings.substituters.len(),
+            flake_ref,
+            report.attr_path.as_deref().unwrap_or("?"),
+            report.paths.xi_conf.display()
+          ),
         );
       },
       PrestageStatus::Unchanged => {
-        println!(
-          "cache config from {flake_ref} already matches {}; nothing to do",
-          report.paths.xi_conf.display()
+        sink.line(
+          Stream::Out,
+          format_args!(
+            "cache config from {flake_ref} already matches {}; nothing to do",
+            report.paths.xi_conf.display()
+          ),
         );
       },
       PrestageStatus::Missing => {
-        println!(
-          "{flake_ref} declares no cache settings at any well-known attribute \
-           path; nothing was written"
+        sink.line(
+          Stream::Out,
+          format_args!(
+            "{flake_ref} declares no cache settings at any well-known \
+             attribute path; nothing was written"
+          ),
         );
       },
     }
@@ -342,35 +567,52 @@ impl CacheUnstageArgs {
   ///
   /// Propagates the lock and [`cache_prestage::PrestageError`]: no
   /// receipt to reverse, or `nix.conf` was edited since the prestage.
-  pub fn run(self, scope: Scope) -> Result<()> {
+  pub fn run(
+    self,
+    scope: Scope,
+    elevation: Option<&ElevationStrategy>,
+    sink: &Sink,
+  ) -> Result<()> {
+    // Unstage restores `nix.conf` and removes `xi.conf`, so it needs
+    // exactly the privilege prestage needed. Being the undo verb does
+    // not make it cheaper.
+    WritePrivilege::resolve(scope, elevation).announce(scope, "unstage");
+
     let paths = ScopePaths::resolve(scope);
     let _lock = take_cache_lock(
       &paths,
       format!("xi {} sources cache unstage", scope.as_str()),
+      sink,
     )?;
 
     let live = cache_prestage::Prestage::live(scope);
     let report = live.as_prestage().unstage().map_err(|err| eyre!("{err}"))?;
 
     if self.json {
-      println!("{}", serde_json::to_string_pretty(&report)?);
+      sink.line(Stream::Out, serde_json::to_string_pretty(&report)?);
       return Ok(());
     }
 
     if report.include_removed || report.xi_conf_removed {
-      println!(
-        "restored {}; removed {}",
-        report.nix_conf.display(),
-        if report.xi_conf_removed {
-          "xi.conf"
-        } else {
-          "the !include line"
-        }
+      sink.line(
+        Stream::Out,
+        format_args!(
+          "restored {}; removed {}",
+          report.nix_conf.display(),
+          if report.xi_conf_removed {
+            "xi.conf"
+          } else {
+            "the !include line"
+          }
+        ),
       );
     } else {
-      println!(
-        "{} was already clean; nothing to undo",
-        report.nix_conf.display()
+      sink.line(
+        Stream::Out,
+        format_args!(
+          "{} was already clean; nothing to undo",
+          report.nix_conf.display()
+        ),
       );
     }
     Ok(())
@@ -388,23 +630,26 @@ impl CacheStatusArgs {
   /// # Errors
   ///
   /// Propagates read failures from [`cache_prestage::Prestage::status`].
-  pub fn run(self, scope: Scope) -> Result<()> {
+  pub fn run(self, scope: Scope, sink: &Sink) -> Result<()> {
     let live = cache_prestage::Prestage::live(scope);
     let report = live.as_prestage().status().map_err(|err| eyre!("{err}"))?;
 
     if self.json {
-      println!("{}", serde_json::to_string_pretty(&report)?);
+      sink.line(Stream::Out, serde_json::to_string_pretty(&report)?);
       return Ok(());
     }
 
     if report.active {
-      println!(
-        "cache prestage active: {} substituter(s) via {}",
-        report.settings.substituters.len(),
-        report.xi_conf.display()
+      sink.line(
+        Stream::Out,
+        format_args!(
+          "cache prestage active: {} substituter(s) via {}",
+          report.settings.substituters.len(),
+          report.xi_conf.display()
+        ),
       );
     } else {
-      println!("cache prestage inactive for this scope");
+      sink.line(Stream::Out, "cache prestage inactive for this scope");
     }
     Ok(())
   }
@@ -419,7 +664,7 @@ impl LogTailArgs {
   /// reading the sink fails: the user-scope log file cannot be opened
   /// (most commonly because the daemon has never run, so no log exists
   /// yet), or `journalctl` cannot be spawned at system scope.
-  pub fn run(self, scope: Scope) -> Result<()> {
+  pub fn run(self, scope: Scope, sink: &Sink) -> Result<()> {
     let since: Option<DateTime<Utc>> = self
       .since
       .as_deref()
@@ -441,13 +686,18 @@ impl LogTailArgs {
       follow: self.follow,
     };
     let paths = ScopePaths::resolve(scope);
-    log::tail(scope, &paths.state_dir, &request, &mut std::io::stdout())
-      .map_err(|e| {
-        eyre!(
-          "reading the {scope} sources log failed: {e}\nHas the gitops daemon \
-           run yet? See [[xi-sources-gitops]]."
-        )
-      })
+    log::tail(
+      scope,
+      &paths.state_dir,
+      &request,
+      &mut sink.writer(Stream::Out),
+    )
+    .map_err(|e| {
+      eyre!(
+        "reading the {scope} sources log failed: {e}\nHas the gitops daemon \
+         run yet? See [[xi-sources-gitops]]."
+      )
+    })
   }
 }
 
@@ -458,7 +708,7 @@ impl EventsArgs {
   ///
   /// Returns an error if `--since` or `--kind` fail to parse, if reading
   /// the store fails, or if JSON serialisation fails.
-  pub fn run(self, scope: Scope) -> Result<()> {
+  pub fn run(self, scope: Scope, sink: &Sink) -> Result<()> {
     let since: Option<DateTime<Utc>> = self
       .since
       .as_deref()
@@ -485,34 +735,43 @@ impl EventsArgs {
       .map_err(|e| eyre!("reading the {scope} sources events failed: {e}"))?;
 
     if self.json {
-      println!("{}", serde_json::to_string_pretty(&response)?);
+      sink.line(Stream::Out, serde_json::to_string_pretty(&response)?);
       return Ok(());
     }
 
     if response.events.is_empty() {
-      println!("no events recorded for {scope} scope yet");
+      sink.line(
+        Stream::Out,
+        format_args!("no events recorded for {scope} scope yet"),
+      );
       return Ok(());
     }
 
-    println!(
-      "{:<24} {:<10} {:<10} {:<8} {:<10}  MESSAGE",
-      "TIMESTAMP", "KIND", "OUTCOME", "MS", "SHA"
+    sink.line(
+      Stream::Out,
+      format_args!(
+        "{:<24} {:<10} {:<10} {:<8} {:<10}  MESSAGE",
+        "TIMESTAMP", "KIND", "OUTCOME", "MS", "SHA"
+      ),
     );
     for event in &response.events {
       let sha = event
         .new_sha
         .as_deref()
         .map_or_else(String::new, |sha| sha.chars().take(10).collect());
-      println!(
-        "{:<24} {:<10} {:<10} {:<8} {:<10}  {}",
-        event.ts,
-        event.kind,
-        event.outcome.as_deref().unwrap_or("-"),
-        event
-          .duration_ms
-          .map_or_else(|| "-".to_owned(), |ms| ms.to_string()),
-        sha,
-        event.message.as_deref().unwrap_or(""),
+      sink.line(
+        Stream::Out,
+        format_args!(
+          "{:<24} {:<10} {:<10} {:<8} {:<10}  {}",
+          event.ts,
+          event.kind,
+          event.outcome.as_deref().unwrap_or("-"),
+          event
+            .duration_ms
+            .map_or_else(|| "-".to_owned(), |ms| ms.to_string()),
+          sha,
+          event.message.as_deref().unwrap_or(""),
+        ),
       );
     }
     Ok(())
@@ -533,7 +792,7 @@ impl DiffArgs {
   /// unreachable ref is *not* an error: it degrades its own leg and the
   /// envelope says so, because one missing object should not hide the
   /// legs that did resolve.
-  pub fn run(self, scope: Scope) -> Result<()> {
+  pub fn run(self, scope: Scope, sink: &Sink) -> Result<()> {
     let paths = ScopePaths::resolve(scope);
     let resolved = resolve_layers(SourcesConfig::default(), &paths)?;
     let working_dir = working_dir_for(&resolved, &paths);
@@ -562,9 +821,12 @@ impl DiffArgs {
       three_way_diff(&paths.sources_dir, working_dir.as_deref(), &refs);
 
     if self.json {
-      println!(
-        "{}",
-        serde_json::to_string_pretty(&SourcesDiffResponse::new(report))?
+      sink.line(
+        Stream::Out,
+        format_args!(
+          "{}",
+          serde_json::to_string_pretty(&SourcesDiffResponse::new(report))?
+        ),
       );
       return Ok(());
     }
@@ -572,7 +834,7 @@ impl DiffArgs {
     if let Some(reason) = report.degraded_reason() {
       warn!("{reason}");
     }
-    print!("{}", report.render());
+    sink.fragment(Stream::Out, report.render());
     Ok(())
   }
 }
@@ -592,7 +854,7 @@ impl SyncArgs {
   /// actor (the error names the holder and the estimated wait), when the
   /// working dir is dirty and `--force-dirty` was not given, and on any
   /// git or filesystem failure during the copy.
-  pub fn run(self, scope: Scope) -> Result<()> {
+  pub fn run(self, scope: Scope, sink: &Sink) -> Result<()> {
     let paths = ScopePaths::resolve(scope);
     let resolved = resolve_layers(SourcesConfig::default(), &paths)?;
     let Some(working_dir) = working_dir_for(&resolved, &paths) else {
@@ -607,7 +869,7 @@ impl SyncArgs {
     let opts = LockOptions::from_env(ActorName::Sync, intent)
       .map_err(|err| eyre!("{err}"))?
       .with_progress();
-    let _lock = SourcesLock::acquire(&paths.state_dir, &opts)
+    let _lock = SourcesLock::acquire(&paths.state_dir, &opts, sink)
       .map_err(|err| eyre!("{err}"))?;
 
     let outcome = sync(&SyncRequest {
@@ -620,18 +882,24 @@ impl SyncArgs {
     .map_err(|e| eyre!(e.to_string()))?;
 
     if self.json {
-      println!(
-        "{}",
-        serde_json::to_string_pretty(&SourcesSyncResponse::new(outcome))?
+      sink.line(
+        Stream::Out,
+        format_args!(
+          "{}",
+          serde_json::to_string_pretty(&SourcesSyncResponse::new(outcome))?
+        ),
       );
       return Ok(());
     }
 
-    println!(
-      "synced {} file(s), deleted {}, HEAD now {}",
-      outcome.written.len(),
-      outcome.deleted.len(),
-      outcome.sources_head
+    sink.line(
+      Stream::Out,
+      format_args!(
+        "synced {} file(s), deleted {}, HEAD now {}",
+        outcome.written.len(),
+        outcome.deleted.len(),
+        outcome.sources_head
+      ),
     );
     Ok(())
   }
@@ -692,7 +960,7 @@ impl StatusArgs {
   ///
   /// Propagates config-load errors, I/O errors from the state-dir load,
   /// and JSON serialisation errors.
-  pub fn run(self, scope: Scope) -> Result<()> {
+  pub fn run(self, scope: Scope, sink: &Sink) -> Result<()> {
     let paths = ScopePaths::resolve(scope);
     let cli = SourcesConfig {
       remote: self.remote,
@@ -736,11 +1004,23 @@ impl StatusArgs {
     // exists there is nothing tracking this source.
     let status = context.status(&GitopsHealth::Disabled);
 
-    let mut response = SourcesStatusResponse::new(status).with_lock(lock);
-    if self.explain {
-      response = response.with_provenance(resolved.provenance);
+    if self.json {
+      let mut response = SourcesStatusResponse::new(status).with_lock(lock);
+      if self.explain {
+        response = response.with_provenance(resolved.provenance.clone());
+      }
+      sink.line(Stream::Out, serde_json::to_string_pretty(&response)?);
+      return Ok(());
     }
-    println!("{}", serde_json::to_string_pretty(&response)?);
+
+    // The resolved ladder, as `ConfigLocation`s: each key with the rung
+    // that answered and the next rung down when one exists.
+    for line in Plain::bare()
+      .render_to_string(&crate::config_view::view(scope.as_str(), &resolved))
+      .lines()
+    {
+      sink.line(Stream::Out, line);
+    }
     Ok(())
   }
 }
@@ -773,4 +1053,221 @@ pub fn resolve_layers(
     .check_consistency()
     .map_err(|e| color_eyre::eyre::eyre!(e))?;
   Ok(resolved)
+}
+
+#[cfg(test)]
+#[expect(clippy::expect_used, clippy::panic, reason = "Fine in tests")]
+mod tests {
+  use tempfile::TempDir;
+
+  use super::*;
+  use crate::sources::cache_prestage::{
+    AttrReader,
+    ConfPaths,
+    DaemonReload,
+    KeyAdvertiser,
+    Prestage,
+  };
+
+  /// A flake that declares nothing, which is the "pull config is absent"
+  /// half of the read-path rule.
+  struct NoAttrs;
+
+  impl AttrReader for NoAttrs {
+    fn read(&self, _: &str, _: &str) -> Result<Option<String>, String> {
+      Ok(None)
+    }
+  }
+
+  /// Never reached by a read path, and loud about it if it ever is.
+  struct NoKeys;
+
+  impl KeyAdvertiser for NoKeys {
+    fn advertised_keys(&self, _: &str) -> Result<Vec<String>, String> {
+      panic!("a read path must not reach the HTTPS key check")
+    }
+  }
+
+  /// Never reached by a read path either: a reload is a write's epilogue.
+  struct NoDaemon;
+
+  impl DaemonReload for NoDaemon {
+    fn reload(&self) -> Result<(), String> {
+      panic!("a read path must not reload the daemon")
+    }
+  }
+
+  fn cache(command: CacheCommand) -> SourcesCommand {
+    SourcesCommand::Cache(CacheProxy { command })
+  }
+
+  /// Task 6.4 of the privilege contract: a read requests no elevation
+  /// and writes no system path when pull config is absent.
+  ///
+  /// Both halves are asserted on one fixture because they are one rule.
+  /// What `xi build` needs to know is whether pull config is in effect,
+  /// and this is the reader that answers; the reproduction in
+  /// `openspec/changes/xi-binary-cache-pull/proposal.md` is a host where
+  /// it was not. With nothing declared anywhere the answer must be
+  /// "inactive" over an untouched `/etc/nix` - not a write, and not a
+  /// password prompt in the middle of a build.
+  ///
+  /// The scope here is `System` deliberately: a `User` fixture would
+  /// pass for the uninteresting reason that user paths need no privilege
+  /// at all.
+  #[test]
+  fn a_read_path_requests_no_elevation_and_writes_no_system_path() {
+    let root = TempDir::new().expect("tempdir");
+    let nix_dir = root.path().join("etc/nix");
+    let state_dir = root.path().join("var/lib/xi");
+    let paths = ConfPaths::under(&nix_dir, &state_dir);
+
+    let (reader, advertiser, reload) = (NoAttrs, NoKeys, NoDaemon);
+    let report = Prestage {
+      scope:          Scope::System,
+      paths:          paths.clone(),
+      lock_state_dir: state_dir.clone(),
+      reader:         &reader,
+      advertiser:     &advertiser,
+      reload:         &reload,
+    }
+    .status()
+    .expect("a read path answers without privilege");
+
+    assert!(
+      !report.active,
+      "no pull config was prestaged, so none can be active"
+    );
+
+    // No system path was written: not the generated fragment, not the
+    // receipt, not the operator's own `nix.conf`, and not even the
+    // directory they live in.
+    assert!(!paths.xi_conf.exists(), "the read path wrote xi.conf");
+    assert!(!paths.receipt.exists(), "the read path wrote a receipt");
+    assert!(!paths.nix_conf.exists(), "the read path wrote nix.conf");
+    assert!(!nix_dir.exists(), "the read path created the nix.conf dir");
+    assert!(!state_dir.exists(), "the read path created the state dir");
+
+    // And no elevation was requested, which is structural rather than
+    // incidental: `cache status` is classified as a read verb, so
+    // `SourcesProxy::run` filters the strategy out before dispatch and
+    // `CacheStatusArgs::run` has no parameter to receive it through.
+    let status = cache(CacheCommand::Status(CacheStatusArgs { json: false }));
+    assert!(!status.elevates());
+  }
+
+  /// Only the two cache verbs that write may elevate.
+  ///
+  /// Spelled out one variant at a time rather than with a wildcard, so
+  /// that adding a verb to this group forces a decision here instead of
+  /// inheriting whichever answer the catch-all happened to give.
+  #[test]
+  fn only_the_two_cache_write_verbs_may_elevate() {
+    let read_paths = [
+      SourcesCommand::Status(StatusArgs {
+        remote:  None,
+        explain: false,
+        json:    false,
+      }),
+      SourcesCommand::Diff(DiffArgs { json: false }),
+      SourcesCommand::Sync(SyncArgs {
+        force_dirty: false,
+        json:        false,
+      }),
+      SourcesCommand::Log(LogArgs {
+        command: LogCommand::Tail(LogTailArgs {
+          follow: false,
+          since:  None,
+          level:  None,
+        }),
+      }),
+      SourcesCommand::Events(EventsArgs {
+        since: None,
+        kind:  None,
+        limit: None,
+        json:  false,
+      }),
+      cache(CacheCommand::Status(CacheStatusArgs { json: false })),
+    ];
+    for command in read_paths {
+      assert!(
+        !command.elevates(),
+        "a read path must not be able to elevate: {command:?}"
+      );
+    }
+
+    assert!(
+      cache(CacheCommand::Prestage(CachePrestageArgs {
+        target:              None,
+        trust_declared_keys: false,
+        json:                false,
+      }))
+      .elevates()
+    );
+    let unstage =
+      cache(CacheCommand::Unstage(CacheUnstageArgs { json: false }));
+    assert!(unstage.elevates());
+  }
+
+  /// The privilege table from
+  /// `openspec/changes/xi-binary-cache-pull/design.md`, one row per
+  /// assertion.
+  ///
+  /// `resolve_as` takes "am I root" as an argument precisely so the root
+  /// row is reachable from a test that is not root.
+  #[test]
+  fn write_privilege_table() {
+    // A user-scope write lands under the caller's own config dir, so no
+    // strategy is relevant however loudly one is asked for. This is the
+    // row that makes `xi home sources` passing `None` correct.
+    assert_eq!(
+      WritePrivilege::resolve_as(
+        Scope::User,
+        Some(&ElevationStrategy::Auto),
+        false
+      ),
+      WritePrivilege::Direct
+    );
+    assert_eq!(
+      WritePrivilege::resolve_as(Scope::User, None, false),
+      WritePrivilege::Direct
+    );
+
+    // Already root: nothing to elevate through.
+    assert_eq!(
+      WritePrivilege::resolve_as(Scope::System, None, true),
+      WritePrivilege::Direct
+    );
+
+    // The operator declined elevation. The write still needs root, so
+    // this is a remedy to print, not a reason to say nothing.
+    assert_eq!(
+      WritePrivilege::resolve_as(
+        Scope::System,
+        Some(&ElevationStrategy::None),
+        false
+      ),
+      WritePrivilege::Missing
+    );
+
+    // A head that reaches no privileged path passes `None`; if such a
+    // head ever did reach a system write, that is uncarried too.
+    assert_eq!(
+      WritePrivilege::resolve_as(Scope::System, None, false),
+      WritePrivilege::Missing
+    );
+
+    // A named program that is not installed is not a carrier either.
+    // `Force` rather than `Prefer`/`Auto` on purpose: those fall back to
+    // auto-detection, which would find the test machine's own `sudo`
+    // and make the assertion depend on the host.
+    assert_eq!(
+      WritePrivilege::resolve_as(
+        Scope::System,
+        Some(&ElevationStrategy::Force("xi-no-such-elevation-program")),
+        false
+      ),
+      WritePrivilege::Missing
+    );
+  }
 }

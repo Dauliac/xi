@@ -79,6 +79,8 @@ use nix::{
 use serde::{Deserialize, Serialize};
 use tracing::{debug, info, warn};
 
+use crate::sink::{Sink, Stream};
+
 // ---------------------------------------------------------------------------
 // On-disk names and the spec's timings
 // ---------------------------------------------------------------------------
@@ -909,6 +911,7 @@ impl SourcesLock {
   pub fn acquire(
     state_dir: &Path,
     opts: &LockOptions,
+    sink: &Sink,
   ) -> Result<Self, LockError> {
     fs::create_dir_all(state_dir)?;
     super::harden_dir(state_dir)?;
@@ -931,7 +934,7 @@ impl SourcesLock {
         if started.elapsed() >= opts.wait {
           return Err(Self::give_up(state_dir, &lock_path, started, opts));
         }
-        report_wait(opts, &lock_path, started, &mut last_progress);
+        report_wait(opts, &lock_path, started, &mut last_progress, sink);
         thread::sleep(POLL_INTERVAL);
         continue;
       }
@@ -1000,7 +1003,7 @@ impl SourcesLock {
       if started.elapsed() >= opts.wait {
         return Err(Self::give_up(state_dir, &lock_path, started, opts));
       }
-      report_wait(opts, &lock_path, started, &mut last_progress);
+      report_wait(opts, &lock_path, started, &mut last_progress, sink);
       thread::sleep(POLL_INTERVAL);
     }
   }
@@ -1010,14 +1013,19 @@ impl SourcesLock {
   /// A dead-pid record still costs `opts.dead_pid_grace`: the spec makes the
   /// grace part of stealing, not part of waiting.
   ///
+  /// Has no caller in this workspace, and takes a `sink` it only forwards.
+  /// Bead xi-17jb deletes it; it is not deleted here because removing a
+  /// public item of a published crate is not a plumbing-refactor decision.
+  ///
   /// # Errors
   ///
   /// As [`SourcesLock::acquire`].
   pub fn try_acquire(
     state_dir: &Path,
     opts: &LockOptions,
+    sink: &Sink,
   ) -> Result<Self, LockError> {
-    Self::acquire(state_dir, &opts.clone().wait_for(Duration::ZERO))
+    Self::acquire(state_dir, &opts.clone().wait_for(Duration::ZERO), sink)
   }
 
   /// Finish acquisition: record, liveness, queue cleanup.
@@ -1178,6 +1186,7 @@ fn report_wait(
   lock_path: &Path,
   started: Instant,
   last: &mut Option<Instant>,
+  sink: &Sink,
 ) {
   if !opts.progress {
     return;
@@ -1190,14 +1199,20 @@ fn report_wait(
   let elapsed = humantime::format_duration(started.elapsed());
   match read_record(lock_path) {
     Ok(Some(holder)) => {
-      eprintln!(
-        "xi: waiting for the sources lock - held by {} (pid {}) since {}: {} \
-         [{elapsed} elapsed]",
-        holder.actor_name, holder.pid, holder.started_at, holder.intent
+      sink.line(
+        Stream::Err,
+        format_args!(
+          "xi: waiting for the sources lock - held by {} (pid {}) since {}: \
+           {} [{elapsed} elapsed]",
+          holder.actor_name, holder.pid, holder.started_at, holder.intent
+        ),
       );
     },
     Ok(None) | Err(_) => {
-      eprintln!("xi: waiting for the sources lock [{elapsed} elapsed]");
+      sink.line(
+        Stream::Err,
+        format_args!("xi: waiting for the sources lock [{elapsed} elapsed]"),
+      );
     },
   }
 }

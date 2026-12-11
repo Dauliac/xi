@@ -1,5 +1,7 @@
 use std::{
+  fs,
   io::Write as _,
+  os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt},
   path::{Path, PathBuf},
   process::Stdio,
   sync::mpsc,
@@ -10,11 +12,50 @@ use color_eyre::{Result, eyre::Context};
 use nix_command::find_real_nix_binary;
 use serde::{Deserialize, Serialize};
 use tracing::{debug, info, warn};
+use xi_view::{
+  Block,
+  Note,
+  Outcome,
+  Plain,
+  Remedy,
+  Renderer as _,
+  Report,
+  RowState,
+  StatusList,
+  StatusRow,
+  View,
+  ViewName,
+};
 
 use crate::{
   args::{CacheArgs, CacheCredentials, CacheTarget},
   sources::credentials::Secret,
 };
+
+/// The one spelling of the advice for a queued cache push.
+///
+/// A tuple rather than two consts because the two halves are one
+/// decision: `Remedies::push` deduplicates on the COMMAND alone, so a
+/// second `what` for the same command is dropped WITHOUT A WORD. Two
+/// sentences for one command is a silent coin-toss over which advice an
+/// operator reads, decided by push order rather than by anybody.
+///
+/// There were four spellings before bead `xi-irwf`:
+///
+/// * here, and `xi_develop::status`, byte-identical already
+/// * `crates/xi/src/cache/mod.rs`, which wrote `Run xi cache retry to flush the
+///   queue` as a RAW SINK LINE - not a `Remedy` at all, so the deduplication
+///   could not even see it to drop it, and no test could notice it drifting
+///   from the other three
+/// * `crates/xi-view/tests/bdd_corpus_fixtures.rs`, a third wording
+///
+/// The fixture is deliberately NOT brought in line and is not a defect:
+/// `xi-view` is the facade, so it cannot depend on this crate, and a
+/// fixture is an INPUT to a renderer test rather than a surface an
+/// operator reads. What that test asserts is that the remedy renders
+/// once, which is true of any wording.
+pub const RETRY_REMEDY: (&str, &str) =
+  ("xi cache retry", "flush the queued cache pushes");
 
 /// Default bound on concurrent `nix copy` child processes a single push
 /// cycle (current build + queue drain) may run at once.
@@ -194,10 +235,12 @@ fn push_to_cache_sync(
         &format!("{e}"),
         &queue_config,
       );
-      warn!(
-        "[cache] queued for retry — run {} to flush",
-        crate::style::bold("xi cache retry")
-      );
+      // A `tracing` line, not operator output: it goes wherever the
+      // subscriber sends it, and the `Remedy` on the drain report is what
+      // an operator actually reads. The advice is dropped from here rather
+      // than restated, because a third spelling of one remedy is how the
+      // other two came to disagree. See `drain_notification`.
+      warn!("[cache] queued for retry");
     }
     TargetOutcome {
       name:     target.name.clone(),
@@ -271,24 +314,10 @@ pub fn push_single_target(target: &CacheTarget, out_path: &Path) -> Result<()> {
   if !target.push_command.is_empty() {
     push_via_command(&target.name, &target.push_command, out_path)
   } else if let Some(url) = target.effective_push_url() {
-    push_via_nix_copy(
-      &target.name,
-      &url,
-      target.signing_key.as_deref(),
-      target.credentials.as_ref(),
-      out_path,
-    )
+    push_via_nix_copy(target, &url, out_path)
   } else if let Some(path) = &target.push_url_file {
     let url = Secret::from_file(Path::new(path))?;
-    url.with_secret(|url| {
-      push_via_nix_copy(
-        &target.name,
-        url,
-        target.signing_key.as_deref(),
-        target.credentials.as_ref(),
-        out_path,
-      )
-    })
+    url.with_secret(|url| push_via_nix_copy(target, url, out_path))
   } else {
     Ok(())
   }
@@ -422,18 +451,48 @@ fn notification_dir() -> std::path::PathBuf {
   std::path::PathBuf::from(state_home).join("xi/cache")
 }
 
-/// Read and consume the cache push notification (if any).
+/// What one notification file said, once it was read and removed.
 ///
-/// Failed async pushes are automatically enqueued for retry.
+/// An enum and not a `{ label, success, legacy_text }` record, because
+/// the two cases share no field: legacy text carries neither a target
+/// nor an outcome, and a record of three optional fields can spell "a
+/// successful push with no label", which no file on disk ever is.
 ///
-/// Returns a rendered, colored string ready for display on stderr.
-#[must_use]
-pub fn drain_notification() -> Option<String> {
-  let notif_dir = notification_dir();
+/// `stderr`, `store_path`, `push_url`, `signing_key` and `push_command`
+/// are deliberately absent. They are what the retry queue needs, not
+/// what an operator reads, so they stay inside [`drain_outcomes`] and
+/// [`drain_view`] can be exercised from a literal vector.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum DrainOutcome {
+  /// A push that reported an outcome for a named target.
+  Settled {
+    /// The target, as the background process recorded it.
+    label:   String,
+    /// Whether that push settled ok.
+    success: bool,
+  },
+  /// Raw text from a background process old enough to predate the JSON
+  /// notification.
+  Legacy(String),
+}
 
-  // Collect all notification files (one per target)
-  let entries: Vec<_> = std::fs::read_dir(&notif_dir)
-    .ok()?
+/// Read and consume the notification files an earlier session left
+/// behind, enqueueing every failed push for retry.
+///
+/// The impure half: `read_dir`, `read_to_string`, `remove_file`, and the
+/// side effect on the process-wide queue. Everything it learns is in the
+/// return value, so the half that draws has nothing left to look up.
+///
+/// An empty vector covers all three of "no notification directory",
+/// "no notification files" and "every file was empty or unreadable".
+/// They differ in nothing a reader would be shown.
+fn drain_outcomes() -> Vec<DrainOutcome> {
+  let Ok(dir) = std::fs::read_dir(notification_dir()) else {
+    return Vec::new();
+  };
+
+  // One notification file per target.
+  let entries: Vec<_> = dir
     .filter_map(std::result::Result::ok)
     .filter(|e| {
       e.file_name()
@@ -442,12 +501,8 @@ pub fn drain_notification() -> Option<String> {
     })
     .collect();
 
-  if entries.is_empty() {
-    return None;
-  }
-
   let queue_config = crate::cache_queue::QueueConfig::default();
-  let mut lines = Vec::new();
+  let mut outcomes = Vec::new();
   for entry in &entries {
     let content = match std::fs::read_to_string(entry.path()) {
       Ok(c) if !c.is_empty() => c,
@@ -455,64 +510,207 @@ pub fn drain_notification() -> Option<String> {
     };
     let _ = std::fs::remove_file(entry.path());
 
-    #[allow(clippy::option_if_let_else)]
-    let rendered =
-      if let Ok(notif) = serde_json::from_str::<CacheNotification>(&content) {
-        if notif.success {
-          crate::style::labeled_status(
-            crate::style::Icon::Success,
-            "cache",
-            &format!("push complete ({})", notif.label),
-          )
-        } else {
-          if !notif.stderr.is_empty() {
-            debug!("[cache] push stderr for {}: {}", notif.label, notif.stderr);
-          }
+    let Ok(notif) = serde_json::from_str::<CacheNotification>(&content) else {
+      // Legacy: raw text from a background process old enough to predate
+      // the JSON notification. It carries neither a target nor an
+      // outcome, so it cannot be a row.
+      outcomes.push(DrainOutcome::Legacy(content.trim().to_owned()));
+      continue;
+    };
 
-          // Enqueue for retry so async failures aren't silently lost
-          if !notif.store_path.is_empty() {
-            let target = CacheTarget {
-              name: notif.label.clone(),
-              push_url: notif.push_url.clone(),
-              signing_key: notif.signing_key.clone(),
-              push_command: notif.push_command.clone(),
-              ..Default::default()
-            };
-            crate::cache_queue::enqueue(
-              &notif.store_path,
-              &target,
-              &notif.stderr,
-              &queue_config,
-            );
-          }
+    if !notif.success {
+      if !notif.stderr.is_empty() {
+        debug!("[cache] push stderr for {}: {}", notif.label, notif.stderr);
+      }
+      // Enqueue for retry so async failures aren't silently lost.
+      if !notif.store_path.is_empty() {
+        let target = CacheTarget {
+          name: notif.label.clone(),
+          push_url: notif.push_url.clone(),
+          signing_key: notif.signing_key.clone(),
+          push_command: notif.push_command.clone(),
+          ..Default::default()
+        };
+        crate::cache_queue::enqueue(
+          &notif.store_path,
+          &target,
+          &notif.stderr,
+          &queue_config,
+        );
+      }
+    }
 
-          crate::style::labeled_status(
-            crate::style::Icon::Error,
-            "cache",
-            &format!(
-              "push failed ({}), queued for retry — run {} to flush",
-              notif.label,
-              crate::style::bold("xi cache retry")
-            ),
-          )
-        }
-      } else {
-        // Legacy: raw text from old background processes
-        content.trim().to_string()
-      };
-
-    lines.push(rendered);
+    outcomes.push(DrainOutcome::Settled {
+      label:   notif.label,
+      success: notif.success,
+    });
   }
 
-  if lines.is_empty() {
+  outcomes
+}
+
+/// Draw what was drained.
+///
+/// Pure: same slice in, same view out, with no directory on disk, no
+/// queue touched and no terminal attached. `None` when nothing was
+/// drained, because a report with no finding in it is a surface that
+/// says "we looked" to an operator who did not ask.
+///
+/// # What this is a view model of
+///
+/// One line per target, each saying whether that target's push settled
+/// ok or failed. That is a [`StatusRow`]: a named row of work carrying
+/// its state. The two sites this replaces wrote
+/// `style::labeled_status(Icon::Success|Icon::Error, "cache", msg)`,
+/// which renders `"{glyph} [cache] {msg}"` - a glyph chosen as ink at
+/// the call site, plus the bracketed label section 8.1 removed from
+/// `xi show`. `"cache"` was a constant at both sites, so it was neither
+/// a [`Subject`](xi_view::Subject) nor arbitrary text: it names the row,
+/// and [`StatusRow`] has a field for exactly that. Nothing here needed a
+/// delimited-label row invented for it, which is the one shape the
+/// facade still has no answer to.
+///
+/// The advice moves out of the sentence and into a [`Remedy`], once for
+/// the whole drain rather than once per failing target. Before this,
+/// eight failing targets printed "run xi cache retry to flush" eight
+/// times, each copy welded to its own finding by a hand-typed
+/// `glyph::ASIDE` that no renderer could tell from the message.
+///
+/// It appears exactly once because it is pushed exactly once, under a
+/// single `any_failed` guard. [`Remedies`](xi_view::Remedies) does also
+/// deduplicate by command, but that path never fires from here, and
+/// saying it did would be claiming a guarantee the construction already
+/// provides. Where the deduplication matters is across report-building
+/// sites: it is why this remedy's sentence must match
+/// `xi_develop::status`'s to the byte, since the first command pushed
+/// wins and the loser's wording is dropped without a word.
+///
+/// # What was deleted
+///
+/// A `glyph::RULE.repeat(2)` banner reading `"previous session"`, drawn
+/// by hand around the lines. No gate counts it, and it is the same
+/// defect as the glyphs above: a rule and a heading decided at a call
+/// site. [`Block`] has no heading variant, and a [`Report`] carries one
+/// subject while a drain can hold several targets, so that framing has
+/// no slot in the facade, and inventing one here is what the rule
+/// forbids. The sentence survives as a trailing [`Note`], which is where
+/// prose about a report belongs.
+fn drain_view(outcomes: &[DrainOutcome]) -> Option<View> {
+  if outcomes.is_empty() {
     return None;
   }
 
-  Some(format!(
-    "{}\n{}",
-    crate::style::dim("── previous session ──"),
-    lines.join("\n")
-  ))
+  let rows: Vec<StatusRow> = outcomes
+    .iter()
+    .filter_map(|outcome| {
+      match *outcome {
+        DrainOutcome::Settled { ref label, success } => {
+          let (state, what) = if success {
+            (RowState::Settled(Outcome::Ok), "push complete")
+          } else {
+            (RowState::Settled(Outcome::Fail), "push failed")
+          };
+          Some(
+            StatusRow::new("cache", state)
+              .with_note(format!("{what} ({label})")),
+          )
+        },
+        DrainOutcome::Legacy(_) => None,
+      }
+    })
+    .collect();
+
+  // The block is guarded rather than unconditional: an empty
+  // `StatusList` still renders its own header, which reads as "rows were
+  // looked for and none settled". Here it would mean only that every
+  // file on disk was legacy text.
+  let mut report = Report::new();
+  if !rows.is_empty() {
+    report = report.with(Block::StatusList(StatusList::all(rows)));
+  }
+
+  for outcome in outcomes {
+    // Legacy text used to be pushed into the same line list as the two
+    // statuses, which put it in a column that implied it had a severity
+    // nobody had measured. It is prose about the drain, which is what a
+    // `Note` is.
+    if let DrainOutcome::Legacy(text) = outcome {
+      report = report.noting(Note::new(Outcome::Info, text.clone()));
+    }
+  }
+
+  report = report.noting(Note::new(
+    Outcome::Info,
+    "these pushes were started by an earlier session",
+  ));
+
+  let any_failed = outcomes.iter().any(|outcome| {
+    matches!(*outcome, DrainOutcome::Settled { success: false, .. })
+  });
+  if any_failed {
+    // Once for the whole drain, under the guard, rather than once per
+    // failing target. A loop over the failures renders identically -
+    // `Remedies::push` would collapse the copies - but it would be the
+    // defect this port removed, kept alive and merely hidden by a
+    // property of the container.
+    //
+    // The wording matches `xi_develop::status`'s to the byte, and that
+    // is load-bearing rather than tidy: that deduplication keys on the
+    // COMMAND alone, so if a report ever carries both this remedy and
+    // that one, the first pushed wins and the other sentence is dropped
+    // without a word. Two sentences for one command is a silent
+    // coin-toss over which advice an operator reads.
+    report = report.remedying(Remedy::always(RETRY_REMEDY.0, RETRY_REMEDY.1));
+  }
+
+  // `StatusReport` and not `CachePushTty`: the view name states a
+  // surface, and this function cannot see one. It is reached before the
+  // command has a renderer, which is the same reason `Plain::bare()` is
+  // in the caller, and it is what `sources::status_view` and `xi cache`'s
+  // own `say` already name for a record of state.
+  Some(View::report(ViewName::StatusReport, report))
+}
+
+/// Read and consume the cache push notifications an earlier session left
+/// behind (if any), rendered for the operator.
+///
+/// Failed async pushes are automatically enqueued for retry.
+///
+/// # Why it is three functions
+///
+/// This surface changed with no test on it, and none could be written:
+/// the rows, the notes and the single remedy were only reachable through
+/// a directory of files and a side effect on the process-wide queue
+/// (bd:xi-woqp). The split is the shape `xi-develop`'s
+/// `status::observe`/`status::view` and `xi cache doctor`'s `observe`
+/// already use: `drain_outcomes` does the filesystem and the
+/// enqueueing, `drain_view` draws and is exercised from a literal
+/// vector, and this function is the seam that joins them.
+///
+/// # Why `Plain::bare()`, and why still a `String`
+///
+/// Because no `&dyn Renderer` reaches this function yet. Its one caller,
+/// `crates/xi/src/lib.rs`, writes the returned string with `sink.line`
+/// before a renderer has been chosen for the command, and that file is in
+/// another crate. This is the documented intermediate of bead xi-dqc4,
+/// the same one `xi-flake`'s `locate::say` and `xi-develop`'s
+/// `status::report` stand on, and it costs no ink today: the signature
+/// becomes `-> Option<View>` and the rendering moves to the composition
+/// root the moment that renderer is threaded down. `drain_view` is
+/// already that function, so the move is deleting this one's body.
+///
+/// The old doc promised "a rendered, colored string". That had been false
+/// since task 14.2 turned every styling function into an identity, so it
+/// is gone too.
+#[must_use]
+pub fn drain_notification() -> Option<String> {
+  let view = drain_view(&drain_outcomes())?;
+
+  // `trim_end` because a renderer writes whole lines while `sink.line`
+  // adds its own terminator, so the caller's single write would
+  // otherwise end in a blank line. It goes away with the `String`: a
+  // `View` return hands the root the model and nobody trims anything.
+  Some(Plain::bare().render_to_string(&view).trim_end().to_owned())
 }
 
 /// Spawn a detached push command that writes a notification on completion.
@@ -747,11 +945,13 @@ fn ensure_writable_store_uri(url: &str) -> Result<()> {
   Ok(())
 }
 
+/// Takes the whole `target` rather than its `signing_key` and
+/// `credentials` separately, because the unsigned branch below has to
+/// name the target in what it says and the four-argument shape had no
+/// way to.
 fn push_via_nix_copy(
-  label: &str,
+  target: &CacheTarget,
   url: &str,
-  signing_key: Option<&str>,
-  credentials: Option<&CacheCredentials>,
   out_path: &Path,
 ) -> Result<()> {
   let coerced = coerce_https_s3_endpoint(url);
@@ -766,33 +966,44 @@ fn push_via_nix_copy(
   // The full URI, query string and all, is what an operator needs when
   // a push misbehaves - but it is not what they need on every single
   // successful build, so it goes one level down.
-  debug!("[cache] {label}: push target {optimized}");
+  debug!("[cache] {}: push target {optimized}", target.name);
   info!(
-    "[cache] {label}: pushing {} to {}",
+    "[cache] {}: pushing {} to {}",
+    target.name,
     describe_closure(out_path),
     display_store_uri(&optimized)
   );
   let started = Instant::now();
 
-  if let Some(key) = signing_key {
-    debug!("[cache] signing store paths with key: {key}");
-    let status = std::process::Command::new(find_real_nix_binary())
-      .args(["store", "sign", "--recursive", "--key-file", key])
-      .arg(out_path)
-      .stdout(Stdio::null())
-      .stderr(Stdio::null())
-      .status()
-      .wrap_err("Failed to run nix store sign")?;
+  match signing_posture(target) {
+    SigningPosture::Signed(ref key) => {
+      debug!("[cache] signing store paths with key: {}", key.display());
+      let status = std::process::Command::new(find_real_nix_binary())
+        .args(["store", "sign", "--recursive", "--key-file"])
+        .arg(key)
+        .arg(out_path)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .wrap_err("Failed to run nix store sign")?;
 
-    if !status.success() {
-      warn!(
-        "[cache] nix store sign exited with status {status}, continuing \
-         without signing"
-      );
-    }
+      if !status.success() {
+        warn!(
+          "[cache] nix store sign exited with status {status}, continuing \
+           without signing"
+        );
+      }
+    },
+    // The silence this fills. A keyless target used to push with no
+    // mention of it, and the paths were then refused on the way back
+    // under `require-sigs = true` with nothing in the push's own output
+    // to explain why.
+    SigningPosture::Unsigned => {
+      warn!("{}", unsigned_push_warning(&target.name));
+    },
   }
 
-  let output = build_copy_command(url, credentials, out_path)?
+  let output = build_copy_command(url, target.credentials.as_ref(), out_path)?
     .stdout(Stdio::null())
     .stderr(Stdio::piped())
     .output()
@@ -800,7 +1011,8 @@ fn push_via_nix_copy(
 
   if output.status.success() {
     info!(
-      "[cache] {label}: push complete in {}",
+      "[cache] {}: push complete in {}",
+      target.name,
       format_elapsed(started.elapsed())
     );
     Ok(())
@@ -812,7 +1024,7 @@ fn push_via_nix_copy(
     } else {
       format!("nix copy exited with status {}:\n{stderr}", output.status)
     };
-    warn!("[cache] {label}: {msg}");
+    warn!("[cache] {}: {msg}", target.name);
     color_eyre::eyre::bail!("{msg}")
   }
 }
@@ -921,6 +1133,421 @@ fn format_elapsed(elapsed: Duration) -> String {
     humantime::format_duration(Duration::from_secs(elapsed.as_secs()))
       .to_string()
   }
+}
+
+// ---------------------------------------------------------------------------
+// The signing key lifecycle
+// ---------------------------------------------------------------------------
+
+/// Directory, under the xi config directory, holding the signing
+/// secrets xi mints itself.
+///
+/// Its own subdirectory rather than beside `config.toml`, because the
+/// config directory is the one an operator copies between machines,
+/// pastes into an issue and lets an editor back up. A secret under
+/// `keys/` is still copied by someone who means to copy it, and is not
+/// caught by a glob that meant to catch configuration.
+pub const SIGNING_KEY_DIR: &str = "keys";
+
+/// Suffix of a generated signing secret's filename.
+const SIGNING_KEY_SUFFIX: &str = ".secret";
+
+/// Mode a signing secret carries. A cache signing key is a credential:
+/// anyone who can read it can sign paths the machine will then trust.
+const SECRET_MODE: u32 = 0o600;
+
+/// Mode of the directory holding signing secrets, matching
+/// `create_config_dir`'s own `0o700` in `crates/xi/src/config.rs`.
+const SECRET_DIR_MODE: u32 = 0o700;
+
+/// Nix's own name for a target's key, as `nix key generate-secret
+/// --key-name` wants it and as the `<name>:<base64>` public key then
+/// advertises it.
+///
+/// The `-1` suffix is the convention every published cache follows
+/// (`cache.nixos.org-1`): it is a key *generation* counter, so rotating
+/// a compromised key means minting `-2` while `-1` stays trusted for
+/// the paths already signed under it. Without the suffix the first
+/// rotation has nowhere to go but a rename, which invalidates every
+/// signature already in the bucket.
+#[must_use]
+pub fn signing_key_name(target_name: &str) -> String {
+  format!("{target_name}-1")
+}
+
+/// Whether `target_name` may be joined onto a directory to derive a
+/// path.
+///
+/// `[cache.<name>]` keys come out of TOML, and a quoted TOML key admits
+/// any string at all, a `..`-walking one included. Joining one onto the
+/// config directory unchecked would mint a secret outside it. The
+/// derivation refuses rather than sanitising: a silently rewritten name
+/// produces a file whose name and whose `--key-name` disagree, and the
+/// public key an operator then publishes names a target that does not
+/// exist.
+fn usable_as_filename(target_name: &str) -> bool {
+  !target_name.is_empty()
+    && target_name != "."
+    && target_name != ".."
+    && target_name
+      .chars()
+      .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+}
+
+/// Where xi puts the signing secret it mints for `target_name`.
+///
+/// Derived from the target name under `config_dir`, which is what lets
+/// `xi cache key` take no argument in the common case. `config_dir` is
+/// passed in rather than resolved here because the caller knows which
+/// `config.toml` is in play - `XI_CONFIG` can move it anywhere - and a
+/// key under one config directory recorded by a file in another is a
+/// pair that cannot be moved together.
+///
+/// # Errors
+///
+/// Returns an error, naming `signing_key` as the way to say it by hand,
+/// when the target name is not usable as a single filename.
+pub fn derived_signing_key_path(
+  config_dir: &Path,
+  target_name: &str,
+) -> Result<PathBuf> {
+  if !usable_as_filename(target_name) {
+    color_eyre::eyre::bail!(
+      "cache target name '{target_name}' cannot be turned into a key filename \
+       (letters, digits, '-', '_' and '.' only); set `signing_key` on that \
+       target to name the file yourself"
+    );
+  }
+  Ok(
+    config_dir
+      .join(SIGNING_KEY_DIR)
+      .join(format!("{target_name}{SIGNING_KEY_SUFFIX}")),
+  )
+}
+
+/// Where a target's signing secret lives, and who decided.
+///
+/// The distinction is the whole of "honour an explicit `signing_key`
+/// verbatim". A `Configured` path is produced by something that is not
+/// xi - a sops-nix or agenix mount, a hardware token's export, a
+/// deployment secret - so xi neither mints into it nor relocates it nor
+/// records it, because all three would fight whatever does own it. A
+/// `Derived` path is xi's own, and is therefore the only one worth
+/// writing back to `config.toml`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum KeyLocation {
+  /// `signing_key` was set, so this path is taken verbatim.
+  Configured(PathBuf),
+  /// Nothing was set, so the path is derived from the target name.
+  Derived(PathBuf),
+}
+
+impl KeyLocation {
+  /// The path, whichever way it was decided.
+  #[must_use]
+  pub fn path(&self) -> &Path {
+    match self {
+      Self::Configured(path) | Self::Derived(path) => path,
+    }
+  }
+
+  /// Whether xi chose this path, and so may both mint into it and
+  /// record it.
+  #[must_use]
+  pub const fn is_derived(&self) -> bool {
+    matches!(self, Self::Derived(_))
+  }
+}
+
+/// Resolve where `target`'s signing secret belongs, without touching
+/// the filesystem.
+///
+/// # Errors
+///
+/// Propagates [`derived_signing_key_path`]'s refusal of an unusable
+/// target name. An explicit `signing_key` is never refused: it is the
+/// operator's own spelling and xi has no opinion about it.
+pub fn resolve_signing_key_location(
+  target: &CacheTarget,
+  config_dir: &Path,
+) -> Result<KeyLocation> {
+  if let Some(configured) = &target.signing_key {
+    return Ok(KeyLocation::Configured(PathBuf::from(configured)));
+  }
+  derived_signing_key_path(config_dir, &target.name).map(KeyLocation::Derived)
+}
+
+/// Mints one Ed25519 signing secret.
+///
+/// A trait for the reason [`crate::sources::cache_prestage::AttrReader`]
+/// is one: the unit tests for "creates with `0600`" and "does not
+/// regenerate" must not need a `nix` on `PATH`, and must not produce
+/// real key material on a developer's machine to prove that a mode is
+/// right.
+pub trait SecretMinter {
+  /// The secret, in Nix's own `<name>:<base64>` wire form, byte-for-byte
+  /// as it is to be stored.
+  ///
+  /// # Errors
+  ///
+  /// Returns a message naming why no secret was produced. A `String`
+  /// rather than a report, matching this seam's siblings in
+  /// `cache_prestage`, so an implementation owes nothing but words.
+  fn mint(&self, key_name: &str) -> Result<Secret, String>;
+}
+
+/// The real minter: `nix key generate-secret --key-name <key_name>`.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct NixSecretMinter;
+
+impl SecretMinter for NixSecretMinter {
+  fn mint(&self, key_name: &str) -> Result<Secret, String> {
+    let output = std::process::Command::new(find_real_nix_binary())
+      .args(["key", "generate-secret", "--key-name", key_name])
+      .stdin(Stdio::null())
+      .stdout(Stdio::piped())
+      .stderr(Stdio::piped())
+      .output()
+      .map_err(|e| format!("failed to run nix key generate-secret: {e}"))?;
+
+    if !output.status.success() {
+      return Err(format!(
+        "nix key generate-secret exited with status {}: {}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr).trim()
+      ));
+    }
+
+    // Stored byte-for-byte rather than trimmed. `nix store sign
+    // --key-file` reads back exactly what `nix key generate-secret`
+    // wrote - that pairing is the documented one - so re-deciding the
+    // trailing newline here would be xi inventing a third opinion about
+    // a format neither end asked it about.
+    let raw = String::from_utf8(output.stdout).map_err(|e| {
+      format!("nix key generate-secret produced non-UTF-8 output: {e}")
+    })?;
+    if raw.trim().is_empty() {
+      return Err(
+        "nix key generate-secret exited zero but produced no key".to_owned(),
+      );
+    }
+    Ok(Secret::new(raw))
+  }
+}
+
+/// What [`ensure_signing_key`] found, or did.
+///
+/// An outcome rather than a `bool`, following
+/// [`crate::cache_posthook::AmendOutcome`]: the verb has to report
+/// "created" and "was already there" differently, and a caller reading
+/// `true` has to go and look up which way round it was.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyOutcome {
+  /// The secret did not exist and was minted.
+  Created,
+  /// The secret was already there and was left alone.
+  AlreadyPresent,
+}
+
+impl KeyOutcome {
+  /// The wire spelling.
+  #[must_use]
+  pub const fn as_str(self) -> &'static str {
+    match self {
+      Self::Created => "created",
+      Self::AlreadyPresent => "already_present",
+    }
+  }
+}
+
+/// Create `path`'s signing secret if it is not already there, at mode
+/// `0600`.
+///
+/// Modelled on `xi_vm::ssh_key::ensure_keypair`, this codebase's one
+/// precedent for the shape, which returns early on an existing key and
+/// carries the test asserting a second call must not regenerate.
+/// Idempotent for the same reason: `xi cache key` may be run again after
+/// a target is renamed, after a second target is added, or after a
+/// half-finished first run, and none of those may invalidate the
+/// signatures already sitting in the bucket.
+///
+/// What this replaces is a paragraph of documentation nobody wrote. The
+/// operator was expected to know to run `nix key generate-secret`, to
+/// redirect it to a path xi would later agree with, and to `chmod 600`
+/// it afterwards - with a world-readable cache signing key as the
+/// failure mode of forgetting the third step.
+///
+/// # Errors
+///
+/// Returns an error when the containing directory cannot be created,
+/// when the minter fails, or when the secret cannot be written. Nothing
+/// is written on a mint failure, which matters more than it looks: this
+/// function returns early on an *existing* file, so an empty file left
+/// behind by a failed mint would be mistaken for a key forever.
+pub fn ensure_signing_key(
+  path: &Path,
+  target_name: &str,
+) -> Result<KeyOutcome> {
+  ensure_signing_key_with(path, target_name, &NixSecretMinter)
+}
+
+/// [`ensure_signing_key`] against an arbitrary minter.
+///
+/// The injection point every test uses.
+///
+/// # Errors
+///
+/// As [`ensure_signing_key`].
+pub fn ensure_signing_key_with(
+  path: &Path,
+  target_name: &str,
+  minter: &dyn SecretMinter,
+) -> Result<KeyOutcome> {
+  if path.exists() {
+    tighten_secret_mode(path);
+    return Ok(KeyOutcome::AlreadyPresent);
+  }
+
+  let dir = path.parent().ok_or_else(|| {
+    color_eyre::eyre::eyre!(
+      "signing key path {} has no parent directory",
+      path.display()
+    )
+  })?;
+  fs::DirBuilder::new()
+    .recursive(true)
+    .mode(SECRET_DIR_MODE)
+    .create(dir)
+    .wrap_err_with(|| format!("failed to create {}", dir.display()))?;
+
+  // Minted before the file is opened, so a failed mint leaves nothing
+  // behind for the early return above to mistake for a key.
+  let key_name = signing_key_name(target_name);
+  let secret = minter.mint(&key_name).map_err(|e| {
+    color_eyre::eyre::eyre!(
+      "failed to generate a signing key for '{target_name}': {e}; install \
+       nix, or set `signing_key` on that target to a key you provide yourself"
+    )
+  })?;
+
+  // `mode` on the open and *then* `set_permissions`, which is
+  // `write_private`'s own belt and braces in `crates/xi/src/config.rs`.
+  // The mode on the open is what keeps the secret from ever existing
+  // group- or world-readable; the explicit set is what makes the final
+  // mode true regardless of umask. `create_new` rather than `create`
+  // because reaching here means the file did not exist a moment ago, so
+  // a file now in the way is a race worth refusing rather than
+  // truncating.
+  let mut file = fs::OpenOptions::new()
+    .create_new(true)
+    .write(true)
+    .mode(SECRET_MODE)
+    .open(path)
+    .wrap_err_with(|| format!("failed to create {}", path.display()))?;
+  secret
+    .with_secret(|key| file.write_all(key.as_bytes()))
+    .wrap_err_with(|| format!("failed to write {}", path.display()))?;
+  drop(file);
+  fs::set_permissions(path, fs::Permissions::from_mode(SECRET_MODE))
+    .wrap_err_with(|| {
+      format!("failed to set private permissions on {}", path.display())
+    })?;
+
+  info!(
+    "[cache] generated signing key '{key_name}' at {}",
+    path.display()
+  );
+  Ok(KeyOutcome::Created)
+}
+
+/// Narrow an existing secret's mode when somebody else can read it.
+///
+/// Only ever narrows, and only when the group or other bits carry
+/// anything at all, so an operator who went further than `0600` keeps
+/// their choice while a key left behind by the hand-rolled
+/// `nix key generate-secret > file` the proposal describes stops being
+/// world-readable. A failure is logged rather than raised: the key is
+/// usable either way, and refusing the verb over a mode xi did not set
+/// would be worse than saying so.
+fn tighten_secret_mode(path: &Path) {
+  let Ok(metadata) = fs::metadata(path) else {
+    return;
+  };
+  // Spelled as "any of the group or other bits are set" rather than as
+  // "none of them are", because an octal mask is how a file mode is
+  // read and the inverted form is the one `verbose_bit_mask` rewrites
+  // into a bit count.
+  let readable_by_others = metadata.permissions().mode() & 0o077 != 0;
+  if !readable_by_others {
+    return;
+  }
+  if let Err(e) =
+    fs::set_permissions(path, fs::Permissions::from_mode(SECRET_MODE))
+  {
+    warn!(
+      "[cache] {} is readable by others and could not be tightened: {e}",
+      path.display()
+    );
+  }
+}
+
+/// Whether a push signs, and with what.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SigningPosture {
+  /// `signing_key` names a secret, so `nix store sign` runs first.
+  Signed(PathBuf),
+  /// No `signing_key`. The paths go up unsigned, and a puller running
+  /// the default `require-sigs = true` will refuse them.
+  Unsigned,
+}
+
+impl SigningPosture {
+  /// Whether the push will sign.
+  #[must_use]
+  pub const fn is_signed(&self) -> bool {
+    matches!(self, Self::Signed(_))
+  }
+}
+
+/// Whether a push to `target` will sign the paths it uploads.
+///
+/// Pulled out of the `if let Some(key)` that used to sit inline in
+/// [`push_via_nix_copy`] for two reasons.
+///
+/// The unsigned case had no voice. A target with no `signing_key` pushed
+/// in complete silence, and the paths were then refused on the way back
+/// under `require-sigs = true` with nothing in the push's own output to
+/// explain it - the second of the three stacked silences this change
+/// exists to remove.
+///
+/// And the answer has to be assertable without running a push, because
+/// the one thing a push must never do is mint a key. Generating key
+/// material as a side effect of a build would write a credential nobody
+/// asked for, at a path nobody chose, under whatever privilege the build
+/// happened to hold. `xi cache key` is the only verb that mints.
+#[must_use]
+pub fn signing_posture(target: &CacheTarget) -> SigningPosture {
+  target
+    .signing_key
+    .as_ref()
+    .map_or(SigningPosture::Unsigned, |key| {
+      SigningPosture::Signed(PathBuf::from(key))
+    })
+}
+
+/// The one sentence said when a push uploads unsigned paths.
+///
+/// One function so the push log, `xi cache doctor` and anything else
+/// that notices cannot drift apart - the same reason
+/// `HomeActivationMode`'s overlap wording lives in one place rather than
+/// at each of its two surfaces.
+#[must_use]
+pub fn unsigned_push_warning(target_name: &str) -> String {
+  format!(
+    "[cache] '{target_name}' has no signing_key, so these paths go up \
+     unsigned and a puller running the default require-sigs = true will \
+     refuse them; run `xi cache key` to generate one"
+  )
 }
 
 /// Resolve the effective trusted public key for a target's pull
@@ -1561,5 +2188,460 @@ mod tests {
     let v: super::CacheNotification = serde_json::from_str(json).unwrap();
     assert!(!v.success);
     assert_eq!(v.stderr, "connection refused");
+  }
+}
+
+/// The drain surface, drawn from literal outcomes.
+///
+/// Every scenario here was unreachable before `drain_notification` was
+/// split: reaching the rows meant a notification directory on disk and a
+/// write to the process-wide retry queue, so the one thing worth
+/// asserting - what an operator is shown - had no test at all
+/// (bd:xi-woqp). These assert the model rather than the bytes, because
+/// which renderer draws it is the caller's decision and not this
+/// function's.
+#[cfg(test)]
+#[expect(clippy::unwrap_used, reason = "Fine in tests")]
+mod drain_view_tests {
+  use xi_view::{Block, Body, Note, Outcome, Report, RowState, StatusRow};
+
+  use super::{DrainOutcome, drain_view};
+
+  fn settled(label: &str, success: bool) -> DrainOutcome {
+    DrainOutcome::Settled {
+      label: label.to_owned(),
+      success,
+    }
+  }
+
+  /// The report the view carries, or `None` if nothing was drawn.
+  ///
+  /// The two other bodies are matched rather than wildcarded so that a
+  /// drain that started returning a board or a failure fails here
+  /// instead of being read as "nothing to draw".
+  fn report_of(outcomes: &[DrainOutcome]) -> Option<Report> {
+    match drain_view(outcomes)?.body {
+      Body::Report(report) => Some(report),
+      Body::Board(_) | Body::Failure(_) => None,
+    }
+  }
+
+  /// The rows of the one `StatusList` block, or none if there is no
+  /// such block.
+  fn rows(report: &Report) -> Option<&[StatusRow]> {
+    report.blocks.iter().find_map(|block| {
+      match *block {
+        Block::StatusList(ref list) => Some(list.rows()),
+        _ => None,
+      }
+    })
+  }
+
+  #[test]
+  fn nothing_drained_draws_nothing() {
+    assert!(drain_view(&[]).is_none());
+  }
+
+  #[test]
+  fn a_successful_push_is_one_settled_ok_row_carrying_its_target() {
+    let report = report_of(&[settled("my-s3", true)]).unwrap();
+    let rows = rows(&report).unwrap();
+
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].name, "cache");
+    assert_eq!(rows[0].state, RowState::Settled(Outcome::Ok));
+    assert_eq!(rows[0].note.as_deref(), Some("push complete (my-s3)"));
+  }
+
+  #[test]
+  fn a_failed_push_settles_fail_and_carries_its_target() {
+    let report = report_of(&[settled("cachix", false)]).unwrap();
+    let rows = rows(&report).unwrap();
+
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].state, RowState::Settled(Outcome::Fail));
+    assert_eq!(rows[0].note.as_deref(), Some("push failed (cachix)"));
+  }
+
+  /// The defect the port removed: the old code printed the advice once
+  /// per failing target, so eight targets meant eight copies of one
+  /// sentence.
+  ///
+  /// This pins the surface and not the construction, and the difference
+  /// is worth stating. `Remedies::push` collapses repeats of a command,
+  /// so a `drain_view` that pushed once per failure would satisfy this
+  /// assertion too. Nothing a caller can observe tells the two apart;
+  /// the `any_failed` guard is what makes the once-ness the code's and
+  /// not the container's, and only a reader can check that.
+  #[test]
+  fn eight_failing_targets_state_the_remedy_exactly_once() {
+    let outcomes: Vec<_> = (0..8)
+      .map(|i| settled(&format!("target-{i}"), false))
+      .collect();
+    let report = report_of(&outcomes).unwrap();
+
+    assert_eq!(rows(&report).unwrap().len(), 8);
+    assert_eq!(report.remedies.entries().len(), 1);
+  }
+
+  /// `Remedies::push` deduplicates on the command alone, so a second
+  /// sentence for `xi cache retry` would be dropped without a word, and
+  /// a report carrying both this remedy and `xi_develop::status`'s would
+  /// show whichever was pushed first. The two spellings are kept
+  /// byte-identical here and at `xi-develop/src/status.rs`.
+  #[test]
+  fn the_remedy_is_spelled_the_way_xi_develop_status_spells_it() {
+    let report = report_of(&[settled("my-s3", false)]).unwrap();
+    let remedy = &report.remedies.entries()[0];
+
+    assert_eq!(remedy.command, "xi cache retry");
+    assert_eq!(remedy.what, "flush the queued cache pushes");
+  }
+
+  #[test]
+  fn a_drain_with_nothing_failing_states_no_remedy() {
+    let report = report_of(&[settled("my-s3", true)]).unwrap();
+
+    assert!(report.remedies.is_empty());
+  }
+
+  /// Legacy text carries no target and no outcome, so it is prose about
+  /// the drain rather than a row with a severity nobody measured.
+  #[test]
+  fn legacy_text_becomes_an_info_note_and_not_a_row() {
+    let outcomes = vec![
+      settled("my-s3", true),
+      DrainOutcome::Legacy("pushed".to_owned()),
+    ];
+    let report = report_of(&outcomes).unwrap();
+
+    assert_eq!(rows(&report).unwrap().len(), 1);
+    assert!(
+      report.notes.contains(&Note::new(Outcome::Info, "pushed")),
+      "{:?}",
+      report.notes
+    );
+  }
+
+  /// An empty `StatusList` renders its own header, which would read as
+  /// "rows were looked for and none settled" when it means only that
+  /// every file on disk predated the JSON notification.
+  #[test]
+  fn a_drain_of_only_legacy_text_draws_no_status_list() {
+    let report =
+      report_of(&[DrainOutcome::Legacy("pushed".to_owned())]).unwrap();
+
+    assert!(rows(&report).is_none(), "{:?}", report.blocks);
+    assert!(!report.notes.is_empty());
+  }
+
+  /// The banner this replaced was a hand-drawn rule and heading; the
+  /// sentence it carried has to survive, or the rows read as this
+  /// session's work.
+  #[test]
+  fn every_drain_says_the_pushes_belong_to_an_earlier_session() {
+    let report = report_of(&[settled("my-s3", true)]).unwrap();
+
+    assert!(
+      report.notes.contains(&Note::new(
+        Outcome::Info,
+        "these pushes were started by an earlier session",
+      )),
+      "{:?}",
+      report.notes
+    );
+  }
+}
+
+#[cfg(test)]
+#[expect(clippy::unwrap_used, reason = "Fine in tests")]
+mod signing_key_tests {
+  use std::{os::unix::fs::PermissionsExt, path::Path};
+
+  use super::{
+    KeyLocation,
+    KeyOutcome,
+    SECRET_MODE,
+    SIGNING_KEY_DIR,
+    Secret,
+    SecretMinter,
+    SigningPosture,
+    derived_signing_key_path,
+    ensure_signing_key_with,
+    push_single_target,
+    resolve_signing_key_location,
+    signing_key_name,
+    signing_posture,
+    unsigned_push_warning,
+  };
+  use crate::args::CacheTarget;
+
+  /// A minter that answers without a `nix`, and counts how often it was
+  /// asked.
+  ///
+  /// The count is the whole point of the fixture: "must not regenerate"
+  /// is a claim about how many times the secret was produced, and a test
+  /// that only compared file contents would pass against an
+  /// implementation that re-minted the same bytes.
+  struct CountingMinter {
+    minted: std::cell::Cell<usize>,
+  }
+
+  impl CountingMinter {
+    const fn new() -> Self {
+      Self {
+        minted: std::cell::Cell::new(0),
+      }
+    }
+  }
+
+  impl SecretMinter for CountingMinter {
+    fn mint(&self, key_name: &str) -> Result<Secret, String> {
+      self.minted.set(self.minted.get() + 1);
+      // Shaped like Nix's own output: `<name>:<base64>` and a trailing
+      // newline, so the "stored byte-for-byte" claim is exercised.
+      Ok(Secret::new(format!("{key_name}:c2VjcmV0\n")))
+    }
+  }
+
+  /// A minter that always fails, for the "nothing left behind" claim.
+  struct FailingMinter;
+
+  impl SecretMinter for FailingMinter {
+    fn mint(&self, _key_name: &str) -> Result<Secret, String> {
+      Err("no nix on this machine".to_owned())
+    }
+  }
+
+  fn target(name: &str) -> CacheTarget {
+    CacheTarget {
+      name: name.to_owned(),
+      ..CacheTarget::default()
+    }
+  }
+
+  // 1.5, first half.
+  #[test]
+  fn an_absent_key_is_created_private_to_its_owner() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = derived_signing_key_path(dir.path(), "r2").unwrap();
+    let minter = CountingMinter::new();
+
+    let outcome = ensure_signing_key_with(&path, "r2", &minter).unwrap();
+
+    assert_eq!(outcome, KeyOutcome::Created);
+    assert_eq!(minter.minted.get(), 1);
+    let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+    assert_eq!(
+      mode & 0o777,
+      SECRET_MODE,
+      "a signing key must be readable by its owner only, got {mode:o}"
+    );
+    // The directory is no good at `0600` either: a key nobody can list
+    // is a key nobody can rotate.
+    let dir_mode = std::fs::metadata(path.parent().unwrap())
+      .unwrap()
+      .permissions()
+      .mode();
+    assert_eq!(dir_mode & 0o077, 0, "got {dir_mode:o}");
+    // Nix's own bytes, newline included.
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "r2-1:c2VjcmV0\n");
+  }
+
+  // 1.5, second half. The claim `ensure_keypair`'s own test makes.
+  #[test]
+  fn a_present_key_is_byte_and_mtime_identical_on_a_second_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = derived_signing_key_path(dir.path(), "r2").unwrap();
+    let minter = CountingMinter::new();
+    ensure_signing_key_with(&path, "r2", &minter).unwrap();
+
+    let before = std::fs::read(&path).unwrap();
+    let mtime_before = std::fs::metadata(&path).unwrap().modified().unwrap();
+
+    let outcome = ensure_signing_key_with(&path, "r2", &minter).unwrap();
+
+    assert_eq!(outcome, KeyOutcome::AlreadyPresent);
+    assert_eq!(minter.minted.get(), 1, "must not regenerate");
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    assert_eq!(
+      std::fs::metadata(&path).unwrap().modified().unwrap(),
+      mtime_before
+    );
+  }
+
+  #[test]
+  fn a_failed_mint_leaves_no_file_for_the_next_run_to_trust() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = derived_signing_key_path(dir.path(), "r2").unwrap();
+
+    let err = ensure_signing_key_with(&path, "r2", &FailingMinter).unwrap_err();
+
+    assert!(!path.exists(), "an empty file would read as a key forever");
+    let message = err.to_string();
+    assert!(message.contains("no nix on this machine"), "{message}");
+    assert!(
+      message.contains("signing_key"),
+      "the remedy must name the field that opts out: {message}"
+    );
+  }
+
+  #[test]
+  fn an_existing_world_readable_key_is_tightened_in_place() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = derived_signing_key_path(dir.path(), "r2").unwrap();
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, "r2-1:c2VjcmV0\n").unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644))
+      .unwrap();
+    let before = std::fs::read(&path).unwrap();
+
+    let outcome =
+      ensure_signing_key_with(&path, "r2", &CountingMinter::new()).unwrap();
+
+    assert_eq!(outcome, KeyOutcome::AlreadyPresent);
+    assert_eq!(
+      std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+      SECRET_MODE
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), before, "contents untouched");
+  }
+
+  // 1.2, both halves, and 1.6's "not relocated".
+  #[test]
+  fn the_default_location_comes_from_the_target_name() {
+    let location =
+      resolve_signing_key_location(&target("r2"), Path::new("/cfg/xi"))
+        .unwrap();
+
+    assert_eq!(
+      location,
+      KeyLocation::Derived(Path::new("/cfg/xi/keys/r2.secret").to_path_buf())
+    );
+    assert!(location.is_derived());
+    assert_eq!(signing_key_name("r2"), "r2-1");
+  }
+
+  #[test]
+  fn an_explicit_signing_key_is_taken_verbatim() {
+    let configured = CacheTarget {
+      signing_key: Some("/run/secrets/r2-cache".to_owned()),
+      ..target("r2")
+    };
+
+    let location =
+      resolve_signing_key_location(&configured, Path::new("/cfg/xi")).unwrap();
+
+    assert_eq!(
+      location,
+      KeyLocation::Configured(Path::new("/run/secrets/r2-cache").to_path_buf())
+    );
+    assert!(
+      !location.is_derived(),
+      "a configured path is never xi's to record or move"
+    );
+    // The config directory contributes nothing, which is what "never
+    // relocate" means: a sops-nix or agenix mount keeps working.
+    assert!(!location.path().starts_with("/cfg/xi"));
+  }
+
+  // 1.6. The explicit path is neither written nor relocated, and the
+  // derived path it would otherwise have used stays empty.
+  #[test]
+  fn an_explicit_signing_key_is_neither_written_nor_relocated() {
+    let dir = tempfile::tempdir().unwrap();
+    let elsewhere = tempfile::tempdir().unwrap();
+    let configured_path = elsewhere.path().join("r2-cache");
+    std::fs::write(&configured_path, "r2-1:bW91bnRlZA==\n").unwrap();
+    let before = std::fs::read(&configured_path).unwrap();
+    let configured = CacheTarget {
+      signing_key: Some(configured_path.display().to_string()),
+      ..target("r2")
+    };
+
+    let location =
+      resolve_signing_key_location(&configured, dir.path()).unwrap();
+
+    assert_eq!(location.path(), configured_path.as_path());
+    assert_eq!(std::fs::read(&configured_path).unwrap(), before);
+    assert!(
+      !dir.path().join(SIGNING_KEY_DIR).exists(),
+      "nothing may be derived beside a key the operator already named"
+    );
+  }
+
+  #[test]
+  fn a_target_name_that_is_not_a_filename_is_refused_by_name() {
+    let err = derived_signing_key_path(Path::new("/cfg/xi"), "../../etc/nix")
+      .unwrap_err();
+    let message = err.to_string();
+    assert!(message.contains("../../etc/nix"), "{message}");
+    assert!(message.contains("signing_key"), "{message}");
+
+    for rejected in ["", ".", "..", "a/b", "name with spaces"] {
+      assert!(
+        derived_signing_key_path(Path::new("/cfg/xi"), rejected).is_err(),
+        "'{rejected}' must not become a filename"
+      );
+    }
+    for accepted in ["r2", "dauliac-r2", "my_cache", "cache.example.com"] {
+      assert!(
+        derived_signing_key_path(Path::new("/cfg/xi"), accepted).is_ok(),
+        "'{accepted}' is an ordinary target name"
+      );
+    }
+  }
+
+  // 1.7. Key generation must never be a side effect of a push.
+  #[test]
+  fn a_push_against_a_keyless_target_mints_no_key_and_says_so() {
+    let dir = tempfile::tempdir().unwrap();
+    let keyless = CacheTarget {
+      // `true` rather than a real store URI: the claim is about what the
+      // push does *not* do, and a push that cannot reach a bucket makes
+      // the claim just as well as one that can.
+      push_command: vec!["true".to_owned()],
+      ..target("r2")
+    };
+    let derived = derived_signing_key_path(dir.path(), "r2").unwrap();
+
+    // The result is deliberately ignored: whether `true` is on PATH
+    // changes whether the push succeeds and changes nothing about the
+    // key.
+    let _ignored =
+      push_single_target(&keyless, Path::new("/nix/store/not-a-real-path"));
+
+    assert!(!derived.exists(), "a push must not mint a key");
+    assert!(!dir.path().join(SIGNING_KEY_DIR).exists());
+    assert_eq!(signing_posture(&keyless), SigningPosture::Unsigned);
+    assert!(!signing_posture(&keyless).is_signed());
+
+    let warning = unsigned_push_warning(&keyless.name);
+    assert!(warning.contains("r2"), "{warning}");
+    assert!(warning.contains("unsigned"), "{warning}");
+    assert!(warning.contains("require-sigs"), "{warning}");
+    assert!(
+      warning.contains("xi cache key"),
+      "the remedy must name the verb that mints: {warning}"
+    );
+  }
+
+  #[test]
+  fn a_keyed_target_signs_with_the_path_it_was_given() {
+    let keyed = CacheTarget {
+      signing_key: Some("/run/secrets/r2-cache".to_owned()),
+      ..target("r2")
+    };
+    assert_eq!(
+      signing_posture(&keyed),
+      SigningPosture::Signed(Path::new("/run/secrets/r2-cache").to_path_buf())
+    );
+    assert!(signing_posture(&keyed).is_signed());
+  }
+
+  #[test]
+  fn outcome_wire_spelling_is_stable() {
+    assert_eq!(KeyOutcome::Created.as_str(), "created");
+    assert_eq!(KeyOutcome::AlreadyPresent.as_str(), "already_present");
   }
 }

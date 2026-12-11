@@ -3,7 +3,15 @@
 //!
 //! Phase 0 (`openspec/changes/xi-repl/tasks.md` tasks 4.1-4.5): a plain
 //! `reedline` read-eval-print loop over the `xi-develop` daemon's
-//! `ExprEval` query, with basic `yansi` coloring by value kind.
+//! `ExprEval` query, with coloring by value kind.
+//!
+//! Everything this crate prints goes through two values it is handed and
+//! never reaches for: a [`theme::Palette`], resolved once in
+//! [`args::ReplArgs::run`] from `--theme`, and an
+//! `xi_core::sink::Sink`, constructed once in `crates/xi/src/lib.rs`'s
+//! `main`. There is no global style and no `println!` anywhere below
+//! this line; see [`theme`] for which `xi-design-semantic` row each painted
+//! thing names, and why that table is vendored rather than imported.
 //!
 //! Phase 1 (tasks 5.1-5.3, [`completion`]): `.`/Tab-triggered attribute-path
 //! completion with a preview pane, backed by the same `ExprEval` query.
@@ -32,3 +40,4 @@ pub mod render;
 pub mod session;
 mod suggest;
 pub mod theme;
+pub mod turn;

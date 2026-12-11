@@ -1,0 +1,8 @@
+@nix {"action":"msg","level":4,"msg":"evaluating file '«nix-internal»/derivation-internal.nix'"}
+@nix {"action":"start","id":16542873994395648,"level":4,"parent":0,"text":"copying \"/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake/cases/subflakes/bad-input\" to the store","type":0}
+@nix {"action":"stop","id":16542873994395648}
+@nix {"action":"msg","level":4,"msg":"evaluating file '/nix/store/5ndnazz3rnbx6vd8sg1xhyksgi78nchs-source/flake.nix'"}
+@nix {"action":"msg","level":4,"msg":"evaluating file '/nix/store/5ndnazz3rnbx6vd8sg1xhyksgi78nchs-source/flake.nix'"}
+@nix {"action":"start","id":16542873994395649,"level":4,"parent":0,"text":"copying \"/var/empty/xi-lab-no-such-flake\" to the store","type":0}
+@nix {"action":"stop","id":16542873994395649}
+@nix {"action":"msg","column":null,"file":null,"level":0,"line":null,"msg":"\u001b[31;1merror:\u001b[0m\n       … while updating the lock file of flake '\u001b[35;1mpath:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake/cases/subflakes/bad-input?lastModified=1794402969&narHash=sha256-gAY7QZkI3haIsVf5RHFJ1SpR0oh8ZGbh7g3y8r5nBWA%3D\u001b[0m'\n\n       … while updating the flake input '\u001b[35;1mvendored\u001b[0m'\n\n       … while fetching the input '\u001b[35;1mpath:/var/empty/xi-lab-no-such-flake\u001b[0m'\n\n       \u001b[31;1merror:\u001b[0m path '\u001b[35;1m//var/empty/xi-lab-no-such-flake\u001b[0m' does not exist","raw_msg":"path '\u001b[35;1m//var/empty/xi-lab-no-such-flake\u001b[0m' does not exist"}

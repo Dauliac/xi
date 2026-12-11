@@ -4,16 +4,57 @@ use clap::Args;
 use clap_complete::engine::ArgValueCompleter;
 use xi_core::{complete, installable::InstallableArgs};
 
-/// Build backend for `--all` / CI builds.
-#[derive(Debug, Clone, Default, clap::ValueEnum)]
-pub enum CiBackend {
-  /// Auto-detect: use nix-fast-build if available, else devour-flake
-  #[default]
-  Auto,
-  /// Single-evaluation build via devour-flake (always available)
-  DevourFlake,
-  /// Parallel eval + pipelined builds via nix-fast-build
-  NixFastBuild,
+/// The removed `--backend` flag, kept parseable for one release.
+///
+/// Task 2.9 of `xi-single-build-backend`, and it is the only part of
+/// this change that can break a setup that works today. Clap rejects an
+/// unknown long flag itself, so simply deleting the argument turns
+/// `xi ci --backend nix-fast-build` in someone's CI script into a parse
+/// error before xi does any work. The operator who reported `xi-6jes`
+/// has that exact spelling configured, and an outage is not a migration
+/// path.
+///
+/// So the flag still parses, is hidden from help, is ignored, and warns
+/// by name when set. `xi-8igc` is what skipping this costs: `test.yaml`
+/// passes `--no-nom`, a flag xi now asserts it rejects, and both switch
+/// steps fail at parse.
+///
+/// A free `String` rather than the old `ValueEnum`: there is nothing
+/// left to choose between, and accepting whatever the caller wrote means
+/// the warning can name it back to them instead of clap refusing a value
+/// for a flag that does nothing anyway.
+///
+/// The two `backend` fields spell `Option<String>` directly and do NOT
+/// use this alias, which is deliberate and was measured: clap's derive
+/// matches on the written type and cannot see through an alias, so
+/// `backend: RemovedBackend` produced a REQUIRED argument. Plain
+/// `xi build --all` then failed with "the following required arguments
+/// were not provided: --backend", which is the precise outage task 2.9
+/// exists to prevent, arrived at while preventing it. The alias stays as
+/// the name this documentation hangs on, and the composition root uses
+/// it where no derive is involved.
+pub type RemovedBackend = Option<String>;
+
+/// The warning a surviving backend setting earns.
+///
+/// One function so the two call sites cannot drift, and so the wording
+/// is deleted in one place when the release that stops accepting the
+/// flag lands.
+///
+/// Every spelling is named rather than only the one that was used: the
+/// config key reaches this field too, through the composition root, so a
+/// message that said only `--backend` would send an operator looking for
+/// a flag they never typed.
+#[must_use]
+pub fn removed_backend_warning(value: &str) -> String {
+  format!(
+    "a build backend is still configured (here: {value}), and it is ignored: \
+     it no longer selects anything. xi builds every flake output through its \
+     own aggregate now, so there is one build path and nothing to choose. \
+     Remove whichever of `--backend`, `XI_CI_BACKEND`, `[ci] backend` in \
+     .xi.toml or `[build] ci_backend` in config.toml you have set; they will \
+     stop being accepted in a future release."
+  )
 }
 
 /// Curated set of nix flags for xi flake commands.
@@ -238,10 +279,6 @@ pub struct BuildArgs {
   #[command(flatten)]
   pub installable: InstallableArgs,
 
-  /// Don't use nix-output-monitor for the build process
-  #[arg(long, env = "XI_NO_NOM", value_parser = clap::builder::BoolishValueParser::new())]
-  pub no_nom: bool,
-
   /// Path to save the result link
   #[arg(long, short)]
   pub out_link: Option<PathBuf>,
@@ -269,9 +306,9 @@ pub struct BuildArgs {
   #[arg(long, requires = "all")]
   pub recursive: bool,
 
-  /// Build backend for --all builds
-  #[arg(long, value_enum, default_value_t, env = "XI_CI_BACKEND")]
-  pub backend: CiBackend,
+  /// Removed: ignored, warns. See [`RemovedBackend`].
+  #[arg(long, hide = true, env = "XI_CI_BACKEND")]
+  pub backend: Option<String>,
 
   /// Extra arguments passed to nix build
   #[arg(last = true)]
@@ -300,10 +337,6 @@ pub struct CheckArgs {
   #[arg(add = ArgValueCompleter::new(complete::complete_checks))]
   pub target: Option<String>,
 
-  /// Don't use nix-output-monitor for the build process
-  #[arg(long, env = "XI_NO_NOM", value_parser = clap::builder::BoolishValueParser::new())]
-  pub no_nom: bool,
-
   #[command(flatten)]
   pub passthrough: NixPassthroughArgs,
 
@@ -327,10 +360,6 @@ pub struct CheckArgs {
 pub struct RunArgs {
   #[command(flatten)]
   pub installable: InstallableArgs,
-
-  /// Don't use nix-output-monitor for the build process
-  #[arg(long, env = "XI_NO_NOM", value_parser = clap::builder::BoolishValueParser::new())]
-  pub no_nom: bool,
 
   /// Force tier-3 locate mode: skip flake apps/packages + flake's nixpkgs,
   /// go straight to the system nixpkgs registry via nix-index.
@@ -460,10 +489,6 @@ pub struct FmtArgs {
   #[arg(long, default_value_t, env = "XI_FMT_BACKEND")]
   pub backend: FmtBackend,
 
-  /// Don't use nix-output-monitor for the build process
-  #[arg(long, env = "XI_NO_NOM", value_parser = clap::builder::BoolishValueParser::new())]
-  pub no_nom: bool,
-
   #[command(flatten)]
   pub passthrough: NixPassthroughArgs,
 
@@ -546,6 +571,15 @@ pub struct InitArgs {
 pub struct DoctorArgs {
   /// Flake reference (defaults to current directory)
   pub flake_ref: Option<String>,
+
+  /// Report the terminal capability cascade instead of flake health
+  ///
+  /// Prints the tier, the colour decision and the redraw decision, each
+  /// with the reason it resolved as it did, and the inputs (`TERM`,
+  /// `TERM_PROGRAM`, `XI_LIVE`, whether stderr is a terminal) that
+  /// produced them. The answer to "why is there no live build tree".
+  #[arg(long)]
+  pub capabilities: bool,
 }
 
 #[derive(Debug, Args)]
@@ -594,10 +628,6 @@ pub struct CiArgs {
   #[arg(long)]
   pub no_lib_eval: bool,
 
-  /// Don't use nix-output-monitor for the build process
-  #[arg(long, env = "XI_NO_NOM", value_parser = clap::builder::BoolishValueParser::new())]
-  pub no_nom: bool,
-
   /// Only print actions, without performing them
   #[arg(long, short = 'n', alias = "dry-run")]
   pub dry: bool,
@@ -606,9 +636,9 @@ pub struct CiArgs {
   #[arg(long = "continue-on-error")]
   pub continue_on_error: bool,
 
-  /// Build backend for the build phase
-  #[arg(long, value_enum, default_value_t, env = "XI_CI_BACKEND")]
-  pub backend: CiBackend,
+  /// Removed: ignored, warns. See [`RemovedBackend`].
+  #[arg(long, hide = true, env = "XI_CI_BACKEND")]
+  pub backend: Option<String>,
 
   #[command(flatten)]
   pub passthrough: NixPassthroughArgs,
@@ -678,10 +708,6 @@ pub struct TestArgs {
   /// Filter test names (glob pattern)
   #[arg(long, short = 'F')]
   pub filter: Option<String>,
-
-  /// Don't use nix-output-monitor for check builds
-  #[arg(long, env = "XI_NO_NOM", value_parser = clap::builder::BoolishValueParser::new())]
-  pub no_nom: bool,
 
   /// Output format
   #[arg(long, value_enum, default_value_t)]

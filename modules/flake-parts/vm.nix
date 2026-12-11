@@ -19,7 +19,13 @@ let
     let
       xdg = builtins.getEnv "XDG_STATE_HOME";
       home = builtins.getEnv "HOME";
-      base = if xdg != "" then xdg else if home != "" then "${home}/.local/state" else "/tmp";
+      base =
+        if xdg != "" then
+          xdg
+        else if home != "" then
+          "${home}/.local/state"
+        else
+          "/tmp";
     in
     "${base}/xi";
 
@@ -71,7 +77,8 @@ let
             nodes.machine = {
               imports = entry.modules;
             };
-            testScript = if checkScript == "" then "machine.wait_for_unit('multi-user.target')" else checkScript;
+            testScript =
+              if checkScript == "" then "machine.wait_for_unit('multi-user.target')" else checkScript;
           };
     in
     {
@@ -100,7 +107,13 @@ let
           xiVmTestInput.lib.${system}.${entry.distro}."${entry.version}" or null;
       checkScript = lib.concatMapStringsSep "\n" builtins.readFile entry.checks;
       sharedDirs = lib.listToAttrs (
-        map (d: lib.nameValuePair (baseNameOf d.guest) { source = d.host; target = d.guest; }) entry.sharedDirs
+        map (
+          d:
+          lib.nameValuePair (baseNameOf d.guest) {
+            source = d.host;
+            target = d.guest;
+          }
+        ) entry.sharedDirs
       );
     in
     if backend == null then
@@ -141,19 +154,17 @@ let
     name: entry: if entry.kind == "nixos" then mkNixosOutputs name entry else mkDistroOutputs name entry
   ) cfg;
 
-  manifest = lib.mapAttrs (
-    _name: entry: {
-      inherit (entry)
-        kind
-        display
-        withBootloader
-        sshUser
-        ports
-        distro
-        version
-        ;
-    }
-  ) cfg;
+  manifest = lib.mapAttrs (_name: entry: {
+    inherit (entry)
+      kind
+      display
+      withBootloader
+      sshUser
+      ports
+      distro
+      version
+      ;
+  }) cfg;
 in
 {
   options.xi.vm = lib.mkOption {

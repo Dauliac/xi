@@ -29,7 +29,10 @@ use std::{collections::BTreeMap, process::Command, sync::Mutex};
 use clap::Parser;
 use color_eyre::Result;
 use tempfile::TempDir;
-use xi_core::sources::{Scope, SourcesContext, SourcesId};
+use xi_core::{
+  sink::Sink,
+  sources::{Scope, SourcesContext, SourcesId},
+};
 use xi_deploy::{
   push::{
     args::{CopyVia, PushArgs, PushBackend, PushScope},
@@ -271,6 +274,7 @@ fn deploy_sources_transport_target_pull_resolves_target_pull_for_every_target()
     &root.path().join(".xi.toml"),
     &nix,
     &transport,
+    &Sink::capture(),
   )
   .expect("execute reports a per-target failure rather than erroring itself");
 

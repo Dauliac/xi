@@ -1,0 +1,48 @@
+> nix build → xi build
+> Building flake output "path:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake#b02-command-not-found"
+this derivation will be built:
+nix-output-monitor error: DerivationReadError /nix/store/gpnbaf3km91p4518kzqxvdcjdwnwi89z-xgcc-15.2.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/l5v9p9a83fwhbpjg1dkif81czzysb6lx-gettext-1.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/gpnbaf3km91p4518kzqxvdcjdwnwi89z-xgcc-15.2.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/gpnbaf3km91p4518kzqxvdcjdwnwi89z-xgcc-15.2.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/l5v9p9a83fwhbpjg1dkif81czzysb6lx-gettext-1.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/gpnbaf3km91p4518kzqxvdcjdwnwi89z-xgcc-15.2.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/qlb1647jp7grq5fgp66fhk5qr9rzr1j6-gcc-15.2.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/9ca645c8sncnhqbnyv978j1f9ibafhq5-gettext-1.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/9ca645c8sncnhqbnyv978j1f9ibafhq5-gettext-1.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/9ca645c8sncnhqbnyv978j1f9ibafhq5-gettext-1.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/9ca645c8sncnhqbnyv978j1f9ibafhq5-gettext-1.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/9ca645c8sncnhqbnyv978j1f9ibafhq5-gettext-1.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/qlb1647jp7grq5fgp66fhk5qr9rzr1j6-gcc-15.2.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/qlb1647jp7grq5fgp66fhk5qr9rzr1j6-gcc-15.2.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/gpnbaf3km91p4518kzqxvdcjdwnwi89z-xgcc-15.2.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+nix-output-monitor error: DerivationReadError /nix/store/qlb1647jp7grq5fgp66fhk5qr9rzr1j6-gcc-15.2.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+  /nix/store/f2zm4jmyrs6kx8rs00g2wrxmn3blway3-b02-command-not-found.drv
+b02-command-not-found> building '/nix/store/f2zm4jmyrs6kx8rs00g2wrxmn3blway3-b02-command-not-found.drv'
+b02-command-not-found> generating parser
+b02-command-not-found> /build/.attr-0l2nkwhif96f51f4amnlf414lhl4rv9vh8iffyp431v6s28gsr90: line 2: bison: command not found
+error: builder for '/nix/store/f2zm4jmyrs6kx8rs00g2wrxmn3blway3-b02-command-not-found.drv' failed with exit code 127;
+       last 2 log lines:
+       > generating parser
+       > /build/.attr-0l2nkwhif96f51f4amnlf414lhl4rv9vh8iffyp431v6s28gsr90: line 2: bison: command not found
+       For full logs, run:
+        nix log /nix/store/f2zm4jmyrs6kx8rs00g2wrxmn3blway3-b02-command-not-found.drv
+┏━ 1 Errors:
+┃ error: builder for '/nix/store/f2zm4jmyrs6kx8rs00g2wrxmn3blway3-b02-command-not-found.drv' failed with exit code 127;
+┃        last 2 log lines:
+┃        > generating parser
+┃        > /build/.attr-0l2nkwhif96f51f4amnlf414lhl4rv9vh8iffyp431v6s28gsr90: line 2: bison: command not found
+┃        For full logs, run:
+┃               nix log /nix/store/f2zm4jmyrs6kx8rs00g2wrxmn3blway3-b02-command-not-found.drv
+┣━ Dependency Graph:
+┃ ⚠ b02-command-not-found failed with exit code 127 after ⏱ 0s
+┣━━━
+┗━ ∑ ⚠ Exited after 1 build failures at 23:26:15 after 0s
+
+Did you mean one of these?
+  path:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake#packages.x86_64-linux.b02-command-not-found
+Error:
+   0: Command exited with status ExitStatus(Exited(1))
+
+Location:
+   crates/xi-flake/src/lib.rs:1266

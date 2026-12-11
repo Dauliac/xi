@@ -12,7 +12,10 @@
 
 use std::{path::PathBuf, process::Command};
 
-use xi_core::sources::lock::{ActorName, LockOptions, SourcesLock};
+use xi_core::{
+  sink::Sink,
+  sources::lock::{ActorName, LockOptions, SourcesLock},
+};
 
 /// Path to the binary under test, as cargo built it for this run.
 fn xi() -> PathBuf {
@@ -28,6 +31,14 @@ fn run(args: &[&str]) -> (String, bool) {
     .args(args)
     // Keep the probe off the real machine's state.
     .env("XI_NO_CHECKS", "1")
+    // `Capabilities::detect` allows colour whenever `TERM` is not dumb -
+    // piped or not, deliberately, so a CI log keeps its severities. Bead
+    // xi-nrwd.4 put the tracing channel through the design system, so a
+    // `contains(..)` over a line whose severity marker the formatter
+    // inked would be false on output that was drawn perfectly. This
+    // fixture asks for the one tier with no ink to vary. Task 8.3
+    // learned this on the help pages first.
+    .env("NO_COLOR", "1")
     .output()
     .expect("spawn xi");
   let merged = format!(
@@ -45,9 +56,12 @@ fn run(args: &[&str]) -> (String, bool) {
 fn there_is_no_top_level_sources_command() {
   let (out, ok) = run(&["sources", "status"]);
   assert!(!ok, "a top-level `xi sources` must not exist");
+  // Task 2.6 changed the wording, not the fact: clap's "unrecognized
+  // subcommand 'sources'" is now "there is no `xi sources` command",
+  // rendered as `report.failure · usage`. The exit code is unchanged.
   assert!(
-    out.contains("unrecognized subcommand"),
-    "expected clap's unrecognised-subcommand error, got: {out}"
+    out.contains("there is no `xi sources` command"),
+    "expected an unknown-command error, got: {out}"
   );
 }
 
@@ -70,8 +84,10 @@ fn the_scope_flag_is_rejected() {
   for verb in ["home", "system", "nixos", "darwin"] {
     let (out, ok) = run(&[verb, "sources", "status", "--scope", "user"]);
     assert!(!ok, "`xi {verb} sources status --scope` must be rejected");
+    // Same wording change: clap's "unexpected argument '--scope'" is
+    // now "`--scope` is not a flag this command takes".
     assert!(
-      out.contains("unexpected argument"),
+      out.contains("`--scope` is not a flag this command takes"),
       "expected an unknown-flag error for {verb}, got: {out}"
     );
   }
@@ -116,8 +132,9 @@ fn missing_status_names_the_switch_entrypoint() {
   let tmp = tempfile::TempDir::new().expect("tempdir");
   let home = tmp.path();
   let out = Command::new(xi())
-    .args(["home", "sources", "status"])
+    .args(["home", "sources", "status", "--json"])
     .env("XI_NO_CHECKS", "1")
+    .env("NO_COLOR", "1")
     .env("HOME", home)
     .env("XDG_DATA_HOME", home.join(".local/share"))
     .env("XDG_STATE_HOME", home.join(".local/state"))
@@ -202,6 +219,7 @@ impl Machine {
       .args(["deploy", "--scope", "user", "--adopt"])
       .args(extra)
       .env("XI_NO_CHECKS", "1")
+      .env("NO_COLOR", "1")
       .env("HOME", &self.home)
       .env("XDG_DATA_HOME", self.home.join(".local/share"))
       .env("XDG_STATE_HOME", self.home.join(".local/state"))
@@ -227,6 +245,7 @@ impl Machine {
     cmd
       .args(["home", "sources", "sync"])
       .env("XI_NO_CHECKS", "1")
+      .env("NO_COLOR", "1")
       .env("HOME", &self.home)
       .env("XDG_DATA_HOME", self.home.join(".local/share"))
       .env("XDG_STATE_HOME", self.home.join(".local/state"))
@@ -292,10 +311,15 @@ impl Machine {
   }
 
   /// The `xi home sources status` envelope, as JSON on stdout.
+  ///
+  /// `--json` since task 2.7: the default output of this surface is
+  /// now the resolved-config report, and the envelope - unchanged -
+  /// moved behind the flag. These scenarios are about the envelope.
   fn status(&self) -> String {
     let out = Command::new(xi())
-      .args(["home", "sources", "status"])
+      .args(["home", "sources", "status", "--json"])
       .env("XI_NO_CHECKS", "1")
+      .env("NO_COLOR", "1")
       .env("HOME", &self.home)
       .env("XDG_DATA_HOME", self.home.join(".local/share"))
       .env("XDG_STATE_HOME", self.home.join(".local/state"))
@@ -542,6 +566,7 @@ fn a_contended_switch_reports_the_holder_and_gives_up() {
       // Nothing here runs long enough to need the keeper thread, and not
       // spawning it keeps this test's thread count honest.
       .without_refresh(),
+    &Sink::capture(),
   )
   .expect("the test process takes the free lock first");
 
@@ -667,6 +692,7 @@ impl Machine {
       .args(["home", "sources", "cache"])
       .args(args)
       .env("XI_NO_CHECKS", "1")
+      .env("NO_COLOR", "1")
       .env("HOME", &self.home)
       .env("XDG_DATA_HOME", self.home.join(".local/share"))
       .env("XDG_STATE_HOME", self.home.join(".local/state"))

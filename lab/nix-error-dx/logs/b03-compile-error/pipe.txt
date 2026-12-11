@@ -1,0 +1,18 @@
+this derivation will be built:
+  /nix/store/r6n03rdd3x14ql8008iiwkwgdxmzks67-b03-compile-error.drv
+building '/nix/store/r6n03rdd3x14ql8008iiwkwgdxmzks67-b03-compile-error.drv'...
+error: builder for '/nix/store/r6n03rdd3x14ql8008iiwkwgdxmzks67-b03-compile-error.drv' failed with exit code 1;
+       last 11 log lines:
+       > compiling main.c
+       > main.c: In function 'main':
+       > main.c:5:20: error: 'cuont' undeclared (first use in this function); did you mean 'count'?
+       >     5 |     printf("%d\n", cuont);
+       >       |                    ^~~~~
+       >       |                    count
+       > main.c:5:20: note: each undeclared identifier is reported only once for each function it appears in
+       > main.c:4:9: error: unused variable 'count' [-Werror=unused-variable]
+       >     4 |     int count = 3;
+       >       |         ^~~~~
+       > cc1: all warnings being treated as errors
+       For full logs, run:
+             nix log /nix/store/r6n03rdd3x14ql8008iiwkwgdxmzks67-b03-compile-error.drv

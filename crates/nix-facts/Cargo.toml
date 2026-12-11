@@ -1,0 +1,77 @@
+[package]
+name                   = "nix-facts"
+description            = "The typed representation of what Nix said, and the decode from Nix's own output into it - no IO, no xi"
+version                = "0.1.0"
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+publish                = true
+
+# The version is this crate's own, not `version.workspace = true`, for the
+# reason `crates/nix-command` carries 0.2.3 against a workspace at 4.5.0: a
+# crate that is published on its own is versioned on its own, or every xi
+# release becomes a breaking release of a crate nothing in it changed.
+#
+# Every edge below is argued for in `tests/bdd_manifest_discipline.rs`, and
+# a name that is not in that file's `ALLOWED` - paired with the TABLE it is
+# declared in - fails the build. The rule is
+# not "few dependencies": it is that this crate may not name an `xi-*`
+# crate at all, because consumers name the representation and never the
+# reverse (docs/adr/0001-three-crates-for-nix-state.md). That inversion is
+# a property of this manifest, so this manifest is what gets read.
+[dependencies]
+# `nix-command` was here, and it was never used. Removed in bead xi-yrrm,
+# which is the rule this file's own comment above states being applied:
+# "an entry that is still unused when the types land should be deleted
+# rather than kept warm". MEASURED - `nix_command` appeared in this crate
+# in two doc comments only, `src/env.rs:68` and
+# `src/recipe/installation.rs:28`, and dropping the line left
+# `cargo check -p nix-facts --all-targets` at exit 0. The comment that
+# argued for it conceded the point already: "running one happens a crate
+# out", and that crate is `crates/xi-fact-store`, which now declares it
+# and now holds the architecture gate's only `FACT_HOMES` entry.
+#
+# A recipe still NAMES the invocation that answers a question. Naming it
+# in prose is what this crate does; spelling it in a type would be the
+# edge, and no type here has one.
+#
+# Nix's machine-readable output is JSON, and so is what the fact store's
+# disk tier writes back. One set of derives, on the types themselves.
+serde.workspace      = true
+serde_json.workspace = true
+# A key is a digest over the recipe output, the question discriminant and
+# the installation. Arithmetic over bytes, so it belongs on this side.
+sha2.workspace = true
+# Decode fails on input it did not expect, and a caller has to tell that
+# apart from an invocation failing.
+thiserror.workspace = true
+
+# One entry, and the argument for it is `tests/bdd_manifest_discipline.rs`'s
+# module docs. It was EMPTY, on the ground that a decode test needs output
+# captured from a real `nix` invocation and a literal to compare it against,
+# and neither of those is a crate. That is still true of decode.
+#
+# What changed is the manifest guard. It read these two manifests with `std`
+# alone, and ELEVEN TOML spellings got past it, each found by someone
+# attacking the previous fix and each measured at exit 0 with
+# `cargo tree -p nix-facts --depth 1` listing the forbidden crate. The gate
+# that guard is modelled on, `crates/xtask/src/arch/graph.rs`, already read
+# the same manifests with `toml_edit` and caught all eleven, so the guard was
+# strictly weaker than the thing it copied (beads xi-pjlg, xi-2xli).
+#
+# The claim this comment used to make for `std` was "a test that needs a
+# dependency in order to read a manifest can stop being runnable". MEASURED
+# FALSE as stated: this test binary already does not link unless the four
+# shipped edges above resolve. The honest claim was the narrower "no
+# dependency added FOR THE TEST", and that is what is traded away here.
+#
+# The entry is argued for in the DEV table specifically, and that pairing is
+# enforced: `ALLOWED` in the guard carries a table per name, so `toml_edit`
+# appearing in `[dependencies]` reds. Before that fix a flat list would have
+# argued for the shipped edge in the same breath, in the crate whose promise
+# is the shortness of that list.
+[dev-dependencies]
+toml_edit.workspace = true
+
+[lints]
+workspace = true

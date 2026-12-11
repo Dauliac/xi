@@ -11,5 +11,4 @@ mod prs;
 mod query;
 mod render;
 mod search;
-mod terminal;
 mod types;

@@ -1,0 +1,8 @@
+[32m>[0m nix flake show → xi show
+error: unexpected argument '--option' found
+
+  tip: to pass '--option' as a value, use '-- --option'
+
+Usage: [1m[33m.xi-wrapped show[0m <FLAKE_REF> [1m[33m[--[0m <EXTRA_ARGS>...[1m[33m][0m
+
+For more information, try '[1m[33m--help[0m'.

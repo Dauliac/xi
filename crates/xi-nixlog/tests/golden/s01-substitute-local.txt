@@ -1,0 +1,31 @@
+capture: s01-substitute-local
+lines: 20
+events: 20
+foreign: 0
+unreadable: 0
+shapes:
+  start/unknown 2
+  start/copy-path 1
+  start/realise 1
+  start/copy-paths 2
+  start/builds 1
+  start/query-path-info 1
+  stop 8
+  result/progress 3
+  result/set-expected 1
+activities: 8
+  a1 unknown parent=root level=debug log=0 text="querying info about missing paths" stopped=true
+  a2 realise parent=root level=error log=0 stopped=true
+  a3 builds parent=root level=error log=0 stopped=true
+  a4 copy-paths parent=root level=error log=0 stopped=true
+  a5 unknown parent=root level=debug log=0 text="querying info about missing paths" stopped=true
+  a6 query-path-info parent=root level=talkative log=0 path=rrj9bk48fgppawy8wgx2cr9sr2csxk5f-c01-success from=file:///home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/.sub-fixture/cache substitution=true text="querying info about '/nix/store/rrj9bk48fgppawy8wgx2cr9sr2csxk5f-c01-success' on 'file:///home/julie..." stopped=true
+  a7 copy-paths parent=root level=info log=0 text="copying 1 paths" stopped=true
+  a8 copy-path parent=root level=info log=0 path=rrj9bk48fgppawy8wgx2cr9sr2csxk5f-c01-success from=file:///home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/.sub-fixture/cache substitution=true text="copying path '/nix/store/rrj9bk48fgppawy8wgx2cr9sr2csxk5f-c01-success' from 'file:///home/juliendaul..." stopped=true
+progress: 2
+  a7 copy-paths unit=paths reports=2 peak=1/1 overflow=false
+  a8 copy-path unit=store bytes reports=1 peak=288/288 overflow=false
+expectations: 1
+  reporter=a7 (copy-paths) about=copy-path expected=288 unit=store bytes by-aggregate=true
+diagnostics: 0
+messages: 0

@@ -1,0 +1,9 @@
+error:
+       … while calling the 'import' builtin
+         at /nix/store/p32y92nk14vf32b481rzgjn11cmvq3wx-source/flake.nix:13:13:
+           12|     # PATH, not the repo-relative path you actually edit.
+           13|     value = import ./settings.nix;
+             |             ^
+           14|   };
+
+       error: path '/nix/store/p32y92nk14vf32b481rzgjn11cmvq3wx-source/settings.nix' does not exist

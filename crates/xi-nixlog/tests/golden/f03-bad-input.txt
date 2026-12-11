@@ -1,0 +1,17 @@
+capture: f03-bad-input
+lines: 8
+events: 8
+foreign: 0
+unreadable: 0
+shapes:
+  start/unknown 2
+  stop 2
+  msg 4
+activities: 2
+  a1 unknown parent=root level=talkative log=0 text="copying \"/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/f..." stopped=true
+  a2 unknown parent=root level=talkative log=0 text="copying \"/var/empty/xi-lab-no-such-flake\" to the store" stopped=true
+progress: 0
+expectations: 0
+diagnostics: 1
+  level=error position=none raw-styled=true frames=4 raw="path '//var/empty/xi-lab-no-such-flake' does not exist"
+messages: 4

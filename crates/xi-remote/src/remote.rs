@@ -16,19 +16,20 @@ use color_eyre::{
   Result,
   eyre::{Context, bail, eyre},
 };
+use nix_command::{CommandKind, NixCommand};
 use secrecy::{ExposeSecret, SecretString};
 use subprocess::{Exec, Redirection};
 use tracing::{debug, error, info, warn};
 use xi_core::{
   command::{
-    CommandKind,
     ElevationStrategy,
-    NixCommand,
     cache_password,
     get_cached_password,
     get_sudo_opts,
   },
   installable::Installable,
+  prompt,
+  sink::{Sink, Stream},
   util::NixVariant,
 };
 
@@ -1153,9 +1154,12 @@ pub fn activate_remote(
   host: &RemoteHost,
   system_profile: &Path,
   config: &ActivateRemoteConfig,
+  sink: &Sink,
 ) -> Result<()> {
   match config.platform {
-    Platform::NixOS => activate_nixos_remote(host, system_profile, config),
+    Platform::NixOS => {
+      activate_nixos_remote(host, system_profile, config, sink)
+    },
     // TODO:
     // Platform::Darwin => activate_darwin_remote(host, system_profile, config),
     // Platform::HomeManager => activate_home_remote(host, system_profile,
@@ -1181,6 +1185,7 @@ fn activate_nixos_remote(
   host: &RemoteHost,
   system_profile: &Path,
   config: &ActivateRemoteConfig,
+  sink: &Sink,
 ) -> Result<()> {
   let ssh_opts = get_ssh_opts();
 
@@ -1201,9 +1206,7 @@ fn activate_nixos_remote(
         Some(cached_password)
       } else {
         let password =
-          inquire::Password::new(&format!("[sudo] password for {host_str}:"))
-            .without_confirmation()
-            .prompt()
+          prompt::secret(&format!("[sudo] password for {host_str}:"))
             .context("Failed to read sudo password")?;
         if password.is_empty() {
           bail!("Password cannot be empty");
@@ -1255,7 +1258,11 @@ fn activate_nixos_remote(
         .wrap_err("Failed to activate NixOS configuration")?;
 
       if config.show_logs {
-        println!("{}", capture.stdout_str());
+        // Task 14.4: the activation's own stdout, relayed through the sink
+        // the caller was handed rather than this crate reaching for the
+        // process's stream. It stays on Out: it is the remote command's
+        // answer, not a diagnostic about it.
+        sink.line(Stream::Out, capture.stdout_str());
       }
 
       if !capture.exit_status.success() {
@@ -1464,9 +1471,6 @@ pub struct RemoteBuildConfig {
   /// When set, copies directly from `build_host` to `target_host`.
   pub target_host: Option<RemoteHost>,
 
-  /// Whether to use nix-output-monitor for build output
-  pub use_nom: bool,
-
   /// Whether to use substitutes when copying closures
   pub use_substitutes: bool,
 
@@ -1491,6 +1495,7 @@ pub fn build_remote(
   installable: &Installable,
   config: &RemoteBuildConfig,
   out_link: Option<&std::path::Path>,
+  sink: &Sink,
 ) -> Result<PathBuf> {
   let build_host = &config.build_host;
   let use_substitutes = config.use_substitutes;
@@ -1500,11 +1505,11 @@ pub fn build_remote(
   let drv_path = eval_drv_path(installable)?;
 
   // Step 2: Copy derivation to build host
-  copy_to_remote(build_host, &drv_path, use_substitutes)?;
+  copy_to_remote(build_host, &drv_path, use_substitutes, sink)?;
 
   // Step 3: Build on remote
   info!("Building on remote host '{}'", build_host);
-  let out_path = build_on_remote(build_host, &drv_path, config)?;
+  let out_path = build_on_remote(build_host, &drv_path, config, sink)?;
 
   // Step 4: Copy result to destination
   //
@@ -1541,6 +1546,7 @@ pub fn build_remote(
         target_host,
         &out_path,
         use_substitutes,
+        sink,
       ) {
         Ok(()) => {
           debug!(
@@ -1565,7 +1571,7 @@ pub fn build_remote(
   };
 
   if need_local_copy {
-    copy_closure_from(build_host, &out_path)?;
+    copy_closure_from(build_host, &out_path, sink)?;
   }
 
   // Create local out-link if requested and the result is in local store
@@ -1595,21 +1601,17 @@ fn build_on_remote(
   host: &RemoteHost,
   drv_path: &Path,
   config: &RemoteBuildConfig,
+  sink: &Sink,
 ) -> Result<String> {
   // Build command: nix build <drv>^* --print-out-paths [extra_args...]
   let drv_with_outputs = format!("{}^*", drv_path.display());
 
-  if config.use_nom {
-    // Check that nom is available before attempting to use it
-    which::which("nom")
-      .wrap_err("nom (nix-output-monitor) is required but not found in PATH")?;
-
-    // With nom: pipe through nix-output-monitor
-    build_on_remote_with_nom(host, &drv_with_outputs, config)
-  } else {
-    // Without nom: simple remote execution
-    build_on_remote_simple(host, &drv_with_outputs, config)
-  }
+  // One path: xi parses the build stream itself (xi-nixlog), so there is
+  // no monitor to choose between. Drawing it through `xi-live` is the
+  // half bead xi-w0ie could not land - `xi-live` is a renderer, and only
+  // the composition root may name one - and this comment claimed it
+  // before either half existed.
+  build_on_remote_simple(host, &drv_with_outputs, config, sink)
 }
 
 /// Build the argument list for remote nix build commands.
@@ -1631,20 +1633,41 @@ fn build_nix_command(
   )
 }
 
-/// Build on remote without nom - just capture output.
+/// Build on remote, reading the stream the remote nix writes.
+///
+/// Bead xi-w0ie. Two things about the old shape are worth stating, because
+/// the second is why this could not stay as it was.
+///
+/// **The operator saw nothing until it was over.** stderr was piped and
+/// read only *after* the process exited, and only on the failure path, so
+/// a remote build was a silent wait followed by a dump. It is parsed as it
+/// arrives now, and nix's message blocks reach the sink while the build is
+/// still running.
+///
+/// **A piped stream nobody drains fills and stops the writer.** That was
+/// survivable while the remote wrote a handful of lines at default log
+/// format. `--log-format internal-json` is not a handful of lines: a
+/// capture of a real build is thousands. Reading after `wait()` would
+/// therefore deadlock - ssh blocks writing into a full pipe, xi blocks
+/// waiting for ssh - so the reader is a thread that runs *beside* the
+/// interrupt poll rather than after it.
 fn build_on_remote_simple(
   host: &RemoteHost,
   drv_with_outputs: &str,
   config: &RemoteBuildConfig,
+  sink: &Sink,
 ) -> Result<String> {
   // Register interrupt handler at start
   register_interrupt_handler()?;
 
   let ssh_opts = get_ssh_opts();
 
+  // `--log-format internal-json` goes to the REMOTE nix, which is the
+  // process whose log this is. ssh carries the bytes and has no opinion
+  // about them.
   let args = build_nix_command(
     drv_with_outputs,
-    &["--print-out-paths"],
+    &["--print-out-paths", "--log-format", "internal-json"],
     &config.extra_args,
   )?;
   let arg_refs: Vec<&str> =
@@ -1669,38 +1692,81 @@ fn build_on_remote_simple(
   // Execute with start() to get a Job handle
   let mut job = ssh_cmd.start()?;
 
-  // Wait for completion with interrupt checking
-  let exit_status = loop {
-    match job.wait_timeout(std::time::Duration::from_millis(100))? {
-      Some(status) => break status,
-      None => {
-        // Check interrupt flag while waiting
-        if get_interrupt_flag().load(Ordering::Relaxed) {
-          debug!("Interrupt detected, killing SSH process");
+  // Out of `job` before the poll loop, so the reader thread below owns it
+  // and `job` stays free to be killed on an interrupt.
+  let log = job.stderr.take();
 
-          let _ = job.kill();
-          let _ = job.wait(); // reap zombie
+  let (exit_status, session) = std::thread::scope(|scope| -> Result<_> {
+    // Draining happens BESIDE the wait, never after it. See this
+    // function's own doc comment: a full pipe stops the writer, and a
+    // writer that cannot write never exits.
+    // `Option`, not a defaulted `Session`: naming the empty case would
+    // need `xi-nixlog` in this crate's manifest for a value this crate
+    // never looks inside. One edge, in `xi-core`, is the whole point.
+    let reader = scope.spawn(move || {
+      log.map(|stderr| {
+        xi_core::nixlog::drain(std::io::BufReader::new(stderr), sink)
+      })
+    });
 
-          // Attempt remote cleanup if enabled
-          attempt_remote_cleanup(host, &remote_cmd);
+    // Wait for completion with interrupt checking
+    let exit_status = loop {
+      match job.wait_timeout(std::time::Duration::from_millis(100))? {
+        Some(status) => break status,
+        None => {
+          // Check interrupt flag while waiting
+          if get_interrupt_flag().load(Ordering::Relaxed) {
+            debug!("Interrupt detected, killing SSH process");
 
-          bail!("Operation interrupted by user");
-        }
-      },
-    }
-  };
+            let _ = job.kill();
+            let _ = job.wait(); // reap zombie
+
+            // Attempt remote cleanup if enabled
+            attempt_remote_cleanup(host, &remote_cmd);
+
+            bail!("Operation interrupted by user");
+          }
+        },
+      }
+    };
+
+    // Killing ssh closes the pipe, so the reader ends either way.
+    let session = reader
+      .join()
+      .map_err(|_| eyre!("the remote log reader panicked"))?;
+    Ok((exit_status, session))
+  })?;
 
   // Check exit status
   if !exit_status.success() {
-    let stderr = job
-      .stderr
-      .take()
-      .and_then(|mut e| {
-        let mut s = String::new();
-        e.read_to_string(&mut s).ok().map(|_| s)
-      })
-      .unwrap_or_else(|| String::from("(no stderr)"));
-    bail!("Remote command failed: {}", stderr);
+    // The diagnosis comes off the parsed stream rather than a second read
+    // of a handle the reader already drained. `decision-nom.md` names the
+    // shape this replaces: xi used to ask the remote again for what it had
+    // already been told, because something else had eaten the answer.
+    // `map_or`, not `map(..).unwrap_or(..)`. The closure stays a
+    // closure deliberately: naming `Session::messages` as a path means
+    // naming the type, which means `xi-nixlog` in this crate's
+    // manifest, and `xi-nixlog` is part of the UI definition, so a
+    // consumer naming it is the consumer-to-renderer edge `xtask arch`
+    // exists to forbid. `xi-core` re-exports `drain` without
+    // re-exporting the type, which is the same decision seen from the
+    // other side. Tidying this into a method path would trade a clippy
+    // finding for an architecture violation.
+    let messages = session.as_ref().map_or(&[][..], |s| s.messages());
+    let said: Vec<&str> = messages
+      .iter()
+      .filter(|m| m.is_diagnostic())
+      .map(|m| m.rendered.as_str())
+      .collect();
+    let detail = if said.is_empty() {
+      messages
+        .last()
+        .map_or("(nothing on the remote's log)", |m| m.rendered.as_str())
+        .to_owned()
+    } else {
+      said.join("\n")
+    };
+    bail!("Remote command failed: {detail}");
   }
 
   // Read stdout
@@ -1717,138 +1783,6 @@ fn build_on_remote_simple(
     .lines()
     .next()
     .ok_or_else(|| eyre!("Remote build returned empty output"))?
-    .trim()
-    .to_string();
-
-  debug!("Remote build output: {}", out_path);
-  Ok(out_path)
-}
-
-/// Build on remote with nom - pipe through nix-output-monitor.
-fn build_on_remote_with_nom(
-  host: &RemoteHost,
-  drv_with_outputs: &str,
-  config: &RemoteBuildConfig,
-) -> Result<String> {
-  // Register interrupt handler at start
-  register_interrupt_handler()?;
-
-  let ssh_opts = get_ssh_opts();
-
-  // Build the remote command with JSON output for nom
-  let remote_args = build_nix_command(
-    drv_with_outputs,
-    &["--log-format", "internal-json", "--verbose"],
-    &config.extra_args,
-  )?;
-  let arg_refs: Vec<&str> = remote_args
-    .iter()
-    .map(std::string::String::as_str)
-    .collect();
-
-  // Build SSH command
-  // Quote all arguments for safe shell passing
-  let quoted_remote: Vec<String> =
-    arg_refs.iter().map(|s| shell_quote(s)).collect();
-  let remote_cmd = quoted_remote.join(" ");
-
-  let mut ssh_cmd = Exec::cmd("ssh");
-  for opt in &ssh_opts {
-    ssh_cmd = ssh_cmd.arg(opt);
-  }
-  ssh_cmd = ssh_cmd
-    .arg(host.ssh_host())
-    .arg(&remote_cmd)
-    .stdout(Redirection::Pipe)
-    .stderr(Redirection::Merge);
-
-  // Pipe through nom
-  let nom_cmd = Exec::cmd("nom").arg("--json");
-  let pipeline = (ssh_cmd | nom_cmd).stdout(Redirection::None);
-
-  debug!(?pipeline, "Running remote build with nom");
-
-  // Use popen() to get access to individual processes so we can check
-  // ssh's exit status, not nom's. The pipeline's join() only returns
-  // the exit status of the last command (nom), which always succeeds
-  // even when the remote nix command fails.
-  let job = pipeline.start().wrap_err("Remote build with nom failed")?;
-
-  // Use wait_timeout in a polling loop to check interrupt flag every 100ms
-  let poll_interval = Duration::from_millis(100);
-
-  for proc in &job.processes {
-    #[allow(
-      clippy::needless_continue,
-      reason = "Better for explicitness and consistency"
-    )]
-    loop {
-      // Check interrupt flag before waiting
-      if get_interrupt_flag().load(Ordering::Relaxed) {
-        debug!("Interrupt detected during build with nom");
-        // Kill remaining local processes. This will cause SSH to terminate
-        // the remote command automatically
-        for p in &job.processes {
-          let _ = p.kill();
-          let _ = p.wait(); // reap zombie
-        }
-
-        // Attempt remote cleanup if enabled
-        attempt_remote_cleanup(host, &remote_cmd);
-
-        bail!("Operation interrupted by user");
-      }
-
-      // Poll process with timeout
-      match proc.wait_timeout(poll_interval)? {
-        Some(_) => {
-          // Process has exited, exit status is automatically cached in the
-          // Process handle. Move to next process.
-          break;
-        },
-
-        None => {
-          // Timeout elapsed, process still running - loop continues
-          // and will check interrupt flag again
-          continue;
-        },
-      }
-    }
-  }
-
-  // Check the exit status of the FIRST process (ssh -> nix build)
-  // This is the one that matters. If the remote build fails, we should fail
-  // too
-  if let Some(ssh_proc) = job.processes.first() {
-    let exit_status = ssh_proc.wait()?;
-    if !exit_status.success() {
-      bail!("Remote build failed with exit status: {exit_status:?}");
-    }
-  }
-
-  // nom consumed the output, so we need to query the output path separately
-  // Run nix build again with --print-out-paths (it will be a no-op since
-  // already built)
-  let query_args =
-    build_nix_command(drv_with_outputs, &["--print-out-paths"], &[])?;
-  let query_refs: Vec<&str> =
-    query_args.iter().map(std::string::String::as_str).collect();
-
-  let result = run_remote_command(host, &query_refs, true);
-
-  // Check if interrupted during query
-  if get_interrupt_flag().load(Ordering::Relaxed) {
-    debug!("Interrupt detected during output path query");
-    bail!("Operation interrupted by user");
-  }
-
-  let result =
-    result?.ok_or_else(|| eyre!("Failed to get output path after build"))?;
-
-  let out_path = result
-    .lines()
-    .next()
-    .ok_or_else(|| eyre!("Output path query returned empty"))?
     .trim()
     .to_string();
 

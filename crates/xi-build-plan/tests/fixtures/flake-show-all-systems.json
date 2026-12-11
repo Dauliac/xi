@@ -1,0 +1,137 @@
+{
+  "apps": {
+    "aarch64-darwin": {
+      "default": {
+        "type": "app"
+      }
+    },
+    "x86_64-linux": {
+      "default": {
+        "type": "app"
+      }
+    }
+  },
+  "checks": {
+    "aarch64-darwin": {
+      "clippy": {
+        "description": "",
+        "name": "check-clippy",
+        "type": "derivation"
+      },
+      "fmt": {
+        "description": "",
+        "name": "check-fmt",
+        "type": "derivation"
+      }
+    },
+    "x86_64-linux": {
+      "clippy": {
+        "description": "",
+        "name": "check-clippy",
+        "type": "derivation"
+      },
+      "fmt": {
+        "description": "",
+        "name": "check-fmt",
+        "type": "derivation"
+      }
+    }
+  },
+  "darwinConfigurations": {
+    "type": "unknown"
+  },
+  "debug": {
+    "type": "unknown"
+  },
+  "deploy": {
+    "type": "unknown"
+  },
+  "devShells": {
+    "aarch64-darwin": {
+      "default": {
+        "description": "",
+        "name": "xi-shell",
+        "type": "derivation"
+      }
+    },
+    "x86_64-linux": {
+      "default": {
+        "description": "",
+        "name": "xi-shell",
+        "type": "derivation"
+      }
+    }
+  },
+  "diskoConfigurations": {
+    "type": "unknown"
+  },
+  "formatter": {
+    "aarch64-darwin": {
+      "description": "",
+      "name": "treefmt",
+      "type": "derivation"
+    },
+    "x86_64-linux": {
+      "description": "",
+      "name": "treefmt",
+      "type": "derivation"
+    }
+  },
+  "homeConfigurations": {
+    "type": "unknown"
+  },
+  "legacyPackages": {
+    "aarch64-darwin": {},
+    "x86_64-linux": {}
+  },
+  "lib": {
+    "type": "unknown"
+  },
+  "nixosConfigurations": {
+    "gary": {
+      "type": "nixos-configuration"
+    }
+  },
+  "nixosModules": {
+    "default": {
+      "type": "nixos-module"
+    }
+  },
+  "overlays": {
+    "default": {
+      "type": "nixpkgs-overlay"
+    }
+  },
+  "packages": {
+    "aarch64-darwin": {
+      "default": {
+        "description": "the thing itself",
+        "name": "xi-0.1.0",
+        "type": "derivation"
+      },
+      "docs": {
+        "description": "",
+        "name": "xi-docs",
+        "type": "derivation"
+      }
+    },
+    "x86_64-linux": {
+      "default": {
+        "description": "the thing itself",
+        "name": "xi-0.1.0",
+        "type": "derivation"
+      },
+      "docs": {
+        "description": "",
+        "name": "xi-docs",
+        "type": "derivation"
+      }
+    }
+  },
+  "templates": {
+    "default": {
+      "description": "a template",
+      "type": "template"
+    }
+  }
+}

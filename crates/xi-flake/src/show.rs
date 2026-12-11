@@ -4,8 +4,11 @@ use tracing::debug;
 use xi_core::{
   flake_output::{self, FlakeOutput, FlakeOutputKind},
   nix_value::{self, VersionInfo},
+  sink::{Sink, Stream},
 };
-use yansi::{Color, Paint};
+use xi_view::{InventoryItem, OutputKind, Renderer};
+
+use crate::show_view;
 
 /// A single flake output entry parsed from JSON.
 struct OutputEntry {
@@ -29,16 +32,65 @@ impl OutputEntry {
 
 /// Detect the kind of a top-level flake output from its JSON value.
 ///
-/// Returns a human-readable label:
-/// - `"derivation"`, `"app"`, `"nixos-configuration"`, `"nixpkgs-overlay"` →
-///   known types
-/// - `"module"` → detected from naming convention (ends with Module/Modules)
-/// - `"function"` → opaque nix function (type=unknown, no name/description)
-/// - `None` → per-system category, handled differently
+/// Answers with a [`FlakeOutputKind`] rather than a word. It used to
+/// return `Option<&'static str>`, and the word went into a description
+/// string where no renderer could tell it from the derivation's own prose,
+/// which is how the kind came to be drawn in the same ink as the sentence
+/// beside it. The kind is a typed field now, and
+/// `output_kind_of` is the one place it becomes something a
+/// reader sees.
+///
+/// Three sources of evidence, in order of how much they are worth:
+///
+/// | evidence | answer |
+/// | -------- | ------ |
+/// | nix named the type | that type, through `FlakeOutputKind::from_nix_type` |
+/// | nix said `unknown` or said nothing | inferred from the category name |
+/// Read a flake-output category as the kind a reader is shown.
+///
+/// Lives in this crate, which is the only caller, because neither side can
+/// hold it. `nix-flake-output` is publishable and must name no `xi-*`
+/// consumer, so the method cannot sit on the taxonomy, which is where it
+/// used to be as `FlakeOutputKind::into_view` importing `xi_view`.
+/// `xi-view` is a facade that declares ZERO dependencies, asserted by
+/// `the_facade_declares_no_dependency_at_all` in its own manifest tests,
+/// so it cannot hold the mapping either. A mapping between a library and a
+/// facade belongs to whoever depends on both, and that is here.
+///
+/// `None` is the honest answer twice. A plain derivation needs no word,
+/// the name being the whole answer, and `Unknown` is the absence of a kind
+/// rather than a kind of its own.
+///
+/// Not a `From` impl: the mapping is partial, and the orphan rule forbids
+/// it here anyway, since both types are foreign to this crate.
+const fn output_kind_of(kind: FlakeOutputKind) -> Option<OutputKind> {
+  match kind {
+    FlakeOutputKind::App => Some(OutputKind::App),
+    FlakeOutputKind::NixosConfiguration | FlakeOutputKind::Configuration => {
+      Some(OutputKind::Configuration)
+    },
+    FlakeOutputKind::Overlay => Some(OutputKind::Overlay),
+    FlakeOutputKind::Module => Some(OutputKind::Module),
+    FlakeOutputKind::Lib => Some(OutputKind::Lib),
+    FlakeOutputKind::Template => Some(OutputKind::Template),
+    FlakeOutputKind::Function => Some(OutputKind::Function),
+    FlakeOutputKind::Test => Some(OutputKind::Check),
+    FlakeOutputKind::Derivation | FlakeOutputKind::Unknown => None,
+  }
+}
+
+/// | neither, and the category is unrecognised | `Function` |
+/// | the category is per-system | `None`, handled by `render_per_system_category` |
+///
+/// The last inference is the one worth stating: `nix flake show` reports
+/// `type: unknown` for every attribute it cannot force, and what it
+/// cannot force is a function. Reporting `None` there would leave an
+/// item with no kind and no prose, which reads as a broken entry rather
+/// than as an opaque one.
 fn detect_output_kind(
   cat_name: &str,
   value: &serde_json::Value,
-) -> Option<&'static str> {
+) -> Option<FlakeOutputKind> {
   // Per-system categories are handled by render_per_system_category
   if FlakeOutput::is_name_per_system(cat_name) {
     return None;
@@ -50,15 +102,20 @@ fn detect_output_kind(
     .and_then(serde_json::Value::as_str);
 
   match type_field {
-    Some("nixpkgs-overlay") => Some("overlay"),
-    Some("nixos-configuration") => Some("nixos-configuration"),
+    // Nix told us, so there is nothing to infer.
+    Some("nixpkgs-overlay") => Some(FlakeOutputKind::Overlay),
+    Some("nixos-configuration") => Some(FlakeOutputKind::NixosConfiguration),
+    // Nix did not say. The category name is the next best evidence, and
+    // an attribute in a category this crate does not recognise is a
+    // function: `nix flake show` reports `type: unknown` for anything it
+    // cannot force, and the things it cannot force are functions.
     Some("unknown") | None => {
-      // Infer from category name via centralized logic
       FlakeOutputKind::infer_from_category(cat_name)
-        .map(FlakeOutputKind::as_str)
-        .or(Some("function"))
+        .or(Some(FlakeOutputKind::Function))
     },
-    Some(_) => None,
+    // Every other `type` nix reports is a derivation or an app, and both
+    // are decided by `from_nix_type` rather than here.
+    Some(other) => Some(FlakeOutputKind::from_nix_type(other)),
   }
 }
 
@@ -124,134 +181,148 @@ fn is_hidden_category(
   false
 }
 
-/// Render the `nix flake show --json` output in a compact, colored format.
-pub fn render_flake_outputs(json: &serde_json::Value, show_all: bool) {
+/// Render the `nix flake show --json` output as an `inventory.list`.
+///
+/// The classification above is unchanged; what this no longer does is
+/// print. It collects, hands the result to
+/// [`show_view::view`](crate::show_view::view), and writes the rendered
+/// bytes to the sink. That is the same shape `xi vm list` took in task
+/// 2.3, and it is what lets the layout be tested without a terminal.
+///
+/// # `renderer`, and the test that notices if it stops being used
+///
+/// `renderer` is the whole surface's renderer, not a decoration on one:
+/// every byte an operator reads from `xi show` comes out of the one
+/// `render_to_string` below. Swapping it back for a `Plain::bare()`
+/// built here compiles, changes no signature, and until bead
+/// xi-nrwd.2.1.2 left the entire workspace green, because every
+/// scenario in `tests/bdd_show_view.rs` builds its own `Plain` and never
+/// enters this function.
+///
+/// `tests/bdd_show_renderer_seam.rs` is what fails now. It hands this
+/// function two renderers that differ only in ink and asserts the
+/// difference reaches the sink, in both directions. Reverting the
+/// expression below fails two of its four scenarios. What it still
+/// cannot see is which renderer the `interface.rs` arm chose, which is
+/// only observable from the process bytes: bead xi-3q54.
+pub fn render_flake_outputs(
+  json: &serde_json::Value,
+  flakeref: &str,
+  show_all: bool,
+  sink: &Sink,
+  renderer: &dyn Renderer,
+) {
+  let outputs = collect_outputs(json, show_all);
+  for line in renderer
+    .render_to_string(&show_view::view(flakeref, &outputs))
+    .lines()
+  {
+    sink.line(Stream::Out, line);
+  }
+}
+
+/// Walk the flake's outputs into categories, counting what is withheld.
+///
+/// Pure: no sink, no terminal, no nix. The whole of `xi show`'s
+/// classification is reachable from a test through this one function.
+#[must_use]
+pub fn collect_outputs(
+  json: &serde_json::Value,
+  show_all: bool,
+) -> show_view::Outputs {
   let Some(root) = json.as_object() else {
-    println!(
-      "{}",
-      Paint::new("Invalid flake output format").fg(Color::Red)
-    );
-    return;
+    return show_view::Outputs {
+      malformed: true,
+      ..show_view::Outputs::default()
+    };
   };
 
-  if root.is_empty() {
-    println!("{}", Paint::new("No outputs found").fg(Color::Yellow));
-    return;
-  }
+  let mut outputs = show_view::Outputs::default();
 
-  let mut printed_any = false;
-  let mut hidden_count = 0usize;
-
-  // Print known categories in order
+  // Known categories first, in display order.
   for &output in FlakeOutput::DISPLAY_ORDER {
     let cat_name = output.as_str();
     let Some(cat_value) = root.get(cat_name) else {
       continue;
     };
-    render_category(
-      cat_name,
-      cat_value,
-      show_all,
-      &mut printed_any,
-      &mut hidden_count,
-    );
+    collect_category(cat_name, cat_value, show_all, &mut outputs);
   }
 
-  // Print remaining categories not in the known order
+  // Then whatever the flake declared that the order does not name.
   for (cat_name, cat_value) in root {
     if FlakeOutput::is_in_display_order(cat_name.as_str()) {
       continue;
     }
-
-    render_category(
-      cat_name,
-      cat_value,
-      show_all,
-      &mut printed_any,
-      &mut hidden_count,
-    );
+    collect_category(cat_name, cat_value, show_all, &mut outputs);
   }
 
-  if hidden_count > 0 {
-    println!();
-    println!(
-      "{}",
-      Paint::new(format!(
-        "{hidden_count} internal output(s) hidden (use --all to show)"
-      ))
-      .dim()
-    );
-  }
-
-  if !printed_any && hidden_count == 0 {
-    println!("{}", Paint::new("No outputs found").fg(Color::Yellow));
-  }
+  outputs
 }
 
-/// Render a single category.
-fn render_category(
+/// Collect one category, or count it as hidden.
+fn collect_category(
   cat_name: &str,
   cat_value: &serde_json::Value,
   show_all: bool,
-  printed_any: &mut bool,
-  hidden_count: &mut usize,
+  outputs: &mut show_view::Outputs,
 ) {
   if is_hidden_category(cat_name, cat_value, show_all) {
-    *hidden_count += 1;
+    outputs.hidden = outputs.hidden.saturating_add(1);
     return;
   }
 
   let Some(cat_obj) = cat_value.as_object() else {
-    if *printed_any {
-      println!();
-    }
-    *printed_any = true;
-    print_opaque_category(cat_name, cat_value);
+    outputs
+      .categories
+      .push(opaque_category(cat_name, cat_value));
     return;
   };
 
+  // An empty category is dropped rather than shown with a count of
+  // zero, and that is deliberate: `nix flake show` emits `packages` as
+  // an object of empty per-system maps on a flake that declares none,
+  // so every flake would carry a row for every category nix knows
+  // about. The requirement that an empty group is stated rather than
+  // dropped is about a group this surface *chose* to list; a category
+  // the flake never populated is not one.
   if cat_obj.is_empty() {
     return;
   }
 
-  // Leaf output (e.g. {"type": "unknown"}) — show as opaque label
   if is_leaf_output(cat_obj) {
-    if *printed_any {
-      println!();
-    }
-    *printed_any = true;
-    print_opaque_category(cat_name, cat_value);
+    outputs
+      .categories
+      .push(opaque_category(cat_name, cat_value));
     return;
   }
-
-  if *printed_any {
-    println!();
-  }
-  *printed_any = true;
 
   if FlakeOutput::from_nix_name(cat_name) == Some(FlakeOutput::Formatter) {
-    render_formatter_inline(cat_obj);
+    outputs.categories.push(formatter_category(cat_obj));
     return;
   }
 
-  // lib-like outputs: show type + count, point to `xi lib` for details
+  // lib-like outputs: a count and a pointer to `xi lib`, because the
+  // attribute set is the wrong size to inline.
   if FlakeOutputKind::infer_from_category(cat_name)
     == Some(FlakeOutputKind::Lib)
   {
     let count = crate::flake_lib::count_lib_attrs(&serde_json::Value::Object(
       cat_obj.clone(),
     ));
-    println!(
-      "{} {} {}",
-      Paint::new(cat_name).bold(),
-      Paint::new(":: lib").fg(Color::Green).dim(),
-      Paint::new(format!("({count} attrs)")).dim(),
-    );
+    outputs
+      .categories
+      .push(show_view::Category::new(cat_name, "attrs", vec![
+        InventoryItem::described(
+          format!("{count} attrs"),
+          "`xi lib` lists them",
+        ),
+      ]));
     return;
   }
 
   if FlakeOutput::is_name_per_system(cat_name) {
-    // Skip per-system categories where no system has any attributes
+    // A per-system category where no system has any attribute is a
+    // category nix emitted and the flake never filled in.
     let has_any_attr = cat_obj.values().any(|system_value| {
       system_value
         .as_object()
@@ -260,24 +331,101 @@ fn render_category(
     if !has_any_attr {
       return;
     }
-    println!("{}", Paint::new(cat_name).bold());
-    render_per_system_category(cat_obj, cat_name);
+    outputs.categories.push(show_view::Category::new(
+      cat_name,
+      noun_for(cat_name),
+      per_system_members(cat_obj, cat_name),
+    ));
   } else if is_discovered_tree(cat_obj) {
-    // If the entire tree is test results, show a compact summary
     if let Some(count) = count_tests_only(cat_obj) {
-      println!(
-        "{} {}",
-        Paint::new(cat_name).bold(),
-        Paint::new(format!("({count} tests)")).dim(),
-      );
+      outputs.categories.push(show_view::Category::new(
+        cat_name,
+        "tests",
+        vec![InventoryItem::bare(format!("{count} tests"))],
+      ));
     } else {
-      println!("{}", Paint::new(cat_name).bold());
-      render_discovered_tree(cat_obj, cat_name, 1);
+      outputs.categories.push(show_view::Category::new(
+        cat_name,
+        noun_for(cat_name),
+        discovered_members(cat_obj, cat_name, ""),
+      ));
     }
   } else {
-    println!("{}", Paint::new(cat_name).bold());
-    render_flat_category(cat_obj, cat_name);
+    outputs.categories.push(show_view::Category::new(
+      cat_name,
+      noun_for(cat_name),
+      flat_members(cat_obj, cat_name),
+    ));
   }
+}
+
+/// What a category's members are called, as a plural noun.
+///
+/// `InventoryGroup` renders `{name} ({count} {noun})` and does not
+/// pluralise, so the noun has to arrive plural or every category with
+/// more than one member reads `packages (3 derivation)`.
+///
+/// A trailing `s` is correct for all eleven of `FlakeOutputKind`'s
+/// labels: derivation, app, nixos-configuration, overlay, module,
+/// configuration, lib, template, function, test, unknown. None of them
+/// is irregular, so the rule is a rule rather than a guess, and a
+/// twelfth that was would show up here rather than on the page.
+///
+/// A category whose kind cannot be inferred reads `3 outputs`. Using
+/// the category's own name would print it twice, because the name is
+/// already the group's.
+///
+/// The plural is wrong for a count of exactly one: `packages (1
+/// derivations)`. That is the component's, not this caller's.
+/// `InventoryGroup` holds one noun and the renderer writes `{count}
+/// {noun}` without pluralising, so a noun can only be right for one of
+/// the two cases, and the shipped `xi vm list` carries the same wart
+/// (`vms (1 VMs)`) with none of its tests exercising a count of one.
+/// Plural is the choice that is right more often and the one already
+/// shipping, so it is the one taken here rather than a second
+/// convention. Tracked as bead xi-8bat.
+fn noun_for(cat_name: &str) -> String {
+  FlakeOutputKind::infer_from_category(cat_name).map_or_else(
+    || "outputs".to_owned(),
+    |kind| format!("{}s", kind.as_str()),
+  )
+}
+
+/// A top-level output that is an opaque value (`type=unknown`).
+fn opaque_category(
+  cat_name: &str,
+  value: &serde_json::Value,
+) -> show_view::Category {
+  let kind = value
+    .as_object()
+    .and_then(|o| o.get("type"))
+    .and_then(serde_json::Value::as_str)
+    .unwrap_or("unknown");
+
+  let label = match kind {
+    "unknown" => {
+      FlakeOutputKind::infer_from_category(cat_name)
+        .map_or("opaque", FlakeOutputKind::as_str)
+    },
+    other => other,
+  };
+
+  show_view::Category::new(cat_name, label, vec![InventoryItem::bare(label)])
+}
+
+/// The formatter category, which is one name per system rather than a
+/// set of attributes.
+fn formatter_category(
+  cat_obj: &serde_json::Map<String, serde_json::Value>,
+) -> show_view::Category {
+  let name = cat_obj.values().find_map(|system_value| {
+    let entry = parse_entry(system_value);
+    let (pkg_name, _) = entry.split_name_version();
+    pkg_name.map(ToOwned::to_owned)
+  });
+
+  let members = name.map_or_else(Vec::new, |n| vec![InventoryItem::bare(n)]);
+  show_view::Category::new("formatter", "formatter", members)
 }
 
 /// Returns true if a discovered tree node looks like a test result
@@ -310,103 +458,84 @@ fn count_tests_only(
   Some(count)
 }
 
-/// Render a discovered attribute tree recursively.
+/// Flatten a discovered attribute tree into inventory members.
 ///
-/// Discovered trees come from `nix eval` enrichment where leaf values
+/// Discovered trees come from `nix eval` enrichment, where leaf values
 /// are `null` and nested containers are objects without `type` keys.
-/// Test result nodes (`{expected, expr}`) are collapsed to a single line.
-fn render_discovered_tree(
+///
+/// The nesting is flattened into a dotted name rather than indented,
+/// because an `InventoryGroup` is a flat set of members and a tree
+/// drawn with leading spaces inside one would be a second layout
+/// competing with the component's own. `checks.unit.parses` carries
+/// exactly what two levels of indentation carried, and it is also what
+/// the operator would type.
+fn discovered_members(
   obj: &serde_json::Map<String, serde_json::Value>,
   cat_name: &str,
-  indent: usize,
-) {
+  prefix: &str,
+) -> Vec<InventoryItem> {
+  let mut out = Vec::new();
   for (name, value) in obj {
-    let prefix = "  ".repeat(indent);
+    let qualified = if prefix.is_empty() {
+      name.clone()
+    } else {
+      format!("{prefix}.{name}")
+    };
+
     if value.is_null() {
-      // Leaf node — show with kind label inferred from category
-      let kind = FlakeOutputKind::infer_from_category(cat_name);
-      print!("{prefix}{}", Paint::new(name).fg(Color::Blue));
-      if let Some(k) = kind {
-        print!(" :: {}", Paint::new(k.as_str()).fg(Color::Green).dim());
-      }
-      if name == "default" {
-        print!(" {}", Paint::new("[default]").fg(Color::Yellow));
-      }
-      println!();
-    } else if let Some(child_obj) = value.as_object() {
-      if is_test_result_node(child_obj) {
-        // Test case — show name only, don't recurse into expected/expr
-        print!("{prefix}{}", Paint::new(name).fg(Color::Blue));
-        print!(" :: {}", Paint::new("test").fg(Color::Green).dim());
-        if name == "default" {
-          print!(" {}", Paint::new("[default]").fg(Color::Yellow));
-        }
-        println!();
+      out.push(leaf_item(
+        &qualified,
+        name,
+        FlakeOutputKind::infer_from_category(cat_name),
+      ));
+    } else if let Some(child) = value.as_object() {
+      if is_test_result_node(child) {
+        out.push(leaf_item(&qualified, name, Some(FlakeOutputKind::Test)));
       } else {
-        // Nested group — show as sub-header and recurse
-        println!("{prefix}{}", Paint::new(name).fg(Color::Cyan));
-        render_discovered_tree(child_obj, cat_name, indent + 1);
+        out.extend(discovered_members(child, cat_name, &qualified));
       }
     }
   }
+  out
 }
 
-/// Print a top-level output that is an opaque value (type=unknown).
-fn print_opaque_category(cat_name: &str, value: &serde_json::Value) {
-  let kind = value
-    .as_object()
-    .and_then(|o| o.get("type"))
-    .and_then(serde_json::Value::as_str)
-    .unwrap_or("unknown");
-
-  let label = match kind {
-    "unknown" => {
-      FlakeOutputKind::infer_from_category(cat_name)
-        .map_or("opaque", |k| k.as_str())
-    },
-    other => other,
-  };
-
-  println!(
-    "{} {}",
-    Paint::new(cat_name).bold(),
-    Paint::new(format!(":: {label}")).fg(Color::Green).dim(),
-  );
-}
-
-/// Render the formatter category inline as `formatter :: <name>`.
+/// One leaf of a discovered tree, with its kind and its flags.
 ///
-/// The formatter has no child attrs — each system maps directly to a
-/// derivation.
-fn render_formatter_inline(
-  cat_obj: &serde_json::Map<String, serde_json::Value>,
-) {
-  let formatter_name = cat_obj.values().find_map(|system_value| {
-    let entry = parse_entry(system_value);
-    let (pkg_name, _version_info) = entry.split_name_version();
-    pkg_name.map(std::string::ToString::to_string)
-  });
-
-  if let Some(name) = formatter_name {
-    println!(
-      "{} {} {}",
-      Paint::new("formatter").bold(),
-      Paint::new("::").dim(),
-      Paint::new(name).fg(Color::Green),
-    );
-  } else {
-    println!("{}", Paint::new("formatter").bold());
+/// The third builder in this file to carry the same defect, and the one
+/// the architecture gate could still see after the other two were ported:
+/// it wrote the literal `[default]` into a description string, which the
+/// `formatting-outside-layers` class counts as a delimiter chosen at a
+/// call site. It was right to.
+///
+/// A leaf is `default` when that is what it is called. That is this
+/// function's own rule rather than the caller's, because a discovered tree
+/// has no sibling count to compare against - unlike the two deduplicating
+/// builders, which only mark a default when there is something else for it
+/// to be the default of.
+fn leaf_item(
+  qualified: &str,
+  name: &str,
+  kind: Option<FlakeOutputKind>,
+) -> InventoryItem {
+  let mut item = InventoryItem::bare(qualified);
+  if let Some(of) = kind.and_then(output_kind_of) {
+    item = item.of_kind(of);
   }
+  if name == "default" {
+    item = item.defaulted();
+  }
+  item
 }
 
-/// Render a per-system category, deduplicating `default` aliases.
-fn render_per_system_category(
+/// The members of a per-system category, with `default` aliases
+/// deduplicated.
+fn per_system_members(
   cat_obj: &serde_json::Map<String, serde_json::Value>,
   cat_name: &str,
-) {
+) -> Vec<InventoryItem> {
   let mut attrs: BTreeMap<String, OutputEntry> = BTreeMap::new();
 
-  for (_system, system_value) in cat_obj {
+  for system_value in cat_obj.values() {
     if FlakeOutput::from_nix_name(cat_name) == Some(FlakeOutput::Formatter) {
       let entry = parse_entry(system_value);
       if entry.name.is_some()
@@ -451,6 +580,7 @@ fn render_per_system_category(
   // single remaining entry has nothing to be "default" relative to.
   let effective_len = attrs.len() - usize::from(default_alias_target.is_some());
 
+  let mut out = Vec::new();
   for (attr_name, entry) in &attrs {
     if attr_name == "default" && default_alias_target.is_some() {
       continue;
@@ -462,16 +592,16 @@ fn render_per_system_category(
           .as_deref()
           .is_some_and(|target| target == attr_name));
 
-    print_entry(attr_name, entry, is_default);
+    out.push(entry_item(attr_name, entry, is_default));
   }
+  out
 }
 
-/// Render a flat category, detecting entry types and deduplicating `default`.
-fn render_flat_category(
+/// The members of a flat category, with `default` aliases deduplicated.
+fn flat_members(
   cat_obj: &serde_json::Map<String, serde_json::Value>,
   cat_name: &str,
-) {
-  // Find if "default" is an alias for another entry (by structural equality).
+) -> Vec<InventoryItem> {
   let default_alias_target = cat_obj.get("default").and_then(|default_value| {
     cat_obj
       .iter()
@@ -479,13 +609,11 @@ fn render_flat_category(
       .map(|(k, _)| k.clone())
   });
 
-  // Once "default" is deduped away (as a bare entry or as an alias), a
-  // single remaining entry has nothing to be "default" relative to.
   let effective_len =
     cat_obj.len() - usize::from(default_alias_target.is_some());
 
+  let mut out = Vec::new();
   for (name, value) in cat_obj {
-    // Skip "default" if it aliases another entry.
     if name == "default" && default_alias_target.is_some() {
       continue;
     }
@@ -499,59 +627,95 @@ fn render_flat_category(
     let entry = parse_entry(value);
     let kind = detect_output_kind(cat_name, value);
 
-    print!("  {}", Paint::new(name).fg(Color::Blue));
-
-    // Show type for known structured entries
-    if let Some(ref t) = entry.output_type {
-      if t != "unknown" {
-        print!(" :: {}", Paint::new(t).fg(Color::Green));
-      } else if let Some(k) = kind {
-        print!(" :: {}", Paint::new(k).fg(Color::Green).dim());
-      }
-    } else if let Some(k) = kind {
-      print!(" :: {}", Paint::new(k).fg(Color::Green).dim());
-    }
-
+    let mut item = InventoryItem::bare(name.clone());
     if is_default {
-      print!(" {}", Paint::new("[default]").fg(Color::Yellow));
+      item = item.defaulted();
     }
-
+    // What nix said it is, falling back to what the category implies.
+    // Both arrive as a `FlakeOutputKind` and resolve through the one
+    // mapping, so a kind reaches the renderer as a kind rather than as
+    // a word joined into prose.
+    if let Some(of) = entry
+      .output_type
+      .as_deref()
+      .map(FlakeOutputKind::from_nix_type)
+      .or(kind)
+      .and_then(output_kind_of)
+    {
+      item = item.of_kind(of);
+    }
     if let Some(ref d) = entry.description {
-      print!(" - {}", Paint::new(d).dim());
+      item.description = Some(d.clone());
     }
-
-    println!();
+    out.push(item);
   }
+  out
 }
 
-/// Print a single derivation entry on one line.
-fn print_entry(attr_name: &str, entry: &OutputEntry, is_default: bool) {
+/// One derivation entry, as an inventory member.
+///
+/// Each fact goes in its own field. This used to build one string -
+/// `xi_core::nix_value::render_entry` for the name, the version and the
+/// `[default]`/`[dirty]` tags, then `push_word` for the package name and
+/// the description - and by the time a renderer saw it there was no way
+/// to tell a flag from a word. See [`InventoryItem`] for the whole
+/// argument.
+///
+/// The `pkg_name` row is the one that stays prose, and deliberately: it
+/// is only ever written when the derivation's own name differs from the
+/// attribute it is reached by, which is a remark about the entry rather
+/// than a property of it.
+fn entry_item(
+  attr_name: &str,
+  entry: &OutputEntry,
+  is_default: bool,
+) -> InventoryItem {
   let (pkg_name, version_info) = entry.split_name_version();
 
-  if version_info.is_some() {
-    print!(
-      "  {}",
-      nix_value::render_entry(attr_name, version_info.as_ref(), is_default)
-    );
-  } else {
-    print!("  {}", Paint::new(attr_name).fg(Color::Blue));
-
-    if let Some(n) = pkg_name
-      && n != attr_name
-    {
-      print!(" :: {}", Paint::new(n).fg(Color::Green));
-    }
-
-    if is_default {
-      print!(" {}", Paint::new("[default]").fg(Color::Yellow));
+  let mut item = InventoryItem::bare(attr_name);
+  if let Some(info) = version_info.as_ref() {
+    item = item.at_version(info.version);
+    if info.dirty {
+      item = item.from_dirty_tree();
     }
   }
+  if is_default {
+    item = item.defaulted();
+  }
 
+  // Prose, in the order a reader meets it: what the derivation calls
+  // itself when that is not what we asked for, then what it says it is.
+  let mut description = String::new();
+  if version_info.is_none()
+    && let Some(n) = pkg_name
+    && n != attr_name
+  {
+    description.push_str(n);
+  }
   if let Some(ref d) = entry.description {
-    print!(" - {}", Paint::new(d).dim());
+    push_word(&mut description, d);
   }
+  if !description.is_empty() {
+    item.description = Some(description);
+  }
+  item
+}
 
-  println!();
+/// Append `word` to `text`, with a single space when `text` already has
+/// something in it.
+///
+/// One function, because "an absent description is not a dangling
+/// separator" is the same defect pointed at the join: a caller that
+/// appended ` - {d}` unconditionally is how `nix-lib-docs - ` reached
+/// the screen. There is nothing here that can emit a separator with
+/// nothing after it, because the separator is only written when there
+/// is already something before it and `word` is only ever a value that
+/// exists.
+fn push_word(text: &mut String, word: &str) {
+  if !text.is_empty() {
+    text.push(' ');
+  }
+  text.push_str(word);
 }
 
 fn parse_entry(value: &serde_json::Value) -> OutputEntry {
@@ -561,9 +725,18 @@ fn parse_entry(value: &serde_json::Value) -> OutputEntry {
       .and_then(|o| o.get("name"))
       .and_then(serde_json::Value::as_str)
       .map(String::from),
+    // A blank description is an *absent* one. `nix flake show` reports
+    // `"description": ""` for an output whose meta has none, and
+    // `Some("")` passes the `if let Some(d)` guard at every print site,
+    // which is how `xi show` printed `nix-lib-docs - ` with nothing
+    // after the separator. "An absent description is not a dangling
+    // separator": the emptiness is recognised once, here, rather than
+    // guarded against at each of the two printers.
     description: obj
       .and_then(|o| o.get("description"))
       .and_then(serde_json::Value::as_str)
+      .map(str::trim)
+      .filter(|d| !d.is_empty())
       .map(String::from),
     output_type: obj
       .and_then(|o| o.get("type"))
@@ -642,6 +815,10 @@ pub fn enrich_flake_json(
 }
 
 /// Return the list of leaf category names that should be discovered.
+///
+/// Pure: it reads the parsed JSON and allocates a list. Discarding the
+/// list discards the whole call, which is why it is `must_use`.
+#[must_use]
 pub fn leaf_categories_to_discover(json: &serde_json::Value) -> Vec<String> {
   let Some(root) = json.as_object() else {
     return Vec::new();
@@ -669,6 +846,36 @@ pub fn leaf_categories_to_discover(json: &serde_json::Value) -> Vec<String> {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  /// Scenario: An absent description is not a dangling separator.
+  ///
+  /// `xi show` printed `nix-lib-docs - ` with nothing after the
+  /// separator, because `nix flake show` reports `"description": ""`
+  /// for an output whose meta has none and `Some("")` satisfies the
+  /// `if let Some(d)` guard at both print sites. Recognising the
+  /// emptiness during parsing is what makes the two printers correct
+  /// without either of them knowing about it.
+  #[test]
+  fn an_absent_description_is_not_a_dangling_separator() {
+    for blank in ["", "   ", "\t", "\n"] {
+      let value = serde_json::json!({ "description": blank });
+      assert_eq!(
+        parse_entry(&value).description,
+        None,
+        "a blank description is an absent one, got {blank:?}"
+      );
+    }
+
+    // A real description survives, and keeps its own inner spacing.
+    let value = serde_json::json!({ "description": "  a real one  " });
+    assert_eq!(
+      parse_entry(&value).description.as_deref(),
+      Some("a real one")
+    );
+
+    // A missing key is still absent, which was already true.
+    assert_eq!(parse_entry(&serde_json::json!({})).description, None);
+  }
 
   // Name/version parsing itself is tested in `xi_core::nix_value`; these
   // tests cover the `OutputEntry`-specific wiring (missing `name` field).
@@ -728,8 +935,14 @@ mod tests {
   #[test]
   fn detect_module_from_name() {
     let val = serde_json::json!({"type": "unknown"});
-    assert_eq!(detect_output_kind("homeModules", &val), Some("module"));
-    assert_eq!(detect_output_kind("nixosModules", &val), Some("module"));
+    assert_eq!(
+      detect_output_kind("homeModules", &val),
+      Some(FlakeOutputKind::Module)
+    );
+    assert_eq!(
+      detect_output_kind("nixosModules", &val),
+      Some(FlakeOutputKind::Module)
+    );
   }
 
   #[test]
@@ -737,7 +950,7 @@ mod tests {
     let val = serde_json::json!({"type": "unknown"});
     assert_eq!(
       detect_output_kind("homeConfigurations", &val),
-      Some("configuration")
+      Some(FlakeOutputKind::Configuration)
     );
   }
 

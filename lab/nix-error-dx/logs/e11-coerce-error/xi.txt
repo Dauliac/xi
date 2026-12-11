@@ -1,0 +1,9 @@
+error:
+       … while evaluating a path segment
+         at /nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/cases/eval/e11-coerce-error.nix:11:16:
+           10| in
+           11| "connecting to ${endpoint}"
+             |                ^
+           12|
+
+       error: cannot coerce a set to a string: { host = "alpha"; port = 8080; }

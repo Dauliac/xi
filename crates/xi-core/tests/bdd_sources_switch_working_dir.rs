@@ -19,6 +19,7 @@ use serial_test::serial;
 use tempfile::TempDir;
 use xi_core::{
   installable::{Installable, InstallableArgs},
+  sink::Sink,
   sources::{
     Scope,
     switch::{SwitchSourcesArgs, prepare},
@@ -139,6 +140,7 @@ fn force_working_dir_proceeds_without_prompting() {
     Scope::User,
     fixture.positional_installable(),
     &fixture.args(true),
+    &Sink::capture(),
   );
 
   assert!(
@@ -163,6 +165,7 @@ fn no_tty_and_no_force_refuses_naming_the_mismatch_and_the_flag() {
     Scope::User,
     fixture.positional_installable(),
     &fixture.args(false),
+    &Sink::capture(),
   );
   let Err(err) = result else {
     panic!("no TTY and no --force-working-dir must refuse");

@@ -1,0 +1,6 @@
+error: builder for '/nix/store/b3qk9ac4kg36drqzlrrn3aa9hjhvqmjp-b06-network-in-sandbox.drv' failed with exit code 6;
+       last 2 log lines:
+       > fetching dependency manifest
+       > curl: (6) Could not resolve host: channels.nixos.org
+       For full logs, run:
+        nix log /nix/store/b3qk9ac4kg36drqzlrrn3aa9hjhvqmjp-b06-network-in-sandbox.drv

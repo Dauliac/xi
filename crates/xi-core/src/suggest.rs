@@ -1,9 +1,11 @@
 use nix_command::{CommandKind, NixCommand};
 use strsim::jaro_winkler;
 use tracing::debug;
-use yansi::{Color, Paint};
 
-use crate::flake_output::FlakeOutput;
+use crate::{
+  flake_output::FlakeOutput,
+  sink::{Sink, Stream},
+};
 
 /// Minimum Jaro-Winkler similarity to consider a match "close".
 /// 0.0 = completely different, 1.0 = identical.
@@ -123,8 +125,11 @@ pub fn print_suggestions_on_failure(
   flake_ref: &str,
   attempted_attr: &str,
   category: Option<&str>,
+  sink: &Sink,
 ) {
-  if let Err(e) = try_print_suggestions(flake_ref, attempted_attr, category) {
+  if let Err(e) =
+    try_print_suggestions(flake_ref, attempted_attr, category, sink)
+  {
     debug!("Failed to generate attribute suggestions: {e}");
   }
 }
@@ -133,6 +138,7 @@ fn try_print_suggestions(
   flake_ref: &str,
   attempted_attr: &str,
   category: Option<&str>,
+  sink: &Sink,
 ) -> color_eyre::Result<()> {
   if attempted_attr.is_empty() {
     return Ok(());
@@ -162,7 +168,9 @@ fn try_print_suggestions(
     .take(5)
     .collect();
 
-  eprintln!();
+  // Suggestions follow a failure, so they belong on stderr, where they
+  // already were: stdout is whatever the invocation was asked for.
+  sink.blank(Stream::Err);
 
   if close_matches.is_empty() {
     // No close matches, show all available
@@ -170,25 +178,25 @@ fn try_print_suggestions(
       || "Available attributes".to_string(),
       |c| format!("Available {c}"),
     );
-    eprintln!("{}", Paint::new(format!("{label}:")).bold());
+    sink.line(Stream::Err, format_args!("{label}:"));
     for suggestion in available.iter().take(15) {
-      eprintln!(
-        "  {}",
-        Paint::new(format_suggestion(flake_ref, suggestion)).fg(Color::Cyan)
+      sink.line(
+        Stream::Err,
+        format_args!("  {}", format_suggestion(flake_ref, suggestion)),
       );
     }
     if available.len() > 15 {
-      eprintln!(
-        "  {}",
-        Paint::new(format!("... and {} more", available.len() - 15)).dim()
+      sink.line(
+        Stream::Err,
+        format_args!("  ... and {} more", available.len() - 15),
       );
     }
   } else {
-    eprintln!("{}", Paint::new("Did you mean one of these?").bold());
+    sink.line(Stream::Err, "Did you mean one of these?");
     for (suggestion, _) in &close_matches {
-      eprintln!(
-        "  {}",
-        Paint::new(format_suggestion(flake_ref, suggestion)).fg(Color::Cyan)
+      sink.line(
+        Stream::Err,
+        format_args!("  {}", format_suggestion(flake_ref, suggestion)),
       );
     }
 
@@ -199,12 +207,12 @@ fn try_print_suggestions(
       .collect();
 
     if !remaining.is_empty() && remaining.len() <= 10 {
-      eprintln!();
-      eprintln!("{}", Paint::new("All available:").dim());
+      sink.blank(Stream::Err);
+      sink.line(Stream::Err, "All available:");
       for suggestion in &remaining {
-        eprintln!(
-          "  {}",
-          Paint::new(format_suggestion(flake_ref, suggestion)).dim()
+        sink.line(
+          Stream::Err,
+          format_args!("  {}", format_suggestion(flake_ref, suggestion)),
         );
       }
     }

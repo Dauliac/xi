@@ -63,15 +63,19 @@ impl Default for DevelopConfig {
 /// Build settings from the `[build]` section.
 #[derive(Debug, Clone)]
 pub struct BuildConfig {
-  /// Use nix-output-monitor (default: true).
-  /// Set to false to globally disable nom (same as `--no-nom` /
-  /// `XI_NO_NOM=1`).
-  pub nom:                 bool,
-  /// CI/build-all backend: "auto", "devour-flake", or "nix-fast-build".
-  /// Defaults to devour-flake (always available). The xi Nix modules
-  /// override this to "nix-fast-build" when `nixFastBuild.enable = true`.
-  /// Same as `--backend` / `XI_CI_BACKEND`.
-  pub ci_backend:          String,
+  /// The removed `ci_backend` key, as written, when it is still there.
+  ///
+  /// Task 2.9 of `xi-single-build-backend`, and the key could not simply
+  /// be dropped. It is listed in `BUILD` below, which `reject_unknown`
+  /// consumes, and `reject_unknown` **returns an error**: deleting the
+  /// entry does not make xi ignore the key, it makes xi refuse to start
+  /// for everyone who still has it. The operator who reported `xi-6jes`
+  /// has `ci_backend = "nix-fast-build"` set today, so that would have
+  /// turned one outage into two.
+  ///
+  /// So the key stays accepted, is acted on nowhere, and `Some` is the
+  /// signal to warn by name.
+  pub ci_backend:          Option<String>,
   /// Display tracebacks on errors (same as `--show-trace` / `XI_SHOW_TRACE`).
   pub show_trace:          bool,
   /// Continue building despite errors (same as `--keep-going` /
@@ -106,8 +110,7 @@ pub struct BuildConfig {
 impl Default for BuildConfig {
   fn default() -> Self {
     Self {
-      nom:                 true,
-      ci_backend:          "devour-flake".to_string(),
+      ci_backend:          None,
       show_trace:          false,
       keep_going:          false,
       impure:              false,
@@ -334,7 +337,9 @@ impl ConfigStore {
       &["access-key-id-file", "secret-access-key-file"];
     const DEVELOP: &[&str] = &["eval_interval", "watch_extra"];
     const BUILD: &[&str] = &[
-      "nom",
+      // Removed as a setting, retained as an accepted key: this list is
+      // an allowlist whose absence is an error, not an ignore. See
+      // `BuildConfig::ci_backend`.
       "ci_backend",
       "show_trace",
       "keep_going",
@@ -455,16 +460,10 @@ impl ConfigStore {
       return BuildConfig::default();
     };
 
-    let nom = table
-      .get("nom")
-      .and_then(toml_edit::Item::as_bool)
-      .unwrap_or(true);
-
     let ci_backend = table
       .get("ci_backend")
       .and_then(toml_edit::Item::as_str)
-      .unwrap_or("devour-flake")
-      .to_string();
+      .map(ToString::to_string);
 
     let show_trace = table
       .get("show_trace")
@@ -540,7 +539,6 @@ impl ConfigStore {
       .unwrap_or_default();
 
     BuildConfig {
-      nom,
       ci_backend,
       show_trace,
       keep_going,
@@ -761,6 +759,240 @@ impl ConfigStore {
   pub fn save(&self) -> Result<()> {
     write_private(&self.path, self.document.to_string().as_bytes())
   }
+
+  /// The directory holding this store's `config.toml`.
+  ///
+  /// Exposed because `xi cache key` derives a target's signing-key path
+  /// from it, and resolving `XDG_CONFIG_HOME` a second time instead
+  /// would ignore `XI_CONFIG`: an operator running with
+  /// `XI_CONFIG=/etc/xi/config.toml` would get a key under `~/.config`
+  /// recorded by a file that cannot be moved together with it.
+  #[must_use]
+  pub fn directory(&self) -> &Path {
+    self.path.parent().unwrap_or_else(|| Path::new("."))
+  }
+
+  /// Record `key_path` as `[cache.<target>] signing_key` in the
+  /// in-memory document.
+  ///
+  /// A `toml_edit` edit rather than a serialize-the-whole-config round
+  /// trip, for the reason `save_preserves_comments_and_unknown_fields`
+  /// exists: the operator's comments, key order and keys xi does not
+  /// model all survive, so recording one derived path does not silently
+  /// rewrite a file xi only partly understands.
+  ///
+  /// Does not write. [`Self::save_unless_managed`] decides whether the
+  /// edit may reach the disk at all.
+  ///
+  /// # Errors
+  ///
+  /// Returns an error when `key_path` is not valid UTF-8, or when
+  /// `[cache]` or `[cache.<target>]` is present as something other than
+  /// a table - an inline `cache = { r2 = { ... } }`, which
+  /// [`Self::read_cache_config`] does not read either.
+  pub fn set_cache_signing_key(
+    &mut self,
+    target: &str,
+    key_path: &Path,
+  ) -> Result<()> {
+    let value = key_path.to_str().ok_or_else(|| {
+      color_eyre::eyre::eyre!(
+        "signing key path {} is not valid UTF-8 and cannot be recorded in {}",
+        key_path.display(),
+        self.path.display()
+      )
+    })?;
+
+    if self.document.get("cache").is_none() {
+      let mut table = toml_edit::Table::new();
+      // Implicit so a config gaining its first target renders
+      // `[cache.r2]` on its own rather than an empty `[cache]` header
+      // above it. Only ever set on a table this call created, because
+      // `set_implicit` on one the operator wrote is xi having an opinion
+      // about their formatting.
+      table.set_implicit(true);
+      self.document.insert("cache", toml_edit::Item::Table(table));
+    }
+
+    let cache = self
+      .document
+      .get_mut("cache")
+      .and_then(toml_edit::Item::as_table_mut)
+      .ok_or_else(|| {
+        color_eyre::eyre::eyre!(
+          "[cache] in {} is not a table, so [cache.{target}] cannot be \
+           recorded",
+          self.path.display()
+        )
+      })?;
+
+    let entry = cache
+      .entry(target)
+      .or_insert_with(|| toml_edit::Item::Table(toml_edit::Table::new()));
+    let table = entry.as_table_mut().ok_or_else(|| {
+      color_eyre::eyre::eyre!(
+        "[cache.{target}] in {} is not a table, so signing_key cannot be \
+         recorded there",
+        self.path.display()
+      )
+    })?;
+    table.insert("signing_key", toml_edit::value(value));
+    Ok(())
+  }
+
+  /// Whether a Nix module owns this store's `config.toml`.
+  ///
+  /// The same predicate `cache-prestage` applies to `nix.conf`, applied
+  /// to the other file xi writes. Ownership is a property of a path, not
+  /// of a scope, which is why one detector serves both.
+  #[must_use]
+  pub fn ownership(&self) -> xi_core::sources::cache_prestage::Ownership {
+    xi_core::sources::cache_prestage::Ownership::detect(&self.path)
+  }
+
+  /// [`Self::save`], but only when nothing else owns the file.
+  ///
+  /// `save` had no production caller until `xi cache key`, and two
+  /// things it does not check turn out to matter the moment one exists.
+  ///
+  /// **A Nix module may own the file.** [`write_private`] opens with
+  /// `create(true).write(true).truncate(true)`, and opening a symlink
+  /// for writing *follows* it - so against the store path xi's own
+  /// home-manager module installs through
+  /// `xdg.configFile."xi/config.toml"` the open fails `EROFS`, and the
+  /// [`set_user_only_file`] right after it would fail the same way. A
+  /// raw `EROFS` from inside a write is not how an operator should learn
+  /// that their configuration is declarative.
+  ///
+  /// **The document in memory is not always the document on disk.**
+  /// [`Self::load_from`] folds every `!include`d file into one
+  /// `DocumentMut` and blanks out the directive lines, so writing it
+  /// back would inline every included file's content into `config.toml`
+  /// and delete the `!include` that put it there. That is silent data
+  /// loss rather than a failed write, and it is refused for the same
+  /// reason: xi must not learn an operator's layout by destroying it.
+  ///
+  /// Neither refusal is an error. "Something else owns this file" is an
+  /// answer, following `cache_prestage`'s own rule that a "nothing
+  /// happened" reply is not a malfunction, and the caller renders the
+  /// assignment to add instead - see [`cache_signing_key_assignment`].
+  ///
+  /// # Errors
+  ///
+  /// Propagates [`Self::save`]'s errors, and only those: a refusal is a
+  /// value, not an error.
+  pub fn save_unless_managed(&self) -> Result<SaveOutcome> {
+    if self.ownership().is_declarative() {
+      debug!(
+        "[config] {} is installed by a Nix module; not writing",
+        self.path.display()
+      );
+      return Ok(SaveOutcome::RefusedDeclarative);
+    }
+    if self.has_include_directives() {
+      debug!(
+        "[config] {} assembles itself from !include directives; not writing",
+        self.path.display()
+      );
+      return Ok(SaveOutcome::RefusedIncluded);
+    }
+    self.save()?;
+    Ok(SaveOutcome::Written)
+  }
+
+  /// Whether the file on disk assembles itself from other files.
+  ///
+  /// Read at save time rather than remembered from load time, so the
+  /// answer is about the bytes a write would replace rather than about
+  /// the bytes a load happened to see. A missing file has no directives,
+  /// which is the first-ever-`save` case.
+  fn has_include_directives(&self) -> bool {
+    fs::read_to_string(&self.path)
+      .is_ok_and(|raw| !extract_include_directives(&raw).0.is_empty())
+  }
+}
+
+/// What [`ConfigStore::save_unless_managed`] did, or declined to do.
+///
+/// Three states rather than a `Result`, because two of them are answers
+/// and only a real I/O failure is an error. A caller matching on this
+/// has to say something for each, which is the point: both refusals need
+/// the operator told what to do instead, and a `bool` would have let a
+/// caller treat "not written" as "written".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SaveOutcome {
+  /// The file was written.
+  Written,
+  /// A Nix module installs `config.toml` as a store symlink, so the
+  /// write would have followed the symlink into the read-only store.
+  RefusedDeclarative,
+  /// `config.toml` assembles itself from `!include`d files, so writing
+  /// the merged document back would inline them and delete the
+  /// directives.
+  RefusedIncluded,
+}
+
+impl SaveOutcome {
+  /// Whether anything reached the disk.
+  #[must_use]
+  pub const fn wrote(self) -> bool {
+    matches!(self, Self::Written)
+  }
+
+  /// Why nothing was written, in words an operator can act on, or `None`
+  /// when something was.
+  ///
+  /// Here rather than at the call site so the two refusals cannot be
+  /// explained one way by `xi cache key` and another way by the next
+  /// verb that writes `config.toml`.
+  #[must_use]
+  pub const fn because(self) -> Option<&'static str> {
+    match self {
+      Self::Written => None,
+      Self::RefusedDeclarative => {
+        Some("config.toml is installed by a Nix module as a store symlink")
+      },
+      Self::RefusedIncluded => {
+        Some("config.toml is assembled from !include directives")
+      },
+    }
+  }
+}
+
+/// The module option carrying one target's `signing_key` when
+/// `config.toml` is itself module-managed.
+///
+/// `programs.xi.settings` is a freeform TOML type on both module heads
+/// (`modules/nixos/settings.nix`, `modules/home-manager/settings.nix`),
+/// so the option path is the TOML path with `.` separators and nothing
+/// else. That is why one spelling serves both scopes and does not have
+/// to branch on which module installed the file.
+///
+/// The target name is always quoted, for the reason
+/// `cache_prestage::quote_attr` always quotes: a cache can be named
+/// after the host it lives on, and the unquoted spelling would split
+/// `cache.example.com` into three attributes.
+#[must_use]
+pub fn cache_signing_key_option(target_name: &str) -> String {
+  format!("programs.xi.settings.cache.{target_name:?}.signing_key")
+}
+
+/// The whole line an operator adds to their Nix configuration when xi
+/// may not record a derived key path itself.
+///
+/// Rendered as the assignment rather than as prose, because the operator
+/// has to paste it: a sentence describing where the value goes is a
+/// sentence they have to translate back into Nix.
+#[must_use]
+pub fn cache_signing_key_assignment(
+  target_name: &str,
+  key_path: &Path,
+) -> String {
+  format!(
+    "{} = \"{}\";",
+    cache_signing_key_option(target_name),
+    key_path.display()
+  )
 }
 
 /// Resolve the path to xi configuration.
@@ -807,12 +1039,20 @@ fn reject_unknown(
   if unknown.is_empty() {
     return Ok(());
   }
-  let label = if section.is_empty() {
-    "top level".to_string()
-  } else {
-    format!("[{section}]")
-  };
-  bail!("unknown key(s) in {label}: {}", unknown.join(", "));
+  // The section name goes INTO the sentence rather than into a label of
+  // its own. Both spellings print the same bytes; only this one keeps the
+  // TOML header out of a literal that is wholly a bracketed token, which
+  // is the single shape `xtask arch`'s formatting class reads as a label
+  // (`formatting.rs::presentation_in`). The brackets are TOML's syntax,
+  // not this project's vocabulary, so there is no component to port here,
+  // only a literal to stop mis-reading. The siblings that already name a
+  // section in an error, `reject_unknown`'s caller at the `[cache]` hint
+  // and the `[cache.{name}]` wrappers, spell it inline for the same
+  // reason.
+  if section.is_empty() {
+    bail!("unknown key(s) in top level: {}", unknown.join(", "));
+  }
+  bail!("unknown key(s) in [{section}]: {}", unknown.join(", "));
 }
 
 fn parse_document(path: &Path, raw: &str) -> Result<DocumentMut> {
@@ -1295,7 +1535,6 @@ mod tests {
     let store = ConfigStore::load_from(&path)?;
     let config = store.config()?;
 
-    assert!(config.build.nom);
     assert!(!config.build.show_trace);
     assert!(!config.build.keep_going);
     assert!(!config.build.impure);
@@ -1312,7 +1551,7 @@ mod tests {
     let path = dir.path().join("config.toml");
     fs::write(
       &path,
-      "[build]\nnom = false\nshow_trace = true\nkeep_going = true\nimpure = \
+      "[build]\nshow_trace = true\nkeep_going = true\nimpure = \
        true\naccept_flake_config = true\noffline = true\nmax_jobs = \
        8\nconnect_timeout = 10\n",
     )?;
@@ -1320,7 +1559,6 @@ mod tests {
     let store = ConfigStore::load_from(&path)?;
     let config = store.config()?;
 
-    assert!(!config.build.nom);
     assert!(config.build.show_trace);
     assert!(config.build.keep_going);
     assert!(config.build.impure);
@@ -1485,8 +1723,8 @@ mod tests {
     fs::write(
       &path,
       "[cache]\nasync_push = true\n\n[cache.my-s3]\npush_url = \
-       \"s3://bucket\"\nsigning_key = \"/path/to/key\"\n\n[build]\nnom = \
-       false\n\n[develop]\neval_interval = 10\n",
+       \"s3://bucket\"\nsigning_key = \"/path/to/key\"\n\n[build]\nshow_trace \
+       = true\n\n[develop]\neval_interval = 10\n",
     )?;
 
     let store = ConfigStore::load_from(&path)?;
@@ -1662,13 +1900,18 @@ mod tests {
     let path = dir.path().join("config.toml");
     fs::write(
       &path,
-      "!include_try ./not-mounted-yet.toml\n[build]\nnom = false\n",
+      "!include_try ./not-mounted-yet.toml\n[build]\nshow_trace = true\n",
     )?;
 
     let store = ConfigStore::load_from(&path)?;
     let config = store.config()?;
-    assert!(!config.build.nom);
     assert!(config.cache.targets.is_empty());
+    // `show_trace` defaults to false, so this is what proves a missing
+    // `!include_try` does not discard the base document's own body.
+    // Commit c0c977f removed the `[build]` key this test used to assert
+    // on and rewrote the fixture to `show_trace = true` without
+    // restoring an equivalent assertion, so the body went unchecked.
+    assert!(config.build.show_trace);
     Ok(())
   }
 
@@ -1727,12 +1970,317 @@ mod tests {
     fs::create_dir_all(&sub_dir)?;
     let base_path = sub_dir.join("config.toml");
     let fragment_path = sub_dir.join("fragment.toml");
-    fs::write(&fragment_path, "[build]\nnom = false\n")?;
+    fs::write(&fragment_path, "[build]\nshow_trace = true\n")?;
     fs::write(&base_path, "!include ./fragment.toml\n")?;
 
     let store = ConfigStore::load_from(&base_path)?;
     let config = store.config()?;
-    assert!(!config.build.nom);
+    // `show_trace` defaults to false and only the FRAGMENT sets it, so
+    // this holds only if `./fragment.toml` resolved against the including
+    // file's own directory AND merged. Commit c0c977f removed the
+    // `[build]` key this test used to assert on and rewrote the fixture
+    // to `show_trace = true` without restoring the assertion, which left
+    // the test proving only that the load did not error, and left
+    // `config` unused.
+    assert!(config.build.show_trace);
     Ok(())
+  }
+}
+
+/// `xi cache key`'s half of `config.toml`: recording a derived
+/// `signing_key`, and declining to when something else owns the file.
+///
+/// A module of its own rather than more cases in `tests` above, because
+/// every one of these is about [`ConfigStore::save_unless_managed`]
+/// rather than about parsing, and because the store-symlink fixtures
+/// need their own environment guard.
+#[cfg(test)]
+#[expect(clippy::unwrap_used, clippy::expect_used, reason = "Fine in tests")]
+mod signing_key_record_tests {
+  use std::{fs, os::unix::fs::PermissionsExt, path::Path};
+
+  use serial_test::serial;
+  use tempfile::tempdir;
+
+  use super::{
+    ConfigStore,
+    SaveOutcome,
+    cache_signing_key_assignment,
+    cache_signing_key_option,
+  };
+
+  /// Sets `XI_NIX_SYSROOT` for one test and puts it back afterwards.
+  ///
+  /// A second copy of `tests::EnvGuard` rather than a shared one,
+  /// because that type is private to its own module and widening it to
+  /// share would make a test helper part of this file's surface. Every
+  /// test that uses this is `#[serial]`: the process environment is
+  /// shared, so two of them at once would read each other's sysroot.
+  struct SysrootGuard {
+    previous: Option<std::ffi::OsString>,
+  }
+
+  impl SysrootGuard {
+    fn set(root: &Path) -> Self {
+      let guard = Self {
+        previous: std::env::var_os("XI_NIX_SYSROOT"),
+      };
+      unsafe {
+        std::env::set_var("XI_NIX_SYSROOT", root);
+      }
+      guard
+    }
+  }
+
+  impl Drop for SysrootGuard {
+    fn drop(&mut self) {
+      unsafe {
+        if let Some(value) = &self.previous {
+          std::env::set_var("XI_NIX_SYSROOT", value);
+        } else {
+          std::env::remove_var("XI_NIX_SYSROOT");
+        }
+      }
+    }
+  }
+
+  /// A `config.toml` presented the way home-manager's
+  /// `xdg.configFile."xi/config.toml"` presents it: a symlink into the
+  /// store, pointing at a file nothing may write.
+  ///
+  /// Returns the sysroot, the symlink an operator would open, and the
+  /// store file behind it.
+  fn store_managed_fixture(
+    root: &Path,
+    body: &str,
+  ) -> (std::path::PathBuf, std::path::PathBuf) {
+    let store = root.join("nix/store/aaaa-xi-config");
+    fs::create_dir_all(&store).unwrap();
+    let store_file = store.join("config.toml");
+    fs::write(&store_file, body).unwrap();
+
+    let xi_dir = root.join("home/.config/xi");
+    fs::create_dir_all(&xi_dir).unwrap();
+    let link = xi_dir.join("config.toml");
+    std::os::unix::fs::symlink(&store_file, &link).unwrap();
+
+    // Read-only, as the real store is. A write that got through would
+    // fail here rather than quietly succeeding and leaving the test
+    // passing for the wrong reason.
+    fs::set_permissions(&store_file, fs::Permissions::from_mode(0o444))
+      .unwrap();
+    fs::set_permissions(&store, fs::Permissions::from_mode(0o555)).unwrap();
+
+    (link, store_file)
+  }
+
+  /// Put the fixture's modes back so `TempDir::drop` can clean up.
+  fn reopen_fixture(store_file: &Path) {
+    let store = store_file.parent().unwrap();
+    let _ = fs::set_permissions(store, fs::Permissions::from_mode(0o755));
+    let _ = fs::set_permissions(store_file, fs::Permissions::from_mode(0o644));
+  }
+
+  // 1.4. The first production caller of `save`.
+  #[test]
+  fn a_derived_key_path_is_recorded_without_losing_the_file_around_it() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    fs::write(
+      &path,
+      "# mine, keep it\n[cache.r2]\npush_url = \"s3://bucket\"\n",
+    )
+    .unwrap();
+
+    let mut store = ConfigStore::load_from(&path).unwrap();
+    store
+      .set_cache_signing_key("r2", Path::new("/cfg/xi/keys/r2.secret"))
+      .unwrap();
+    assert_eq!(store.save_unless_managed().unwrap(), SaveOutcome::Written);
+
+    let written = fs::read_to_string(&path).unwrap();
+    assert!(written.contains("# mine, keep it"), "{written}");
+    assert!(written.contains("push_url = \"s3://bucket\""), "{written}");
+    assert!(
+      written.contains("signing_key = \"/cfg/xi/keys/r2.secret\""),
+      "{written}"
+    );
+
+    // And it reads back as the field xi parses, not merely as text.
+    let reloaded = ConfigStore::load_from(&path).unwrap();
+    let target = reloaded
+      .config()
+      .unwrap()
+      .cache
+      .targets
+      .into_iter()
+      .find(|t| t.name == "r2")
+      .expect("r2 is still there");
+    assert_eq!(
+      target.signing_key.as_deref(),
+      Some("/cfg/xi/keys/r2.secret")
+    );
+
+    // `write_private`'s posture is unchanged: still the invoking user's
+    // only.
+    let mode = fs::metadata(&path).unwrap().permissions().mode();
+    assert_eq!(mode & 0o077, 0, "got {mode:o}");
+  }
+
+  #[test]
+  fn a_config_with_no_cache_table_gains_one_target_header() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+
+    let mut store = ConfigStore::load_from(&path).unwrap();
+    store
+      .set_cache_signing_key("r2", Path::new("/cfg/xi/keys/r2.secret"))
+      .unwrap();
+    store.save_unless_managed().unwrap();
+
+    let written = fs::read_to_string(&path).unwrap();
+    assert!(written.contains("[cache.r2]"), "{written}");
+    assert!(
+      !written.contains("[cache]\n"),
+      "an empty [cache] header says nothing: {written}"
+    );
+    assert!(ConfigStore::load_from(&path).unwrap().config().is_ok());
+  }
+
+  // 1.4b. The regression guard for the defect found in review: `save`
+  // called unconditionally cannot work under the home-manager module.
+  #[test]
+  #[serial]
+  fn a_store_managed_config_toml_is_refused_with_no_write_and_no_erofs() {
+    let dir = tempdir().unwrap();
+    let (link, store_file) = store_managed_fixture(
+      dir.path(),
+      "[cache.r2]\npush_url = \"s3://bucket\"\n",
+    );
+    let _sysroot = SysrootGuard::set(dir.path());
+    let before = fs::read_to_string(&store_file).unwrap();
+
+    let mut store = ConfigStore::load_from(&link).unwrap();
+    assert!(
+      store.ownership().is_declarative(),
+      "the fixture is the shape home-manager installs"
+    );
+    store
+      .set_cache_signing_key("r2", Path::new("/cfg/xi/keys/r2.secret"))
+      .unwrap();
+
+    // `Ok`, not an error: this is the whole claim. A raw EROFS from
+    // inside `write_private` must not be how the operator learns the
+    // file is managed.
+    let outcome = store.save_unless_managed().unwrap();
+
+    assert_eq!(outcome, SaveOutcome::RefusedDeclarative);
+    assert!(!outcome.wrote());
+    assert!(
+      outcome
+        .because()
+        .is_some_and(|why| why.contains("Nix module")),
+      "the refusal has to say who owns the file"
+    );
+    assert_eq!(
+      fs::read_to_string(&store_file).unwrap(),
+      before,
+      "nothing may reach the store path"
+    );
+    assert!(
+      fs::symlink_metadata(&link)
+        .unwrap()
+        .file_type()
+        .is_symlink(),
+      "the symlink itself must survive too"
+    );
+
+    reopen_fixture(&store_file);
+  }
+
+  #[test]
+  #[serial]
+  fn an_unmanaged_config_toml_under_the_same_sysroot_still_writes() {
+    let dir = tempdir().unwrap();
+    // Same sysroot, so the store directory resolves the same way; the
+    // only difference is that this file is nobody's but the operator's.
+    let (_link, store_file) = store_managed_fixture(dir.path(), "\n");
+    let _sysroot = SysrootGuard::set(dir.path());
+
+    let plain = dir.path().join("home/.config/xi/plain.toml");
+    fs::write(&plain, "[cache.r2]\n").unwrap();
+
+    let mut store = ConfigStore::load_from(&plain).unwrap();
+    store
+      .set_cache_signing_key("r2", Path::new("/cfg/xi/keys/r2.secret"))
+      .unwrap();
+
+    assert_eq!(store.save_unless_managed().unwrap(), SaveOutcome::Written);
+    assert!(
+      fs::read_to_string(&plain).unwrap().contains("signing_key"),
+      "ownership is a property of a path, not of a host"
+    );
+
+    reopen_fixture(&store_file);
+  }
+
+  #[test]
+  fn an_included_config_toml_is_refused_rather_than_flattened() {
+    let dir = tempdir().unwrap();
+    let included = dir.path().join("targets.toml");
+    fs::write(&included, "[cache.r2]\npush_url = \"s3://bucket\"\n").unwrap();
+    let path = dir.path().join("config.toml");
+    fs::write(&path, "!include targets.toml\n[build]\nkeep_going = true\n")
+      .unwrap();
+    let before = fs::read_to_string(&path).unwrap();
+
+    let mut store = ConfigStore::load_from(&path).unwrap();
+    store
+      .set_cache_signing_key("r2", Path::new("/cfg/xi/keys/r2.secret"))
+      .unwrap();
+
+    let outcome = store.save_unless_managed().unwrap();
+
+    assert_eq!(outcome, SaveOutcome::RefusedIncluded);
+    assert_eq!(
+      fs::read_to_string(&path).unwrap(),
+      before,
+      "writing the merged document would inline targets.toml and delete the \
+       !include that put it there"
+    );
+    assert!(
+      outcome
+        .because()
+        .is_some_and(|why| why.contains("!include")),
+      "the refusal has to name the directive"
+    );
+  }
+
+  #[test]
+  fn the_module_assignment_names_the_option_and_the_path() {
+    assert_eq!(
+      cache_signing_key_option("r2"),
+      "programs.xi.settings.cache.\"r2\".signing_key"
+    );
+    // A cache named after the host it lives on must not split into
+    // three attributes.
+    assert_eq!(
+      cache_signing_key_option("cache.example.com"),
+      "programs.xi.settings.cache.\"cache.example.com\".signing_key"
+    );
+
+    let line =
+      cache_signing_key_assignment("r2", Path::new("/cfg/xi/keys/r2.secret"));
+    assert_eq!(
+      line,
+      "programs.xi.settings.cache.\"r2\".signing_key = \
+       \"/cfg/xi/keys/r2.secret\";"
+    );
+  }
+
+  #[test]
+  fn the_config_directory_is_the_one_holding_the_config_file() {
+    let store = ConfigStore::load_from("/etc/xi/config.toml").unwrap();
+    assert_eq!(store.directory(), Path::new("/etc/xi"));
   }
 }

@@ -1,0 +1,1 @@
+Error: this flake declares no VMs, so there is nothing to act on; see `xi.vm.<name>` in docs/guides/vm.md

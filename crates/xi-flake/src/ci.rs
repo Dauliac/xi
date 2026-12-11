@@ -3,18 +3,19 @@ use std::{path::Path, time::Instant};
 use color_eyre::{Result, eyre::bail};
 use nix_command::{CommandKind, NixCommand};
 use tracing::{debug, info};
-use xi_core::progress;
-use yansi::{Color, Paint};
+use xi_core::{
+  sink::{Sink, Stream},
+  steps::StepBoard,
+};
+use xi_view::{Plain, Renderer as _};
 
 use crate::{
-  args::{CiArgs, CiBackend, NixPassthroughArgs},
+  args::{CiArgs, NixPassthroughArgs},
   build_all_for_flake_ref,
-  build_all_nix_fast_build,
   discover_subflakes,
   ensure_flake_locked,
   execute_build,
   project_config,
-  resolve_backend,
   resolve_local_flake_dir,
   test,
 };
@@ -205,11 +206,7 @@ fn step_eval_all_systems(
   no_ifd: bool,
   extra_output_names: &[String],
 ) -> (StepResult, Option<serde_json::Value>, Vec<String>) {
-  let label = if all_systems {
-    "Eval all systems"
-  } else {
-    "Eval current system"
-  };
+  let label = eval_step_name(all_systems);
 
   let start = Instant::now();
 
@@ -421,8 +418,8 @@ fn step_eval_lib(flake_ref: &str) -> StepResult {
 fn build_extra_outputs(
   extra_paths: &[String],
   passthrough_args: &[String],
-  no_nom: bool,
   dry: bool,
+  sink: &Sink,
 ) -> StepResult {
   if extra_paths.is_empty() {
     return StepResult {
@@ -447,7 +444,7 @@ fn build_extra_outputs(
     cmd = cmd.arg("--dry-run");
   }
 
-  match execute_build(&cmd, no_nom, dry) {
+  match execute_build(&cmd, dry, sink) {
     Ok(()) => {
       StepResult {
         name:     "Extra outputs",
@@ -477,7 +474,34 @@ impl CiArgs {
   /// # Errors
   ///
   /// Returns an error if any step fails (unless `--continue-on-error`).
-  pub fn run(self) -> Result<()> {
+  /// Run the pipeline, appending to the sink.
+  ///
+  /// The surface for a pipe, a file or a CI log, which is what
+  /// `StepDriver::open` answers `None` for.
+  pub fn run(self, sink: &Sink) -> Result<()> {
+    self.run_live(sink, None)
+  }
+
+  /// Run the pipeline, reporting step transitions to a pinned board.
+  ///
+  /// `board` is `None` on every surface that cannot redraw, and that
+  /// path is byte-for-byte what [`CiArgs::run`] did before. The board,
+  /// when there is one, is the composition root's and is reached only
+  /// through `StepBoard`: this function reports what happened to a step
+  /// and never asks for a frame.
+  ///
+  /// # Errors
+  ///
+  /// Returns an error when any blocking step failed, naming the count,
+  /// or when the flake could not be locked or resolved before the run
+  /// started.
+  pub fn run_live(
+    self,
+    sink: &Sink,
+    mut board: Option<&mut dyn StepBoard>,
+  ) -> Result<()> {
+    crate::warn_removed_backend(self.backend.as_deref(), sink);
+
     let flake_ref_owned =
       self.flake_ref.clone().unwrap_or_else(|| ".".to_string());
     let flake_ref = flake_ref_owned.as_str();
@@ -493,16 +517,92 @@ impl CiArgs {
       project_config::load_project_config(local_dir.as_deref());
 
     if self.recursive {
-      return self.run_recursive(flake_ref);
+      return self.run_recursive(flake_ref, sink);
     }
 
-    println!();
-    println!("  {}", Paint::new("Validate").bold());
+    // Task 12.1: the board, before anything starts.
+    //
+    // `print_step_result` below still reports each step as it settles,
+    // which is the right shape for an append-only surface. What it cannot
+    // do is show a step that has not started, because a step that has not
+    // started has no result to hand it. So the plan is stated once, up
+    // front, and every declared step has a row from that moment:
+    // xi-output-views, "omitting a waiting step would understate the
+    // work".
+    //
+    // Excluded rather than listed: the declared set is per invocation.
+    // Each `--no-*` flag means `ci.rs` never spawns that step, so a row
+    // for it would overstate the work instead.
+    {
+      let mut excluded: Vec<&str> = Vec::new();
+      if self.no_lock_check {
+        excluded.push("Lock check");
+      }
+      if self.no_health_check {
+        excluded.push("Health check");
+      }
+      if self.no_eval {
+        excluded.push(eval_step_name(all_systems));
+      }
+      if self.no_test {
+        excluded.push("Eval tests");
+      }
+      if self.no_lib_eval {
+        excluded.push("Eval lib");
+      }
+      if project_config.ci.extra_outputs.is_empty() {
+        excluded.push("Extra outputs");
+      }
 
-    let validate_spinner = progress::spinner(format!(
-      "    {} ...",
-      Paint::new("Running checks").bold()
-    ));
+      // Built from the same expressions the StepResults use, so a
+      // declared row and the row that settles it cannot carry different
+      // names. Two of them are decided at runtime: the eval label by the
+      // flag, the build label by the resolved backend.
+      if self.no_build {
+        excluded.push(BUILD_STEP_NAME);
+      }
+      let declared: Vec<&str> = [
+        "Lock check",
+        "Health check",
+        eval_step_name(all_systems),
+        "Eval tests",
+        "Eval lib",
+        BUILD_STEP_NAME,
+        "Extra outputs",
+      ]
+      .into_iter()
+      .filter(|name| !excluded.contains(name))
+      .collect();
+
+      if let Some(board) = board.as_deref_mut() {
+        // The pinned surface. The board is held still for the run and
+        // every declared step has a row from this moment.
+        board.declared(&declared);
+      } else {
+        // The append-only surface. The plan is stated once, because a
+        // pipe cannot hold anything still and restating it per step
+        // would be noise.
+        let view = crate::pipeline_view::view(
+          crate::pipeline_view::declared(&declared),
+          crate::pipeline_view::Surface::Ci,
+        );
+        for line in Plain::bare().render_to_string(&view).lines() {
+          sink.line(Stream::Out, line);
+        }
+      }
+    }
+
+    sink.blank(Stream::Out);
+    sink.line(Stream::Out, "  Validate");
+
+    // Task 14.3 deleted the `indicatif` spinner that used to animate here.
+    // The phase still has to announce itself, and it announces itself on
+    // the sink this crate already reports progress on - `info!` is what
+    // "Using nix-fast-build backend" and "All N subflake(s) passed CI"
+    // go out through. Re-emitting the spinner's caption as a print macro
+    // would have added an ad-hoc stream write in the middle of the task
+    // that removes them.
+    info!("Running checks");
 
     // Phase 1: validation steps in parallel
     let phase1_results = {
@@ -515,7 +615,9 @@ impl CiArgs {
       let no_ifd = self.no_ifd;
       let extra_names = project_config.ci.extra_outputs.clone();
       let doctor_config = project_config.doctor;
-      let test_attr = project_config.test.run_tests_attr.clone();
+      // Moved rather than cloned: with the backend resolution gone,
+      // nothing reads `project_config` after this line.
+      let test_attr = project_config.test.run_tests_attr;
 
       std::thread::scope(|s| {
         // Lock check
@@ -581,26 +683,26 @@ impl CiArgs {
         });
 
         #[allow(clippy::option_if_let_else)]
-        let (eval_result, _eval_json, extra_paths) =
-          if let Some(h) = eval_handle {
-            match h.join() {
-              Ok((result, json, paths)) => (Some(result), json, paths),
-              Err(_) => {
-                (
-                  Some(StepResult {
-                    name:     "Eval all systems",
-                    status:   StepStatus::Fail("Thread panicked".to_string()),
-                    duration: std::time::Duration::ZERO,
-                    detail:   None,
-                  }),
-                  None,
-                  vec![],
-                )
-              },
-            }
-          } else {
-            (None, None, vec![])
-          };
+        let (eval_result, eval_json, extra_paths) = if let Some(h) = eval_handle
+        {
+          match h.join() {
+            Ok((result, json, paths)) => (Some(result), json, paths),
+            Err(_) => {
+              (
+                Some(StepResult {
+                  name:     "Eval all systems",
+                  status:   StepStatus::Fail("Thread panicked".to_string()),
+                  duration: std::time::Duration::ZERO,
+                  detail:   None,
+                }),
+                None,
+                vec![],
+              )
+            },
+          }
+        } else {
+          (None, None, vec![])
+        };
 
         let health_result = health_handle.map(|h| {
           h.join().unwrap_or_else(|_| {
@@ -638,6 +740,12 @@ impl CiArgs {
         (
           lock_result,
           eval_result,
+          // Task 2.2. The flake output tree `step_eval_all_systems`
+          // already produced, carried out of the scope instead of dying
+          // in the closure. The build stage below plans from it, so the
+          // aggregate can say what it expected to realise without a
+          // second `nix flake show`.
+          eval_json,
           extra_paths,
           health_result,
           test_result,
@@ -649,93 +757,105 @@ impl CiArgs {
     let (
       lock_result,
       eval_result,
+      eval_json,
       extra_paths,
       health_result,
       test_result,
       lib_result,
     ) = phase1_results;
 
-    // Clear the spinner and print results sequentially
-    validate_spinner.finish_and_clear();
-
+    // Print results sequentially.
     let mut all_results: Vec<StepResult> = Vec::new();
 
     if let Some(r) = lock_result {
-      print_step_result(&r);
+      settle_on_board(&mut board, &r);
+      print_step_result(&r, sink);
       all_results.push(r);
     }
     if let Some(r) = eval_result {
-      print_step_result(&r);
+      settle_on_board(&mut board, &r);
+      print_step_result(&r, sink);
       all_results.push(r);
     }
     if let Some(r) = health_result {
-      print_step_result(&r);
+      settle_on_board(&mut board, &r);
+      print_step_result(&r, sink);
       all_results.push(r);
     }
     if let Some(r) = test_result {
-      print_step_result(&r);
+      settle_on_board(&mut board, &r);
+      print_step_result(&r, sink);
       all_results.push(r);
     }
     if let Some(r) = lib_result {
-      print_step_result(&r);
+      settle_on_board(&mut board, &r);
+      print_step_result(&r, sink);
       all_results.push(r);
     }
 
     // Check for phase 1 failures
     let phase1_failures = all_results.iter().filter(|r| r.is_failure()).count();
     if phase1_failures > 0 && !self.continue_on_error {
-      println!();
-      println!(
-        "  {}",
-        Paint::new(format!(
-          "Validation failed ({phase1_failures} step(s)). Skipping build."
-        ))
-        .fg(Color::Red)
-        .bold()
+      sink.blank(Stream::Out);
+      sink.line(
+        Stream::Out,
+        format_args!(
+          "  Validation failed ({phase1_failures} step(s)). Skipping build."
+        ),
       );
       bail!("{phase1_failures} validation step(s) failed");
     }
 
     // Phase 2: build
-    println!();
+    sink.blank(Stream::Out);
     if self.no_build {
-      println!("  {}", Paint::new("Build skipped (--no-build)").dim());
+      sink.line(Stream::Out, "  Build skipped (--no-build)");
     } else {
-      println!("  {}", Paint::new("Build").bold());
-
-      let backend = resolve_backend(&self.backend, &project_config.ci.backend);
+      sink.line(Stream::Out, "  Build");
 
       let build_start = Instant::now();
-      let using_nfb = matches!(backend, CiBackend::NixFastBuild);
 
-      let (step_name, build_result) = match backend {
-        CiBackend::NixFastBuild => {
-          info!("Using nix-fast-build backend");
-          (
-            "Build all (nix-fast-build)",
-            build_all_nix_fast_build(
-              flake_ref,
-              &passthrough_args,
-              &self.extra_args,
-              self.no_nom,
-              self.dry,
-              self.no_ifd,
-            ),
-          )
-        },
-        _ => {
-          (
-            "Build all (devour-flake)",
-            build_all_for_flake_ref(
-              flake_ref,
-              &passthrough_args,
-              &self.extra_args,
-              self.no_nom,
-              self.dry,
-            ),
-          )
-        },
-      };
+      // Task 2.13. The aggregate's argv does NOT carry this: it
+      // enumerates inside Nix, which is what makes it one evaluation.
+      // What the plan is for is `Plan::Aggregate`'s `expected`, because
+      // `[BB-005]` cannot report "the others succeeded" without knowing
+      // who the others were, and nix only opens a build row for
+      // derivations it actually starts - a substituted output never
+      // appears in the stream at all.
+      //
+      // Only `xi ci` can do this, and that asymmetry is measured rather
+      // than assumed. `xi ci` already ran `nix flake show --json` for
+      // its eval step, so the tree is free here. `xi build --all` runs
+      // no flake show, and `measurement-eval-vs-build-split.md` puts a
+      // second evaluation at 6 to 13 seconds on a clean source and
+      // nineteen to twenty MINUTES on a dirty worktree. Buying
+      // `expected` for that on the common developer path is not a
+      // trade worth making, so `build --all` keeps the direct path and
+      // reports no expectation.
+      let expected = expected_outputs(eval_json.as_ref(), all_systems);
+
+      let (step_name, build_result) = (
+        BUILD_STEP_NAME,
+        build_all_for_flake_ref(
+          flake_ref,
+          &passthrough_args,
+          &self.extra_args,
+          self.dry,
+          crate::submit::Run {
+            sink,
+            submit: &crate::submit::Spawn,
+            cache_root: &xi_core::dirs::xdg_cache_dir(),
+            // `xi ci` has no `Monitor` to pass. Its live surface is a
+            // `StepBoard`, which settles one row per CI step, and the
+            // two are different abstractions: a board row says
+            // "Build all: ok", a monitor draws the per-derivation graph
+            // underneath it. Giving the build stage a region as well is
+            // a design question about what `xi ci` should look like
+            // while building, not plumbing, so it is not answered here.
+            monitor: None,
+          },
+        ),
+      );
 
       let build_step = match build_result {
         Ok(()) => {
@@ -743,7 +863,9 @@ impl CiArgs {
             name:     step_name,
             status:   StepStatus::Ok,
             duration: build_start.elapsed(),
-            detail:   None,
+            // Moved, not cloned: the two arms are exclusive, so only
+            // one of them ever takes it.
+            detail:   expected,
           }
         },
         Err(e) => {
@@ -751,12 +873,16 @@ impl CiArgs {
             name:     step_name,
             status:   StepStatus::Fail(format!("{e}")),
             duration: build_start.elapsed(),
-            detail:   None,
+            // Carried on the failure path too. "17 outputs expected" is
+            // worth more beside a failure than beside a success: it is
+            // the denominator for however many the stream named.
+            detail:   expected,
           }
         },
       };
 
-      print_step_result(&build_step);
+      settle_on_board(&mut board, &build_step);
+      print_step_result(&build_step, sink);
       let build_failed = build_step.is_failure();
       all_results.push(build_step);
 
@@ -766,14 +892,15 @@ impl CiArgs {
 
       // Extra outputs — only needed for devour-flake (nix-fast-build
       // already discovers and builds all outputs)
-      if !using_nfb && !extra_paths.is_empty() {
-        let extra_step = build_extra_outputs(
-          &extra_paths,
-          &passthrough_args,
-          self.no_nom,
-          self.dry,
-        );
-        print_step_result(&extra_step);
+      // Unconditional now. The guard here was `!using_nfb`, because
+      // nix-fast-build discovered and built every output itself; the
+      // aggregate covers the categories the taxonomy knows, and
+      // `[ci] extra_outputs` is exactly the list of things it does not.
+      if !extra_paths.is_empty() {
+        let extra_step =
+          build_extra_outputs(&extra_paths, &passthrough_args, self.dry, sink);
+        settle_on_board(&mut board, &extra_step);
+        print_step_result(&extra_step, sink);
         let extra_failed = extra_step.is_failure();
         all_results.push(extra_step);
 
@@ -792,35 +919,39 @@ impl CiArgs {
     let total_duration: std::time::Duration =
       all_results.iter().map(|r| r.duration).sum();
 
-    println!();
+    sink.blank(Stream::Out);
     if total_failures == 0 {
-      println!(
-        "  {} {}",
-        Paint::new(format!("All {total_passed} step(s) passed"))
-          .fg(Color::Green)
-          .bold(),
-        Paint::new(format!("({:.1}s)", total_duration.as_secs_f64())).dim(),
+      sink.line(
+        Stream::Out,
+        format_args!(
+          "  All {total_passed} step(s) passed ({:.1}s)",
+          total_duration.as_secs_f64()
+        ),
       );
     } else {
-      println!(
-        "  {} {}",
-        Paint::new(format!(
-          "{total_failures} of {} step(s) failed",
-          all_results.len()
-        ))
-        .fg(Color::Red)
-        .bold(),
-        Paint::new(format!("({:.1}s)", total_duration.as_secs_f64())).dim(),
+      sink.line(
+        Stream::Out,
+        format_args!(
+          "  {total_failures} of {} step(s) failed ({:.1}s)",
+          all_results.len(),
+          total_duration.as_secs_f64()
+        ),
       );
+      if let Some(board) = board {
+        board.finish(true);
+      }
       bail!("{total_failures} CI step(s) failed");
     }
 
-    println!();
+    if let Some(board) = board {
+      board.finish(false);
+    }
+    sink.blank(Stream::Out);
     Ok(())
   }
 
   /// Run CI pipeline recursively on all discovered subflakes.
-  fn run_recursive(self, root_ref: &str) -> Result<()> {
+  fn run_recursive(self, root_ref: &str, sink: &Sink) -> Result<()> {
     let local_dir = resolve_local_flake_dir(Some(root_ref));
     let Some(ref base_dir) = local_dir else {
       bail!(
@@ -851,10 +982,8 @@ impl CiArgs {
         format!("path:{root_ref}?dir={relative}")
       };
 
-      println!(
-        "\n  {}",
-        Paint::new(format!("Subflake: {flake_ref}")).bold()
-      );
+      sink.blank(Stream::Out);
+      sink.line(Stream::Out, format_args!("  Subflake: {flake_ref}"));
 
       let sub_args = Self {
         flake_ref:           Some(flake_ref.clone()),
@@ -867,7 +996,6 @@ impl CiArgs {
         no_lib_eval:         self.no_lib_eval,
         current_system_only: self.current_system_only,
         recursive:           false,
-        no_nom:              self.no_nom,
         dry:                 self.dry,
         continue_on_error:   self.continue_on_error,
         backend:             self.backend.clone(),
@@ -875,7 +1003,7 @@ impl CiArgs {
         extra_args:          self.extra_args.clone(),
       };
 
-      if let Err(e) = sub_args.run() {
+      if let Err(e) = sub_args.run(sink) {
         if !self.continue_on_error {
           return Err(e);
         }
@@ -899,47 +1027,221 @@ impl CiArgs {
   }
 }
 
-/// Print a step result directly (for phase 2, no spinner).
-fn print_step_result(result: &StepResult) {
+/// Print a step result.
+///
+/// Monochrome since task 14.2: the verdict was carried by both an ink and
+/// the words `ok` / `warn` / `FAIL` / `skipped`, and only the words
+/// survive a pipe, a log file or a terminal with no colour.
+/// The eval step's name, which depends on the flag.
+///
+/// One of the two step names `xi ci` decides at runtime. Both the board's
+/// declaration and the `StepResult` must use this, or the board declares
+/// a row the run never settles. `the_board_declares_the_names_it_settles`
+/// is the control for that.
+const fn eval_step_name(all_systems: bool) -> &'static str {
+  if all_systems {
+    "Eval all systems"
+  } else {
+    "Eval current system"
+  }
+}
+
+/// The build step's name.
+///
+/// A constant now rather than `build_step_name(&resolved)`. It used to
+/// be the second of two runtime-decided row labels, computed from a
+/// backend resolution so that the declared row and the row that settles
+/// it could not disagree. With one build path there is nothing left to
+/// resolve, and the two sites read the same constant instead.
+///
+/// It no longer names a tool. `devour-flake` was in the old label and
+/// the mirror is xi's own, so naming the mechanism here would be the
+/// kind of detail the operator cannot act on.
+const BUILD_STEP_NAME: &str = "Build all";
+
+/// What the aggregate expects to realise, as the build step's detail.
+///
+/// Task 2.13, and this is `Plan::Aggregate`'s `expected` reaching a
+/// reader. `xi-build-plan` does the deciding; this only asks it and
+/// renders the count.
+///
+/// `None` whenever there is no tree, which is `--no-eval` and an
+/// evaluation that failed. An absent expectation is reported as absent
+/// rather than as zero: "0 outputs" would be a claim about the flake,
+/// and the honest statement is that nobody looked.
+///
+/// The count rather than the list. A flake with hundreds of outputs
+/// would push the whole run off the screen, and the list is already
+/// available to anyone who runs `xi show`.
+fn expected_outputs(
+  eval_json: Option<&serde_json::Value>,
+  all_systems: bool,
+) -> Option<String> {
+  let tree = xi_build_plan::Tree::read(eval_json?)?;
+  let systems = if all_systems {
+    xi_build_plan::Systems::All
+  } else {
+    xi_build_plan::Systems::Only(vec![crate::current_nix_system()])
+  };
+
+  let request = xi_build_plan::Request {
+    flake_ref: String::new(),
+    shape: xi_build_plan::Shape::Everything {
+      // The argv is built by `build_all_for_flake_ref` through
+      // `flake-mirror`, so the planner is asked only for its
+      // expectation and never for its words. An empty fragment is
+      // honest about that: this plan's argv is not the one submitted.
+      aggregate: xi_build_plan::Aggregate::new(Vec::new()),
+    },
+    systems,
+    flags: xi_build_plan::Flags::submission(),
+  };
+
+  match xi_build_plan::plan(&request, &tree) {
+    xi_build_plan::Plan::Aggregate {
+      expected,
+      unenumerated,
+      ..
+    } => {
+      let n = expected.len();
+      // The unenumerated count travels with it, because `expected` is
+      // an incomplete list by construction: nix declines to descend
+      // into `legacyPackages` and cannot force every attribute, and a
+      // bare "17 outputs" would read as a census.
+      if unenumerated.is_empty() {
+        Some(format!("{n} output(s) expected"))
+      } else {
+        Some(format!(
+          "{n} output(s) expected, {} subtree(s) not enumerated",
+          unenumerated.len()
+        ))
+      }
+    },
+    _ => None,
+  }
+}
+
+/// The row state a step result settles into.
+///
+/// `Skipped` becomes `SkipCause::NotApplicable` carrying the step's own
+/// detail where it has one, because that is where `ci.rs` already puts
+/// its reason ("remote flake, skipping health check"). A skip with no
+/// stated reason would be a row that says it did not run and cannot say
+/// why, which is the shape `SkipCause` exists to prevent.
+fn row_state_of(result: &StepResult) -> xi_view::RowState {
+  match &result.status {
+    StepStatus::Ok => xi_view::RowState::Settled(xi_view::Outcome::Ok),
+    StepStatus::Warn(_) => xi_view::RowState::Settled(xi_view::Outcome::Warn),
+    StepStatus::Fail(_) => xi_view::RowState::Settled(xi_view::Outcome::Fail),
+    StepStatus::Skipped => {
+      xi_view::RowState::Skipped(xi_view::SkipCause::NotApplicable {
+        because: result
+          .detail
+          .clone()
+          .unwrap_or_else(|| "not applicable to this run".to_owned()),
+      })
+    },
+  }
+}
+
+/// Report one settled step to the pinned board, when there is one.
+fn settle_on_board(
+  board: &mut Option<&mut dyn StepBoard>,
+  result: &StepResult,
+) {
+  if let Some(board) = board.as_deref_mut() {
+    board.settled(result.name, row_state_of(result));
+  }
+}
+
+fn print_step_result(result: &StepResult, sink: &Sink) {
   let duration = format!("({:.1}s)", result.duration.as_secs_f64());
+  let name = result.name;
 
   match &result.status {
     StepStatus::Ok => {
-      println!(
-        "    {} {} {}",
-        Paint::new(result.name).bold(),
-        Paint::new("ok").fg(Color::Green).bold(),
-        Paint::new(&duration).dim(),
-      );
+      sink.line(Stream::Out, format_args!("    {name} ok {duration}"));
     },
     StepStatus::Warn(msg) => {
-      println!(
-        "    {} {} {}",
-        Paint::new(result.name).bold(),
-        Paint::new("warn").fg(Color::Yellow).bold(),
-        Paint::new(&duration).dim(),
-      );
-      println!("      {}", Paint::new(msg).fg(Color::Yellow));
+      sink.line(Stream::Out, format_args!("    {name} warn {duration}"));
+      sink.line(Stream::Out, format_args!("      {msg}"));
     },
     StepStatus::Fail(msg) => {
-      println!(
-        "    {} {} {}",
-        Paint::new(result.name).bold(),
-        Paint::new("FAIL").fg(Color::Red).bold(),
-        Paint::new(&duration).dim(),
-      );
-      println!("      {}", Paint::new(msg).fg(Color::Red));
+      sink.line(Stream::Out, format_args!("    {name} FAIL {duration}"));
+      sink.line(Stream::Out, format_args!("      {msg}"));
     },
     StepStatus::Skipped => {
-      println!(
-        "    {} {}",
-        Paint::new(result.name).bold(),
-        Paint::new("skipped").dim(),
-      );
+      sink.line(Stream::Out, format_args!("    {name} skipped"));
     },
   }
 
   if let Some(ref detail) = result.detail {
-    println!("      {}", Paint::new(detail).dim());
+    sink.line(Stream::Out, format_args!("      {detail}"));
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::expected_outputs;
+
+  /// A minimal `nix flake show --json` shape, hand-written on purpose.
+  ///
+  /// `xi-build-plan` already tests `plan()` against a committed capture
+  /// of a real tree, so the walk itself is covered there. What is
+  /// covered HERE is only this wrapper: which branch it takes and what
+  /// it renders. A real capture would test the same walk twice and
+  /// couple this crate to the other one's fixture.
+  fn tree() -> serde_json::Value {
+    serde_json::json!({
+      "packages": {
+        "x86_64-linux": {
+          "default": { "type": "derivation", "name": "a" },
+          "other":   { "type": "derivation", "name": "b" }
+        }
+      }
+    })
+  }
+
+  /// Scenario: with a tree, the step reports how many outputs the
+  /// aggregate expects.
+  #[test]
+  fn a_tree_yields_a_count() {
+    let detail = expected_outputs(Some(&tree()), false)
+      .expect("a tree produces an expectation");
+
+    assert!(detail.contains('2'), "{detail}");
+    assert!(detail.contains("expected"), "{detail}");
+  }
+
+  /// Scenario: no tree reports NOTHING, not zero.
+  ///
+  /// This is the branch that matters. `--no-eval` and a failed
+  /// evaluation both leave the JSON absent, and "0 output(s) expected"
+  /// would be a claim about the flake rather than about what was
+  /// looked at. An operator reading zero beside a successful build
+  /// would reasonably think their flake declares nothing.
+  #[test]
+  fn an_absent_tree_reports_nothing_rather_than_zero() {
+    assert_eq!(expected_outputs(None, false), None);
+  }
+
+  /// Scenario: a subtree nix declined to enumerate is counted beside
+  /// the outputs, so the number cannot be read as a census.
+  ///
+  /// `legacyPackages` is the real case: nix returns an empty map
+  /// because descending is too expensive, and `xi-build-plan` reports
+  /// it as unenumerated rather than as zero outputs.
+  #[test]
+  fn an_unenumerated_subtree_is_reported_with_the_count() {
+    let mut value = tree();
+    value["legacyPackages"] = serde_json::json!({ "x86_64-linux": {} });
+
+    let detail = expected_outputs(Some(&value), false)
+      .expect("a tree produces an expectation");
+
+    assert!(
+      detail.contains("not enumerated"),
+      "an incomplete list must not read as a census: {detail}"
+    );
   }
 }

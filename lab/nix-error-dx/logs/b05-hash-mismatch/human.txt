@@ -1,0 +1,6 @@
+error: hash mismatch in fixed-output derivation '/nix/store/sl28g2896a49k0w4j0nlr9lbw5vfn7wg-b05-hash-mismatch.drv':
+           likely URL: (unknown)
+            specified: sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+                  got: sha256-3RBpirZvwJYzRb5mD5L39vXVOJ+0uXcAn8VzliMBH9o=
+        expected path: /nix/store/wk3privlmlcz8v60vi6033yn0kr85kwf-b05-hash-mismatch
+             got path: /nix/store/qbh7sa9msr899w8wsngf6f22gpj79ldj-b05-hash-mismatch

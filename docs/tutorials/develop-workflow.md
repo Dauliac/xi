@@ -47,8 +47,8 @@ First, try entering the devshell directly:
 xi develop
 ```
 
-Xi evaluates the flake, builds the devshell with nom, writes environment and
-hook files, and drops you into a subshell with `hello` and `jq` available.
+Xi evaluates the flake, builds the devshell, writes environment and hook files,
+and drops you into a subshell with `hello` and `jq` available.
 
 Verify:
 
@@ -95,7 +95,7 @@ xi develop activate fish | source
 
 Or, if you use the NixOS/Home Manager module, set
 `programs.xi.shellHook.develop = true` and it handles this for you (see
-[Module Setup](../guides/module-setup.md)).
+[Module Setup](../guides/install/module-setup.md)).
 
 Start a new shell (or source your config) for the hook to take effect.
 
@@ -199,4 +199,4 @@ See [Configuration Reference](../reference/configuration.md) for all options.
   daemon architecture
 - See the [CLI Reference](../reference/cli.md) for all develop subcommands
 - Set up auto-activation system-wide via
-  [Module Setup](../guides/module-setup.md)
+  [Module Setup](../guides/install/module-setup.md)

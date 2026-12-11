@@ -1,0 +1,37 @@
+error:
+       … from call site
+         at /nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/flake.nix:36:83:
+           35|         in
+           36|         lib.mapAttrs' (name: _: lib.nameValuePair (lib.removeSuffix ".nix" name) (load name)) (
+             |                                                                                   ^
+           37|           lib.filterAttrs isCase (builtins.readDir dir)
+
+       … while calling 'load'
+         at /nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/flake.nix:34:18:
+           33|           isCase = n: t: t == "regular" && lib.hasSuffix ".nix" n;
+           34|           load = name: import (dir + ("/" + name)) ctx;
+             |                  ^
+           35|         in
+
+       … from call site
+         at /nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/flake.nix:34:24:
+           33|           isCase = n: t: t == "regular" && lib.hasSuffix ".nix" n;
+           34|           load = name: import (dir + ("/" + name)) ctx;
+             |                        ^
+           35|         in
+
+       … while calling anonymous lambda
+         at /nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/cases/eval/e08-abort.nix:4:1:
+            3| # with a different prefix. Probes whether the distinction survives to the UI.
+            4| _ctx:
+             | ^
+            5| abort "internal invariant violated: generation index went backwards (42 -> 41)"
+
+       … while calling the 'abort' builtin
+         at /nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/cases/eval/e08-abort.nix:5:1:
+            4| _ctx:
+            5| abort "internal invariant violated: generation index went backwards (42 -> 41)"
+             | ^
+            6|
+
+       error: evaluation aborted with the following error message: 'internal invariant violated: generation index went backwards (42 -> 41)'

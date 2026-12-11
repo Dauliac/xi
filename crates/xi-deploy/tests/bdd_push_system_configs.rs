@@ -23,7 +23,10 @@ use std::{collections::BTreeMap, process::Command, sync::Mutex};
 
 use color_eyre::Result;
 use tempfile::TempDir;
-use xi_core::sources::{Scope, SourcesContext, SourcesId};
+use xi_core::{
+  sink::Sink,
+  sources::{Scope, SourcesContext, SourcesId},
+};
 use xi_deploy::push::{
   args::{
     BuildStrategy,
@@ -229,6 +232,7 @@ fn xi_push_discovers_and_activates_a_system_configs_target() {
     &root.path().join(".xi.toml"),
     &nix,
     &transport,
+    &Sink::capture(),
   )
   .expect("push executes against the real git fixture");
 

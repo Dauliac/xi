@@ -12,17 +12,20 @@ use color_eyre::{
   Result,
   eyre::{Context, ContextCompat, bail, eyre},
 };
-use inquire::Confirm;
 use nix::{
   errno::Errno,
   fcntl::AtFlags,
   unistd::{AccessFlags, faccessat},
 };
+use nix_command::find_real_nix_binary;
 use regex::Regex;
 use tracing::{Level, debug, info, instrument, span, warn};
 use walkdir::WalkDir;
-use xi_core::command::{Command, ElevationStrategy, find_real_nix_binary};
-use yansi::{Color, Paint};
+use xi_core::{
+  command::{Command, ElevationStrategy},
+  prompt::Confirmation,
+  sink::{Sink, Stream},
+};
 
 // Nix impl:
 // https://github.com/NixOS/nix/blob/master/src/nix-collect-garbage/nix-collect-garbage.cc
@@ -86,7 +89,7 @@ impl args::CleanMode {
   ///
   /// Panics if the current user's UID cannot be resolved to a user. For
   /// example, if  `User::from_uid(uid)` returns `None`.
-  pub fn run(&self, elevate: ElevationStrategy) -> Result<()> {
+  pub fn run(&self, elevate: ElevationStrategy, sink: &Sink) -> Result<()> {
     let mut profiles = Vec::new();
     let mut gcroots_tagged = Vec::new();
     let now = SystemTime::now();
@@ -312,100 +315,88 @@ impl args::CleanMode {
       }
     }
 
-    // Present the user the information about the paths to clean
-    println!();
-    println!("{}", Paint::new("Welcome to xi clean").bold());
-    println!(
-      "Keeping {} generation(s)",
-      Paint::new(args.keep).fg(Color::Green)
+    // Present the user the information about the paths to clean.
+    //
+    // The three-letter tags carry the verdict now that the ink is gone
+    // (task 14.2): `RE`, `OK` and `DEL` used to be magenta, green and
+    // red, and the `legend:` block below exists precisely so the words
+    // survive without the colour. `OK ` keeps its trailing space so the
+    // tag column stays three wide against `DEL`.
+    sink.blank(Stream::Out);
+    sink.line(Stream::Out, "Welcome to xi clean");
+    sink.line(
+      Stream::Out,
+      format_args!("Keeping {} generation(s)", args.keep),
     );
-    println!(
-      "Keeping paths newer than {}",
-      Paint::new(args.keep_since).fg(Color::Green)
+    sink.line(
+      Stream::Out,
+      format_args!("Keeping paths newer than {}", args.keep_since),
     );
     if args.keep_one {
-      println!("Keeping all active direnv gcroots");
+      sink.line(Stream::Out, "Keeping all active direnv gcroots");
     }
     if args.no_direnv {
-      println!("Skipping all direnv gcroots");
+      sink.line(Stream::Out, "Skipping all direnv gcroots");
     }
-    println!();
-    println!("legend:");
-    println!(
-      "{}: path regular expression to be matched",
-      Paint::new("RE").fg(Color::Magenta)
-    );
-    println!("{}: path to be kept", Paint::new("OK").fg(Color::Green));
-    println!("{}: path to be removed", Paint::new("DEL").fg(Color::Red));
-    println!();
+    sink.blank(Stream::Out);
+    sink.line(Stream::Out, "legend:");
+    sink.line(Stream::Out, "RE: path regular expression to be matched");
+    sink.line(Stream::Out, "OK: path to be kept");
+    sink.line(Stream::Out, "DEL: path to be removed");
+    sink.blank(Stream::Out);
     if !orphan_gcroots.is_empty() {
-      println!("{}", Paint::new("orphaned gcroots").fg(Color::Blue).bold());
+      sink.line(Stream::Out, "orphaned gcroots");
       for path in &orphan_gcroots {
-        println!(
-          "- {} {}",
-          Paint::new("DEL").fg(Color::Red),
-          path.to_string_lossy()
+        sink.line(
+          Stream::Out,
+          format_args!("- DEL {}", path.to_string_lossy()),
         );
       }
-      println!();
+      sink.blank(Stream::Out);
     }
     if !gcroots_tagged.is_empty() {
-      println!("{}", Paint::new("gcroots").fg(Color::Blue).bold());
+      sink.line(Stream::Out, "gcroots");
       for re in regexes {
-        println!("- {}  {}", Paint::new("RE").fg(Color::Magenta), re.as_str());
+        sink.line(Stream::Out, format_args!("- RE  {}", re.as_str()));
       }
-      println!(
-        "- {}  /nix/store direct children",
-        Paint::new("RE").fg(Color::Magenta)
-      );
+      sink.line(Stream::Out, "- RE  /nix/store direct children");
       for gcroot in &gcroots_tagged {
         if gcroot.tbr {
-          println!(
-            "- {} {}",
-            Paint::new("DEL").fg(Color::Red),
-            gcroot.dst.to_string_lossy()
+          sink.line(
+            Stream::Out,
+            format_args!("- DEL {}", gcroot.dst.to_string_lossy()),
           );
         } else {
-          println!(
-            "- {} {}",
-            Paint::new("OK ").fg(Color::Green),
-            gcroot.dst.to_string_lossy()
+          sink.line(
+            Stream::Out,
+            format_args!("- OK  {}", gcroot.dst.to_string_lossy()),
           );
         }
       }
-      println!();
+      sink.blank(Stream::Out);
     }
     for (profile, generations_tagged) in &profiles_tagged {
-      println!(
-        "{}",
-        Paint::new(profile.to_string_lossy()).fg(Color::Blue).bold()
-      );
+      sink.line(Stream::Out, profile.to_string_lossy());
       for (generation, tbr) in generations_tagged.iter().rev() {
         if *tbr {
-          println!(
-            "- {} {}",
-            Paint::new("DEL").fg(Color::Red),
-            generation.path.to_string_lossy()
+          sink.line(
+            Stream::Out,
+            format_args!("- DEL {}", generation.path.to_string_lossy()),
           );
         } else {
-          println!(
-            "- {} {}",
-            Paint::new("OK ").fg(Color::Green),
-            generation.path.to_string_lossy()
+          sink.line(
+            Stream::Out,
+            format_args!("- OK  {}", generation.path.to_string_lossy()),
           );
         }
       }
-      println!();
+      sink.blank(Stream::Out);
     }
 
     // Clean the paths
-    if args.ask
-      && !Confirm::new("Confirm the cleanup plan?")
-        .with_default(false)
-        .prompt()?
-    {
-      bail!("User rejected the cleanup plan");
-    }
+    Confirmation::new("Confirm the cleanup plan?")
+      .assume_yes_when(!args.ask)
+      .ask_or_refuse("User rejected the cleanup plan")?;
 
     if !args.dry {
       for gcroot in &gcroots_tagged {
@@ -728,10 +719,10 @@ mod tests {
     // system-manager, which has no `/nix/var/nix/profiles` entry of its
     // own). Even though its resolved destination is a direct
     // `/nix/store` child - the same shape
-    // `gcroot_filter_passes_auto_store_direct_child` asserts IS prunable for a
-    // one-off build result - this one must never match, because deleting it
-    // would orphan a generation the keep/keep-since generation logic already
-    // decided to retain.
+    // `gcroot_filter_passes_auto_store_direct_child` asserts IS prunable
+    // for a one-off build result - this one must never match, because
+    // deleting it would orphan a generation the keep/keep-since generation
+    // logic already decided to retain.
     let src = Path::new("/nix/var/nix/gcroots/auto/example");
     let dst =
       Path::new("/home/user/.local/state/nix/profiles/home-manager-10-link");

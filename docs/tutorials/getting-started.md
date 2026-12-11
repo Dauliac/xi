@@ -51,7 +51,7 @@ export XI_FLAKE="$HOME/nixos-config"
 ```
 
 You can make this permanent later by setting `programs.xi.flake` in your NixOS
-module (see [Module Setup](../guides/module-setup.md)).
+module (see [Module Setup](../guides/install/module-setup.md)).
 
 ## Activate your system
 
@@ -64,7 +64,7 @@ xi os test
 Xi will:
 
 1. Evaluate your NixOS configuration
-2. Build derivations, showing progress through **nix-output-monitor** (nom)
+2. Build derivations, showing live progress rendered by xi
 3. Display a diff of changed packages via **dix**
 4. Ask for confirmation (press `y`)
 5. Activate the new system
@@ -105,7 +105,7 @@ the same command works unchanged on one machine or across a fleet.
 
 Adopting a system-scope repo writes to `/var/lib/xi` and needs a little
 first-run setup. Follow
-[How to Bootstrap a Machine Directly from the OS](../guides/bootstrap-direct.md)
+[How to Bootstrap a Machine Directly from the OS](../guides/install/bootstrap-direct.md)
 for that step, then come back here.
 
 ## Search for a package
@@ -131,10 +131,11 @@ runs garbage collection.
 
 ## Next steps
 
-- Read the [NixOS guide](../guides/nixos.md) for boot, test, rollback, and image
-  workflows
-- Read the [deploy guide](../guides/deploy.md) for fleets, previews, and
+- Read the [NixOS guide](../guides/deploy/nixos.md) for boot, test, rollback,
+  and image workflows
+- Read the [deploy guide](../guides/deploy/deploy.md) for fleets, previews, and
   build-now-ship-later rollouts
-- Set up xi permanently with the [Module Setup](../guides/module-setup.md) guide
+- Set up xi permanently with the
+  [Module Setup](../guides/install/module-setup.md) guide
 - Explore [xi develop](./develop-workflow.md) for daemon-driven devshells
 - See the full [CLI Reference](../reference/cli.md) for every flag

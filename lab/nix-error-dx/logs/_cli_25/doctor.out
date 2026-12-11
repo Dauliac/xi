@@ -1,0 +1,45 @@
+subject: flake .
+  health:
+    warn input-freshness: Input freshness
+      - input 'crane' is 135 days old (threshold: 30)
+      - input 'flake-parts' is 138 days old (threshold: 30)
+      - input 'import-tree' is 187 days old (threshold: 30)
+      - input 'nix-auth' is 110 days old (threshold: 30)
+      - input 'nix-lib' is 124 days old (threshold: 30)
+      ... 2 more (folded under this finding)
+    warn nixpkgs-branch: Nixpkgs branch
+      - input 'nixpkgs' has no branch ref
+    warn duplicate-inputs: Duplicate inputs
+      - multiple inputs resolve to github:numtide/treefmt-nix at different revs with no `follows` connecting them: treefmt-nix (d1187f8bc71fb8aab02395869ec3f5c1920f75c0), treefmt-nix_2 (db947814a175b7ca6ded66e21383d938df01c227)
+    warn package-meta-completeness: Package meta
+      - packages.*.nix-lib-docs is missing meta.description
+      - packages.*.nix-lib-docs is missing meta.license
+      - packages.*.nix-lib-docs is missing meta.maintainers
+      - packages.*.nix-lib-docs is missing meta.platforms
+      - packages.*.default is missing meta.platforms
+      ... 1 more (folded under this finding)
+    warn package-version: Package version
+      - packages.*.nix-lib-docs has no version attribute
+    warn per-system-output-gap: Per-system output gap
+      - checks.aarch64-darwin.xi-sources-nixos is missing, but xi-sources-nixos is present under checks for at least one other declared system
+      - checks.x86_64-darwin.xi-sources-nixos is missing, but xi-sources-nixos is present under checks for at least one other declared system
+      - checks.aarch64-darwin.xi-sources-nixos-module-system-manager-clash is missing, but xi-sources-nixos-module-system-manager-clash is present under checks for at least one other declared system
+      - checks.x86_64-darwin.xi-sources-nixos-module-system-manager-clash is missing, but xi-sources-nixos-module-system-manager-clash is present under checks for at least one other declared system
+      - checks.aarch64-darwin.xi-sources-nixos-sources-module is missing, but xi-sources-nixos-sources-module is present under checks for at least one other declared system
+      ... 1 more (folded under this finding)
+    warn nonstandard-output-key: Non-standard output key
+      - output key 'flakeModule' is not part of the conventional flake-output set (informational only, not invalid or an error)
+      - output key 'homeManagerModules' is not part of the conventional flake-output set (informational only, not invalid or an error)
+      - output key 'tests' is not part of the conventional flake-output set (informational only, not invalid or an error)
+    ok formatter: Formatter
+      - declared
+    ok lock-tracked: Lock file tracked
+      - flake.lock is not git-ignored
+    ok flake-description: Flake description
+      - xi — a nix cli helper
+    ok dirty-tree: Dirty tree
+      - clean
+    ok checks-output-missing: Checks output
+      - checks output declared
+  summary: 25 warnings, 5 passing
+remedy: `xi update` -- refresh the stale inputs

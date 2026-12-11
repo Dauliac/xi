@@ -16,6 +16,7 @@ use xi_core::{
   command::ElevationStrategy,
   flake_output::FlakeOutput,
   installable::InstallableArgs,
+  sink::Sink,
   sources::{Scope, deployment::SystemDeploymentKind},
 };
 use xi_deploy::{
@@ -39,13 +40,17 @@ use xi_deploy::{
 /// # Errors
 ///
 /// Propagates a scope-resolution, fact-gathering, or dispatch failure.
-pub fn run(args: &DeployArgs, elevation: &ElevationStrategy) -> Result<()> {
-  if maybe_bootstrap_adopt(args, elevation)? {
+pub fn run(
+  args: &DeployArgs,
+  elevation: &ElevationStrategy,
+  sink: &Sink,
+) -> Result<()> {
+  if maybe_bootstrap_adopt(args, elevation, sink)? {
     return Ok(());
   }
 
   for scope in resolve_scopes(args)? {
-    run_for_scope(args, scope, elevation)?;
+    run_for_scope(args, scope, elevation, sink)?;
   }
   Ok(())
 }
@@ -169,6 +174,7 @@ fn matching_host_output(flake_ref: &str, scope: Scope) -> Option<String> {
 fn maybe_bootstrap_adopt(
   args: &DeployArgs,
   elevation: &ElevationStrategy,
+  sink: &Sink,
 ) -> Result<bool> {
   let bootstrap_shape = args.scope.is_none()
     && !args.sources.adopt
@@ -224,7 +230,7 @@ fn maybe_bootstrap_adopt(
     adopting.sources.adopt = true;
     adopting.sources.branch = branch;
     adopting.targets = vec![cwd_display];
-    run_for_scope(&adopting, scope, elevation)?;
+    run_for_scope(&adopting, scope, elevation, sink)?;
     return Ok(true);
   }
 
@@ -306,6 +312,7 @@ fn run_for_scope(
   args: &DeployArgs,
   scope: Scope,
   elevation: &ElevationStrategy,
+  sink: &Sink,
 ) -> Result<()> {
   if let Some(id) = &args.reattach {
     // A reattach's receipts live under the scope's state dir regardless
@@ -315,7 +322,12 @@ fn run_for_scope(
     // decision-tree resolution a reattach has no reason to need.
     let state_dir =
       xi_core::sources::config::ScopePaths::resolve(scope).state_dir;
-    return push::reattach::run(id, &state_dir, &push::engine::SshTransport);
+    return push::reattach::run(
+      id,
+      &state_dir,
+      &push::engine::SshTransport,
+      sink,
+    );
   }
 
   let deploy_scope = match scope {
@@ -327,7 +339,7 @@ fn run_for_scope(
   let plan = resolve_plan(args, &facts, &known_targets, deploy_scope);
   let requested = resolve_requested_targets(args, &known_targets);
 
-  run_or_preview(args, &plan, || {
+  run_or_preview(args, &plan, sink, || {
     match &plan.decision {
       Decision::Refuse(RefuseReason::NotAdopted) => {
         bail!(
@@ -342,11 +354,12 @@ fn run_for_scope(
           plan.mechanism,
           &requested,
           elevation.clone(),
+          sink,
         )
       },
       Decision::RolloutFleet { targets, .. } => {
         warn_fleet_drops_override_input(args);
-        push::orchestrate::run(&push_args(args, scope, targets.clone()))
+        push::orchestrate::run(&push_args(args, scope, targets.clone()), sink)
       },
     }
   })
@@ -521,6 +534,7 @@ fn dispatch_local(
   mechanism: Option<DeployMechanism>,
   requested: &[String],
   elevation: ElevationStrategy,
+  sink: &Sink,
 ) -> Result<()> {
   let installable = if requested.is_empty() {
     match args.targets.as_slice() {
@@ -532,17 +546,28 @@ fn dispatch_local(
   };
 
   match scope {
-    Scope::User => home_args(args, installable).run(),
+    Scope::User => home_args(args, installable).run(sink),
     Scope::System => {
       match mechanism {
+        // The renderer is the second caller of `OsArgs::run` paying
+        // for the first. `xi deploy` always builds `OsSubcommand::Switch`,
+        // which streams a build and renders no view, so this argument is
+        // never read on this path. It is passed rather than faked because
+        // `crate::live::renderer()` is the one answer this process has to
+        // "how should output look", and a second spelling here would be a
+        // second answer.
         Some(DeployMechanism::Nixos) => {
-          os_args(args, installable).run(elevation)
+          os_args(args, installable).run(
+            elevation,
+            sink,
+            &crate::live::renderer(),
+          )
         },
         Some(DeployMechanism::Darwin) => {
-          darwin_args(args, installable).run(elevation)
+          darwin_args(args, installable).run(elevation, sink)
         },
         Some(DeployMechanism::SystemManager) => {
-          system_args(args, installable).run(elevation)
+          system_args(args, installable).run(elevation, sink)
         },
         None => {
           bail!(
@@ -575,7 +600,6 @@ fn os_args(
             ask: args.ask,
             installable,
             sources: args.sources.clone(),
-            no_nom: args.no_nom,
             out_link: args.out_link.clone(),
             diff: args.diff.clone(),
             passthrough: args.passthrough.clone(),
@@ -610,7 +634,6 @@ fn darwin_args(
           ask: args.ask,
           installable,
           sources: args.sources.clone(),
-          no_nom: args.no_nom,
           out_link: args.out_link.clone(),
           diff: args.diff.clone(),
           passthrough: args.passthrough.clone(),
@@ -639,7 +662,6 @@ fn home_args(
           ask: args.ask,
           installable,
           sources: args.sources.clone(),
-          no_nom: args.no_nom,
           out_link: args.out_link.clone(),
           diff: args.diff.clone(),
           passthrough: args.passthrough.clone(),
@@ -670,7 +692,6 @@ fn system_args(
           ask: args.ask,
           installable,
           sources: args.sources.clone(),
-          no_nom: args.no_nom,
           out_link: args.out_link.clone(),
           diff: args.diff.clone(),
           passthrough: args.passthrough.clone(),

@@ -8,7 +8,6 @@
 //! unchanged. See `openspec/changes/xi-sources-config/design.md`.
 
 use std::{
-  io::{self, IsTerminal},
   path::{Path, PathBuf},
   process::Command,
 };
@@ -42,7 +41,11 @@ use super::{
   transaction::Transaction,
   write_state_file,
 };
-use crate::installable::{Installable, InstallableArgs};
+use crate::{
+  installable::{Installable, InstallableArgs},
+  prompt::{Answer, Confirmation},
+  sink::Sink,
+};
 
 /// A switch that has taken the sources lock, with the installable it
 /// resolved.
@@ -128,7 +131,7 @@ pub struct SwitchSourcesArgs {
   /// configured `working_dir`, without the interactive prompt.
   ///
   /// Without this, a case-3 [`WorkingDirMismatch`] warns and asks
-  /// (`inquire::Confirm`, the same shape `--ask` already uses) before
+  /// (`prompt::Confirmation`, the same shape `--ask` already uses) before
   /// building from the positional; with no TTY attached, it refuses
   /// rather than guessing which tree the operator meant.
   #[arg(long)]
@@ -180,6 +183,7 @@ pub fn prepare(
   scope: Scope,
   installable: InstallableArgs,
   opts: &SwitchSourcesArgs,
+  sink: &Sink,
 ) -> Result<PreparedSwitch> {
   let paths = ScopePaths::resolve(scope);
   // `--branch` is the top rung for that key. It has to be reachable from
@@ -204,7 +208,7 @@ pub fn prepare(
   {
     // Before `adopt`, which fetches into the sources dir: the lock has
     // to be held before the first write, not after it.
-    let lock = take_lock(scope, &paths)?;
+    let lock = take_lock(scope, &paths, sink)?;
     warn_on_dirty_adoption(reference, working_dir.as_deref());
     adopt(scope, reference, &resolved.branch, &paths, opts.force)?;
     return Ok(PreparedSwitch {
@@ -239,7 +243,7 @@ pub fn prepare(
     }
 
     // Before the auto-copy sync, which writes the working dir.
-    let lock = take_lock(scope, &paths)?;
+    let lock = take_lock(scope, &paths, sink)?;
 
     // `auto-copy` reconciles before the main action, by spec, so the
     // evaluation below sees the tree the operator asked xi to maintain.
@@ -355,28 +359,30 @@ fn confirm_working_dir_mismatch(
      {working_dir}"
   );
 
-  if !io::stdin().is_terminal() {
-    return Err(eyre!(
-      "{positional} does not match the {scope} scope's configured working_dir \
-       {working_dir}; rerun with --force-working-dir to build from \
-       {positional} anyway, or with no positional to build from {working_dir}"
-    ));
-  }
-
-  let proceed = inquire::Confirm::new(&format!(
+  match Confirmation::new(format!(
     "Build and activate from {positional} anyway?"
   ))
-  .with_default(false)
-  .prompt()?;
-
-  if !proceed {
-    return Err(eyre!(
-      "switch cancelled: {positional} does not match the {scope} scope's \
-       configured working_dir {working_dir}"
-    ));
+  .ask()
+  {
+    Answer::Yes => Ok(()),
+    Answer::No => {
+      Err(eyre!(
+        "switch cancelled: {positional} does not match the {scope} scope's \
+         configured working_dir {working_dir}"
+      ))
+    },
+    // Nobody to ask: refuse rather than guess which tree the operator
+    // meant. This is the same answer the explicit `is_terminal` check
+    // gave before the prompt moved behind `prompt::Confirmation`.
+    Answer::Unattended(_) => {
+      Err(eyre!(
+        "{positional} does not match the {scope} scope's configured \
+         working_dir {working_dir}; rerun with --force-working-dir to build \
+         from {positional} anyway, or with no positional to build from \
+         {working_dir}"
+      ))
+    },
   }
-
-  Ok(())
 }
 
 /// Take the sources lock for the whole switch, or say who has it.
@@ -390,12 +396,17 @@ fn confirm_working_dir_mismatch(
 /// While it waits, a status line naming the holder repeats every couple
 /// of seconds rather than leaving the terminal silent for the whole
 /// budget.
-fn take_lock(scope: Scope, paths: &ScopePaths) -> Result<SourcesLock> {
+fn take_lock(
+  scope: Scope,
+  paths: &ScopePaths,
+  sink: &Sink,
+) -> Result<SourcesLock> {
   let intent = format!("xi {} switch", scope.as_str());
   let opts = LockOptions::from_env(ActorName::Switch, intent)
     .map_err(|err| eyre!("{err}"))?
     .with_progress();
-  SourcesLock::acquire(&paths.state_dir, &opts).map_err(|err| eyre!("{err}"))
+  SourcesLock::acquire(&paths.state_dir, &opts, sink)
+    .map_err(|err| eyre!("{err}"))
 }
 
 /// Ask the conflict policy which tree to build, and turn it into an

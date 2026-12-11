@@ -8,35 +8,53 @@ rust-version.workspace = true
 publish                = true
 
 [dependencies]
-anstream.workspace      = true
-anstyle.workspace       = true
-chrono                  = { features = [ "serde" ], workspace = true }
-clap.workspace          = true
-clap_complete.workspace = true
-color-eyre.workspace    = true
-humantime.workspace     = true
-indicatif.workspace     = true
-inquire.workspace       = true
-nix.workspace           = true
-nix-build-log.workspace = true
-nix-command.workspace   = true
-regex.workspace         = true
-reqwest.workspace       = true
-rusqlite.workspace      = true
-secrecy.workspace       = true
-semver.workspace        = true
-serde.workspace         = true
-serde_json.workspace    = true
-sha2.workspace          = true
-shlex.workspace         = true
-strsim.workspace        = true
-subprocess.workspace    = true
-thiserror.workspace     = true
-toml_edit.workspace     = true
-tracing.workspace       = true
-url.workspace           = true
-which.workspace         = true
-yansi.workspace         = true
+# The glyph vocabulary, which this crate used to DECLARE and now only
+# re-exports. Legal because the value tier has an empty
+# [dependencies] of its own: a crate that names nothing cannot
+# participate in a cycle, so an edge into it never inverts the
+# facade's inversion. The gate models that as Role::ValueTier.
+chrono                        = { features = [ "serde" ], workspace = true }
+clap.workspace                = true
+clap_complete.workspace       = true
+color-eyre.workspace          = true
+humantime.workspace           = true
+inquire.workspace             = true
+nix.workspace                 = true
+nix-command.workspace         = true
+nix-flake-output.workspace    = true
+regex.workspace               = true
+reqwest.workspace             = true
+rusqlite.workspace            = true
+secrecy.workspace             = true
+semver.workspace              = true
+serde.workspace               = true
+serde_json.workspace          = true
+sha2.workspace                = true
+shlex.workspace               = true
+strsim.workspace              = true
+subprocess.workspace          = true
+thiserror.workspace           = true
+toml_edit.workspace           = true
+tracing.workspace             = true
+url.workspace                 = true
+which.workspace               = true
+xi-design-primitive.workspace = true
+# The model of what `nix --log-format internal-json` said. Not a crate where
+# presentation lives: no terminal, no ink, no width, no glyph, and its whole
+# manifest is serde, serde_json and the facade. Bead xi-w0ie moved it off the
+# UI-definition list on that test, which is the one the list itself states.
+# This crate spawns nix, so this crate is the one that has to be able to read
+# the stream it started - the alternative is forwarding bytes nobody parsed,
+# which is the defect the whole change exists to remove.
+#
+# The crate that DRAWS that model is a renderer and is deliberately absent;
+# only the composition root may name one. `src/nixlog.rs` says which crate
+# and why, and says it there rather than here because
+# `no_consumer_manifest_names_a_renderer` greps this file for the name and
+# does not know a comment from a dependency - correctly, since a gate that
+# parsed TOML would be a gate with an opinion about where a name may hide.
+xi-nixlog = { workspace = true }
+xi-view   = { workspace = true }
 
 [dev-dependencies]
 proptest.workspace    = true

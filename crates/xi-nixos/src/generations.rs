@@ -5,11 +5,11 @@ use std::{
   process,
 };
 
-use chrono::{DateTime, Local, TimeZone, Utc};
+use chrono::{DateTime, Utc};
 use clap::ValueEnum;
 use color_eyre::eyre::Result;
-use tracing::{debug, warn};
-use xi_core::command::{CommandKind, NixCommand};
+use nix_command::{CommandKind, NixCommand};
+use tracing::debug;
 
 #[derive(Debug, Clone)]
 pub struct GenerationInfo {
@@ -64,30 +64,6 @@ pub enum Field {
   Size,
 }
 
-#[derive(Clone, Copy)]
-struct ColumnWidths {
-  id:      usize,
-  date:    usize,
-  never:   usize,
-  kernel:  usize,
-  confrev: usize,
-  spec:    usize,
-  size:    usize,
-}
-
-impl Field {
-  const fn column_info(&self, width: ColumnWidths) -> (&'static str, usize) {
-    match self {
-      Self::Id => ("Generation No", width.id),
-      Self::Date => ("Build Date", width.date),
-      Self::Never => ("NixOS Version", width.never),
-      Self::Kernel => ("Kernel", width.kernel),
-      Self::Confrev => ("Configuration Revision", width.confrev),
-      Self::Spec => ("Specialisations", width.spec),
-      Self::Size => ("Closure Size", width.size),
-    }
-  }
-}
 #[must_use]
 pub fn from_dir(generation_dir: &Path) -> Option<u64> {
   generation_dir
@@ -380,162 +356,4 @@ pub fn describe(
     current,
     closure_size,
   })
-}
-
-/// Print information about the given generations.
-///
-/// # Errors
-///
-/// Returns an error if output or formatting fails.
-#[expect(clippy::too_many_lines)]
-pub fn print_info(
-  mut generations: Vec<GenerationInfo>,
-  fields: Option<&[Field]>,
-) -> Result<()> {
-  // Parse all dates at once and cache them
-  let mut parsed_dates = HashMap::with_capacity(generations.len());
-  for generation in &generations {
-    let date = DateTime::parse_from_rfc3339(&generation.date).map_or_else(
-      |_| Local.timestamp_opt(0, 0).unwrap(),
-      |dt| dt.with_timezone(&Local),
-    );
-    parsed_dates.insert(
-      generation.date.clone(),
-      date.format("%Y-%m-%d %H:%M:%S").to_string(),
-    );
-  }
-
-  // Sort generations by numeric value of the generation number
-  generations.sort_by_key(|generation| generation.number);
-
-  let current_generation =
-    generations.iter().find(|generation| generation.current);
-  debug!(?current_generation);
-
-  if let Some(current) = current_generation {
-    println!("NixOS {}", current.nixos_version);
-  } else {
-    // Profile out of sync with /run/current-system.
-    // This can happen if a previous switch failed during activation
-    let fallback_version =
-      fs::read_to_string("/run/current-system/nixos-version")
-        .unwrap_or_else(|_| "unknown".to_string());
-    warn!(
-      "Profile is out of sync with /run/current-system. This may happen if a \
-       previous switch failed during activation."
-    );
-    println!("NixOS {fallback_version} (profile may need sync)");
-  }
-
-  // Conditionally hide columns if they are empty for all generations
-  let has_confrev = generations
-    .iter()
-    .any(|g| g.configuration_revision.is_some());
-  let has_spec = generations.iter().any(|g| g.specialisations.is_some());
-
-  let visible_fields: Vec<Field> = fields.map_or_else(
-    || {
-      use Field::{Confrev, Date, Id, Kernel, Never, Size, Spec};
-      let all_fields = [Id, Date, Never, Kernel, Confrev, Spec, Size];
-
-      all_fields
-        .into_iter()
-        .filter(|f| {
-          match f {
-            Confrev => has_confrev,
-            Spec => has_spec,
-            _ => true,
-          }
-        })
-        .collect()
-    },
-    <[Field]>::to_vec,
-  );
-
-  // Determine column widths for pretty printing
-  let max_nixos_version_len = generations
-    .iter()
-    .map(|g| g.nixos_version.len())
-    .max()
-    .unwrap_or(22); // length of version + date + rev, assumes no tags
-
-  let max_kernel_len = generations
-    .iter()
-    .map(|g| g.kernel_version.len())
-    .max()
-    .unwrap_or(12); // arbitrary value
-
-  let max_generation_no_len = generations
-    .iter()
-    .map(|g| g.number.to_string().len())
-    .max()
-    .unwrap_or(5);
-
-  let widths = ColumnWidths {
-    id:      max_generation_no_len + 10, // "Generation No"
-    date:    20,                         // "Build Date"
-    never:   max_nixos_version_len,
-    kernel:  max_kernel_len,
-    confrev: 22, // "Configuration Revision"
-    spec:    15, // "Specialisations"
-    size:    12, // "Closure Size"
-  };
-
-  let header = visible_fields
-    .iter()
-    .map(|f| {
-      let (name, width) = f.column_info(widths);
-      format!("{name:<width$}")
-    })
-    .collect::<Vec<String>>()
-    .join(" ");
-  println!("{header}");
-
-  // Print generations in descending order
-  for generation in generations.iter().rev() {
-    let formatted_date = parsed_dates
-      .get(&generation.date)
-      .cloned()
-      .unwrap_or_else(|| "Unknown".to_string());
-
-    let specialisations = generation.specialisations.as_ref().map(|specs| {
-      specs
-        .iter()
-        .map(|s| format!("*{s}"))
-        .collect::<Vec<String>>()
-        .join(" ")
-    });
-
-    let row: String = visible_fields
-      .iter()
-      .map(|f| {
-        let (_, width) = f.column_info(widths);
-        let cell_content = match f {
-          Field::Id => {
-            format!(
-              "{}{}",
-              generation.number,
-              if generation.current { " (current)" } else { "" }
-            )
-          },
-          Field::Date => formatted_date.clone(),
-          Field::Never => generation.nixos_version.clone(),
-          Field::Kernel => generation.kernel_version.clone(),
-          Field::Confrev => {
-            generation
-              .configuration_revision
-              .clone()
-              .unwrap_or_default()
-          },
-          Field::Spec => specialisations.clone().unwrap_or_default(),
-          Field::Size => generation.closure_size.clone(),
-        };
-        format!("{cell_content:width$}")
-      })
-      .collect::<Vec<String>>()
-      .join(" ");
-    println!("{row}");
-  }
-
-  Ok(())
 }

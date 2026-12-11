@@ -1,0 +1,24 @@
+{
+  "id": "e01-syntax-error",
+  "layer": "eval",
+  "exit_human": 1,
+  "exit_pipe": 1,
+  "exit_xi": 1,
+  "duration_ms": 154,
+  "lines": {
+    "human": 14,
+    "pipe": 14,
+    "trace": 28,
+    "raw": 14,
+    "json": 15,
+    "xi": 14
+  },
+  "bytes": {
+    "human": 613,
+    "pipe": 613,
+    "trace": 1353,
+    "raw": 613,
+    "json": 3978,
+    "xi": 613
+  }
+}

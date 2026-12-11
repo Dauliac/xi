@@ -9,7 +9,7 @@ use xi_core::checks::{FeatureRequirements, FlakeFeatures};
 ///
 /// "Vagrant / docker-compose, but for NixOS machines, inside xi."
 /// Operates on `xi.vm.<name>` entries declared by the current flake;
-/// see `docs/guides/vm.md`.
+/// see `docs/guides/develop/vm.md`.
 pub struct VmArgs {
   /// Flake reference the `xi.vm.<name>` manifest and its rendered
   /// packages are read from.

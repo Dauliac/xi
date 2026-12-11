@@ -38,8 +38,6 @@ pub struct ProjectFmtConfig {
 /// CI-specific project configuration.
 #[derive(Debug, Default)]
 pub struct ProjectCiConfig {
-  /// Build backend preference (auto, devour-flake, nix-fast-build).
-  pub backend:       crate::args::CiBackend,
   /// Extra flake output paths to discover and build/eval.
   pub extra_outputs: Vec<String>,
 }
@@ -201,7 +199,7 @@ impl Default for ProjectConsumerConfig {
 //      ./.config/xi/.
 //   3. repo-local:   ./.xi.local.toml (personal, meant to be gitignored).
 //
-// This loader is deliberately lenient end to end (unparseable or missing
+// This loader is deliberately lenient end to end (unparsable or missing
 // files are skipped with a warning, matching this function's existing
 // posture for every section) -- it is NOT used for the stricter `[sources]`
 // path below, which keeps reading a single repo-shared file only.
@@ -341,13 +339,11 @@ fn apply_project_document(
 ) {
   // [ci] section
   if let Some(ci) = doc.get("ci").and_then(|v| v.as_table()) {
-    if let Some(backend) = ci.get("backend").and_then(|v| v.as_str()) {
-      config.ci.backend = match backend {
-        "devour-flake" => crate::args::CiBackend::DevourFlake,
-        "nix-fast-build" => crate::args::CiBackend::NixFastBuild,
-        _ => crate::args::CiBackend::Auto,
-      };
-    }
+    // `[ci] backend` is read and discarded rather than deleted outright.
+    // This loader ignores keys it does not know, so a project carrying
+    // the key already survives; what it must not do is quietly act on a
+    // choice that no longer exists. Removing the read is the whole
+    // change here.
     if let Some(outputs) = ci.get("extra-outputs").and_then(|v| v.as_array()) {
       for item in outputs {
         if let Some(s) = item.as_str() {

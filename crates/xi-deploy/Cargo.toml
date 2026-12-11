@@ -19,7 +19,7 @@ tracing.workspace           = true
 which.workspace             = true
 xi-core.workspace           = true
 xi-sources-daemon.workspace = true
-yansi.workspace             = true
+xi-view.workspace           = true
 
 [dev-dependencies]
 serial_test.workspace        = true

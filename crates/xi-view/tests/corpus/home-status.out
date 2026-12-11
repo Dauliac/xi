@@ -1,0 +1,7 @@
+[1mxi[0m 4.5.0 (unknown)
+[1mscope:[0m user (per-user)
+[1msystem deployment:[0m [34msystem-manager[0m
+  [33m▲[0m home-manager-juliendauliac.service embeds this scope's activation; a standalone `xi deploy --scope user` here runs independently of it
+[1msync mode:[0m [2mmanual (gitops daemon not running; `xi deploy` to activate)[0m
+
+[37m● [sources][0m not configured for this scope (`xi deploy --scope user --adopt <remote-url>` to adopt one)

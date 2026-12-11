@@ -34,6 +34,14 @@ fn run(args: &[&str], state_dir: &std::path::Path) -> (String, bool) {
     .args(args)
     // Keep the probe off the real machine's state.
     .env("XI_NO_CHECKS", "1")
+    // `Capabilities::detect` allows colour whenever `TERM` is not dumb -
+    // piped or not, deliberately, so a CI log keeps its severities. Bead
+    // xi-nrwd.4 put the tracing channel through the design system, so a
+    // `contains(..)` over a line whose severity marker the formatter
+    // inked would be false on output that was drawn perfectly. This
+    // fixture asks for the one tier with no ink to vary. Task 8.3
+    // learned this on the help pages first.
+    .env("NO_COLOR", "1")
     .env("XI_SOURCES_STATE_DIR", state_dir)
     .output()
     .expect("spawn xi");

@@ -1,0 +1,49 @@
+{
+  "note": [
+    "Baseline for `xtask inventory`, the ad-hoc-presentation gate of openspec/changes/xi-output-design-system task 14.1.",
+    "Every dimension here is a ceiling: the gate fails the build when the live tree exceeds one.",
+    "The target is zero outside the UI definition (xi-design-component, xi-design-primitive, xi-design-semantic, xi-live, xi-view).",
+    "Ratchet down with `cargo run -p xtask -- inventory --bless`. It is never rewritten silently, and a bless refuses outright when any dimension rose: the ratchet cannot be turned backwards by the same command that turns it forwards.",
+    "Counting rules, exclusions and known blind spots: crates/xtask/src/inventory/rules.rs.",
+    "Where these numbers differ from the three tasks.md section 14 records, the difference is explained rather than silent. The live figure in each explanation is interpolated from the scan that wrote this file, so an explanation cannot go stale while the classes below move:",
+    "yansi: 0 call sites in 0 files today, where section 14's first hand count recorded 249 in 26. That measurement matched `.method(` only, so five UFCS calls in xi-develop (`Paint::green(\"+\")`, and one whole file, src/diff.rs) were invisible. `x.green()` and `Paint::green(&x)` are one ink decision in two spellings, and both now count - otherwise the ceiling could be lowered by rewriting one as the other.",
+    "stream-writes: 0 writes in 0 files today, where section 14's first hand count recorded 395 in 48. Eleven of those were never operator-facing: xtask's 6 (the gate's own reporter, now exempt), 3 doc-comment mentions and 2 sites inside `#[cfg(test)]`. The file that drops out is crates/xi-core/src/nix_value.rs, whose only match was the doc-comment one.",
+    "glyph-literals: 0 lines today, where section 14 records 450. Those are different quantities, not a correction: 450 is lines carrying a non-ASCII character ANYWHERE, comments and doc prose included, which this gate reports but never ratchets (see `reported, never ratcheted` in the report). The ratcheted number is lines carrying one inside a string or char literal, which is the subset task 14.5 actually replaces, and task 14.5 is sized by that subset.",
+    "Counting convention for yansi, stated because re-deriving it the other way gives a very different number: a call site is one builder METHOD. `Paint::new(x)` and `Style::new()` are entry points, not call sites; counting those too would report 473."
+  ],
+  "classes": {
+    "color-eyre": {
+      "key": "color-eyre",
+      "crates": 16
+    },
+    "glyph-literals": {
+      "key": "glyph-literals",
+      "lines": 0,
+      "files": 0,
+      "crates": 0
+    },
+    "indicatif": {
+      "key": "indicatif",
+      "occurrences": 0,
+      "lines": 0,
+      "files": 0,
+      "crates": 0
+    },
+    "inquire": {
+      "key": "inquire",
+      "crates": 1
+    },
+    "stream-writes": {
+      "key": "stream-writes",
+      "occurrences": 0,
+      "files": 0,
+      "crates": 0
+    },
+    "yansi-styling": {
+      "key": "yansi-styling",
+      "occurrences": 0,
+      "files": 0,
+      "crates": 0
+    }
+  }
+}

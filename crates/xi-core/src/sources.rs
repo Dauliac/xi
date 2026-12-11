@@ -43,6 +43,7 @@ pub mod receipt;
 pub mod repair;
 pub mod secrets;
 pub mod shadow;
+pub mod status_view;
 pub mod switch;
 pub mod transaction;
 

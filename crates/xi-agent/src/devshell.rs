@@ -1,6 +1,7 @@
 use std::{path::Path, time::Instant};
 
 use color_eyre::eyre::Result;
+use xi_core::sink::Sink;
 use xi_develop::{compute_flake_id, daemon::client, dirs};
 
 use crate::{
@@ -17,17 +18,17 @@ use crate::{
 
 pub const CMD: &str = "devshell";
 
-/// Emit the devshell envelope on stdout.
+/// Emit the devshell envelope onto the sink's out stream.
 ///
 /// # Errors
 ///
-/// Returns an error only when writing the JSON envelope to stdout fails.
-pub fn run(args: &DevshellArgs) -> Result<()> {
+/// Returns an error only when the envelope cannot be serialised.
+pub fn run(args: &DevshellArgs, sink: &Sink) -> Result<()> {
   let start = Instant::now();
   let cwd = std::env::current_dir().unwrap_or_else(|_| ".".into());
   let payload = collect_at(args, &cwd);
   let env = Envelope::ok(CMD, payload, elapsed_ms(start));
-  emit(&env)?;
+  emit(sink, &env)?;
   Ok(())
 }
 

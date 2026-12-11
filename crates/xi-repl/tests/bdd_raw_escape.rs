@@ -20,6 +20,12 @@
 //! as the trigger at all) is already covered in-crate by
 //! `session::tests::strip_meta_command_*`; it is not re-tested here.
 
+#![allow(
+  clippy::unwrap_used,
+  clippy::expect_used,
+  clippy::panic,
+  clippy::missing_panics_doc
+)]
 #![expect(
   clippy::panic,
   reason = "Fine in tests - asserting a background thread's outcome"
@@ -28,7 +34,11 @@
 use std::{path::Path, process::Stdio, sync::mpsc, thread, time::Duration};
 
 use nix_command::{CommandKind, NixCommand};
-use xi_repl::raw;
+use xi_core::sink::Sink;
+use xi_repl::{
+  raw,
+  theme::{Palette, ThemeName},
+};
 
 /// `repl_command` must build exactly `nix repl <flake_root>` - no extra
 /// flags smuggled in, no flags dropped. `nix repl`'s `CommandSpec` has
@@ -139,7 +149,7 @@ fn repl_command_actually_spawns_a_real_nix_repl_process() {
 /// dispatches `:raw` to - rather than just its command-builder half, so the
 /// escape hatch's whole public entry point is proven not to silently
 /// no-op. Safe to call directly despite `enter`'s own stdio-inheriting
-/// `run_with_logs`: pointing it at a flake-less directory makes real `nix
+/// `run_inherited`: pointing it at a flake-less directory makes real `nix
 /// repl` fail before it ever reads from stdin (verified by the previous
 /// test's banner/non-success assertions against the same kind of
 /// directory), so there is nothing to hang on even when stdio is
@@ -157,7 +167,12 @@ fn enter_does_not_silently_no_op() {
 
   let (tx, rx) = mpsc::channel();
   thread::spawn(move || {
-    let _ = tx.send(raw::enter(&path, None));
+    // A capturing sink and the default palette: the hint line `enter`
+    // writes before spawning is not what this test is about, and a
+    // capture keeps it off the harness's own stdout.
+    let sink = Sink::capture();
+    let palette = Palette::of(ThemeName::Default);
+    let _ = tx.send(raw::enter(&path, palette, &sink, None));
   });
 
   match rx.recv_timeout(Duration::from_secs(20)) {

@@ -67,21 +67,70 @@ pub fn parse(raw: &str) -> Result<Manifest> {
     .map_err(|e| color_eyre::eyre::eyre!("invalid xi-vm-manifest.json: {e}"))
 }
 
-/// Build `<flakeref>#xi-vm-manifest` and parse it.
+/// Whether `stderr` is nix reporting that the flake has no such
+/// attribute, rather than a build that genuinely failed.
+///
+/// "Absence is an empty result, not a failure": a flake that declares
+/// no VMs has no `xi-vm-manifest` output, and nix reports that the only
+/// way it can, as an evaluation error. Telling the two apart is what
+/// lets `xi vm list` answer "none declared" and exit 0 instead of
+/// exiting 1 with nix's error naming an internal output.
+///
+/// This matches on nix's prose, which is a bridge and not a
+/// destination: section 3's `xi-nixlog` owns the structured model of
+/// what nix says, and when it lands this becomes a match on an event
+/// rather than on a sentence. The attribute name is required to appear
+/// as well as the phrase, so an unrelated missing attribute in a
+/// transitive evaluation cannot be mistaken for "no VMs declared".
+#[must_use]
+pub fn reports_attribute_absent(stderr: &str, attribute: &str) -> bool {
+  // Same *line*, not merely the same stream. Nix prints the phrase and
+  // the attribute paths it tried on one line. Searching the whole
+  // stderr for the two independently reports "no VMs declared" for a
+  // flake that is actually broken: a different attribute goes missing
+  // and a `while evaluating xi-vm-manifest` trace line elsewhere
+  // supplies the second half of the match.
+  stderr.lines().any(|line| {
+    line.contains("does not provide attribute") && line.contains(attribute)
+  })
+}
+
+/// The manifest, or `None` when this flake declares no VMs at all.
 ///
 /// # Errors
 ///
-/// Returns an error if the build fails (most commonly: the consuming
-/// flake never wired `config.lib.mkVmPackages` into its own `packages`,
-/// see `modules/flake-parts/vm.nix`'s `xi.vm` option doc) or if the
-/// resulting file is not valid JSON.
-pub fn fetch(flakeref: &str) -> Result<Manifest> {
+/// Returns an error when the manifest exists but could not be built or
+/// parsed. A flake that simply declares no VMs is `Ok(None)`.
+pub fn fetch_declared(flakeref: &str) -> Result<Option<Manifest>> {
   let installable = format!("{flakeref}#{}", attrs::MANIFEST);
-  let path = build_and_resolve_path(&installable)?;
-  let raw = std::fs::read_to_string(&path).map_err(|e| {
-    color_eyre::eyre::eyre!("failed to read {}: {e}", path.display())
-  })?;
-  parse(&raw)
+
+  let build = NixCommand::new(CommandKind::Build)
+    .print_build_logs(false)
+    .arg(&installable)
+    .arg("--no-link")
+    .arg("--print-out-paths");
+
+  let output = build
+    .output()
+    .map_err(|e| color_eyre::eyre::eyre!("failed to run nix build: {e}"))?;
+  let stderr = String::from_utf8_lossy(&output.stderr);
+
+  if !output.status.success() {
+    if reports_attribute_absent(&stderr, attrs::MANIFEST) {
+      return Ok(None);
+    }
+    // A real failure. Nix's own output is the useful part, and it is
+    // not repeated inside a second error box.
+    bail!("nix build {installable} failed:\n{}", stderr.trim_end());
+  }
+
+  let path = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+  if path.is_empty() {
+    bail!("nix build {installable} produced no output path");
+  }
+  let raw = std::fs::read_to_string(&path)
+    .map_err(|e| color_eyre::eyre::eyre!("failed to read {path}: {e}"))?;
+  parse(&raw).map(Some)
 }
 
 /// Build `installable` and return its realised store path.
@@ -99,8 +148,12 @@ pub fn build_and_resolve_path(installable: &str) -> Result<PathBuf> {
     .arg(installable)
     .arg("--no-link");
 
+  // `run_inherited`: this function takes only an installable and has no
+  // `Sink`, and its doc says the point of building here is that "build
+  // failures surface with full logs" - which inheriting the terminal does.
+  // Threading a `Sink` in is follow-up work.
   let status = build
-    .run_with_logs()
+    .run_inherited()
     .map_err(|e| color_eyre::eyre::eyre!("failed to run nix build: {e}"))?;
   if !status.success() {
     bail!("nix build {installable} failed");

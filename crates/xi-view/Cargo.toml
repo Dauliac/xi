@@ -1,0 +1,23 @@
+[package]
+name                   = "xi-view"
+description            = "Renderer-agnostic view models for xi output (the facade crate)"
+version.workspace      = true
+publish                = true
+edition.workspace      = true
+license.workspace      = true
+rust-version.workspace = true
+
+[features]
+default = [ "plain" ]
+plain   = [  ]
+
+# Deliberately empty, and checked by tests/bdd_manifest_discipline.rs.
+# A facade that depends on a renderer is a re-export, not a boundary.
+[dependencies]
+
+# Also deliberately empty: a test that needs a dependency to assert on
+# bytes is a test that could stop being runnable from any crate.
+[dev-dependencies]
+
+[lints]
+workspace = true

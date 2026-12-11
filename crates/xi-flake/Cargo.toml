@@ -14,9 +14,8 @@ path = "src/lib.rs"
 clap.workspace          = true
 clap_complete.workspace = true
 color-eyre.workspace    = true
+flake-mirror.workspace  = true
 glob.workspace          = true
-indicatif.workspace     = true
-nix-build-log.workspace = true
 nix-command.workspace   = true
 serde.workspace         = true
 serde_json.workspace    = true
@@ -26,8 +25,9 @@ toml_edit.workspace     = true
 tracing.workspace       = true
 walkdir.workspace       = true
 which.workspace         = true
+xi-build-plan.workspace = true
 xi-core.workspace       = true
-yansi.workspace         = true
+xi-view.workspace       = true
 
 [dev-dependencies]
 tempfile.workspace = true

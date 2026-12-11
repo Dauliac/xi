@@ -18,10 +18,6 @@ pub struct DevelopArgs {
   #[arg(long, env = "XI_FLAKE")]
   pub flake: Option<String>,
 
-  /// Don't use nix-output-monitor for the build process
-  #[arg(long, env = "XI_NO_NOM", value_parser = clap::builder::BoolishValueParser::new())]
-  pub no_nom: bool,
-
   /// Shell to use (defaults to $SHELL, e.g. zsh, bash, fish).
   /// Unlike `nix develop`, this preserves your prompt, aliases, and rc files.
   #[arg(long, short)]

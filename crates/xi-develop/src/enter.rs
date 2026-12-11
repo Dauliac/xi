@@ -4,6 +4,8 @@ use color_eyre::{Result, eyre::bail};
 use nix_command::{CommandKind, NixCommand};
 use subprocess::Exec;
 use tracing::debug;
+use xi_core::sink::{Sink, Stream};
+use xi_view::Renderer;
 
 use crate::{
   args::DevelopArgs,
@@ -25,12 +27,16 @@ use crate::{
 /// # Errors
 ///
 /// Returns an error if the build or shell entry fails.
-pub fn enter(args: &DevelopArgs) -> Result<()> {
+pub fn enter(
+  args: &DevelopArgs,
+  sink: &Sink,
+  renderer: &dyn Renderer,
+) -> Result<()> {
   let t0 = std::time::Instant::now();
   let flake_ref = args.flake.as_deref().unwrap_or(".");
   let target = args.target.as_deref().unwrap_or("default");
 
-  ensure_flake_locked(flake_ref)?;
+  ensure_flake_locked(flake_ref, sink, renderer)?;
   debug!(elapsed_ms = t0.elapsed().as_millis(), "phase: lock check");
 
   // Warm fast path: if the eval inputs (flake.lock/flake.nix, per the
@@ -46,12 +52,13 @@ pub fn enter(args: &DevelopArgs) -> Result<()> {
     );
     cached
   } else {
-    let cold = cold_eval(flake_ref, target, args.no_nom);
+    let cold = cold_eval(flake_ref, target, sink, renderer);
     if cold.is_err() {
       xi_core::suggest::print_suggestions_on_failure(
         flake_ref,
         target,
         Some("devShells"),
+        sink,
       );
     }
     let dev_env = cold?;
@@ -72,7 +79,7 @@ pub fn enter(args: &DevelopArgs) -> Result<()> {
 
   // Apply nix env vars to the current process, then exec user's shell.
   // The shell inherits all env vars including the prepended PATH.
-  ui::success("entering devshell");
+  ui::success(sink, renderer, "entering devshell");
   exec_with_env(&dev_env, shell_type, flake_ref)?;
 
   Ok(())
@@ -116,40 +123,33 @@ fn load_cached_env(flake_ref: &str, target: &str) -> Option<env_file::DevEnv> {
 
 /// Cold path: realize + eval the devshell.
 ///
-/// The nom build (progress UX) and `nix print-dev-env` (the data we
-/// actually need) target the same derivation; the nix daemon dedups the
-/// realization, so running them concurrently costs max(build, eval)
-/// wall-time instead of build + eval.
+/// The build streams nix's own output through the sink (task 10.1
+/// removed the pipe into nom, and the flag that suppressed it went with
+/// the integration), then `nix print-dev-env` extracts the data we
+/// actually need.
 fn cold_eval(
   flake_ref: &str,
   target: &str,
-  no_nom: bool,
+  sink: &Sink,
+  renderer: &dyn Renderer,
 ) -> Result<env_file::DevEnv> {
   let installable = format_installable(flake_ref, target);
 
-  if no_nom {
-    let (dev_env, _) = eval_and_update(flake_ref, target)?;
-    return Ok(dev_env);
-  }
-
-  ui::loading(format!("building devshell \"{installable}\""));
+  ui::loading(
+    sink,
+    renderer,
+    format!("building devshell \"{installable}\""),
+  );
   let build_cmd = NixCommand::new(CommandKind::Build)
     .print_build_logs(false)
     .arg(&installable);
 
-  std::thread::scope(|scope| {
-    let build_handle = scope.spawn(|| run_with_nom(build_cmd.to_exec()));
-    let eval_result = eval_and_update(flake_ref, target);
-    let build_result = build_handle.join().unwrap_or_else(|_| {
-      Err(color_eyre::eyre::eyre!("nom build thread panicked"))
-    });
+  run_streaming(build_cmd.to_exec(), sink)?;
 
-    // Eval failure is the more informative error (it carries nix's
-    // stderr); report it first, fall back to the build failure.
-    let (dev_env, _state_dir) = eval_result?;
-    build_result?;
-    Ok(dev_env)
-  })
+  // Eval and show diff, write env files
+  let (dev_env, _state_dir) =
+    eval_and_update(flake_ref, target, sink, renderer)?;
+  Ok(dev_env)
 }
 
 /// Detect the shell type from --shell flag or $SHELL.
@@ -168,7 +168,7 @@ fn detect_shell(shell_arg: Option<&str>) -> Result<ShellType> {
 }
 
 /// Apply nix env vars and exec the user's shell.
-/// Replaces the current process — does not return on success.
+/// Replaces the current process  -  does not return on success.
 fn exec_with_env(
   dev_env: &env_file::DevEnv,
   shell: ShellType,
@@ -249,6 +249,8 @@ fn run_command_in_env(
 fn eval_and_update(
   flake_ref: &str,
   target: &str,
+  sink: &Sink,
+  renderer: &dyn Renderer,
 ) -> Result<(env_file::DevEnv, std::path::PathBuf)> {
   let eval_start = std::time::Instant::now();
 
@@ -278,7 +280,7 @@ fn eval_and_update(
 
   let diff = PackageDiff::compute(&old_packages, &new_env.packages);
   if !diff.is_empty() {
-    diff.print_full();
+    diff.show(sink, renderer);
   }
 
   meta::save(&state_dir, &meta::DevShellMeta {
@@ -363,7 +365,11 @@ fn current_nix_system() -> String {
   format!("{arch}-{os}")
 }
 
-fn ensure_flake_locked(flake_ref: &str) -> Result<()> {
+fn ensure_flake_locked(
+  flake_ref: &str,
+  sink: &Sink,
+  renderer: &dyn Renderer,
+) -> Result<()> {
   let dir = std::path::Path::new(flake_ref);
   let lock_path = dir.join("flake.lock");
   let flake_path = dir.join("flake.nix");
@@ -372,17 +378,28 @@ fn ensure_flake_locked(flake_ref: &str) -> Result<()> {
     return Ok(());
   }
 
-  ui::loading(format!(
-    "flake.lock not found in {}, running nix flake lock",
-    dir.display()
-  ));
+  ui::loading(
+    sink,
+    renderer,
+    format!(
+      "flake.lock not found in {}, running nix flake lock",
+      dir.display()
+    ),
+  );
 
   let cmd = NixCommand::new(CommandKind::Flake)
     .arg("lock")
     .arg(dir.to_string_lossy().as_ref());
 
+  // This call site HAS a sink - `ui::loading` above uses it - so it hands
+  // over the two writers the new signature asks for rather than inheriting
+  // the terminal. That is the whole point of `run_with_logs` taking them:
+  // the bytes now go wherever this process's sink goes, which a test can
+  // capture.
+  let mut out = sink.writer(Stream::Out);
+  let mut err = sink.writer(Stream::Err);
   let status = cmd
-    .run_with_logs()
+    .run_with_logs(&mut out, &mut err)
     .map_err(|e| color_eyre::eyre::eyre!("nix flake lock failed: {e}"))?;
 
   if !status.success() {
@@ -392,16 +409,21 @@ fn ensure_flake_locked(flake_ref: &str) -> Result<()> {
   Ok(())
 }
 
-/// Run a build command piped through nix-output-monitor.
+/// Run a build command, reading nix's own output.
 ///
-/// The pipeline itself lives in `nix-build-log`; what stays here is
-/// the translation of a failed build into xi's own error type.
-fn run_with_nom(base_command: Exec) -> Result<()> {
-  let run = nix_build_log::run_with_nom(base_command)?;
-
-  if !run.status.success() {
-    bail!(xi_core::command::ExitError::new(run.status));
-  }
-
+/// Was `run_with_nom`, which piped into nix-output-monitor. Task 10.1
+/// removed that: nom owns the stream exclusively, so xi rendering
+/// beside it printed the build twice. Bead xi-w0ie then replaced the
+/// forwarding that was left behind - this crate's private copy of the
+/// same four lines every other site carried - with `xi-core`'s one
+/// reader, so the devshell prebuild is parsed like any other build.
+///
+/// `decision-nom.md` considered keeping nom for exactly this one build,
+/// "the one build with no xi live region open around it", and rejected
+/// it on consistency: it is the same stream and the same undocumented
+/// glyph vocabulary. The same argument applies to the reading half, so
+/// this site is not special here either.
+fn run_streaming(base_command: Exec, sink: &Sink) -> Result<()> {
+  xi_core::nixlog::run(base_command, sink)?;
   Ok(())
 }

@@ -6,6 +6,13 @@
 //! Here we lock the "socket absent" arm and the diagnostic factory —
 //! both hermetic, both required by the contract.
 
+#![allow(
+  clippy::unwrap_used,
+  clippy::expect_used,
+  clippy::panic,
+  clippy::missing_panics_doc
+)]
+
 use xi_agent::{
   args::DevshellArgs,
   devshell,

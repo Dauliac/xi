@@ -5,6 +5,7 @@ use std::{
 };
 
 use sha2::{Digest, Sha256};
+use xi_core::glyph;
 
 /// Cache version — bump when on-disk format changes.
 /// Triggers automatic cache invalidation on upgrade.
@@ -340,7 +341,8 @@ pub fn ensure_cache_version(dir: &Path) -> color_eyre::Result<()> {
       return Ok(());
     }
     tracing::info!(
-      "Cache version changed ({stored} → {CACHE_VERSION}), rebuilding"
+      "Cache version changed ({stored} {} {CACHE_VERSION}), rebuilding",
+      glyph::TRANSITION
     );
     nuke_dir_contents(dir)?;
   }

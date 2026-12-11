@@ -1,0 +1,1 @@
+error: flake 'path:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake' does not provide attribute 'packages.x86_64-linux.totally-bogus-package', 'legacyPackages.x86_64-linux.totally-bogus-package' or 'totally-bogus-package'

@@ -13,14 +13,36 @@ use color_eyre::{
   Result,
   eyre::{self, Context, bail},
 };
-pub use nix_command::{CommandKind, NixCommand, find_real_nix_binary};
+// Bead xi-watm.4.1 deleted a
+// `pub use nix_command::{CommandKind, NixCommand, find_real_nix_binary};`
+// from this line. It read as a facade and was a transitive door:
+// `xi-darwin`, `xi-nixos`, `xi-home` and `xi-search` reached
+// `nix-command` through it while declaring no edge to it at all, which is
+// why `openspec/changes/xi-nix-fact-repository/design.md` section 5 calls
+// the claim that Cargo makes such a bypass impossible verified false. A
+// manifest-scanning gate would have read green for all seventeen crates
+// that name `xi-core` while the door stood open - the same shape as the
+// design system's `layer-reexport-leak`, which exists because
+// `xi_core::glyph` re-exported the value tier. Those four now declare
+// `nix-command` and name it directly; `xi` and `xi-remote` already
+// declared it and were only reaching the wrong way.
+//
+// `find_real_nix_binary` is not re-imported privately here because this
+// module never called it. Only the re-export's consumers did, which is the
+// tell that the line was serving them rather than this file.
+use nix_command::{CommandKind, NixCommand};
 use secrecy::{ExposeSecret, SecretString};
 use subprocess::{Exec, ExitStatus, Redirection};
 use thiserror::Error;
 use tracing::{debug, info, warn};
 use which::which;
 
-use crate::{args::NixBuildPassthroughArgs, installable::Installable};
+use crate::{
+  args::NixBuildPassthroughArgs,
+  installable::Installable,
+  prompt,
+  sink::{Sink, Stream},
+};
 
 #[must_use]
 pub fn get_sudo_opts() -> Vec<String> {
@@ -42,13 +64,20 @@ pub fn get_sudo_opts() -> Vec<String> {
   })
 }
 
-/// Execute a command, streaming output to stdout/stderr while optionally
+/// Execute a command, relaying its output onto `sink` while optionally
 /// capturing it for error reporting.
 ///
 /// # Arguments
 ///
 /// * `capture_output` - When `true`, stdout and stderr are accumulated and
-///   returned as strings. When `false`, output is streamed but not captured.
+///   returned as strings. When `false`, output is relayed but not captured.
+/// * `sink` - Where the child's two pipes land, one on each of the sink's
+///   streams. What stood here was `std::io::stdout()` and `std::io::stderr()`
+///   taken inside the reader threads, which made this function its own
+///   composition root: nothing could see what the child said without capturing
+///   the process's real streams, and `xi-remote` had grown a sink-taking copy
+///   of this whole function (`copy.rs::exec_with_stream_relay`) rather than
+///   call one that wrote to the process directly.
 ///
 /// # Returns
 ///
@@ -66,6 +95,7 @@ pub fn get_sudo_opts() -> Vec<String> {
 pub fn exec_with_streaming(
   cmd: Exec,
   capture_output: bool,
+  sink: &Sink,
 ) -> Result<(subprocess::ExitStatus, String, String)> {
   let mut job = cmd
     .stdout(Redirection::Pipe)
@@ -77,7 +107,12 @@ pub fn exec_with_streaming(
     .take()
     .ok_or_else(|| eyre::eyre!("Failed to capture stdout"))?;
 
+  // Cloned rather than borrowed: the reader thread outlives this call and
+  // so needs a `'static` handle, and a clone addresses the same target, so
+  // the two threads cannot disagree about where the bytes go.
+  let out_sink = sink.clone();
   let stdout_thread = std::thread::spawn(move || {
+    let mut stdout_writer = out_sink.writer(Stream::Out);
     let mut stdout_reader = std::io::BufReader::new(stdout_pipe);
     let mut stdout_bytes = Vec::new();
     let mut stdout_buf = [0u8; 4096];
@@ -86,8 +121,12 @@ pub fn exec_with_streaming(
       match stdout_reader.read(&mut stdout_buf) {
         Ok(0) => break,
         Ok(n) => {
-          let _ = std::io::stdout().write_all(&stdout_buf[..n]);
-          let _ = std::io::stdout().flush();
+          // Dropped, not raised, as before. The common failure is a
+          // closed pipe (`xi … | head`), which arrives here rather than
+          // on the caller's thread: a reader thread that raised it would
+          // report a succeeding copy as "Stdout thread panicked".
+          let _ = stdout_writer.write_all(&stdout_buf[..n]);
+          let _ = stdout_writer.flush();
           if capture_output {
             stdout_bytes.extend_from_slice(&stdout_buf[..n]);
           }
@@ -107,7 +146,11 @@ pub fn exec_with_streaming(
   });
 
   let stderr_thread = job.stderr.take().map(|stderr_pipe| {
+    // Cloned inside the `map` so the handle is only made when there is a
+    // second pipe to drain, and so the one above is not moved twice.
+    let err_sink = sink.clone();
     std::thread::spawn(move || {
+      let mut stderr_writer = err_sink.writer(Stream::Err);
       let mut stderr_reader = std::io::BufReader::new(stderr_pipe);
       let mut stderr_bytes = Vec::new();
       let mut stderr_buf = [0u8; 4096];
@@ -116,8 +159,8 @@ pub fn exec_with_streaming(
         match stderr_reader.read(&mut stderr_buf) {
           Ok(0) => break,
           Ok(n) => {
-            let _ = std::io::stderr().write_all(&stderr_buf[..n]);
-            let _ = std::io::stderr().flush();
+            let _ = stderr_writer.write_all(&stderr_buf[..n]);
+            let _ = stderr_writer.flush();
             if capture_output {
               stderr_bytes.extend_from_slice(&stderr_buf[..n]);
             }
@@ -874,11 +917,8 @@ impl Command {
       if let Some(cached_password) = get_cached_password(host)? {
         Some(cached_password)
       } else {
-        let password =
-          inquire::Password::new(&format!("[sudo] password for {host}:"))
-            .without_confirmation()
-            .prompt()
-            .context("Failed to read sudo password")?;
+        let password = prompt::secret(&format!("[sudo] password for {host}:"))
+          .context("Failed to read sudo password")?;
         if password.is_empty() {
           bail!("Password cannot be empty");
         }
@@ -974,10 +1014,7 @@ impl Command {
     if self.show_output {
       let exit_status = cmd.join().wrap_err(msg.clone())?;
       if !exit_status.success() {
-        return Err(eyre::eyre!(format!(
-          "{} (exit status {:?})",
-          msg, exit_status
-        )));
+        return Err(eyre::eyre!(format!("{} ({})", msg, exit_status)));
       }
       Ok(())
     } else {
@@ -988,13 +1025,10 @@ impl Command {
           if !status.success() {
             let stderr = capture.stderr_str();
             if stderr.trim().is_empty() {
-              return Err(eyre::eyre!(format!(
-                "{} (exit status {:?})",
-                msg, status
-              )));
+              return Err(eyre::eyre!(format!("{} ({})", msg, status)));
             }
             return Err(eyre::eyre!(format!(
-              "{} (exit status {:?})\nstderr:\n{}",
+              "{} ({})\nstderr:\n{}",
               msg, status, stderr
             )));
           }
@@ -1066,32 +1100,6 @@ impl Command {
     Ok(cmd.arg("sh").arg("-c").arg(&script))
   }
 
-  /// [`Build::run_elevated`]'s nom path: the sudo/doas/pkexec-wrapped
-  /// argv's output (merged stdout+stderr, since nix logs progress to
-  /// stderr) feeds `nom --json` instead of streaming to the terminal
-  /// directly, mirroring [`Build::run`]'s own unelevated nom pipeline.
-  ///
-  /// # Errors
-  ///
-  /// Returns an error if the elevation program cannot be resolved, the
-  /// pipeline fails to start, or the underlying nix build (the
-  /// pipeline's first process) exits non-zero.
-  fn run_elevated_nom(&self) -> Result<()> {
-    if let Some(m) = &self.message {
-      info!("{m}");
-    }
-
-    let cmd = self.build_sudo_cmd()?.arg(&self.command).args(&self.args);
-
-    let run = nix_build_log::run_with_nom(cmd)?;
-
-    if !run.status.success() {
-      bail!(ExitError(run.status));
-    }
-
-    Ok(())
-  }
-
   /// Run several related local commands that each need the same
   /// elevation as ONE elevation prompt, instead of one per command.
   ///
@@ -1159,10 +1167,7 @@ impl Command {
     if show_output {
       let exit_status = cmd.join().wrap_err(msg.clone())?;
       if !exit_status.success() {
-        return Err(eyre::eyre!(format!(
-          "{} (exit status {:?})",
-          msg, exit_status
-        )));
+        return Err(eyre::eyre!(format!("{} ({})", msg, exit_status)));
       }
       Ok(())
     } else {
@@ -1172,13 +1177,10 @@ impl Command {
           if !status.success() {
             let stderr = capture.stderr_str();
             if stderr.trim().is_empty() {
-              return Err(eyre::eyre!(format!(
-                "{} (exit status {:?})",
-                msg, status
-              )));
+              return Err(eyre::eyre!(format!("{} ({})", msg, status)));
             }
             return Err(eyre::eyre!(format!(
-              "{} (exit status {:?})\nstderr:\n{}",
+              "{} ({})\nstderr:\n{}",
               msg, status, stderr
             )));
           }
@@ -1220,7 +1222,6 @@ pub struct Build {
   message:     Option<String>,
   installable: Installable,
   extra_args:  Vec<OsString>,
-  nom:         bool,
   elevate:     Option<ElevationStrategy>,
 }
 
@@ -1231,7 +1232,6 @@ impl Build {
       message: None,
       installable,
       extra_args: vec![],
-      nom: false,
       elevate: None,
     }
   }
@@ -1247,12 +1247,11 @@ impl Build {
   /// check), which an unprivileged build hits before it ever gets to
   /// evaluate anything.
   ///
-  /// When set, [`Self::run`] does not run `nix build` directly - it
-  /// delegates to [`Command`]'s own elevation machinery instead, so
-  /// the sudo/doas/pkexec prompt actually happens. [`Self::nom`]
-  /// still applies: [`Command::run_elevated_nom`] pipes the
-  /// sudo-wrapped argv's output through `nom` the same way
-  /// [`Self::run`]'s own unelevated pipeline does.
+  /// When set, [`Self::run`] does not run `nix build` (optionally
+  /// piped through `nom`) directly - it delegates to [`Command`]'s own
+  /// elevation machinery instead, which has no concept of the `nom`
+  /// pipeline. An elevated build's output is nix's own plain, streamed
+  /// build log, not nix-output-monitor's formatting.
   #[must_use]
   pub fn elevate(mut self, elevate: Option<ElevationStrategy>) -> Self {
     self.elevate = elevate;
@@ -1268,12 +1267,6 @@ impl Build {
   #[must_use]
   pub fn extra_arg<S: AsRef<OsStr>>(mut self, arg: S) -> Self {
     self.extra_args.push(arg.as_ref().to_os_string());
-    self
-  }
-
-  #[must_use]
-  pub const fn nom(mut self, yes: bool) -> Self {
-    self.nom = yes;
     self
   }
 
@@ -1296,10 +1289,32 @@ impl Build {
 
   /// Run the build command.
   ///
+  /// The stream is **parsed**, not forwarded: bead xi-w0ie. Task 10.1 took
+  /// the `nom` pipe out and left this site streaming raw nix at the
+  /// terminal, which made `xi-nixlog` a model of a stream no invocation
+  /// read. [`crate::nixlog::run`] is the reader; nix's message blocks go
+  /// through it byte-exact and everything else becomes a
+  /// [`Session`](xi_nixlog::Session).
+  ///
+  /// The session is dropped here. The surface that would draw it is the
+  /// live region in `xi-live`, and `xi-live` is a renderer: only the
+  /// composition root may name one, and the architecture gate has no role
+  /// for the root yet. Returning it from this signature instead would be a
+  /// public type on a path with no consumer, so the honest shape is the
+  /// one that says the reading landed and the drawing did not.
+  ///
+  /// **The elevated path is not parsed**, and that is unchanged rather
+  /// than overlooked. [`Self::run_elevated`] hands the invocation to
+  /// [`Command`]'s elevation machinery, whose stream belongs to `sudo` as
+  /// much as to nix; [`Self::elevate`]'s own doc comment has said since
+  /// before this change that an elevated build's output is "nix's own
+  /// plain, streamed build log". Reading it means reading a pipe a prompt
+  /// may be waiting on, which is a different problem from this one.
+  ///
   /// # Errors
   ///
   /// Returns an error if the build command fails to execute.
-  pub fn run(&self) -> Result<()> {
+  pub fn run(&self, sink: &Sink) -> Result<()> {
     if let Some(m) = &self.message {
       info!("{m}");
     }
@@ -1316,29 +1331,15 @@ impl Build {
       .args(&self.extra_args)
       .to_exec();
 
-    if self.nom {
-      // `nix-build-log` owns the pipeline, including the rule this
-      // call site used to implement by hand: the status that matters
-      // is nix's, never the renderer's, because nom succeeds even
-      // when the build it is drawing failed.
-      let run = nix_build_log::run_with_nom(base_command)?;
-
-      if !run.status.success() {
-        bail!(ExitError(run.status));
-      }
-    } else {
-      let cmd = base_command
-        .stderr(Redirection::Merge)
-        .stdout(Redirection::None);
-
-      debug!(?cmd);
-      let exit = cmd.join();
-
-      let exit_status = exit?;
-      if !exit_status.success() {
-        bail!(ExitError(exit_status));
-      }
-    }
+    // No nom. Task 10.1, decision-nom.md: nom owns the stream
+    // exclusively and cannot be asked to render less, so coexisting
+    // with xi's own live view means printing the build twice. The
+    // retention is that nom stays on PATH as an operator-invoked
+    // tool; what goes is xi piping into it.
+    //
+    // What replaced it is xi reading the stream itself, which is the
+    // other half of that decision: "One process can be the reader."
+    let _session = crate::nixlog::run(base_command, sink)?;
 
     Ok(())
   }
@@ -1348,8 +1349,7 @@ impl Build {
   /// [`Command`]'s own elevation machinery so the sudo/doas/pkexec
   /// prompt actually happens. `into_parts` is what keeps the two paths
   /// from drifting apart: same binary, same argv, same env, decided in
-  /// exactly one place ([`NixCommand`] itself). [`Self::nom`] picks
-  /// which of [`Command`]'s own run methods formats the output.
+  /// exactly one place ([`NixCommand`] itself).
   fn run_elevated(&self, strategy: ElevationStrategy) -> Result<()> {
     let installable_args = self.installable.to_args();
     let (binary, args, env) = NixCommand::new(CommandKind::Build)
@@ -1363,18 +1363,27 @@ impl Build {
       .elevate(Some(strategy))
       .with_required_env();
     for (key, value) in env {
-      cmd = cmd.set_env(key.to_string_lossy(), value.to_string_lossy());
-    }
-
-    if self.nom {
-      return cmd.run_elevated_nom();
+      cmd = cmd.set_env(
+        key.to_string_lossy().as_ref(),
+        value.to_string_lossy().as_ref(),
+      );
     }
     cmd.show_output(true).run()
   }
 }
 
 #[derive(Debug, Error)]
-#[error("Command exited with status {0:?}")]
+// `{0}`, not `{0:?}`. `subprocess::ExitStatus` has a `Display` that
+// writes "exit code 1" or "signal 9"; its `Debug` writes
+// `ExitStatus(Exited(1))`. Measuring task 10.2 found the Debug form on
+// the last line of 18 of the 39 failing corpus captures, which is a Rust
+// value shown to someone who wanted to know why their build failed.
+//
+// A first pass at this bead wrote a local helper matching on `code()`
+// and `signal()` by hand. That was a second vocabulary for something the
+// dependency already names, and it would have drifted from upstream the
+// first time the crate added a case. Deleted.
+#[error("the command failed: {0}")]
 pub struct ExitError(ExitStatus);
 
 impl ExitError {
@@ -1907,7 +1916,6 @@ mod tests {
     assert!(build.message.is_none());
     assert_eq!(build.installable.to_args(), installable.to_args());
     assert!(build.extra_args.is_empty());
-    assert!(!build.nom);
     assert!(build.elevate.is_none());
   }
 
@@ -1934,8 +1942,7 @@ mod tests {
     let build = Build::new(installable)
       .message("Building package")
       .extra_arg("--verbose")
-      .extra_args(["--option", "setting", "value"])
-      .nom(true);
+      .extra_args(["--option", "setting", "value"]);
 
     assert_eq!(build.message, Some("Building package".to_string()));
     assert_eq!(build.extra_args, vec![
@@ -1944,7 +1951,6 @@ mod tests {
       OsString::from("setting"),
       OsString::from("value")
     ]);
-    assert!(build.nom);
   }
 
   #[test]
@@ -2095,15 +2101,44 @@ mod tests {
   }
 
   #[test]
-  fn test_exit_error_display() {
-    // Run a command that exits with status 1 to get a real ExitStatus
+  fn an_exit_status_reads_as_a_code_not_as_a_rust_value() {
+    // This test asserted `contains("Command exited with status")` until
+    // bead xi-1r9b, which is the string that carried
+    // `ExitStatus(Exited(1))` onto the last line of 19 of the 39 failing
+    // corpus captures. It passed throughout, because it pinned the
+    // prefix and never looked at the value.
     let exit_status = subprocess::Exec::cmd("false")
       .join()
       .expect("failed to run 'false'");
-    let error = ExitError(exit_status);
+    let rendered = format!("{}", ExitError(exit_status));
 
-    let error_string = format!("{error}");
-    assert!(error_string.contains("Command exited with status"));
+    // What an operator can act on.
+    assert!(rendered.contains("exit code 1"), "{rendered}");
+
+    // And the guard that is the actual point of this test: the Debug
+    // form must not come back. Without this half, `{0:?}` could be
+    // restored and the assertion above would still pass, because Debug
+    // also contains the digit.
+    assert!(
+      !rendered.contains("ExitStatus("),
+      "the Rust value is back on an operator's screen: {rendered}"
+    );
+  }
+
+  #[test]
+  fn a_killed_command_reads_as_a_signal() {
+    // The second branch of the upstream `Display`, which a status from
+    // `false` never reaches. Without this, "killed by a signal" would be
+    // untested and a change there would be invisible.
+    let status = subprocess::Exec::cmd("sh")
+      .arg("-c")
+      .arg("kill -9 $$")
+      .join()
+      .expect("failed to run the shell");
+    let rendered = format!("{}", ExitError(status));
+
+    assert!(rendered.contains("signal 9"), "{rendered}");
+    assert!(!rendered.contains("ExitStatus("), "{rendered}");
   }
 
   #[test]

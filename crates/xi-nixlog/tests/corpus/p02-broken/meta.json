@@ -1,0 +1,24 @@
+{
+  "id": "p02-broken",
+  "layer": "policy",
+  "exit_human": 1,
+  "exit_pipe": 1,
+  "exit_xi": 1,
+  "duration_ms": 609,
+  "lines": {
+    "human": 31,
+    "pipe": 31,
+    "trace": 57,
+    "raw": 31,
+    "json": 194,
+    "xi": 75
+  },
+  "bytes": {
+    "human": 1737,
+    "pipe": 1737,
+    "trace": 3538,
+    "raw": 1737,
+    "json": 64814,
+    "xi": 4131
+  }
+}

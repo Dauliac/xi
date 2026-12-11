@@ -9,7 +9,10 @@
 use color_eyre::{Result, eyre::bail};
 use nix_command::{CommandKind, NixCommand};
 use tracing::{debug, info};
-use yansi::{Color, Paint};
+use xi_core::{
+  glyph,
+  sink::{Sink, Stream},
+};
 
 use super::DeployBackend;
 use crate::{
@@ -29,7 +32,12 @@ impl DeployBackend for BuiltinBackend {
     discover_nixos_configurations(flake_ref)
   }
 
-  fn deploy(&self, flake_ref: &str, args: &DeployArgs) -> Result<()> {
+  fn deploy(
+    &self,
+    flake_ref: &str,
+    args: &DeployArgs,
+    sink: &Sink,
+  ) -> Result<()> {
     let targets = self.discover_targets(flake_ref)?;
 
     if targets.is_empty() {
@@ -40,26 +48,34 @@ impl DeployBackend for BuiltinBackend {
       );
     }
 
-    println!();
-    println!(
-      "  {} {} configuration(s) via {}",
-      Paint::new("Deploying").bold(),
-      targets.len(),
-      Paint::new("builtin").fg(Color::Cyan),
+    sink.blank(Stream::Out);
+    sink.line(
+      Stream::Out,
+      format_args!(
+        "  Deploying {} configuration(s) via builtin",
+        targets.len()
+      ),
     );
-    println!();
+    sink.blank(Stream::Out);
 
     for target in &targets {
-      println!(
-        "    {} → {}",
-        Paint::new(&target.name).bold(),
-        Paint::new(&target.hostname).fg(Color::Blue),
+      sink.line(
+        Stream::Out,
+        format_args!(
+          "    {} {} {}",
+          target.name,
+          glyph::TRANSITION,
+          target.hostname
+        ),
       );
     }
-    println!();
+    sink.blank(Stream::Out);
 
     if args.dry {
-      println!("  {}", Paint::new("Dry run — nothing deployed").dim());
+      sink.line(
+        Stream::Out,
+        format_args!("  Dry run {} nothing deployed", glyph::ASIDE),
+      );
       return Ok(());
     }
 
@@ -157,21 +173,12 @@ impl DeployBackend for BuiltinBackend {
         bail!("Activation failed for {}", target.name);
       }
 
-      println!(
-        "    {} {}",
-        Paint::new(&target.name).bold(),
-        Paint::new("ok").fg(Color::Green),
-      );
+      sink.line(Stream::Out, format_args!("    {} ok", target.name));
     }
 
-    println!();
-    println!(
-      "  {}",
-      Paint::new("All targets deployed successfully")
-        .fg(Color::Green)
-        .bold()
-    );
-    println!();
+    sink.blank(Stream::Out);
+    sink.line(Stream::Out, "  All targets deployed successfully");
+    sink.blank(Stream::Out);
 
     Ok(())
   }

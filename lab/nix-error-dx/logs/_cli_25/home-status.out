@@ -1,0 +1,18 @@
+subject: scope user
+  version:           4.5.0 (unknown)
+  scope:             user (per-user)
+  system deployment: system-manager
+  sync mode:         manual (the gitops daemon is not running; push or switch directly)
+  sources origin:    absent -- this scope's remote is not a local path
+  working dir:       absent -- no editable checkout is recorded for this scope
+  sources:           absent -- not configured for this scope
+  remote:            absent -- no remote URL has been recorded for this scope
+  sources head:      absent -- no sources repo is adopted for this scope
+  active generation: absent -- no sources repo is adopted for this scope
+  closure:           absent -- nothing has been switched to yet, so no closure was measured
+  applied via:       absent -- no sources repo is adopted for this scope
+  applied origin:    absent -- no sources repo is adopted for this scope
+  inventory role:    absent -- this host has no recorded inventory role
+  sync:              absent -- no sources repo is adopted for this scope
+warn: home-manager-juliendauliac.service embeds this scope's activation; a standalone `xi home switch` here runs independently of it
+remedy: `xi deploy --scope user --adopt <remote-url>` -- adopt a config remote for this scope

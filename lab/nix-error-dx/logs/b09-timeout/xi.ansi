@@ -1,0 +1,58 @@
+[32m>[0m nix build → xi build
+[32m>[0m Building flake output "path:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake#b09-timeout"
+[?25l[0m[K[K[?2026hthis derivation will be built:
+[31;1mnix-output-monitor error: [0mDerivationReadError /nix/store/gpnbaf3km91p4518kzqxvdcjdwnwi89z-xgcc-15.2.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+[31;1mnix-output-monitor error: [0mDerivationReadError /nix/store/l5v9p9a83fwhbpjg1dkif81czzysb6lx-gettext-1.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+[31;1mnix-output-monitor error: [0mDerivationReadError /nix/store/gpnbaf3km91p4518kzqxvdcjdwnwi89z-xgcc-15.2.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+[31;1mnix-output-monitor error: [0mDerivationReadError /nix/store/gpnbaf3km91p4518kzqxvdcjdwnwi89z-xgcc-15.2.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+[31;1mnix-output-monitor error: [0mDerivationReadError /nix/store/l5v9p9a83fwhbpjg1dkif81czzysb6lx-gettext-1.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+[31;1mnix-output-monitor error: [0mDerivationReadError /nix/store/gpnbaf3km91p4518kzqxvdcjdwnwi89z-xgcc-15.2.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+[31;1mnix-output-monitor error: [0mDerivationReadError /nix/store/qlb1647jp7grq5fgp66fhk5qr9rzr1j6-gcc-15.2.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+[31;1mnix-output-monitor error: [0mDerivationReadError /nix/store/9ca645c8sncnhqbnyv978j1f9ibafhq5-gettext-1.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+[31;1mnix-output-monitor error: [0mDerivationReadError /nix/store/9ca645c8sncnhqbnyv978j1f9ibafhq5-gettext-1.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+[31;1mnix-output-monitor error: [0mDerivationReadError /nix/store/9ca645c8sncnhqbnyv978j1f9ibafhq5-gettext-1.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+[31;1mnix-output-monitor error: [0mDerivationReadError /nix/store/9ca645c8sncnhqbnyv978j1f9ibafhq5-gettext-1.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+[31;1mnix-output-monitor error: [0mDerivationReadError /nix/store/9ca645c8sncnhqbnyv978j1f9ibafhq5-gettext-1.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+[31;1mnix-output-monitor error: [0mDerivationReadError /nix/store/qlb1647jp7grq5fgp66fhk5qr9rzr1j6-gcc-15.2.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+[31;1mnix-output-monitor error: [0mDerivationReadError /nix/store/qlb1647jp7grq5fgp66fhk5qr9rzr1j6-gcc-15.2.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+[31;1mnix-output-monitor error: [0mDerivationReadError /nix/store/gpnbaf3km91p4518kzqxvdcjdwnwi89z-xgcc-15.2.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+[31;1mnix-output-monitor error: [0mDerivationReadError /nix/store/qlb1647jp7grq5fgp66fhk5qr9rzr1j6-gcc-15.2.0.drv: hGetContents: invalid argument (cannot decode byte sequence starting from 226)
+  /nix/store/sw5zb6ph2wkr7a2p0n8p1czg79lyhaix-b09-timeout.drv
+┏━ [1mDependency Graph[0m:
+┃ [34m⏸ b09-timeout[0m[0m
+┣━━━ [1mBuilds         [0m
+┗━ ∑ [33m⏵ 0[0m │ [32m✔ 0[0m │ [34m⏸ [1m1[0m[0m │ [1m⏱ 0s[0m[?2026l[?2026h[2K[1F[2K[1F[2K[1F[2K[0m[34mb09-timeout> [0mbuilding '/nix/store/sw5zb6ph2wkr7a2p0n8p1czg79lyhaix-b09-timeout.drv'
+[0m[34mb09-timeout> [0mstarting a long-running code generation step
+┏━ [1mDependency Graph[0m:
+┃ [33m[1m⏵ b09-timeout[0m[0m[0m
+┣━━━ [1mBuilds         [0m
+┗━ ∑ [33m⏵ [1m1[0m[0m │ [32m✔ 0[0m │ [34m⏸ 0[0m │ [1m⏱ 0s[0m[?2026l[?2026h[2K[1F[2K[1F[2K[1F[2K┏━ [1mDependency Graph[0m:
+┃ [33m[1m⏵ b09-timeout[0m[0m ⏱ 1s[0m
+┣━━━ [1mBuilds         [0m
+┗━ ∑ [33m⏵ [1m1[0m[0m │ [32m✔ 0[0m │ [34m⏸ 0[0m │ [1m⏱ 1s[0m[?2026l[?2026h[2K[1F[2K[1F[2K[1F[2K┏━ [1mDependency Graph[0m:
+┃ [33m[1m⏵ b09-timeout[0m[0m ⏱ 2s[0m
+┣━━━ [1mBuilds         [0m
+┗━ ∑ [33m⏵ [1m1[0m[0m │ [32m✔ 0[0m │ [34m⏸ 0[0m │ [1m⏱ 2s[0m[?2026l[?2026h[2K[1F[2K[1F[2K[1F[2K┏━ [1mDependency Graph[0m:
+┃ [33m[1m⏵ b09-timeout[0m[0m ⏱ 3s[0m
+┣━━━ [1mBuilds         [0m
+┗━ ∑ [33m⏵ [1m1[0m[0m │ [32m✔ 0[0m │ [34m⏸ 0[0m │ [1m⏱ 3s[0m[?2026l[?2026h[2K[1F[2K[1F[2K[1F[2K┏━ [1mDependency Graph[0m:
+┃ [33m[1m⏵ b09-timeout[0m[0m ⏱ 4s[0m
+┣━━━ [1mBuilds         [0m
+┗━ ∑ [33m⏵ [1m1[0m[0m │ [32m✔ 0[0m │ [34m⏸ 0[0m │ [1m⏱ 4s[0m[?2026l[?2026h[2K[1F[2K[1F[2K[1F[2K┏━ [1mDependency Graph[0m:
+┃ [33m[1m⏵ b09-timeout[0m[0m ⏱ 4s[0m
+┣━━━ [1mBuilds         [0m
+┗━ ∑ [33m⏵ [1m1[0m[0m │ [32m✔ 0[0m │ [34m⏸ 0[0m │ [1m⏱ 5s[0m[?2026l[?2026h[2K[1F[2K[1F[2K[1F[2K[31;1merror:[0m [0m[35;1mbuilding of '/nix/store/sw5zb6ph2wkr7a2p0n8p1czg79lyhaix-b09-timeout.drv^out' from .drv file[0m timed out after [35;1m5[0m seconds
+┏━[1;31m 1 Errors: [0m
+┃ [31;1merror:[0m [0m[35;1mbuilding of '/nix/store/sw5zb6ph2wkr7a2p0n8p1czg79lyhaix-b09-timeout.drv^out' from .drv file[0m timed out after [35;1m5[0m seconds[0m
+┣━ [1mDependency Graph[0m:
+┃ [33m[1m⏵ b09-timeout[0m[0m ⏱ 4s[0m
+┣━━━ [1mBuilds         [0m
+┗━ ∑ [33m⏵ [1m1[0m[0m │ [32m✔ 0[0m │ [34m⏸ 0[0m │ [1m[31m⚠ Exited with 1 errors reported by nix at 23:27:13 after 5s[0m[0m[?2026l[?25h
+
+[1mDid you mean one of these?[0m
+  [36mpath:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake#packages.x86_64-linux.b09-timeout[0m
+Error: 
+   0: [91mCommand exited with status ExitStatus(Exited(1))[0m
+
+Location:
+   [35mcrates/xi-flake/src/lib.rs[0m:[35m1266[0m

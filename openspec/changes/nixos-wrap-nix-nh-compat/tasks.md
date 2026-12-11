@@ -9,10 +9,10 @@
 - [ ] Delete `modules/nixos/wrapper.nix` and `modules/home-manager/wrapper.nix`.
 - [ ] Update NixOS and HM entry module lists to import `../shared/wrapper.nix`
       instead of the deleted `./wrapper.nix`.
-- [ ] `docs/guides/nix-proxy.md:21` — `nix.wrapAlias = true;` →
+- [ ] `docs/guides/explore/nix-proxy.md:21` — `nix.wrapAlias = true;` →
       `wrapNix = true;`.
-- [ ] `docs/guides/module-setup.md:61` — `programs.xi.nix.wrapAlias = true;` →
-      `programs.xi.wrapNix = true;`.
+- [ ] `docs/guides/install/module-setup.md:61` —
+      `programs.xi.nix.wrapAlias = true;` → `programs.xi.wrapNix = true;`.
 - [ ] `docs/reference/module-options.md:28,30` — row and prose reference
       `nix.wrapAlias` → `wrapNix`. Confirm the "NixOS only" note remains.
 - [ ] Create `docs/migrating-from-nh.md` — single paragraph noting

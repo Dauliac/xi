@@ -1,0 +1,16 @@
+capture: e03-type-error
+lines: 15
+events: 15
+foreign: 0
+unreadable: 0
+shapes:
+  start/unknown 1
+  stop 1
+  msg 13
+activities: 1
+  a1 unknown parent=root level=talkative log=0 text="copying \"/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/f..." stopped=true
+progress: 0
+expectations: 0
+diagnostics: 1
+  level=error position=none raw-styled=true frames=2 raw="expected a set but found a string: \"listenAddress=0.0.0.0\""
+messages: 13

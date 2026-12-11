@@ -1,0 +1,32 @@
+capture: s02-substitute-remote
+lines: 909
+events: 909
+foreign: 0
+unreadable: 0
+shapes:
+  start/unknown 2
+  start/copy-path 1
+  start/file-transfer 1
+  start/realise 1
+  start/copy-paths 2
+  start/builds 1
+  stop 8
+  result/progress 892
+  result/set-expected 1
+activities: 8
+  a1 unknown parent=root level=debug log=0 text="querying info about missing paths" stopped=true
+  a2 realise parent=root level=error log=0 stopped=true
+  a3 builds parent=root level=error log=0 stopped=true
+  a4 copy-paths parent=root level=error log=0 stopped=true
+  a5 unknown parent=root level=debug log=0 text="querying info about missing paths" stopped=true
+  a6 copy-paths parent=root level=info log=0 text="copying 1 paths" stopped=true
+  a7 copy-path parent=root level=info log=0 path=wj7phsmi7ncidl8k00p489krqss7n9sd-hello-2.12.3.tar.gz from=https://cache.nixos.org substitution=true text="copying path '/nix/store/wj7phsmi7ncidl8k00p489krqss7n9sd-hello-2.12.3.tar.gz' from 'https://cache.n..." stopped=true
+  a8 file-transfer parent=a7 level=talkative log=0 uri=https://cache.nixos.org/nar/0fsxp2bgcinx2wmqw6w5x82j2bmsvl87ls3szxvffn4f5za9ipyi.nar.zst text="downloading 'https://cache.nixos.org/nar/0fsxp2bgcinx2wmqw6w5x82j2bmsvl87ls3szxvffn4f5za9ipyi.nar.zs..." stopped=true
+progress: 3
+  a6 copy-paths unit=paths reports=2 peak=1/1 overflow=false
+  a8 file-transfer unit=compressed bytes reports=744 peak=1189356/1189356 overflow=false
+  a7 copy-path unit=store bytes reports=146 peak=1189320/1189320 overflow=false
+expectations: 1
+  reporter=a6 (copy-paths) about=copy-path expected=1189320 unit=store bytes by-aggregate=true
+diagnostics: 0
+messages: 0

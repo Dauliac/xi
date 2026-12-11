@@ -1,0 +1,24 @@
+{
+  "id": "b06-network-in-sandbox",
+  "layer": "build",
+  "exit_human": 1,
+  "exit_pipe": 1,
+  "exit_xi": 1,
+  "duration_ms": 2118,
+  "lines": {
+    "human": 6,
+    "pipe": 9,
+    "trace": 9,
+    "raw": 9,
+    "json": 42,
+    "xi": 41
+  },
+  "bytes": {
+    "human": 356,
+    "pipe": 545,
+    "trace": 545,
+    "raw": 545,
+    "json": 4587,
+    "xi": 4593
+  }
+}

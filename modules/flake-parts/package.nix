@@ -29,25 +29,24 @@ in
       '';
     };
 
-    nom = lib.mkOption {
-      type = config._xi.types.tool;
-      default = {
-        enable = true;
-        package = pkgs.nix-output-monitor;
-      };
-      description = "nix-output-monitor — pretty build output for xi.";
-    };
-
     nixFastBuild = lib.mkOption {
       type = config._xi.types.tool;
       default = {
-        enable = true;
-        package = pkgs.nix-fast-build;
+        enable = false;
+        package = null;
       };
       description = ''
-        nix-fast-build — parallel eval + pipelined builds for `xi ci` and
-        `xi build --all`. When enabled, xi auto-detects nix-fast-build in
-        PATH and uses it instead of devour-flake.
+        REMOVED, and accepted only so a configuration that sets it still
+        evaluates. xi builds every flake output through its own aggregate
+        now, so there is one build path and no backend to select; this
+        option writes no setting and wraps no package.
+
+        It is kept rather than deleted for the same reason the
+        `[build] ci_backend` key is still accepted: removing a module
+        option makes every configuration that sets it fail to evaluate,
+        which would turn a setting that no longer matters into a build
+        failure. Remove it from your configuration; it will be deleted in
+        a future release.
       '';
     };
 
@@ -75,15 +74,6 @@ in
         xi.finalPackage = config.lib.mkFinalPackage { inherit pkgs cfg; };
       }
 
-      (lib.mkIf (!cfg.nom.enable) {
-        xi.settings.build.nom = false;
-      })
-      (lib.mkIf cfg.nixFastBuild.enable {
-        xi.settings.build.ci_backend = "nix-fast-build";
-      })
-      (lib.mkIf (!cfg.nixFastBuild.enable) {
-        xi.settings.build.ci_backend = "devour-flake";
-      })
     ]
   );
 }

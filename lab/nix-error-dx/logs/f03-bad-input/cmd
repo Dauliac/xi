@@ -1,0 +1,1 @@
+nix eval path:/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake/cases/subflakes/bad-input#value --option warn-dirty false

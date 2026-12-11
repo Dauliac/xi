@@ -13,8 +13,6 @@
 
 use std::fmt::Write as _;
 
-use yansi::{Color, Paint};
-
 /// Parsed version info extracted from a derivation's full name.
 pub struct VersionInfo<'a> {
   pub version: &'a str,
@@ -70,47 +68,22 @@ pub fn parse_name_version(
   (Some(pkg), Some(VersionInfo { version, dirty }))
 }
 
-/// Render `name`, optionally followed by `" (version)"`, with the shared
-/// color convention: name in blue, version in green.
+/// Render `name`, optionally followed by `" (version)"`.
 ///
-/// Returns a colored string  -  never prints. Callers that need leading
-/// indentation or trailing annotations (description, `[default]`, …)
-/// compose around this.
+/// Monochrome since task 14.2: the name used to be blue and the version
+/// green, and a call site is no longer where that gets decided.
+///
+/// Returns a string - never prints. Callers that need leading indentation
+/// or trailing annotations (description, `[default]`, and so on) compose
+/// around this.
 #[must_use]
 pub fn render_name_version(name: &str, version: Option<&str>) -> String {
-  let mut rendered = format!("{}", Paint::new(name).fg(Color::Blue));
+  let mut rendered = name.to_owned();
   if let Some(v) = version
     && !v.is_empty()
   {
-    let _ = write!(rendered, " ({})", Paint::new(v).fg(Color::Green));
+    let _ = write!(rendered, " ({v})");
   }
-  rendered
-}
-
-/// Render a full entry line segment: name, optional version, and optional
-/// `[default]` / `[dirty]` tags  -  in that order, matching `xi flake show`'s
-/// convention.
-///
-/// Description rendering is intentionally excluded: callers format
-/// descriptions differently (inline-dim vs. wrapped multi-line), so it stays
-/// their responsibility.
-#[must_use]
-pub fn render_entry(
-  name: &str,
-  version_info: Option<&VersionInfo<'_>>,
-  is_default: bool,
-) -> String {
-  let mut rendered =
-    render_name_version(name, version_info.map(|vi| vi.version));
-
-  if is_default {
-    let _ = write!(rendered, " {}", Paint::new("[default]").fg(Color::Yellow));
-  }
-
-  if version_info.is_some_and(|vi| vi.dirty) {
-    let _ = write!(rendered, " {}", Paint::new("[dirty]").fg(Color::Red));
-  }
-
   rendered
 }
 
@@ -180,26 +153,5 @@ mod tests {
     let vi = vi.expect("should have version");
     assert_eq!(vi.version, "13-contrib");
     assert!(!vi.dirty);
-  }
-
-  #[test]
-  fn render_entry_orders_name_version_default_dirty_tags() {
-    // Pins the shared renderer's tag order: name, then version, then
-    // [default], then [dirty]  -  the exact sequence `xi flake show` and
-    // `xi search` must stay byte-identical on.
-    let vi = VersionInfo {
-      version: "1.0.0",
-      dirty:   true,
-    };
-    let rendered = render_entry("pkg", Some(&vi), true);
-
-    let name_pos = rendered.find("pkg").expect("name present");
-    let version_pos = rendered.find("1.0.0").expect("version present");
-    let default_pos = rendered.find("[default]").expect("default tag present");
-    let dirty_pos = rendered.find("[dirty]").expect("dirty tag present");
-
-    assert!(name_pos < version_pos);
-    assert!(version_pos < default_pos);
-    assert!(default_pos < dirty_pos);
   }
 }

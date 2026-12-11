@@ -1,0 +1,1 @@
+nix copy --to local?root=/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/.sub-fixture/store --from https://cache.nixos.org /nix/store/wj7phsmi7ncidl8k00p489krqss7n9sd-hello-2.12.3.tar.gz --option warn-dirty false

@@ -6,7 +6,7 @@ that does the job, and that mechanism leaves three traps open. Understanding
 both explains why xi's rules are shaped the way they are.
 
 This document discusses the reasoning. For the task itself, see
-[How to build against a local clone of a flake input](../guides/multi-flake-development.md).
+[How to build against a local clone of a flake input](../guides/develop/multi-flake-development.md).
 
 ## There is only one mechanism, not a choice of four
 
@@ -198,6 +198,6 @@ the same repository.
 
 ## See also
 
-- [How to build against a local clone of a flake input](../guides/multi-flake-development.md)
+- [How to build against a local clone of a flake input](../guides/develop/multi-flake-development.md)
 - [The Xi Specification](xi-spec.md) for the configuration cascade this follows
 - [Configuration](../reference/configuration.md) for the key's full reference

@@ -19,12 +19,14 @@ use std::{path::Path, process::Command};
 
 use color_eyre::Result;
 use serde::Serialize;
+use xi_view::{Outcome, Plain, Renderer as _};
 
 use super::{
   GitopsHealth,
   Scope,
   SourcesContext,
   SourcesId,
+  SourcesSnapshot,
   SourcesStatus,
   args::resolve_layers,
   config::{ScopePaths, SourcesConfig},
@@ -34,7 +36,8 @@ use super::{
 use crate::{
   flake_output::FlakeOutput,
   installable::{Installable, resolve_toplevel},
-  style::{self, Icon},
+  sink::{Sink, Stream},
+  sources::status_view,
 };
 
 /// Which mechanism, if any, owns this host's system-wide configuration.
@@ -490,7 +493,7 @@ impl DeploymentStatusArgs {
   ///
   /// Propagates config-load errors, I/O errors from the state-dir load,
   /// and JSON serialisation errors.
-  pub fn run(self, scope: Scope) -> Result<()> {
+  pub fn run(self, scope: Scope, sink: &Sink) -> Result<()> {
     let paths = ScopePaths::resolve(scope);
     let resolved = resolve_layers(SourcesConfig::default(), &paths)?;
 
@@ -582,11 +585,11 @@ impl DeploymentStatusArgs {
         "closure": closure,
         "sources": status,
       });
-      println!("{}", serde_json::to_string_pretty(&payload)?);
+      sink.line(Stream::Out, serde_json::to_string_pretty(&payload)?);
       return Ok(());
     }
 
-    print_human(PrintHumanArgs {
+    print_human(sink, PrintHumanArgs {
       scope,
       deployment_kind,
       gitops_active,
@@ -622,7 +625,27 @@ struct PrintHumanArgs<'a> {
   status:                &'a SourcesStatus,
 }
 
-fn print_human(args: PrintHumanArgs<'_>) {
+/// Observe the facts [`status_view`] renders, then render them.
+///
+/// The thin half of the port, and the only half that knows a `Sink`
+/// exists. Everything that decides *what to say* is
+/// [`status_view::view`], a pure function over [`status_view::Observed`]
+/// that `tests/bdd_sources_status_view.rs` renders without a terminal.
+fn print_human(sink: &Sink, args: PrintHumanArgs<'_>) {
+  let observed = observe(args);
+  for line in Plain::bare()
+    .render_to_string(&status_view::view(&observed))
+    .lines()
+  {
+    sink.line(Stream::Out, line);
+  }
+}
+
+/// Fold the gathered arguments into the plain value the view renders.
+///
+/// Pure in everything but [`closure_stats`], which shells out to the
+/// store: a closure is measured only when a generation exists to measure.
+fn observe(args: PrintHumanArgs<'_>) -> status_view::Observed {
   let PrintHumanArgs {
     scope,
     deployment_kind,
@@ -637,133 +660,111 @@ fn print_human(args: PrintHumanArgs<'_>) {
     inventory_role,
     status,
   } = args;
-  let rev = crate::XI_REV.unwrap_or("unknown");
-  println!("{} {} ({rev})", style::bold("xi"), crate::XI_VERSION);
-  println!(
-    "{} {} ({})",
-    style::bold("scope:"),
-    scope.as_str(),
-    if scope == Scope::System {
-      "host-wide"
-    } else {
-      "per-user"
-    }
-  );
 
-  println!(
-    "{} {}",
-    style::bold("system deployment:"),
-    match deployment_kind {
-      SystemDeploymentKind::None => style::dim(deployment_kind.label()),
-      _ => style::colored(deployment_kind.label(), style::color::BLUE),
-    }
-  );
-  if scope == Scope::User && embedded_home_manager {
-    println!(
-      "  {} {}",
-      Icon::Warn.render(),
-      home_activation_overlap_warning_text(username)
-    );
-  }
-
-  println!("{} {}", style::bold("sync mode:"), match gitops_active {
-    Some(true) =>
-      style::colored("pull (gitops daemon is active)", style::color::GREEN),
-    Some(false) =>
-      style::dim("manual (gitops daemon not running; `xi deploy` to activate)"),
-    None => style::dim("manual (no systemd to check a gitops daemon against)"),
-  });
-
-  if let Some(path) = local_path {
-    println!("{} {path}", style::bold("sources origin:"));
-  }
-  if let Some(dir) = working_dir {
-    println!(
-      "{} {} {}",
-      style::bold("working_dir:"),
-      dir.display(),
-      style::dim("(chezmoi-style reconciliation against this checkout)")
-    );
-  }
-
-  println!();
-  match status {
-    SourcesStatus::Ready { snapshot }
-    | SourcesStatus::Pending { snapshot }
-    | SourcesStatus::Degraded { snapshot, .. } => {
-      if let SourcesStatus::Degraded { reason, .. } = status {
-        println!(
-          "{}",
-          style::labeled_status(
-            Icon::Warn,
-            "sources",
-            &format!("degraded ({reason})")
-          )
-        );
-      } else {
-        println!("{}", style::bold("sources:"));
+  // The state word and its severity are decided in the same arm that
+  // binds the snapshot, so a `Degraded` that reads `ready` is not
+  // expressible - and no arm is left over to be `unreachable!`.
+  let adopted = |snapshot: &SourcesSnapshot,
+                 state: &str,
+                 outcome: Outcome,
+                 reason: Option<String>| {
+    let generation = snapshot.refs.active_generation.as_deref().map(|g| {
+      let (path, dirty) = split_dirty_marker(g);
+      status_view::Generation {
+        path: path.to_owned(),
+        dirty,
       }
-      println!("  remote: {}", snapshot.sources_id.canonical_url);
-      if let Some(head) = &snapshot.refs.sources_head {
-        println!("  sources_head: {head}");
-      }
-      match snapshot.refs.active_generation.as_deref() {
-        Some(generation) => {
-          let (path, dirty) = split_dirty_marker(generation);
-          print!("  active_generation: {path}");
-          if dirty {
-            print!(
-              " {}",
-              style::colored("(dirty-source)", style::color::YELLOW)
-            );
-          }
-          println!();
-
-          if let Some(stats) = closure_stats(path) {
-            println!(
-              "  closure: {} across {} path(s)",
-              stats.human_size(),
-              stats.path_count
-            );
-          }
-        },
-        None => println!("  active_generation: none yet (never switched)"),
-      }
-      if let Some(via) = applied_via {
-        print!("  applied_via: {via}");
-        if let Some(at) = applied_at {
-          print!(" ({at})");
+    });
+    let closure = generation.as_ref().and_then(|g| {
+      closure_stats(&g.path).map(|stats| {
+        status_view::Closure {
+          size:  stats.human_size(),
+          paths: stats.path_count as u64,
         }
-        println!();
-      }
-      if let Some(origin) = applied_origin {
-        println!("  applied_origin: {origin}");
-      }
-      if let Some(role) = inventory_role {
-        println!("  inventory_role: {role}");
-      }
-      if snapshot.sync_available {
-        println!(
-          "  sync: available (sources dir is ahead; `xi {} sources sync` to \
-           apply)",
-          scope.as_str()
-        );
-      }
+      })
+    });
+    status_view::Adopted {
+      state: state.to_owned(),
+      outcome,
+      reason,
+      // Empty rather than absent is how a dangling `remote: ` row
+      // reaches the screen: a scope reaches `Pending` before any
+      // `remote-url` state file has been written.
+      remote: Some(snapshot.sources_id.canonical_url.clone())
+        .filter(|url| !url.is_empty()),
+      head: snapshot.refs.sources_head.clone(),
+      generation,
+      closure,
+      applied_via: applied_via.map(str::to_owned),
+      applied_at: applied_at.map(str::to_owned),
+      applied_origin: applied_origin.map(str::to_owned),
+      inventory_role: inventory_role.map(str::to_owned),
+      sync_available: snapshot.sync_available,
+      sync_scope_verb: scope.as_str().to_owned(),
+    }
+  };
+
+  let sources = match status {
+    SourcesStatus::Missing { .. } => status_view::Sources::Missing,
+    SourcesStatus::Ready { snapshot } => {
+      status_view::Sources::Adopted(Box::new(adopted(
+        snapshot,
+        "ready",
+        Outcome::Ok,
+        None,
+      )))
     },
-    SourcesStatus::Missing { .. } => {
-      println!(
-        "{}",
-        style::labeled_status(
-          Icon::Info,
-          "sources",
-          &format!(
-            "not configured for this scope (`xi deploy --scope {} --adopt \
-             <remote-url>` to adopt one)",
-            scope.as_str()
-          )
-        )
-      );
+    SourcesStatus::Pending { snapshot } => {
+      status_view::Sources::Adopted(Box::new(adopted(
+        snapshot,
+        "pending (nothing switched to yet)",
+        Outcome::Info,
+        None,
+      )))
     },
+    SourcesStatus::Degraded { snapshot, reason } => {
+      status_view::Sources::Adopted(Box::new(adopted(
+        snapshot,
+        "degraded",
+        Outcome::Warn,
+        Some(reason.clone()),
+      )))
+    },
+  };
+
+  status_view::Observed {
+    version: format!(
+      "{} ({})",
+      crate::XI_VERSION,
+      crate::XI_REV.unwrap_or("unknown")
+    ),
+    scope: scope.as_str().to_owned(),
+    reach: if scope == Scope::System {
+      "host-wide".to_owned()
+    } else {
+      "per-user".to_owned()
+    },
+    deployment: deployment_kind.label().to_owned(),
+    delivery: match gitops_active {
+      Some(true) => status_view::Delivery::Pull,
+      Some(false) => {
+        status_view::Delivery::Manual {
+          why: "the gitops daemon is not running; `xi deploy` to activate"
+            .to_owned(),
+        }
+      },
+      None => {
+        status_view::Delivery::Manual {
+          why: "there is no systemd to check a gitops daemon against"
+            .to_owned(),
+        }
+      },
+    },
+    local_path: local_path.map(str::to_owned),
+    workdir: working_dir.map(|d| d.display().to_string()),
+    overlap: (scope == Scope::User && embedded_home_manager)
+      .then(|| home_activation_overlap_warning_text(username)),
+    sources,
   }
 }
 

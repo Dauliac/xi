@@ -7,17 +7,14 @@ use color_eyre::{
   Result,
   eyre::{Context, bail},
 };
+use nix_command::{CommandKind, NixCommand, find_real_nix_binary};
 use tracing::{debug, info, warn};
 use xi_core::{
   args::DiffType,
-  command::{
-    Command,
-    CommandKind,
-    ElevationStrategy,
-    NixCommand,
-    find_real_nix_binary,
-  },
+  command::{Command, ElevationStrategy},
   installable::{CommandContext, Installable, resolve_toplevel},
+  prompt::Confirmation,
+  sink::Sink,
   update::update,
   util::get_hostname,
 };
@@ -47,18 +44,24 @@ impl DarwinArgs {
   /// - Remote operations encounter network or SSH issues
   /// - Nix evaluation or building fails
   /// - File system operations fail
-  pub fn run(self, elevation: ElevationStrategy) -> Result<()> {
+  pub fn run(self, elevation: ElevationStrategy, sink: &Sink) -> Result<()> {
     use DarwinRebuildVariant::{Build, Switch};
     match self.subcommand {
-      DarwinSubcommand::Switch(args) => args.rebuild(&Switch, elevation),
+      DarwinSubcommand::Switch(args) => args.rebuild(&Switch, elevation, sink),
       DarwinSubcommand::Build(args) => {
         if args.common.ask || args.common.dry {
           warn!("`--ask` and `--dry` have no effect for `xi darwin build`");
         }
-        args.rebuild(&Build, elevation)
+        args.rebuild(&Build, elevation, sink)
       },
       DarwinSubcommand::Repl(args) => args.run(),
-      DarwinSubcommand::Sources(proxy) => proxy.run(Self::scope()),
+      // Same drop as `crates/xi-nixos/src/nixos.rs` had, same fix:
+      // `Self::scope()` is `System` on nix-darwin too, so this head
+      // reaches a `/etc/nix` write and must pass the strategy its
+      // siblings get. See `openspec/changes/xi-binary-cache-pull`.
+      DarwinSubcommand::Sources(proxy) => {
+        proxy.run(Self::scope(), Some(&elevation), sink)
+      },
     }
   }
 }
@@ -73,6 +76,7 @@ impl DarwinRebuildArgs {
     self,
     variant: &DarwinRebuildVariant,
     elevation: ElevationStrategy,
+    sink: &Sink,
   ) -> Result<()> {
     use DarwinRebuildVariant::{Build, Switch};
 
@@ -105,6 +109,7 @@ impl DarwinRebuildArgs {
       crate::args::DarwinArgs::scope(),
       self.common.installable.clone(),
       &self.common.sources,
+      sink,
     )?;
     let installable = prepared
       .installable()
@@ -131,7 +136,6 @@ impl DarwinRebuildArgs {
       let config = RemoteBuildConfig {
         build_host,
         target_host: None,
-        use_nom: !self.common.no_nom,
         use_substitutes: self.common.passthrough.use_substitutes,
         extra_args: self
           .extra_args
@@ -151,8 +155,9 @@ impl DarwinRebuildArgs {
       // Initialize SSH control - guard will cleanup connections on drop
       let _ssh_guard = xi_remote::init_ssh_control();
 
-      let result = xi_remote::build_remote(&toplevel, &config, Some(&out_path))
-        .wrap_err("Failed to build Darwin configuration");
+      let result =
+        xi_remote::build_remote(&toplevel, &config, Some(&out_path), sink)
+          .wrap_err("Failed to build Darwin configuration");
       if result.is_err()
         && !suggest_ref.is_empty()
         && !suggest_hostname.is_empty()
@@ -163,6 +168,7 @@ impl DarwinRebuildArgs {
           Some(
             xi_core::flake_output::FlakeOutput::DarwinConfigurations.as_str(),
           ),
+          sink,
         );
       }
       result?;
@@ -173,8 +179,7 @@ impl DarwinRebuildArgs {
         .extra_args(&self.extra_args)
         .passthrough(&self.common.passthrough)
         .message("Building Darwin configuration")
-        .nom(!self.common.no_nom)
-        .run()
+        .run(sink)
         .wrap_err("Failed to build Darwin configuration");
       if result.is_err()
         && !suggest_ref.is_empty()
@@ -186,6 +191,7 @@ impl DarwinRebuildArgs {
           Some(
             xi_core::flake_output::FlakeOutput::DarwinConfigurations.as_str(),
           ),
+          sink,
         );
       }
       result?;
@@ -218,18 +224,15 @@ impl DarwinRebuildArgs {
         "Comparing with target profile: {}",
         target_profile.display()
       );
-      let _ = print_dix_diff(&PathBuf::from(CURRENT_PROFILE), &target_profile);
+      let _ =
+        print_dix_diff(&PathBuf::from(CURRENT_PROFILE), &target_profile, sink);
     }
 
-    if self.common.ask && !self.common.dry && !matches!(variant, Build) {
-      let confirmation = inquire::Confirm::new("Apply the config?")
-        .with_default(false)
-        .prompt()?;
-
-      if !confirmation {
-        bail!("User rejected the new config");
-      }
-    }
+    let asked =
+      self.common.ask && !self.common.dry && !matches!(variant, Build);
+    Confirmation::new("Apply the config?")
+      .assume_yes_when(!asked)
+      .ask_or_refuse("User rejected the new config")?;
 
     if matches!(variant, Switch) {
       let set_profile = Command::new(find_real_nix_binary())
@@ -312,9 +315,13 @@ impl DarwinReplArgs {
     let status = NixCommand::new(CommandKind::Repl)
       .args(target_installable.to_args())
       .with_required_env()
-      .run_with_logs()?;
+      // `run_inherited`: a repl is interactive by kind, so
+      // `run_with_logs` only ever short-circuited here and had no bytes
+      // to relay. See `NixCommand::run_inherited`, which names this
+      // call shape.
+      .run_inherited()?;
     if !status.success() {
-      bail!("nix repl failed (exit status {status:?})");
+      bail!("nix repl failed ({status})");
     }
 
     Ok(())

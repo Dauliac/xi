@@ -43,6 +43,16 @@
       ../modules/nixos/settings.nix
       ../modules/nixos/package.nix
       ../modules/nixos/sources.nix
+      # `xi-binary-cache-conf-owner`'s declarative flavour. It belongs
+      # on this head rather than only on `.default` because the hosts
+      # whose `nix.conf` is store-managed - the exact hosts the
+      # imperative prestage refuses to write - are precisely NixOS,
+      # nix-darwin and system-manager. It assigns only into
+      # `nix.settings` and `warnings`: nixpkgs' `config/nix.nix` and its
+      # `misc/assertions.nix` declare both, and system-manager imports
+      # the first and redeclares the second itself, so the precondition
+      # above is the only one this file adds to.
+      ../modules/nixos/cache.nix
       ../modules/nixos/agents.nix
       ../modules/nixos/wrapper.nix
       ../modules/nixos/fmt.nix

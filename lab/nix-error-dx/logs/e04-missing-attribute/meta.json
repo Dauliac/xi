@@ -1,0 +1,24 @@
+{
+  "id": "e04-missing-attribute",
+  "layer": "eval",
+  "exit_human": 1,
+  "exit_pipe": 1,
+  "exit_xi": 1,
+  "duration_ms": 167,
+  "lines": {
+    "human": 15,
+    "pipe": 15,
+    "trace": 43,
+    "raw": 15,
+    "json": 15,
+    "xi": 15
+  },
+  "bytes": {
+    "human": 569,
+    "pipe": 569,
+    "trace": 1924,
+    "raw": 569,
+    "json": 3989,
+    "xi": 569
+  }
+}

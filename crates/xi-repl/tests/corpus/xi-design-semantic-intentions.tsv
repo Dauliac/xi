@@ -1,0 +1,16 @@
+# A vendored snapshot of `xi_design_semantic::Intention::inventory()`.
+# Columns: name, is_hue, recession (- for a hue), light entry, dark
+# entry.
+# GENERATED. Regenerate at the source with
+# `XI_REWRITE_PUBLISHED_SNAPSHOTS=1 cargo nextest run -p xi-design-semantic`;
+# editing here is caught by design-system/semantic/tests/bdd_published_snapshot.rs.
+name	is_hue	recession	light	dark
+danger	yes	-	p-red-l	p-red-d
+warning	yes	-	p-violet-l	p-violet-d
+success	yes	-	p-green-l	p-green-d
+accent	yes	-	p-cyan-l	p-cyan-d
+in-flight	yes	-	p-amber-l	p-amber-d
+ink-1	no	1	p-grey-900	p-ash-100
+ink-2	no	2	p-grey-700	p-ash-300
+ink-3	no	3	p-grey-500	p-ash-500
+ink-4	no	4	p-grey-400	p-ash-700

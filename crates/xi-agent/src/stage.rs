@@ -5,6 +5,7 @@ use std::{
 };
 
 use color_eyre::eyre::Result;
+use xi_core::sink::Sink;
 
 use crate::{
   args::StageArgs,
@@ -22,24 +23,25 @@ use crate::{
 
 pub const CMD: &str = "stage";
 
-/// Emit the stage envelope on stdout.
+/// Emit the stage envelope onto the sink's out stream.
 ///
 /// # Errors
 ///
-/// Returns an error only when writing the JSON envelope to stdout fails.
-pub fn run(_args: &StageArgs) -> Result<()> {
+/// Returns an error only when the envelope cannot be serialised.
+pub fn run(_args: &StageArgs, sink: &Sink) -> Result<()> {
   let start = Instant::now();
   let cwd = std::env::current_dir().unwrap_or_else(|_| ".".into());
   match collect_at(&cwd) {
-    Ok(payload) => emit(&Envelope::ok(CMD, payload, elapsed_ms(start)))?,
+    Ok(payload) => emit(sink, &Envelope::ok(CMD, payload, elapsed_ms(start)))?,
     Err(diag) => {
       let payload = StagePayload {
         entries: Vec::new(),
         clean:   true,
       };
-      emit(&Envelope::partial(CMD, payload, elapsed_ms(start), vec![
-        diag,
-      ]))?;
+      emit(
+        sink,
+        &Envelope::partial(CMD, payload, elapsed_ms(start), vec![diag]),
+      )?;
     },
   }
   Ok(())

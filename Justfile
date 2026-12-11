@@ -43,6 +43,22 @@ deno-fmt:
 test:
     cargo nextest run
 
+# Measure CIEDE2000 separation between the palette's hues, normally and
+# under simulated deuteranopia, protanopia and tritanopia. With no
+# arguments it reads design-system/primitive/src/palette.rs and reports
+# both schemes at all three tiers, which is how the figures in
+# openspec/changes/xi-ui-design-system-layers/measurement-*.md are
+# reproduced. Pass colours (`red=FF6B6B cyan=@37`) to measure a candidate
+# that is not in the palette yet.
+#
+# Deliberately NOT in `check`: it needs python3, which the devShell does
+# not ship, and it is a report rather than a gate (the incumbent palette
+# has collisions it has always had, filed as beads). The gate that does
+# run is design-system/semantic/tests/bdd_hue_separation.rs, which pins
+# this tool's inputs so a repaint cannot land without a re-measurement.
+measure-hues *ARGS:
+    python3 scripts/measure_hue_separation.py {{ ARGS }}
+
 # Regenerate .github/workflows/*.yml from the Nix definitions in
 # nix/github-actions.nix. Run after editing that module; commit the
 # resulting YAML. Each generated file has a "Do not edit directly" banner.

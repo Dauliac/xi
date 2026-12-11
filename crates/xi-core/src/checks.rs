@@ -52,6 +52,20 @@ pub fn check_nix_version() -> Result<()> {
   // available in Nixpkgs, and even if I were they do not strike me as
   // responsible enough to provide timely security updates. In other
   // words I simply don't care about DetNix.
+  //
+  // That paragraph only became TRUE under bead `xi-i9g0`. Determinate
+  // was held to `MIN_NIX_VERSION` in this match and then compared on
+  // the wrong number: `get_nix_version` returned the whole first line
+  // and `normalize_version_string` took the first digits in it, which
+  // on `nix (Determinate Nix 3.11.2) 2.31.2` is the PRODUCT version
+  // `3.11.2`. Numerically far above any Nix release, so the comparison
+  // below passed for every Determinate host regardless of the Nix
+  // underneath. `util::nix_version_of` now reads the version as a
+  // field, so Determinate is checked on its Nix - and a Determinate
+  // host below the minimum starts seeing the warning below, which it
+  // never could before. Nothing changes for `CppNix` or Lix: their
+  // vendors print no number, measured in
+  // `tests/bdd_nix_variant_decode.rs`.
   let min_version = match nix_variant {
     util::NixVariant::Lix => MIN_LIX_VERSION,
     _ => MIN_NIX_VERSION,

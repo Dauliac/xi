@@ -1,0 +1,8 @@
+error: builder for '/nix/store/7mr4hs0kwfzgrvzha2kl1fnccpfcg20d-b01-exit-one.drv' failed with exit code 1;
+       last 4 log lines:
+       > preparing workspace
+       > resolving dependencies
+       > step 3/3: linking
+       > fatal: refusing to link against a stale artifact
+       For full logs, run:
+              nix log /nix/store/7mr4hs0kwfzgrvzha2kl1fnccpfcg20d-b01-exit-one.drv

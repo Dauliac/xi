@@ -1,0 +1,392 @@
+Build and activate a configuration, here or across a fleet
+
+The one verb for every activation: this host or a remote one, the system half or the user half, one machine or the whole fleet. With no flags it resolves what to do from host state - which scopes have adopted sources, whether this host is itself a fleet member, whether the source tree is dirty, whether an inventory or any flake deploy outputs exist at all - and every one of those decisions has a flag that forces it (`--local`, `--fleet`, `--scope`, `--mechanism`, `--target`).
+
+`xi deploy --help` lists worked examples; `xi deploy -n` prints the plan it resolved without building or activating anything.
+
+Usage: xi deploy [OPTIONS] [TARGETS]...
+
+Options:
+  -v, --verbose...
+          Increase logging verbosity
+
+  -q, --quiet...
+          Decrease logging verbosity
+
+  -e, --elevation-strategy <ELEVATION_STRATEGY>
+          Choose the privilege elevation strategy.
+          
+          Can be a path to an elevation program (e.g., /usr/bin/sudo), or one of: 'none' (no elevation), 'passwordless' (use elevation without password prompt for remote hosts with NOPASSWD configured), or 'auto' (automatically detect available elevation programs in order: doas, sudo, run0, pkexec)
+          
+          [env: XI_ELEVATION_STRATEGY=pkexec]
+
+      --config <CONFIG>
+          Path to the general settings config.toml, highest-precedence rung of the config cascade (system `/etc/xi/config.toml` < user `$XDG_CONFIG_HOME/xi/config.toml` < project `.xi.toml`/`.xi.local.toml` < this)
+          
+          [env: XI_CONFIG=]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Where:
+      --target <TARGET>
+          Force every positional to be read as a fleet target name
+
+      --scope <SCOPE>
+          Which half of the machine to deploy
+
+          Possible values:
+          - system: Host-wide configuration
+          - user:   Per-user configuration
+          - all:    Both, in sequence
+
+      --mechanism <MECHANISM>
+          Force a specific activation mechanism, bypassing host detection
+
+          Possible values:
+          - nixos:          `nixos-rebuild`, via `os switch`'s code path
+          - darwin:         `darwin-rebuild`, via `darwin switch`'s code path
+          - system-manager: `system-manager`, via `system switch`'s code path
+
+      --local
+          Activate locally, bypassing the fleet-rollout branch of the decision tree
+
+      --fleet
+          Force a whole-fleet rollout, bypassing the local-activation branches of the decision tree
+
+      --on <ON>
+          Filter discovered targets by tag (`@tag`) or by regex
+
+      --branch <BRANCH>
+          Branch to track on the adopted remote.
+          
+          Top rung of the ladder for this key. Needed on the command line because a machine being adopted for the first time has no `.xi.toml` yet, and the bootstrap one-liner has nowhere else to put it.
+
+      --adopt
+          Read the positional as a config repo to adopt, whatever its shape
+
+      --no-adopt
+          Read the positional as a flake installable, whatever its shape
+
+      --force
+          Allow re-pointing this scope at a different remote
+
+      --force-dirty
+          Evaluate the working dir even when its tree is dirty.
+          
+          Owned by `xi-sources-conflict`. Without it, uncommitted edits are a refusal: building from a tree that no sha describes produces a generation nobody can reproduce, so xi makes the operator say they meant it. The resulting generation is marked `dirty-source`.
+
+      --force-working-dir
+          Build from an explicit positional that disagrees with this scope's configured `working_dir`, without the interactive prompt.
+          
+          Without this, a case-3 [`WorkingDirMismatch`] warns and asks (`inquire::Confirm`, the same shape `--ask` already uses) before building from the positional; with no TTY attached, it refuses rather than guessing which tree the operator meant.
+
+  [TARGETS]...
+          A fleet target name, a path/URL/scp-spec installable to adopt or build, or several target names (two or more positionals are always read as a target list)
+
+How it builds:
+  -d, --diff <DIFF>
+          Whether to display a package diff
+
+          Possible values:
+          - auto:   Display package diff only if the of the current and the deployed configuration matches
+          - always: Always display package diff
+          - never:  Never display package diff
+          
+          [env: XI_DIFF=]
+          [default: auto]
+
+      --no-nom
+          Don't use nix-output-monitor for the build process
+          
+          [env: XI_NO_NOM=]
+
+  -o, --out-link <OUT_LINK>
+          Path to save the result link, defaults to using a temporary directory
+
+      --show-activation-logs
+          Show activation logs.
+          
+          Every scope swallows the activation script's own stdout/stderr by default (home-manager and nix-darwin's activation scripts in particular can be chatty); without this, a failure surfaces only as "Activation failed" with an exit status and no detail. Carried through unchanged to whichever scope's own `SystemRebuildArgs`/ `OsRebuildActivateArgs`/etc. this resolves to - each already had this flag before `xi deploy` unified them.
+          
+          [env: XI_SHOW_ACTIVATION_LOGS=]
+
+  -j, --max-jobs <MAX_JOBS>
+          Number of concurrent jobs Nix should run
+          
+          [env: XI_MAX_JOBS=]
+
+      --cores <CORES>
+          Number of cores Nix should utilize
+
+      --log-format <LOG_FORMAT>
+          Logging format used by Nix
+
+  -k, --keep-going
+          Continue building despite encountering errors
+          
+          [env: XI_KEEP_GOING=]
+
+  -K, --keep-failed
+          Keep build outputs from failed builds
+
+      --fallback
+          Attempt to build locally if substituters fail
+
+      --repair
+          Repair corrupted store paths
+
+      --builders <BUILDERS>
+          Explicitly define remote builders
+
+  -I, --include <INCLUDE>
+          Paths to include
+
+  -L, --print-build-logs
+          Print build logs directly to stdout
+
+  -t, --show-trace
+          Display tracebacks on errors
+          
+          [env: XI_SHOW_TRACE=]
+
+      --accept-flake-config
+          Accept configuration from flakes
+          
+          [env: XI_ACCEPT_FLAKE_CONFIG=]
+
+      --refresh
+          Refresh flakes to the latest revision
+
+      --impure
+          Allow impure builds
+          
+          [env: XI_IMPURE=]
+
+      --offline
+          Build without internet access
+          
+          [env: XI_OFFLINE=]
+
+      --no-net
+          Prohibit network usage
+
+      --recreate-lock-file
+          Recreate the flake.lock file entirely
+
+      --no-update-lock-file
+          Do not update the flake.lock file
+
+      --no-write-lock-file
+          Do not write a lock file
+
+      --no-use-registries
+          Do not use registries
+
+      --no-registries
+          Do not use registries (deprecated, use --no-use-registries)
+
+      --commit-lock-file
+          Commit the lock file after updates
+
+  -Q, --no-build-output
+          Suppress build output
+
+      --use-substitutes
+          Use substitutes when copying
+
+      --json
+          Output results in JSON format
+
+      --option <NAME> <VALUE>
+          Set a Nix configuration option (may be given multiple times)
+
+      --override-input <INPUT> <FLAKE_URL>
+          Override a specific flake input (may be given multiple times)
+
+      --push-to <PUSH_TO>
+          Push build output to a binary cache via `nix copy --to`. Accepts any Nix store URI (s3://, ssh://, file://, etc.)
+          
+          [env: XI_CACHE_URL=]
+
+      --push-cmd <PUSH_COMMAND>
+          Push build output using an external command. The store path is appended as the last argument. Example: --push-cmd cachix --push-cmd push --push-cmd mycache
+
+      --sign-key <SIGN_KEY>
+          Path to a secret key file for signing store paths before push
+          
+          [env: XI_SIGNING_KEY=]
+
+      --no-push
+          Disable cache push even if configured
+
+      --async-push
+          Push to cache asynchronously in the background. The CLI returns immediately after build; push runs detached. Can also be enabled via `XI_CACHE_ASYNC=1` or xi config
+          
+          [env: XI_CACHE_ASYNC=]
+
+      --max-parallel-jobs <MAX_PARALLEL_JOBS>
+          Bound on concurrent `nix copy` child processes a single push cycle (current build + queue drain) may run. CLI > env > config.toml `[cache] max_parallel_jobs` > `min(available_parallelism(), 8)`
+          
+          [env: XI_CACHE_MAX_PARALLEL_JOBS=]
+
+      --backend <BACKEND>
+          Force a specific deployment backend
+
+          Possible values:
+          - auto:      Probe the flake: `deploy.*` → `colmenaHive` → `builtin`
+          - deploy-rs: deploy-rs, via its own CLI
+          - colmena:   Colmena, via its own CLI
+          - builtin:   xi's own SSH pipeline
+          
+          [default: auto]
+
+      --phase <CSV>
+          Bring-up phases to run, comma separated
+          
+          [default: activate]
+
+      --mode <MODE>
+          Evaluate locally and copy a closure, or sync the sources dir
+
+          Possible values:
+          - closure:     Operator evaluates and builds; the target receives a closure
+          - sources:     The sources dir is synced to the target, which rebuilds from it
+          - target-pull: The target pulls its own sources via its `xi-sources-daemon` control socket, instead of the operator copying anything to it ([[xi-push-target-pull]])
+
+      --remote-build <REMOTE_BUILD>
+          Build on the target instead of copying a closure in
+          
+          [possible values: true, false]
+
+      --sources-transport <SOURCES_TRANSPORT>
+          Order the target to pull its own sources, or have the operator copy them
+          
+          Left unset, the sources-transport ladder decides instead: a per-host `.xi.toml [[push.hosts]]` override, then the table-level `.xi.toml [push] sources-transport` default, then the compiled floor `operator-copy`. `target-pull` is only correct when the target's own `xi-sources-daemon` can reach the configured remote directly; an explicit `--mode` still outranks whatever this resolves to.
+
+          Possible values:
+          - operator-copy: The operator copies a closure or syncs the sources dir to the target, per the resolved [`PushMode`]
+          - target-pull:   The target pulls its own sources via its `xi-sources-daemon` control socket, instead of receiving anything from the operator
+
+      --retry <N>
+          Retry attempts for a transient SSH/rsync/`nix copy` failure
+          
+          Left unset, the retry-attempts ladder decides instead: `.xi.toml [push] retry-attempts` (a per-host `[[push.hosts]]` override first, then the table-level default), then the compiled floor of `3`. `--retry 0` disables retrying entirely (one attempt).
+
+      --parallel <N>
+          Number of targets to activate concurrently
+          
+          [default: 1]
+
+      --copy-via <COPY_VIA>
+          Upload the closure from here, or let the target substitute it
+
+          Possible values:
+          - local:  The operator uploads the closure. Correct on a slow target link
+          - target: The target substitutes from its own binary caches
+          
+          [default: local]
+
+      --interactive-sudo
+          Allocate a PTY so a remote sudo password prompt reaches the terminal
+
+      --build-strategy <BUILD_STRATEGY>
+          Build every target upfront, or interleave building with shipping
+
+          Possible values:
+          - interleaved: Build, copy, and activate each target in sequence (today's behavior)
+          - batched:     Build every selected target upfront, producing a manifest, then ship already-built targets in a second phase
+          
+          [default: interleaved]
+
+      --build-only
+          Build every selected target upfront, write its manifest, and stop before shipping anything
+          
+          Only meaningful with `--build-strategy batched`: there is nothing to build upfront under the default interleaved strategy. The manifest is written into the push's state dir, where a later `--from-manifest` invocation reads it back.
+
+      --from-manifest <PATH>
+          Ship a previously built manifest instead of building anything
+          
+          Skips `nix build` entirely: every target the manifest names is copied and activated from its recorded store path. Written by an earlier `--build-strategy batched --build-only` invocation.
+
+Safety:
+  -n, --dry
+          Only print the resolved plan, without building, copying, or activating anything
+
+  -a, --ask
+          Ask for confirmation
+
+      --magic-rollback <SECONDS>
+          Seconds to confirm the new generation in before rolling back (0 = off)
+          
+          [default: 0]
+
+      --fail-fast
+          Stop at the first failing target instead of finishing the rest
+
+      --reattach [<PUSH_ID>]
+          Reattach to a remote-build push instead of starting a new one
+          
+          With no id, lists every local push receipt (`<state dir>/push-receipts/*.json`), newest first, probing each one's target for reachability. With an id, reattaches to that receipt's unit - not implemented yet (`xi-enwe.2.2`).
+
+      --notify <COMMAND>
+          Run `command` exactly once, the first time a terminal outcome (success or failure) for this push's remote unit is observed and its local receipt is removed - by this process, or by a later `xi push --reattach`
+
+Examples:
+  Activate this host from its adopted sources - the no-flag default,
+  which resolves local-vs-fleet from host state:
+    $ xi deploy
+
+  Force a local activation, whatever a configured fleet would imply:
+    $ xi deploy --local
+
+  Build and activate the flake in the current working dir:
+    $ xi deploy --local .
+    $ xi deploy --local . --force-dirty         # tree has uncommitted edits
+    $ xi deploy --local . --force-working-dir   # path disagrees with config
+
+  Deploy only the user half, or both halves in sequence:
+    $ xi deploy --scope user
+    $ xi deploy --scope all
+
+  Adopt a config repo on a machine that has none yet, then activate it:
+    $ xi deploy --adopt --branch main git@github.com:you/dotfiles.git
+
+  Deploy one remote machine, by inventory or flake-discovered name:
+    $ xi deploy web-01
+    $ xi deploy --target web-01     # when the name could read as a path
+
+  Deploy several named machines - two or more positionals are always
+  read as a target list, never as an installable:
+    $ xi deploy web-01 web-02
+
+  Deploy the whole discovered fleet, or a tag/regex slice of it:
+    $ xi deploy --fleet
+    $ xi deploy --fleet --on @prod
+
+  Print the resolved plan and stop - builds nothing, ships nothing,
+  activates nothing:
+    $ xi deploy -n
+    $ xi deploy --fleet --on @prod -n
+
+  Build here and copy the closure in (the default), or have the target
+  build from synced sources itself:
+    $ xi deploy web-01
+    $ xi deploy web-01 --remote-build true
+
+  Build every target upfront and stop before shipping, then ship that
+  manifest later without rebuilding anything:
+    $ xi deploy --fleet --build-strategy batched --build-only
+    $ xi deploy --fleet --from-manifest <state dir>/push-manifest.json
+
+  Guard a risky rollout: confirm first, roll a target back when the new
+  generation is not confirmed within 60s, stop at the first failure:
+    $ xi deploy --fleet --ask --magic-rollback 60 --fail-fast
+
+  To build a configuration without activating it, `deploy` is the wrong
+  verb - it always activates what it builds. Use the per-scope build
+  verbs, which also own repl/rollback/generation inspection:
+    $ xi os build        # NixOS            (also: boot, test, rollback, info)
+    $ xi darwin build    # nix-darwin
+    $ xi system build    # system-manager
+    $ xi home build      # home-manager

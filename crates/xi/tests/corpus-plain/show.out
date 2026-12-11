@@ -1,0 +1,37 @@
+packages
+  nix-lib-docs - 
+  xi (32d997f) [default] [dirty] - Yet another nix cli helper
+
+devShells
+  default :: nix-shell - 
+
+checks
+  lint-vale - 
+  treefmt :: treefmt-check - Check that the project tree is formatted
+  xi (32d997f) [dirty] - Yet another nix cli helper
+  xi-arch (32d997f) [dirty] - 
+  xi-clippy (32d997f) [dirty] - 
+  xi-doc (32d997f) [dirty] - 
+  xi-inventory (32d997f) [dirty] - 
+  xi-sources-home-manager-activation - 
+  xi-sources-module-fixtures - 
+  xi-sources-nixos :: vm-test-run-xi-sources-nixos - 
+  xi-sources-nixos-module-system-manager-clash - 
+  xi-sources-nixos-sources-module :: vm-test-run-xi-sources-nixos-sources-module - 
+  xi-sources-option-parity - 
+  xi-xtask-tests (32d997f) [dirty] - 
+
+formatter :: treefmt
+
+overlays
+  nixWrapper :: nixpkgs-overlay
+
+nixosModules
+  sources :: nixos-module [default]
+  vmGuest :: nixos-module
+
+
+homeManagerModules
+  default :: module [default]
+
+2 internal output(s) hidden (use --all to show)

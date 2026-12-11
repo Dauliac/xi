@@ -1,0 +1,16 @@
+capture: m04-option-type-mismatch
+lines: 21
+events: 21
+foreign: 0
+unreadable: 0
+shapes:
+  start/unknown 1
+  stop 1
+  msg 19
+activities: 1
+  a1 unknown parent=root level=talkative log=0 text="copying \"/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/f..." stopped=true
+progress: 0
+expectations: 0
+diagnostics: 1
+  level=error position=none raw-styled=false frames=4 raw="A definition for option `networking.hostName' is not of type `string'. Definition values:"
+messages: 19

@@ -1,0 +1,1 @@
+Error: no NixOS system profile at /nix/var/nix/profiles/system: this host is not NixOS, so it has no system generations to list

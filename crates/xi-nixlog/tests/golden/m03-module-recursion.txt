@@ -1,0 +1,16 @@
+capture: m03-module-recursion
+lines: 20
+events: 20
+foreign: 0
+unreadable: 0
+shapes:
+  start/unknown 1
+  stop 1
+  msg 18
+activities: 1
+  a1 unknown parent=root level=talkative log=0 text="copying \"/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/f..." stopped=true
+progress: 0
+expectations: 0
+diagnostics: 1
+  level=error position=modules.nix:1149:7:1149:7 raw-styled=false frames=7 raw="infinite recursion encountered"
+messages: 18

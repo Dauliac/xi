@@ -1,0 +1,22 @@
+[0m[Kcopying "/home/juliendauliac/.herdr/worktrees/xi/ui-log-output-and-ux-dx-research/lab/nix-error-dx/flake" to the store[0m[K[0m[K[K[31;1merror:[0m
+       … while evaluating the attribute '[35;1mconfig.system.build.toplevel.drvPath[0m'
+         [34;1mat [35;1m«https://releases.nixos.org/nixos/unstable/nixos-26.11pre1027867.d407951447dc/nixexprs.tar.xz?lastModified=1783224372&narHash=sha256-FGQ8TfSm9WviNE/fQAWsKs%2By4GkX8fU4EScewpw54Y8%3D&rev=d407951447dcd00442e97087bf374aad70c04cea»/lib/modules.nix:401:9[0m:
+          400|         options = checked options;
+          401|         config = checked (removeAttrs config [ "_module" ]);
+             |         [31;1m^[0m
+          402|         _module = checked (config._module);
+
+       … while calling the '[35;1mseq[0m' builtin
+         [34;1mat [35;1m«https://releases.nixos.org/nixos/unstable/nixos-26.11pre1027867.d407951447dc/nixexprs.tar.xz?lastModified=1783224372&narHash=sha256-FGQ8TfSm9WviNE/fQAWsKs%2By4GkX8fU4EScewpw54Y8%3D&rev=d407951447dcd00442e97087bf374aad70c04cea»/lib/modules.nix:401:18[0m:
+          400|         options = checked options;
+          401|         config = checked (removeAttrs config [ "_module" ]);
+             |                  [31;1m^[0m
+          402|         _module = checked (config._module);
+
+       [35;1m(stack trace truncated; use '--show-trace' to show the full, detailed trace)[0m
+
+       [31;1merror:[0m The option `services.openssh.enabled' does not exist. Definition values:
+       - In `modules/hosts/alpha.nix': true
+
+       Did you mean `services.openssh.enable', `services.openssh.banner' or `services.openssh.macs'?[0m
+[K

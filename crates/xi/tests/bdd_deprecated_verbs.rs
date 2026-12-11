@@ -3,7 +3,13 @@
 //! CLI past the deprecation window, from
 //! `openspec/changes/xi-deploy-unified-verb/specs/xi-deploy-unified-verb/spec.
 //! md`'s "The five superseded verbs deprecate before removal" requirement
-//! (xi-fxgx.5.4): each now exits non-zero as an unrecognized subcommand
+//! (xi-fxgx.5.4): each now exits non-zero as an unrecognized subcommand.
+//!
+//! Task 2.6 changed the *wording* of that rejection, not the fact of
+//! it: clap's "unrecognized subcommand 'push'" became
+//! "there is no `xi push` command", rendered as `report.failure ·
+//! usage` with a frame under the offending token. The exit code is
+//! still non-zero, which is what these scenarios are about.
 //! instead of dispatching with a deprecation notice.
 //!
 //! `os`/`home`/`darwin`/`system` stay as scope verbs (`build`, `status`,
@@ -33,7 +39,17 @@ fn xi() -> PathBuf {
 /// Run `xi` with `args` from `cwd`, merging stdout and stderr.
 fn run_in(cwd: &std::path::Path, args: &[&str]) -> (String, bool) {
   let mut cmd = Command::new(xi());
-  cmd.args(args).env("XI_NO_CHECKS", "1").current_dir(cwd);
+  // `NO_COLOR`, because task 8.3 put the help pages through the design
+  // system's renderer and `Capabilities::detect` allows colour whenever
+  // `TERM` is not dumb - piped or not, deliberately, so a CI log keeps
+  // its severities. A `contains("Commands:")` over a label the renderer
+  // wrapped in SGR is false on a page that drew it perfectly, so this
+  // fixture asks for the one tier that has no ink to vary.
+  cmd
+    .args(args)
+    .env("XI_NO_CHECKS", "1")
+    .env("NO_COLOR", "1")
+    .current_dir(cwd);
   let out = cmd.output().expect("spawn xi");
   let merged = format!(
     "{}{}",
@@ -54,8 +70,8 @@ fn scope_switches_are_unrecognized_subcommands() {
 
     assert!(!ok, "`xi {verb} switch` must fail: {out}");
     assert!(
-      out.contains("unrecognized subcommand"),
-      "`xi {verb} switch` must be rejected by clap as unrecognized, not \
+      out.contains(&format!("there is no `xi {verb} switch` command")),
+      "`xi {verb} switch` must be rejected as an unknown command, not \
        dispatch anywhere, got: {out}"
     );
   }
@@ -69,8 +85,8 @@ fn push_is_an_unrecognized_subcommand() {
 
   assert!(!ok, "`xi push` must fail: {out}");
   assert!(
-    out.contains("unrecognized subcommand"),
-    "`xi push` must be rejected by clap as unrecognized, got: {out}"
+    out.contains("there is no `xi push` command"),
+    "`xi push` must be rejected as an unknown command, got: {out}"
   );
 }
 
@@ -82,8 +98,8 @@ fn deploy_legacy_is_an_unrecognized_subcommand() {
 
   assert!(!ok, "`xi deploy-legacy` must fail: {out}");
   assert!(
-    out.contains("unrecognized subcommand"),
-    "`xi deploy-legacy` must be rejected by clap as unrecognized, got: {out}"
+    out.contains("there is no `xi deploy-legacy` command"),
+    "`xi deploy-legacy` must be rejected as an unknown command, got: {out}"
   );
 }
 
@@ -104,13 +120,21 @@ fn deploy_itself_still_works() {
 
 /// Scenario: `push` and `deploy-legacy` are gone from the top-level
 /// command list; `deploy` is the only verb left under "Deployment".
+///
+/// The section used to start at a literal `Commands:` heading, which is
+/// what clap called the flat list. Task 8.3 files the commands into the
+/// six bounded contexts of `interface::COMMAND_GROUPS`, so the index
+/// starts at the first of those and the flat heading is gone - it now
+/// appears only when a command is in the enum and in no group, which
+/// `bdd_help_usage` is what fails on.
 #[test]
 fn push_and_deploy_legacy_are_gone_from_top_level_help() {
   let tmp = tempfile::TempDir::new().expect("tempdir");
   let (out, ok) = run_in(tmp.path(), &["--help"]);
   assert!(ok, "`xi --help` must succeed: {out}");
 
-  let commands_start = out.find("Commands:").expect("a Commands: section");
+  let commands_start =
+    out.find("Per-scope ops:").expect("the first command group");
   let options_start = out[commands_start..]
     .find("Options:")
     .map(|rel| commands_start + rel)

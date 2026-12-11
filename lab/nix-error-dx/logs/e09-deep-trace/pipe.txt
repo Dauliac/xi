@@ -1,0 +1,9 @@
+error:
+       … while calling the 'throw' builtin
+         at /nix/store/0rw4gdh428adakpd9lj18b7jcpx7cq3n-source/cases/eval/e09-deep-trace.nix:6:31:
+            5| let
+            6|   descend = n: if n == 0 then throw "bottom of the stack reached" else descend (n - 1);
+             |                               ^
+            7| in
+
+       error: bottom of the stack reached
