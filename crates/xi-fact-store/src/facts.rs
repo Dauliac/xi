@@ -473,7 +473,23 @@ impl Facts {
       // coincide for THIS recipe and not by definition: a question may
       // be keyed by one path while being distinguished by something
       // else, and the day one is written the slot is already there.
-      Recipe::StorePath => discriminant.clone(),
+      //
+      // PARSED, not trusted (bead xi-keum): `RECIPE` is a const any
+      // consumer can write, and this recipe's facts are immortal - a
+      // non-store-path subject filed under it would be served stale
+      // forever, with a perfectly well-formed key hiding it. So the
+      // claim is checked at the one place every key passes through,
+      // and a subject `StorePath::parse` refuses gets NO key: the
+      // question still answers, uncached, which is the same
+      // cost-a-recomputation outcome the family-collision guard
+      // chose. `parse` is exactly the refusal the recipe's own doc
+      // calls load-bearing.
+      Recipe::StorePath => {
+        if nix_facts::StorePath::parse(&discriminant).is_err() {
+          return None;
+        }
+        discriminant.clone()
+      },
       // The runtime's own identity, which is also the installation
       // component. A question about the installation is keyed by the
       // installation twice, and that is correct rather than redundant:

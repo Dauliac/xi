@@ -303,6 +303,17 @@ pub fn find_real_nix_binary() -> OsString {
     .clone()
 }
 
+/// [`find_real_nix_binary`] without the last-resort `"nix"` literal:
+/// `None` means no real nix exists, which is a fact a caller can act on
+/// (the bootstrap's install-or-skip decision), where the fallback
+/// spelling only defers the failure to the first spawn. Uncached, since
+/// its callers probe once rather than per invocation, and a bootstrap
+/// changes the answer mid-process.
+#[must_use]
+pub fn find_real_nix_binary_checked() -> Option<OsString> {
+  find_real_nix_binary_uncached()
+}
+
 fn find_real_nix_binary_uncached() -> Option<OsString> {
   // Explicit override
   if let Ok(explicit) = std::env::var("XI_NIX_BIN") {

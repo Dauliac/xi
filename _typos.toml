@@ -12,9 +12,16 @@
 #   `formatt` is a word truncated by an elision marker in an insta snapshot,
 #   not a misspelling. Clipping its final `t` changes recorded output.
 #
+#   `hed` is the second half of `unfinis` + `hed` = `unfinished` in
+#   `bdd_commit_protocol.rs`: the whole point of
+#   `only_complete_lines_are_committed` is feeding a line in two pieces.
+#   Rewritten to `head`, the assertion reads `unfinishead` and the test
+#   fails for a reason nothing in the diff explains.
+#
 # A path exclude is the wrong instrument for these: it would also stop
 # rustfmt touching the same files. The words are the exception, so the words
 # are what gets declared.
 [default.extend-words]
-buidl = "buidl"
+buidl   = "buidl"
 formatt = "formatt"
+hed     = "hed"

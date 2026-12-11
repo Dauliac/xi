@@ -12,20 +12,23 @@ name = "xi-sources-daemon"
 path = "src/main.rs"
 
 [dependencies]
-chrono.workspace                   = true
-clap.workspace                     = true
-clap-verbosity-flag.workspace      = true
-color-eyre.workspace               = true
-humantime.workspace                = true
-nix.workspace                      = true
-serde.workspace                    = true
-serde_json.workspace               = true
-signal-hook.workspace              = true
-tempfile.workspace                 = true
-thiserror.workspace                = true
-tracing.workspace                  = true
-tracing-subscriber.workspace       = true
-xi-core.workspace                  = true
+chrono.workspace              = true
+clap.workspace                = true
+clap-verbosity-flag.workspace = true
+color-eyre.workspace          = true
+humantime.workspace           = true
+nix.workspace                 = true
+serde.workspace               = true
+serde_json.workspace          = true
+signal-hook.workspace         = true
+tempfile.workspace            = true
+thiserror.workspace           = true
+tracing.workspace             = true
+tracing-subscriber.workspace  = true
+xi-core.workspace             = true
+# The one crate that invokes git (xi-git-one-seam GS-001): the tick's
+# fetch and reset go through it instead of ambient PATH.
+xi-git.workspace                   = true
 xi-sources-observability.workspace = true
 
 [dev-dependencies]

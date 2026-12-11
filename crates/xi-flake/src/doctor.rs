@@ -682,34 +682,27 @@ fn check_dirty_tree(metadata: &serde_json::Value) -> CheckResult {
 /// in [`run_health_checks`]  -  this only covers the "present on disk but
 /// git-ignored" case.
 fn check_lock_present_and_tracked(flake_dir: &Path) -> CheckResult {
-  let output = std::process::Command::new("git")
-    .arg("check-ignore")
-    .arg("flake.lock")
-    .current_dir(flake_dir)
-    .output();
+  // A can't-tell (not a git repo, no resolvable git) is "assume fine"
+  // rather than failing the whole doctor run on it; the seam's
+  // `ignores` folds those in for exactly this caller's tolerance.
+  let ignored = xi_git::Git::resolve()
+    .is_some_and(|git| git.ignores(flake_dir, "flake.lock"));
 
-  // `git check-ignore` exits 0 when the path IS matched by .gitignore,
-  // 1 when it is not, and other codes when it can't tell (e.g. not a
-  // git repo)  -  the latter are treated as "can't tell, assume fine"
-  // rather than failing the whole doctor run on it.
-  match output {
-    Ok(o) if o.status.success() => {
-      CheckResult {
-        code:   "lock-tracked",
-        name:   "Lock file tracked",
-        status: CheckStatus::Fail(
-          "flake.lock is matched by .gitignore and would never be committed"
-            .to_string(),
-        ),
-      }
-    },
-    _ => {
-      CheckResult {
-        code:   "lock-tracked",
-        name:   "Lock file tracked",
-        status: CheckStatus::Ok("flake.lock is not git-ignored".to_string()),
-      }
-    },
+  if ignored {
+    CheckResult {
+      code:   "lock-tracked",
+      name:   "Lock file tracked",
+      status: CheckStatus::Fail(
+        "flake.lock is matched by .gitignore and would never be committed"
+          .to_string(),
+      ),
+    }
+  } else {
+    CheckResult {
+      code:   "lock-tracked",
+      name:   "Lock file tracked",
+      status: CheckStatus::Ok("flake.lock is not git-ignored".to_string()),
+    }
   }
 }
 
@@ -1347,6 +1340,12 @@ pub fn run_health_checks(
 
   results.extend(check_active_overrides(flake_dir));
 
+  // Host-state checks, not flake checks: they ride along here so the
+  // `[doctor.rules]` override machinery below applies to them too.
+  results.extend(check_signed_sources_enforced());
+  results.extend(check_unverified_adopts());
+  results.extend(check_redundant_git_roots());
+
   Ok(apply_rule_overrides(config, results))
 }
 
@@ -1398,14 +1397,8 @@ fn check_local_toml_untracked(flake_dir: &Path) -> Option<CheckResult> {
     return None;
   }
 
-  let tracked = std::process::Command::new("git")
-    .arg("-C")
-    .arg(flake_dir)
-    .args(["ls-files", "--error-unmatch", ".xi.local.toml"])
-    .stdout(std::process::Stdio::null())
-    .stderr(std::process::Stdio::null())
-    .status()
-    .is_ok_and(|s| s.success());
+  let tracked = xi_git::Git::resolve()
+    .is_some_and(|git| git.tracks(flake_dir, ".xi.local.toml"));
 
   Some(if tracked {
     CheckResult {
@@ -1462,6 +1455,146 @@ fn check_active_overrides(flake_dir: &Path) -> Vec<CheckResult> {
       }
     })
     .collect()
+}
+
+/// Warn when a scope sets `require-signed = true` and nothing enforces it.
+///
+/// Host state rather than flake state, but `xi doctor` is where this
+/// repository puts actionable diagnostics, and the operator who set the
+/// key is the operator reading this. `verify_tip` has one caller, the
+/// gitops daemon's tick, so with the daemon not running the requirement
+/// gates nothing (xi-signed-sources SS-002).
+fn check_signed_sources_enforced() -> Vec<CheckResult> {
+  use xi_core::sources::{
+    Scope,
+    args::resolve_layers,
+    config::{ScopePaths, SourcesConfig},
+    deployment::gitops_daemon_active,
+  };
+
+  [Scope::System, Scope::User]
+    .into_iter()
+    .filter_map(|scope| {
+      let paths = ScopePaths::resolve(scope);
+      // A malformed sources config is its own, already-reported failure;
+      // this check only answers for a config that resolved.
+      let resolved = resolve_layers(SourcesConfig::default(), &paths).ok()?;
+      if !resolved.require_signed {
+        return None;
+      }
+      signed_sources_result(
+        scope.as_str(),
+        resolved.signing_unenforced(gitops_daemon_active(scope)),
+      )
+    })
+    .collect()
+}
+
+/// The pure half of [`check_signed_sources_enforced`].
+fn signed_sources_result(scope: &str, unenforced: bool) -> Option<CheckResult> {
+  unenforced.then(|| {
+    CheckResult {
+      code:   "require-signed-unenforced",
+      name:   "Signed sources unenforced",
+      status: CheckStatus::Warn(format!(
+        "the {scope} scope sets require-signed = true, but the gitops daemon \
+         is not running, and a manual push or switch only warns about an \
+         unverifiable tip during the migration window (xi {} makes it a \
+         refusal)",
+        xi_core::sources::signing_gate::SIGNED_SOURCES_ERROR_RELEASE
+      )),
+    }
+  })
+}
+
+/// A scope running from a trust-on-first-use adopt (xi-signed-sources
+/// SS-006, task 6.3): adopted, and never verified against a trust root.
+///
+/// Reported because an unverified machine is otherwise indistinguishable
+/// from a verified one, which is the silent half of allowing the common
+/// first-run flow to proceed without a root.
+fn check_unverified_adopts() -> Vec<CheckResult> {
+  use xi_core::sources::{Scope, config::ScopePaths, read_state_file};
+
+  [Scope::System, Scope::User]
+    .into_iter()
+    .filter_map(|scope| {
+      let paths = ScopePaths::resolve(scope);
+      let adopted = read_state_file(&paths.state_dir, "remote-url")
+        .ok()
+        .flatten()?;
+      if read_state_file(&paths.state_dir, "adopt-verified-at")
+        .ok()
+        .flatten()
+        .is_some()
+      {
+        return None;
+      }
+      let signer = read_state_file(&paths.state_dir, "adopted-signer")
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| "unknown".to_owned());
+      Some(unverified_adopt_result(scope.as_str(), &adopted, &signer))
+    })
+    .collect()
+}
+
+/// A bootstrap-obtained git root that an activated configuration has
+/// made redundant (xi-git-one-seam GS-006, task 7.4).
+///
+/// The handover condition is live resolution, not a receipt line: when
+/// git resolves as Declared, this process is running under a wrapper
+/// whose packaging ships git, so the system closure roots one and the
+/// transient link only pins a second copy. Reported rather than
+/// auto-removed: deleting a GC root is the operator's call, and the
+/// bootstrap reversal already knows the link is xi's.
+fn check_redundant_git_roots() -> Vec<CheckResult> {
+  use xi_core::sources::{
+    Scope,
+    bootstrap::obtained_git_root,
+    config::ScopePaths,
+  };
+
+  let declared = xi_git::Git::resolve()
+    .is_some_and(|git| git.provenance() == xi_git::Provenance::Declared);
+  if !declared {
+    return Vec::new();
+  }
+  [Scope::System, Scope::User]
+    .into_iter()
+    .filter_map(|scope| {
+      let link = obtained_git_root(&ScopePaths::resolve(scope));
+      link.exists().then(|| {
+        CheckResult {
+          code:   "obtained-git-root-redundant",
+          name:   "Obtained git root",
+          status: CheckStatus::Warn(format!(
+            "the {} scope still holds the bootstrap's transient git root at \
+             {}, but this xi's packaging declares a git, so the system \
+             closure roots one already",
+            scope.as_str(),
+            link.display()
+          )),
+        }
+      })
+    })
+    .collect()
+}
+
+/// The pure half of [`check_unverified_adopts`].
+fn unverified_adopt_result(
+  scope: &str,
+  remote: &str,
+  signer: &str,
+) -> CheckResult {
+  CheckResult {
+    code:   "unverified-adopt",
+    name:   "Unverified adopt",
+    status: CheckStatus::Warn(format!(
+      "the {scope} scope adopted {remote} on trust; the recorded signer is \
+       {signer}, and no trust root ever verified that adopt"
+    )),
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -2857,5 +2990,33 @@ mod tests {
       1,
       "the {STALE_INPUTS} stale inputs are one finding:\n{rendered}"
     );
+  }
+
+  /// xi-60j6.1.3: the inert signing requirement is a doctor finding
+  /// with a remedy, keyed on a stable `[doctor.rules]` code.
+  #[test]
+  fn an_unenforced_signing_requirement_warns_with_a_remedy() {
+    let result = signed_sources_result("system", true)
+      .expect("an unenforced requirement is a finding");
+    assert_eq!(result.code, "require-signed-unenforced");
+    assert!(matches!(result.status, CheckStatus::Warn(_)));
+    let CheckStatus::Warn(msg) = &result.status else {
+      unreachable!()
+    };
+    assert!(
+      msg.contains("require-signed") && msg.contains("system"),
+      "the message names the knob and the scope: {msg:?}"
+    );
+    assert!(
+      crate::doctor_view::remedy_for(result.code).is_some(),
+      "the finding carries a remedy"
+    );
+  }
+
+  /// An enforced requirement is not a finding at all, so the warning
+  /// cannot become noise an operator learns to skip.
+  #[test]
+  fn an_enforced_signing_requirement_is_silent() {
+    assert!(signed_sources_result("system", false).is_none());
   }
 }

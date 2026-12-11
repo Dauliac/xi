@@ -35,6 +35,36 @@ pub fn classify_ssh_exit(result: &Result<ExitStatus>) -> Transience {
   })
 }
 
+/// Transience of one attempt of an idempotent copy: `nix copy`,
+/// `nix-copy-closure`, or `rsync --archive --delete`.
+///
+/// Any failure is transient, and that is a property of the OPERATIONS,
+/// not optimism. All three converge the destination toward the source
+/// and are safe to repeat, so the non-idempotence argument that makes
+/// [`classify_ssh_exit`] refuse to retry a remote command's own failure
+/// does not apply - and these programs do not share ssh's `255`
+/// convention anyway: rsync says 10, 12, 30 or 35 for its transient
+/// network family and `nix copy` says 1 for everything (bead
+/// xi-qubg.1), so the ssh classifier made exactly one attempt at three
+/// of the four call sites no matter what `--retry` said. A code table
+/// per program was the alternative, and it under-retries silently the
+/// day a program adds a code; idempotence makes the broad verdict safe,
+/// and `max_attempts` bounds the cost of retrying a genuinely permanent
+/// failure.
+///
+/// Success is `Permanent` because [`xi_core::retry::retry`]'s classifier
+/// sees every attempt's result, `Ok` included: permanent is "do not try
+/// again", which is as true of done as of doomed.
+#[must_use]
+pub fn classify_idempotent_copy_exit(
+  result: &Result<ExitStatus>,
+) -> Transience {
+  match result {
+    Ok(status) if status.success() => Transience::Permanent,
+    _ => Transience::Transient,
+  }
+}
+
 #[cfg(test)]
 #[expect(clippy::unwrap_used, reason = "Fine in tests")]
 mod tests {
@@ -52,6 +82,36 @@ mod tests {
       .arg(format!("exit {code}"))
       .status()
       .unwrap()
+  }
+
+  /// rsync's transient-network family and `nix copy`'s catch-all `1`
+  /// (the codes xi-qubg.1 measured being classified Permanent) all
+  /// retry under the idempotent classifier.
+  #[test]
+  fn an_idempotent_copy_retries_any_failure() {
+    for code in [1, 10, 12, 23, 30, 35, 255] {
+      assert_eq!(
+        classify_idempotent_copy_exit(&Ok(exit_status(code))),
+        Transience::Transient,
+        "exit {code} must be retried on an idempotent copy"
+      );
+    }
+    let spawn_failure: Result<ExitStatus> = Err(eyre!("failed to spawn"));
+    assert_eq!(
+      classify_idempotent_copy_exit(&spawn_failure),
+      Transience::Transient
+    );
+  }
+
+  /// Success is "do not try again": the retry primitive's classifier
+  /// sees `Ok` results too, so a `Transient` success would loop a
+  /// finished copy until attempts ran out.
+  #[test]
+  fn an_idempotent_copy_stops_on_success() {
+    assert_eq!(
+      classify_idempotent_copy_exit(&Ok(exit_status(0))),
+      Transience::Permanent
+    );
   }
 
   #[test]

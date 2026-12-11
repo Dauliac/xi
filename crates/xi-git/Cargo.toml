@@ -1,0 +1,42 @@
+[package]
+name                   = "xi-git"
+description            = "The one crate that invokes git: intent-named operations over a resolved binary"
+version.workspace      = true
+edition.workspace      = true
+license.workspace      = true
+rust-version.workspace = true
+publish                = false
+
+# Three edges, each the smallest that carries its fact.
+#
+# `xi-view` is the facade, the one crate a consumer may name: GS-002 says
+# a dirty verdict carries `PathRef`s rather than porcelain text, and
+# `PathRef` is the facade's vocabulary for "a path, with its rooting
+# claim". Without it every caller re-parses porcelain into prose, which
+# is the measured defect this crate removes.
+#
+# `tempfile` is for the scratch `GNUPGHOME` each GPG verification builds
+# (GS-009), so the trust root is exactly the configured keyring file and
+# never the operator's own keyring; `verify.rs` carries the reasoning.
+#
+# `thiserror` because a failed git invocation is a value callers match
+# on, not a report they print; the error carries repo, argv and stderr
+# the way the daemon's `FetchError` already did.
+#
+# Deliberately absent: `xi-core` (it is a consumer of this seam, so the
+# edge must point the other way), any git library (GS-001: `git2` reads
+# less of `~/.gitconfig` than the real binary and is what this change
+# deletes), and `which` (resolution is this crate's own three-rung walk,
+# GS-003, so the order is explicit rather than whatever `which` does).
+
+[dependencies]
+tempfile.workspace  = true
+thiserror.workspace = true
+xi-view.workspace   = true
+
+[dev-dependencies]
+serial_test.workspace = true
+tempfile.workspace    = true
+
+[lints]
+workspace = true

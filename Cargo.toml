@@ -34,6 +34,7 @@ xi-develop          = { path = "crates/xi-develop", version = "4.5.0" }
 xi-diff             = { path = "crates/xi-diff", version = "4.5.0" }
 xi-fact-store       = { path = "crates/xi-fact-store", version = "4.5.0" }
 xi-flake            = { path = "crates/xi-flake", version = "4.5.0" }
+xi-git              = { path = "crates/xi-git", version = "4.5.0" }
 xi-home             = { path = "crates/xi-home", version = "4.5.0" }
 xi-live             = { path = "crates/xi-live", version = "4.5.0" }
 xi-nixlog           = { path = "crates/xi-nixlog", version = "4.5.0" }

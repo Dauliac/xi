@@ -39,6 +39,7 @@ use xi_core::{
       PrestageError,
       PrestageOptions,
       PrestageStatus,
+      TrustingGate,
       XI_CONF_NAME,
       candidate_attr_paths,
       parse_xi_conf,
@@ -235,6 +236,7 @@ impl Machine {
       reader,
       advertiser,
       reload: &self.reload,
+      trust: &TrustingGate,
     }
   }
 

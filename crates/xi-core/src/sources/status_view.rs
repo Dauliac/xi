@@ -63,23 +63,31 @@ use xi_view::{
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Observed {
   /// `xi`'s own version and revision, as one already-spelled string.
-  pub version:    String,
+  pub version:            String,
   /// The scope's name, as the operator spells it on `--scope`.
-  pub scope:      String,
+  pub scope:              String,
   /// How far the scope reaches, in words.
-  pub reach:      String,
+  pub reach:              String,
   /// The detected system mechanism's label.
-  pub deployment: String,
+  pub deployment:         String,
   /// How configuration arrives.
-  pub delivery:   Delivery,
+  pub delivery:           Delivery,
   /// The remote, when it is a path xi reads straight off disk.
-  pub local_path: Option<String>,
+  pub local_path:         Option<String>,
   /// The operator's editable clone, when one is recorded.
-  pub workdir:    Option<String>,
+  pub workdir:            Option<String>,
   /// The home-manager activation overlap, when this scope has one.
-  pub overlap:    Option<String>,
+  pub overlap:            Option<String>,
+  /// Whether a configured `require-signed = true` has no enforcing path.
+  ///
+  /// Decided by [`ResolvedSources::signing_unenforced`], not here: the
+  /// view only says it, so the status report and `xi doctor` cannot
+  /// disagree about what counts as unenforced.
+  ///
+  /// [`ResolvedSources::signing_unenforced`]: super::config::ResolvedSources::signing_unenforced
+  pub signing_unenforced: bool,
   /// What the sources repo is doing.
-  pub sources:    Sources,
+  pub sources:            Sources,
 }
 
 /// How configuration reaches this scope.
@@ -187,6 +195,23 @@ fn report(observed: &Observed) -> Report {
   // the 138-column value the spec names, moved out of the value column.
   if let Some(overlap) = &observed.overlap {
     report = report.noting(Note::new(Outcome::Warn, overlap.clone()));
+  }
+
+  // SS-002 (xi-signed-sources): a security control that reports as
+  // configured and gates nothing is worse than an absent one, because it
+  // is budgeted for. This note sits by the `sync mode: manual` row that
+  // causes it, which is where an operator wondering about it will look.
+  if observed.signing_unenforced {
+    report = report.noting(Note::new(
+      Outcome::Warn,
+      format!(
+        "require-signed = true is not enforced: the gitops daemon is not \
+         running, and a manual push or switch only warns about an \
+         unverifiable tip during the migration window (xi {} makes it a \
+         refusal)",
+        super::signing_gate::SIGNED_SOURCES_ERROR_RELEASE
+      ),
+    ));
   }
 
   match &observed.sources {

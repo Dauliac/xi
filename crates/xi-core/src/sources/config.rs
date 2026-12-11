@@ -1587,6 +1587,18 @@ impl ResolvedSources {
     self.credentials.check_consistency()
   }
 
+  /// True when `require-signed = true` has no path that enforces it.
+  ///
+  /// `verify_tip` has exactly one caller, the gitops daemon's tick, so
+  /// unless that daemon is actively running (`Some(true)`) the configured
+  /// requirement gates nothing: a manual push or switch activates with no
+  /// signature check at all. `None` (no systemd to ask) counts as
+  /// unenforced for the same reason `Some(false)` does.
+  #[must_use]
+  pub const fn signing_unenforced(&self, gitops_active: Option<bool>) -> bool {
+    self.require_signed && !matches!(gitops_active, Some(true))
+  }
+
   /// Every remote to poll, with per-entry gaps filled from the ladder.
   ///
   /// The scalar `remote` spelling yields exactly one entry, so the daemon

@@ -29,22 +29,23 @@ fn render(observed: &Observed) -> String {
 /// A scope with nothing adopted: the `xi home status` capture's shape.
 fn unadopted() -> Observed {
   Observed {
-    version:    "4.5.0 (unknown)".to_owned(),
-    scope:      "user".to_owned(),
-    reach:      "per-user".to_owned(),
-    deployment: "system-manager".to_owned(),
-    delivery:   Delivery::Manual {
+    version:            "4.5.0 (unknown)".to_owned(),
+    scope:              "user".to_owned(),
+    reach:              "per-user".to_owned(),
+    deployment:         "system-manager".to_owned(),
+    delivery:           Delivery::Manual {
       why: "the gitops daemon is not running; push or switch directly"
         .to_owned(),
     },
-    local_path: None,
-    workdir:    None,
-    overlap:    Some(
+    local_path:         None,
+    workdir:            None,
+    overlap:            Some(
       "home-manager-juliendauliac.service embeds this scope's activation; a \
        standalone `xi home switch` here runs independently of it"
         .to_owned(),
     ),
-    sources:    Sources::Missing,
+    signing_unenforced: false,
+    sources:            Sources::Missing,
   }
 }
 
@@ -52,15 +53,16 @@ fn unadopted() -> Observed {
 /// are present here and the fixed row set can be compared across both.
 fn adopted() -> Observed {
   Observed {
-    version:    "4.5.0 (abc1234)".to_owned(),
-    scope:      "system".to_owned(),
-    reach:      "host-wide".to_owned(),
-    deployment: "NixOS".to_owned(),
-    delivery:   Delivery::Pull,
-    local_path: Some("/home/op/cfg".to_owned()),
-    workdir:    Some("/home/op/cfg".to_owned()),
-    overlap:    None,
-    sources:    Sources::Adopted(Box::new(Adopted {
+    version:            "4.5.0 (abc1234)".to_owned(),
+    scope:              "system".to_owned(),
+    reach:              "host-wide".to_owned(),
+    deployment:         "NixOS".to_owned(),
+    delivery:           Delivery::Pull,
+    local_path:         Some("/home/op/cfg".to_owned()),
+    workdir:            Some("/home/op/cfg".to_owned()),
+    overlap:            None,
+    signing_unenforced: false,
+    sources:            Sources::Adopted(Box::new(Adopted {
       state:           "ready".to_owned(),
       outcome:         Outcome::Ok,
       reason:          None,
@@ -343,6 +345,58 @@ fn an_absent_value_is_not_a_dangling_separator() {
     assert!(
       !line.trim_end().ends_with(':'),
       "no row may be a label with nothing after it: {line:?}"
+    );
+  }
+}
+
+// ---------------------------------------------------------------------
+// Requirement: [SS-002] A requirement that cannot be enforced warns
+// (openspec/changes/xi-signed-sources)
+// ---------------------------------------------------------------------
+
+/// Scenario: The operator is told the setting is not being honoured.
+///
+/// `verify_tip`'s only caller is the gitops daemon's tick, so a scope
+/// that requires signed sources while delivery is manual activates with
+/// no check at all. The cause-specific marker is the setting's own name:
+/// a warning that does not say `require-signed` would not tell the
+/// operator which knob is being ignored.
+#[test]
+fn a_required_signature_with_no_enforcing_path_reports_unenforced() {
+  let mut observed = unadopted();
+  observed.signing_unenforced = true;
+
+  let rendered = render(&observed);
+
+  let note = rendered
+    .lines()
+    .find(|l| l.contains("require-signed"))
+    .unwrap_or_else(|| {
+      panic!("the unenforced requirement must be reported:\n{rendered}")
+    });
+  assert!(
+    note.starts_with("warn: "),
+    "a finding is a note below the record, not a value: {note:?}"
+  );
+  assert!(
+    note.contains("not enforced"),
+    "the note must say the requirement is not enforced, got {note:?}"
+  );
+}
+
+/// Scenario: An enforced or absent requirement stays silent.
+///
+/// The warning is for the inert case only: a daemon-delivered scope and
+/// a scope that never set `require-signed` both print nothing about it,
+/// so the note cannot become background noise an operator learns to
+/// skip.
+#[test]
+fn an_enforced_or_absent_requirement_prints_no_signing_note() {
+  for observed in [unadopted(), adopted()] {
+    let rendered = render(&observed);
+    assert!(
+      !rendered.contains("require-signed"),
+      "no signing note may appear when nothing is unenforced:\n{rendered}"
     );
   }
 }

@@ -68,8 +68,7 @@ impl Fidelity {
 
   /// When the retention remedy applies, which is the whole of
   /// "retention cannot be applied retroactively".
-  pub const RETENTION_CONDITION: &'static str =
-    "passed to the run that fails: a tree that was not kept before the \
+  pub const RETENTION_CONDITION: &'static str = "passed to the run that fails: a tree that was not kept before the \
      failure cannot be produced after it";
 
   /// What the retention remedy achieves.
@@ -81,8 +80,7 @@ impl Fidelity {
     "the build ran without failed-tree retention, so nix removed it";
 
   /// What a degraded session cannot do.
-  pub const GONE_LIMITATION: &'static str =
-    "the build tree is gone: a phase cannot be re-run on it and nothing the \
+  pub const GONE_LIMITATION: &'static str = "the build tree is gone: a phase cannot be re-run on it and nothing the \
      builder wrote can be read";
 
   /// The tree, when there is one.

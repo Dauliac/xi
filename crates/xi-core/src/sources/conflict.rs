@@ -29,7 +29,6 @@ use std::{
   fmt::Write as _,
   io,
   path::{Component, Path, PathBuf},
-  process::{Command, Output},
 };
 
 use serde::{Deserialize, Serialize};
@@ -295,11 +294,11 @@ pub mod lint {
   //! A source lint for merging git subcommands aimed at the working dir.
   //!
   //! [`check_working_dir_git`](super::check_working_dir_git) is the
-  //! runtime half of task 5a.5 and only sees what actually reaches
-  //! this module's `working_dir_git`. This is the other half: a call
-  //! that spells its own `Command::new("git")` bypasses
-  //! the guard entirely and would only be caught by whoever reads the
-  //! diff.
+  //! runtime half of task 5a.5 and only sees the argument vectors that
+  //! actually reach it. This is the other half: a call that spawns its
+  //! own git subprocess (which the `xi-git` seam gate also hunts, for
+  //! its own reason) bypasses the guard entirely and would only be
+  //! caught by whoever reads the diff.
   //!
   //! It runs as a test rather than as a `rustc` lint for the reason
   //! `xi-sources-observability`'s `redact::lint` gives: the
@@ -433,134 +432,39 @@ pub mod lint {
 // git plumbing
 // ---------------------------------------------------------------------------
 
-/// Run git in `repo`, returning the raw output.
+/// The seam, or the [`ConflictError`] a host with no resolvable git
+/// gets.
 ///
-/// `GIT_TERMINAL_PROMPT=0` matches the adoption path: a missing
-/// credential has to be a clean failure, not a hung process.
-fn run_git(repo: &Path, args: &[&str]) -> Result<Output, ConflictError> {
-  run_git_with(repo, None, args)
+/// Every spawn below goes through `xi-git` (GS-001), which keeps
+/// `GIT_TERMINAL_PROMPT=0` exactly as this module always did: a missing
+/// credential has to be a clean failure, not a hung process. The
+/// forbidden-subcommand guard stays here: the seam's operations are
+/// intent-named, and none that this module calls against the working
+/// dir is in [`FORBIDDEN_WORKING_DIR_GIT`], which the
+/// `read_only_and_reset_subcommands_are_allowed` test below pins.
+fn require_git(repo: &Path) -> Result<xi_git::Git, ConflictError> {
+  xi_git::Git::resolve().ok_or_else(|| {
+    ConflictError::Io {
+      path:   repo.to_path_buf(),
+      source: io::Error::other(
+        "no git binary could be resolved (XI_GIT_BIN, XI_TOOL_PATH, PATH)",
+      ),
+    }
+  })
 }
 
-/// Run git in `repo`, optionally lending it another repository's objects.
-///
-/// `alternates` points at a second object store, which git reads but
-/// never writes. This is how an ancestry question spanning both clones
-/// gets answered: the working dir and the sources dir each hold commits
-/// the other has never seen, and without the loan `git merge-base` would
-/// have to answer "unknown" for exactly the diverged case the policy
-/// exists to catch. Lending objects is read-only, so it does not breach
-/// the "daemon never touches the working dir" invariant in either
-/// direction.
-fn run_git_with(
-  repo: &Path,
-  alternates: Option<&Path>,
-  args: &[&str],
-) -> Result<Output, ConflictError> {
-  let mut command = Command::new("git");
-  command.env("GIT_TERMINAL_PROMPT", "0");
-  if let Some(objects) = alternates.and_then(objects_dir) {
-    command.env("GIT_ALTERNATE_OBJECT_DIRECTORIES", objects);
-  }
-  command
-    .arg("-C")
-    .arg(repo)
-    .args(args)
-    .output()
-    .map_err(|source| {
-      ConflictError::Io {
-        path: repo.to_path_buf(),
-        source,
-      }
-    })
-}
-
-/// The object store of a repository, worktree or bare.
-fn objects_dir(repo: &Path) -> Option<PathBuf> {
-  [repo.join(".git").join("objects"), repo.join("objects")]
-    .into_iter()
-    .find(|dir| dir.is_dir())
-}
-
-fn git_error(repo: &Path, args: &[&str], out: &Output) -> ConflictError {
+/// A seam failure, in this capability's own error vocabulary.
+fn seam_error(err: xi_git::Error) -> ConflictError {
   ConflictError::Git {
-    repo:   repo.to_path_buf(),
-    args:   args.join(" "),
-    stderr: String::from_utf8_lossy(&out.stderr).trim().to_owned(),
+    repo:   err.repo,
+    args:   err.args,
+    stderr: err.stderr,
   }
-}
-
-/// Run git in `repo` and return stdout as text.
-fn git_text(repo: &Path, args: &[&str]) -> Result<String, ConflictError> {
-  let out = run_git(repo, args)?;
-  if out.status.success() {
-    return Ok(String::from_utf8_lossy(&out.stdout).into_owned());
-  }
-  Err(git_error(repo, args, &out))
-}
-
-/// Run git in `repo` and return stdout as bytes.
-///
-/// Used for blob contents, which are not text in general.
-fn git_bytes(repo: &Path, args: &[&str]) -> Result<Vec<u8>, ConflictError> {
-  let out = run_git(repo, args)?;
-  if out.status.success() {
-    return Ok(out.stdout);
-  }
-  Err(git_error(repo, args, &out))
-}
-
-/// Run git in the working dir, through the forbidden-subcommand check.
-///
-/// This is the *only* function in the capability that executes git
-/// against the working dir. Routing every call through one place is what
-/// makes [`check_working_dir_git`] an enforced invariant rather than a
-/// convention.
-fn working_dir_git(
-  working_dir: &Path,
-  args: &[&str],
-) -> Result<String, ConflictError> {
-  check_working_dir_git(working_dir, args)?;
-  git_text(working_dir, args)
-}
-
-/// [`working_dir_git`], but against a `GIT_INDEX_FILE` other than the
-/// real one.
-///
-/// [`tracked_dirty_paths`] is the only caller: comparing the literal
-/// disk state to `HEAD` needs an index the real one's staged state
-/// cannot leak into, so this still goes through
-/// [`check_working_dir_git`] - the forbidden-subcommand invariant is
-/// about the working *tree*, not the index file a call happens to
-/// use - but cannot share [`working_dir_git`]'s signature.
-fn working_dir_git_with_index(
-  working_dir: &Path,
-  index_file: &Path,
-  args: &[&str],
-) -> Result<String, ConflictError> {
-  check_working_dir_git(working_dir, args)?;
-  let out = Command::new("git")
-    .env("GIT_TERMINAL_PROMPT", "0")
-    .env("GIT_INDEX_FILE", index_file)
-    .arg("-C")
-    .arg(working_dir)
-    .args(args)
-    .output()
-    .map_err(|source| {
-      ConflictError::Io {
-        path: working_dir.to_path_buf(),
-        source,
-      }
-    })?;
-  if out.status.success() {
-    return Ok(String::from_utf8_lossy(&out.stdout).into_owned());
-  }
-  Err(git_error(working_dir, args, &out))
 }
 
 /// Whether `repo` has the object named by `rev`.
 fn has_object(repo: &Path, rev: &str) -> bool {
-  run_git(repo, &["cat-file", "-e", &format!("{rev}^{{commit}}")])
-    .is_ok_and(|out| out.status.success())
+  xi_git::Git::resolve().is_some_and(|git| git.has_commit(repo, rev))
 }
 
 /// Resolve `HEAD` in `repo`, or `None` when there is no readable HEAD.
@@ -570,9 +474,8 @@ fn has_object(repo: &Path, rev: &str) -> bool {
 /// next question is always "do I know this ref", never "why not".
 #[must_use]
 pub fn head_of(repo: &Path) -> Option<Sha> {
-  let head = working_dir_git(repo, &["rev-parse", "HEAD"]).ok()?;
-  let trimmed = head.trim();
-  (!trimmed.is_empty()).then(|| trimmed.to_owned())
+  let head = xi_git::Git::resolve()?.tip(repo).ok()?;
+  (!head.is_empty()).then_some(head)
 }
 
 // ---------------------------------------------------------------------------
@@ -680,14 +583,24 @@ impl fmt::Display for DirtyTree {
 pub fn inspect_working_tree(
   working_dir: &Path,
 ) -> Result<DirtyTree, ConflictError> {
-  let status = working_dir_git(working_dir, &["status", "--porcelain=v2"])?;
-  let status_paths = parse_porcelain_v2(&status);
-  let git_dir = resolve_git_dir(working_dir);
+  let git = require_git(working_dir)?;
+  // Collapsed untracked listing, exactly as the replaced plain `git
+  // status` reported: an untracked directory is one entry, and the
+  // refusal message was written against that shape.
+  let status_paths: Vec<String> = git
+    .changes_with(working_dir, xi_git::UntrackedListing::Collapsed)
+    .map_err(seam_error)?
+    .into_iter()
+    .map(|change| change.path)
+    .collect();
+  let git_dir = resolve_git_dir(&git, working_dir);
 
   let paths = if status_paths.is_empty() {
     status_paths
   } else {
-    tracked_dirty_paths(working_dir, &git_dir).unwrap_or(status_paths)
+    git
+      .disk_delta_from_head(working_dir, &git_dir)
+      .unwrap_or(status_paths)
   };
 
   let in_progress = IN_PROGRESS_MARKERS
@@ -699,8 +612,7 @@ pub fn inspect_working_tree(
   // A stash entry is uncommitted work the operator parked; a sync that
   // rewrites the tree under it would leave them holding a patch that no
   // longer applies.
-  let stashed = working_dir_git(working_dir, &["stash", "list"])
-    .is_ok_and(|out| !out.trim().is_empty());
+  let stashed = git.has_stash(working_dir);
 
   let tree = DirtyTree {
     paths,
@@ -712,151 +624,11 @@ pub fn inspect_working_tree(
 }
 
 /// The real `.git` location, following a worktree/submodule `.git` file.
-fn resolve_git_dir(working_dir: &Path) -> PathBuf {
-  working_dir_git(working_dir, &["rev-parse", "--absolute-git-dir"])
-    .ok()
-    .map(|out| PathBuf::from(out.trim()))
+fn resolve_git_dir(git: &xi_git::Git, working_dir: &Path) -> PathBuf {
+  git
+    .absolute_git_dir(working_dir)
     .filter(|dir| dir.is_dir())
     .unwrap_or_else(|| working_dir.join(".git"))
-}
-
-/// Pull the paths out of `git status --porcelain=v2`.
-///
-/// The format is documented in git-status(1). Four record kinds carry a
-/// path, at a fixed field offset each:
-///
-/// - `1 <XY> <sub> <mH> <mI> <mW> <hH> <hI> <path>`
-/// - `2 <XY> <sub> <mH> <mI> <mW> <hH> <hI> <X><score> <path>\t<origPath>`
-/// - `u <XY> <sub> <m1> <m2> <m3> <mW> <h1> <h2> <h3> <path>`
-/// - `? <path>` and `! <path>`
-///
-/// Paths can contain spaces, so each kind takes "the rest of the line"
-/// after a fixed number of fields rather than splitting on whitespace.
-fn parse_porcelain_v2(output: &str) -> Vec<String> {
-  output
-    .lines()
-    .filter(|line| !line.trim().is_empty())
-    .filter_map(|line| {
-      let (kind, rest) = line.split_once(' ')?;
-      let path = match kind {
-        "1" => field_rest(rest, 7),
-        "2" => field_rest(rest, 8).map(|p| rename_target(&p).to_owned()),
-        "u" => field_rest(rest, 9),
-        "?" | "!" => Some(rest.to_owned()),
-        // `# branch.*` headers and anything git adds later.
-        _ => None,
-      }?;
-      (!path.is_empty()).then_some(path)
-    })
-    .collect()
-}
-
-/// Everything after the first `skip` space-separated fields of `rest`.
-fn field_rest(rest: &str, skip: usize) -> Option<String> {
-  let mut remainder = rest;
-  for _ in 0..skip {
-    let (_, tail) = remainder.split_once(' ')?;
-    remainder = tail;
-  }
-  Some(remainder.to_owned())
-}
-
-/// A rename record's path is `<path>\t<origPath>`; report the new name.
-fn rename_target(path: &str) -> &str {
-  path.split_once('\t').map_or(path, |(new, _orig)| new)
-}
-
-/// Non-empty lines of `output`, each its own owned `String`.
-fn non_empty_lines(output: &str) -> Vec<String> {
-  output
-    .lines()
-    .filter(|line| !line.is_empty())
-    .map(str::to_owned)
-    .collect()
-}
-
-/// A throw-away `GIT_INDEX_FILE`, removed when dropped.
-///
-/// Lives under the real `.git` dir - always the same filesystem as the
-/// index it stands in for - and never under `working_dir` itself, so
-/// nothing it touches is a tracked or untracked path that could leak
-/// into the very comparison it exists to make. Best-effort cleanup: a
-/// leaked temp file next to a real index is litter, not a correctness
-/// problem, so a failed removal is not propagated.
-struct TempIndex(PathBuf);
-
-impl TempIndex {
-  fn new(git_dir: &Path) -> Self {
-    let nanos = std::time::SystemTime::now()
-      .duration_since(std::time::UNIX_EPOCH)
-      .map_or(0, |elapsed| elapsed.as_nanos());
-    Self(git_dir.join(format!(
-      "xi-dirty-check-index-{}-{nanos}",
-      std::process::id()
-    )))
-  }
-}
-
-impl Drop for TempIndex {
-  fn drop(&mut self) {
-    let _ = std::fs::remove_file(&self.0);
-  }
-}
-
-/// Tracked and untracked paths that differ from `HEAD`, measured
-/// against the literal disk state. `None` when `working_dir` has no
-/// `HEAD` to diff against (an unborn branch) or the index build
-/// otherwise fails, so the caller can fall back to the plain
-/// index-based view.
-///
-/// This is the fix for xi-5ytq, and it takes two attempts to get
-/// right - both tried and rejected while writing the BDD suite for
-/// this bead, kept here so the next person does not retry them:
-///
-/// - **`git diff --name-only HEAD`**, comparing the working tree straight to
-///   `HEAD` without the real index as an intermediate. This handles a
-///   *modified* tracked file correctly, but `sync`'s write pass can also add a
-///   path the index has never seen, and `git diff <commit>` resolves "`HEAD`
-///   has this path, the index does not" as a deletion without ever reading the
-///   working tree - so a file `sync` just wrote still read as dirty.
-/// - **`git stash create`**, snapshotting index and worktree into a commit with
-///   no ref and no index/worktree side effects. This handles additions
-///   correctly, but its worktree layer does not reliably represent a path
-///   `sync`'s delete pass removed from disk while the stale index entry
-///   survives: the resulting tree kept the pre-sync blob, so a file `sync` just
-///   erased still read as dirty too.
-///
-/// What works: build a **fresh** index from the literal working tree
-/// (`git add -A` against a throw-away [`TempIndex`], touching neither
-/// the real index nor the working tree) and diff *that* against
-/// `HEAD`. This is the same question a commit would answer - would
-/// committing this disk content right now be a no-op against `HEAD` -
-/// and it is the question xi actually has: a working tree identical to
-/// `HEAD` is reproducible from `sources_head` regardless of what the
-/// real index happens to be sitting on.
-///
-/// A genuine edit - staged, unstaged, or both - still differs from
-/// `HEAD` regardless of the index, so SC-X-002's refusal is unaffected:
-/// this changes what counts as dirt, not whether dirt is caught. The
-/// trade-off is cost: unlike a plain `git status`, this hashes every
-/// file in the working tree, which is why [`inspect_working_tree`]
-/// only reaches for it once a plain `git status` has already reported
-/// something to disambiguate.
-fn tracked_dirty_paths(
-  working_dir: &Path,
-  git_dir: &Path,
-) -> Option<Vec<String>> {
-  let temp_index = TempIndex::new(git_dir);
-  working_dir_git_with_index(working_dir, &temp_index.0, &["add", "-A"])
-    .ok()?;
-  let diff = working_dir_git_with_index(working_dir, &temp_index.0, &[
-    "diff",
-    "--cached",
-    "--name-only",
-    "HEAD",
-  ])
-  .ok()?;
-  Some(non_empty_lines(&diff))
 }
 
 // ---------------------------------------------------------------------------
@@ -892,18 +664,16 @@ pub fn relate(repo: &Path, subject: &str, baseline: &str) -> RefRelation {
   if subject == baseline {
     return RefRelation::Identical;
   }
-  if !has_object(repo, subject) || !has_object(repo, baseline) {
+  let Some(git) = xi_git::Git::resolve() else {
+    return RefRelation::Unknown;
+  };
+  if !git.has_commit(repo, subject) || !git.has_commit(repo, baseline) {
     return RefRelation::Unknown;
   }
 
-  let is_ancestor = |ancestor: &str, descendant: &str| {
-    run_git(repo, &["merge-base", "--is-ancestor", ancestor, descendant])
-      .is_ok_and(|out| out.status.success())
-  };
-
   match (
-    is_ancestor(baseline, subject),
-    is_ancestor(subject, baseline),
+    git.is_ancestor(repo, baseline, subject),
+    git.is_ancestor(repo, subject, baseline),
   ) {
     (true, _) => RefRelation::Ahead,
     (false, true) => RefRelation::Behind,
@@ -1463,7 +1233,9 @@ fn diff_section(
     );
   }
 
-  match git_text(repo, &["diff", from_sha, to_sha]) {
+  let diff = require_git(repo)
+    .and_then(|git| git.diff_text(repo, from_sha, to_sha).map_err(seam_error));
+  match diff {
     Ok(body) => section(body, None),
     Err(err) => section(String::new(), Some(format!("{label}: {err}"))),
   }
@@ -1582,7 +1354,9 @@ pub fn sync(request: &SyncRequest<'_>) -> Result<SyncOutcome, ConflictError> {
 
   // `--soft`, by spec: the operator keeps their index so they can
   // inspect, amend, or commit a follow-up without another fetch.
-  working_dir_git(request.working_dir, &["reset", "--soft", &sources_head])?;
+  require_git(request.working_dir)?
+    .soft_reset(request.working_dir, &sources_head)
+    .map_err(seam_error)?;
 
   // Only reached once every write above has landed, so clearing it here
   // is the "last action" half of the same rule `Transaction::commit`
@@ -1667,6 +1441,7 @@ fn write_pass(
   wanted: &[TreeEntry],
 ) -> Result<Vec<String>, ConflictError> {
   let mut written = Vec::with_capacity(wanted.len());
+  let git = require_git(request.sources_dir)?;
 
   for entry in wanted {
     if !entry.is_copyable_blob() {
@@ -1691,10 +1466,9 @@ fn write_pass(
       })?;
     }
 
-    let blob = git_bytes(request.sources_dir, &[
-      "show",
-      &format!("{sources_head}:{}", entry.path),
-    ])?;
+    let blob = git
+      .read_at(request.sources_dir, sources_head, &entry.path)
+      .map_err(seam_error)?;
     std::fs::write(&dest, blob).map_err(|source| {
       ConflictError::Io {
         path: dest.clone(),
@@ -1766,28 +1540,25 @@ fn set_executable(
 
 /// The authoritative tracked-file set for a commit.
 ///
-/// `-z` rather than newline separation: a path may legitimately contain a
-/// newline, and a file list that silently splits one entry into two would
-/// make the delete pass remove a file nobody asked it to.
+/// The seam's `tracked_tree` keeps the `-z` discipline this carried: a
+/// path may legitimately contain a newline, and a file list that
+/// silently splits one entry into two would make the delete pass remove
+/// a file nobody asked it to.
 fn ls_tree(repo: &Path, rev: &str) -> Result<Vec<TreeEntry>, ConflictError> {
-  let raw = git_text(repo, &["ls-tree", "-r", "-z", rev])?;
-  Ok(parse_ls_tree(&raw))
-}
-
-/// Parse `git ls-tree -r -z` records: `<mode> <type> <sha>\t<path>\0`.
-fn parse_ls_tree(raw: &str) -> Vec<TreeEntry> {
-  raw
-    .split('\0')
-    .filter(|record| !record.is_empty())
-    .filter_map(|record| {
-      let (meta, path) = record.split_once('\t')?;
-      let mode = meta.split_whitespace().next()?;
-      Some(TreeEntry {
-        mode: mode.to_owned(),
-        path: path.to_owned(),
+  let files = require_git(repo)?
+    .tracked_tree(repo, rev)
+    .map_err(seam_error)?;
+  Ok(
+    files
+      .into_iter()
+      .map(|file| {
+        TreeEntry {
+          mode: file.mode,
+          path: file.path,
+        }
       })
-    })
-    .collect()
+      .collect(),
+  )
 }
 
 // ---------------------------------------------------------------------------
@@ -1897,6 +1668,8 @@ pub fn apply_auto_sync(
   reason = "Fine in tests"
 )]
 mod tests {
+  use std::process::Command;
+
   use tempfile::TempDir;
 
   use super::*;
@@ -2064,41 +1837,17 @@ mod tests {
     }
   }
 
-  // -- porcelain v2 parsing ----------------------------------------------
-
-  #[test]
-  fn porcelain_v2_headers_are_not_dirty_paths() {
-    let out = "# branch.oid deadbeef\n# branch.head main\n";
-    assert!(parse_porcelain_v2(out).is_empty());
-  }
-
-  #[test]
-  fn porcelain_v2_records_yield_their_paths() {
-    let out = concat!(
-      "# branch.head main\n",
-      "1 .M N... 100644 100644 100644 aaa bbb flake.nix\n",
-      "? untracked file.nix\n",
-      "2 R. N... 100644 100644 100644 aaa bbb R100 new.nix\told.nix\n",
-      "u UU N... 100644 100644 100644 100644 aaa bbb ccc conflicted.nix\n",
-    );
-    assert_eq!(parse_porcelain_v2(out), vec![
-      "flake.nix".to_owned(),
-      "untracked file.nix".to_owned(),
-      "new.nix".to_owned(),
-      "conflicted.nix".to_owned(),
-    ]);
-  }
-
-  #[test]
-  fn non_empty_lines_drops_blanks() {
-    assert_eq!(non_empty_lines("a\n\nb\n"), vec![
-      "a".to_owned(),
-      "b".to_owned()
-    ]);
-    assert!(non_empty_lines("").is_empty());
-  }
-
   // -- xi-5ytq: tracked_dirty_paths measures against HEAD, not the index --
+  // (The porcelain parsing these scenarios used to pin moved into
+  // `xi-git` with the parser itself; its unit tests carry the format
+  // pins now. This shim keeps the xi-5ytq scenarios reading as they
+  // did, against the seam operation that replaced the local helper.)
+
+  fn tracked_dirty_paths(repo: &Path, git_dir: &Path) -> Option<Vec<String>> {
+    xi_git::Git::resolve()
+      .expect("the test environment has a git on PATH")
+      .disk_delta_from_head(repo, git_dir)
+  }
 
   /// A repo with one commit, so every case starts from a known `HEAD`.
   fn repo_with_one_commit(tmp: &TempDir) -> PathBuf {
@@ -2329,25 +2078,25 @@ mod tests {
     assert!(!DirtyTree::default().is_dirty());
   }
 
-  // -- ls-tree parsing ---------------------------------------------------
+  // -- tree-entry modes ---------------------------------------------------
+  // (The `-z` record parse these used to pin moved into `xi-git` with
+  // the parser; its unit tests carry the format pins, newline-in-path
+  // included. What stays here is the decision the modes drive.)
 
   #[test]
-  fn ls_tree_records_carry_mode_and_path() {
-    let raw = "100644 blob aaa\tflake.nix\0100755 blob \
-               bbb\tscripts/run.sh\0120000 blob ccc\tlink\0";
-    let entries = parse_ls_tree(raw);
-    assert_eq!(entries.len(), 3);
-    assert_eq!(entries[0].path, "flake.nix");
-    assert!(!entries[0].is_executable());
-    assert!(entries[0].is_copyable_blob());
-    assert!(entries[1].is_executable());
-    assert!(!entries[2].is_copyable_blob(), "symlinks are not copied");
-  }
-
-  #[test]
-  fn a_path_with_a_newline_survives_the_nul_split() {
-    let raw = "100644 blob aaa\tweird\nname.nix\0";
-    assert_eq!(parse_ls_tree(raw)[0].path, "weird\nname.nix");
+  fn tree_entry_modes_decide_what_the_copy_does() {
+    let entry = |mode: &str, path: &str| {
+      TreeEntry {
+        mode: mode.to_owned(),
+        path: path.to_owned(),
+      }
+    };
+    let plain = entry("100644", "flake.nix");
+    let exe = entry("100755", "scripts/run.sh");
+    let link = entry("120000", "link");
+    assert!(!plain.is_executable() && plain.is_copyable_blob());
+    assert!(exe.is_executable() && exe.is_copyable_blob());
+    assert!(!link.is_copyable_blob(), "symlinks are not copied");
   }
 
   // -- 5b.1 / 5b.2 the sync_mode mapping ---------------------------------

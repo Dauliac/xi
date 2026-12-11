@@ -29,34 +29,14 @@
 //! divides the two, and `a_step_count_is_not_a_percentage` holds it to
 //! that.
 //!
-//! # OPEN QUESTION: how a skipped step counts, which the spec does not say
+//! # How a skipped step counts: as done (resolved, bead xi-kudt)
 //!
-//! [`StepBoard::progress`] counts a row as done when
-//! `RowState::outcome()` is `Some`, and that answers `Some` only for
-//! `Settled`. A `Skipped` row is therefore NOT counted, and no scenario
-//! in `xi-output-views` decides the case either way.
-//!
-//! That has a visible consequence here rather than in the abstract.
-//! `ci.rs::step_health_check` returns `Skipped` for a remote flake, so a
-//! run that succeeds completely still ends with the board reading `6 of
-//! 7`. An operator reads that as unfinished work.
-//!
-//! Three ways out, and choosing between them is not this module's call:
-//!
-//! 1. Leave it. `done` means "produced an outcome", a skipped step produced
-//!    none, and the renderer says `6 of 7, 1 skipped` so nothing is hidden.
-//!    Costs an operator a double-take on every skip.
-//! 2. Map a skipped step to `Settled(Outcome::Info)` here. The count reaches
-//!    its total, but the row loses [`SkipCause`], which exists precisely to say
-//!    WHY a step did not run.
-//! 3. Change `StepBoard::progress` to count `Skipped` as settled. The honest
-//!    fix if `done` means "will not change again", but it is a semantic change
-//!    to a shared crate with other consumers.
-//!
-//! This module takes none of them: it maps states faithfully and leaves
-//! the count as the model computes it. `a_step_count_is_not_a_percentage`
-//! asserts the real behaviour so whichever way this is resolved, the test
-//! moves with it deliberately rather than silently.
+//! `n of m` measures settledness - rows that will not change again - so
+//! [`StepBoard::progress`] counts `Skipped` with `Settled` (option 3 of
+//! the question this doc used to hold open; "A skipped step counts as
+//! done" in `xi-output-views` now states it). The row keeps its
+//! [`SkipCause`], so a successful `xi ci` on a remote flake reads `7 of
+//! 7` with the health-check row still saying why it did not run.
 //!
 //! # Why the build step carries a `Tree` rather than drawing one
 //!
@@ -427,12 +407,10 @@ mod tests {
     let view = view(steps, Surface::Tty);
     let progress = board_of(&view).progress();
 
-    // TWO of four, not three. A skipped step is NOT counted as done,
-    // because `StepBoard::progress` counts rows whose `RowState::outcome`
-    // is `Some`, and `outcome()` answers `Some` only for `Settled`. This
-    // test asserts the model's actual behaviour rather than the author's
-    // first assumption; see the open question in this module's docs.
-    assert_eq!(progress.done, 2);
+    // THREE of four: the two settled rows and the skipped one, which is
+    // as final as they are ("A skipped step counts as done",
+    // bead xi-kudt). Only the row that can still change stays out.
+    assert_eq!(progress.done, 3);
     assert_eq!(progress.total, 4);
 
     // The model exposes two integers and no third quantity. There is no

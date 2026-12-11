@@ -10,7 +10,7 @@
 //! this capability existed). Absent any match and absent a `default =
 //! true` target, nothing is selected and the caller is expected to warn.
 
-use std::{path::Path, process::Command};
+use std::path::Path;
 
 use crate::args::CacheTarget;
 
@@ -56,22 +56,12 @@ fn strip_flake_attr(flake_ref: &str) -> &str {
 
 /// The `origin` remote URL of the git checkout at `dir`, if any.
 ///
-/// Best-effort: a non-repository, a detached checkout, or a missing
-/// `git` binary all resolve to `None` rather than an error  -  cache
+/// Best-effort: a non-repository, a detached checkout, or a host with no
+/// resolvable `git` all resolve to `None` rather than an error  -  cache
 /// matching degrades to "no remote resolved", not a hard failure.
 #[must_use]
 pub fn git_remote_origin_url(dir: &Path) -> Option<String> {
-  let out = Command::new("git")
-    .arg("-C")
-    .arg(dir)
-    .args(["remote", "get-url", "origin"])
-    .output()
-    .ok()?;
-  if !out.status.success() {
-    return None;
-  }
-  let url = String::from_utf8_lossy(&out.stdout).trim().to_owned();
-  if url.is_empty() { None } else { Some(url) }
+  xi_git::Git::resolve()?.tracked_remote(dir)
 }
 
 /// Select which configured targets apply for a resolved match candidate.

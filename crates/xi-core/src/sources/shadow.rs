@@ -31,7 +31,6 @@ use std::{
   fs,
   io,
   path::{Path, PathBuf},
-  process::Command,
 };
 
 use tracing::debug;
@@ -183,7 +182,13 @@ impl ShadowFetch {
   /// name where the branch came from  -  that is far and away the most
   /// common adoption failure, since xi tracks `main` by default and
   /// plenty of repos are still on `master`.
-  pub fn fetch(&self, remote: &str, branch: &str) -> io::Result<()> {
+  pub fn fetch(
+    &self,
+    git: &xi_git::Git,
+    remote: &str,
+    branch: &str,
+  ) -> io::Result<()> {
+    let shadow = git.pinned(&self.incoming);
     if self.sources_dir.join(".git").is_dir() {
       debug!(
         "seeding {} from the existing clone",
@@ -191,92 +196,73 @@ impl ShadowFetch {
       );
       // `--local` needs a non-existent or empty target; `begin` made it
       // empty, and git tolerates that.
-      git_bare(&[
-        "clone",
-        "--quiet",
-        "--local",
-        "--no-checkout",
-        "--",
-        &self.sources_dir.display().to_string(),
-        &self.incoming.display().to_string(),
-      ])?;
-      self.git(&["remote", "set-url", "origin", remote])?;
+      shadow.seed_from(&self.sources_dir).map_err(git_failure)?;
+      shadow.set_origin(remote).map_err(git_failure)?;
     } else {
-      git_bare(&[
-        "init",
-        "--quiet",
-        "--",
-        &self.incoming.display().to_string(),
-      ])?;
-      self.git(&["remote", "add", "origin", remote])?;
+      shadow.init().map_err(git_failure)?;
+      shadow.add_origin(remote).map_err(git_failure)?;
     }
 
-    self.git(&["fetch", "--quiet", "--no-tags", "origin", branch])?;
-    self.git(&["checkout", "--quiet", "--force", "-B", branch, "FETCH_HEAD"])
+    shadow.fetch_origin_branch(branch).map_err(git_failure)?;
+    shadow
+      .force_branch_to(branch, "FETCH_HEAD")
+      .map_err(git_failure)
   }
 
-  /// The sha the shadow's `HEAD` resolves to.
+  /// The sha the shadow's `HEAD` resolves to, through the caller's git.
+  ///
+  /// Takes the handle rather than resolving: on a bare host the only
+  /// git is the one bootstrap just obtained, which no rung names.
   ///
   /// # Errors
   ///
-  /// Propagates the `git rev-parse` failure.
-  pub fn head_sha(&self) -> io::Result<String> {
-    head_sha(&self.incoming)
-  }
-
-  /// Run git against the shadow's git dir and work tree.
-  fn git(&self, args: &[&str]) -> io::Result<()> {
-    let out = Command::new("git")
-      .env("GIT_TERMINAL_PROMPT", "0")
-      .arg("--git-dir")
-      .arg(self.incoming.join(".git"))
-      .arg("--work-tree")
-      .arg(&self.incoming)
-      .args(args)
-      .output()?;
-    check(args, &out)
+  /// Returns `NotFound` when the shadow has no resolvable `HEAD`.
+  pub fn tip(&self, git: &xi_git::Git) -> io::Result<String> {
+    git.pinned(&self.incoming).tip().map_err(|err| {
+      io::Error::new(
+        io::ErrorKind::NotFound,
+        format!(
+          "{}: no resolvable HEAD: {}",
+          self.incoming.display(),
+          err.stderr
+        ),
+      )
+    })
   }
 }
 
-/// Run git with no repository context, for `clone` and `init`.
-///
-/// Free rather than a method: with no `--git-dir` to supply, there is
-/// nothing on the shadow for it to read.
-fn git_bare(args: &[&str]) -> io::Result<()> {
-  let out = Command::new("git")
-    .env("GIT_TERMINAL_PROMPT", "0")
-    .args(args)
-    .output()?;
-  check(args, &out)
+/// The seam, or the io error a host with no resolvable git deserves.
+fn require_git() -> io::Result<xi_git::Git> {
+  xi_git::Git::resolve().ok_or_else(|| {
+    io::Error::other(
+      "no git binary could be resolved (XI_GIT_BIN, XI_TOOL_PATH, PATH)",
+    )
+  })
 }
 
-fn check(args: &[&str], out: &std::process::Output) -> io::Result<()> {
-  if out.status.success() {
-    return Ok(());
-  }
-  let stderr = String::from_utf8_lossy(&out.stderr).trim().to_owned();
-  Err(io::Error::other(describe_git_failure(args, &stderr)))
-}
-
-/// Turn a git failure into a message that names the fix where we can.
+/// Turn a seam failure into a message that names the fix where we can.
 ///
 /// Only one case is worth special-casing: a branch the remote does not
 /// have. Git's own wording never says where the branch name came from,
 /// and xi supplies a default (`main`), so the bare git error sends the
 /// operator looking in the wrong place.
-fn describe_git_failure(args: &[&str], stderr: &str) -> String {
+fn git_failure(err: xi_git::Error) -> io::Error {
+  let xi_git::Error { args, stderr, .. } = err;
   let missing_branch = stderr.contains("couldn't find remote ref")
     || (stderr.contains("Remote branch") && stderr.contains("not found"));
   if missing_branch {
-    let branch = args.last().copied().unwrap_or("the requested branch");
-    return format!(
+    let branch = args
+      .split(' ')
+      .next_back()
+      .unwrap_or("the requested branch");
+    return io::Error::other(format!(
       "the remote has no branch `{branch}`.\n\n{stderr}\n\nxi tracks `{}` \
        unless told otherwise. Pick the branch with `--branch <name>`, \
        `XI_SOURCES_BRANCH`, or `[sources] branch` in .xi.toml.",
       super::config::DEFAULT_BRANCH
-    );
+    ));
   }
-  format!("git {} failed: {stderr}", args.join(" "))
+  io::Error::other(format!("git {args} failed: {stderr}"))
 }
 
 /// The sha `HEAD` resolves to in the git repository at `repo`.
@@ -289,24 +275,16 @@ fn describe_git_failure(args: &[&str], stderr: &str) -> String {
 /// Propagates the failure to spawn git, and reports a non-zero exit as
 /// `NotFound`.
 pub fn head_sha(repo: &Path) -> io::Result<String> {
-  let out = Command::new("git")
-    .arg("--git-dir")
-    .arg(repo.join(".git"))
-    .arg("--work-tree")
-    .arg(repo)
-    .args(["rev-parse", "HEAD"])
-    .output()?;
-  if !out.status.success() {
-    return Err(io::Error::new(
+  // Every seam refusal maps to `NotFound`: `require_git` has already
+  // proven a binary exists, so what is left is "this path cannot answer
+  // for HEAD", which is the absence the callers match on.
+  let git = require_git()?;
+  git.pinned(repo).tip().map_err(|err| {
+    io::Error::new(
       io::ErrorKind::NotFound,
-      format!(
-        "{}: no resolvable HEAD: {}",
-        repo.display(),
-        String::from_utf8_lossy(&out.stderr).trim()
-      ),
-    ));
-  }
-  Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned())
+      format!("{}: no resolvable HEAD: {}", repo.display(), err.stderr),
+    )
+  })
 }
 
 #[cfg(test)]

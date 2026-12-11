@@ -10,7 +10,9 @@ use std::{
 };
 
 use clap::Parser;
+use xi_core::sink::Sink;
 use xi_develop::args::DevelopArgs;
+use xi_view::Plain;
 
 /// `XDG_CONFIG_HOME`/`XDG_STATE_HOME` are process-global; cargo runs tests in
 /// this binary on multiple threads, so every test that calls
@@ -140,7 +142,7 @@ fn trust_subcommand_flake_flag_is_honored() {
     "--flake",
     flake_dir.to_str().unwrap(),
   ]);
-  args.run().unwrap();
+  args.run(&Sink::capture(), &Plain::bare()).unwrap();
 
   let canonical = fs::canonicalize(&flake_dir).unwrap();
   let fid = xi_develop::compute_flake_id(&canonical);
@@ -156,7 +158,7 @@ fn trust_subcommand_flake_flag_is_honored() {
     "--flake",
     flake_dir.to_str().unwrap(),
   ]);
-  args.run().unwrap();
+  args.run(&Sink::capture(), &Plain::bare()).unwrap();
   assert!(
     !trust_path.exists(),
     "expected the --flake path to be untrusted, not cwd"

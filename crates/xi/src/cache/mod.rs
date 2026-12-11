@@ -42,6 +42,7 @@ impl CacheProxy {
         Ok(())
       },
       CacheCommand::Doctor => doctor(sink),
+      CacheCommand::Key(ref args) => key(args.target.as_deref(), sink),
       CacheCommand::Posthook(PosthookCommand::Enable) => posthook_enable(sink),
       CacheCommand::Posthook(PosthookCommand::Disable) => {
         posthook_disable(sink)
@@ -1348,6 +1349,44 @@ mod key_verb_tests {
       "{}",
       present.title
     );
+  }
+
+  /// Task 1.6: an explicit `signing_key` is neither written nor
+  /// relocated. The field is the sops-nix / agenix escape hatch, so the
+  /// path is taken verbatim (not re-rooted under the config dir), the
+  /// Configured arm only OBSERVES (nothing is minted at the path), and
+  /// nothing is staged for the config write-back, which only derived
+  /// paths feed.
+  #[test]
+  fn an_explicit_signing_key_is_neither_written_nor_relocated() {
+    let tmp = tempfile::TempDir::new().expect("tempdir");
+    let config_dir = tmp.path().join("config");
+    let mounted = tmp.path().join("secrets").join("r2-key");
+    let target = CacheTarget {
+      name: "r2".to_owned(),
+      signing_key: Some(mounted.display().to_string()),
+      ..CacheTarget::default()
+    };
+
+    let location =
+      xi_core::cache::resolve_signing_key_location(&target, &config_dir)
+        .expect("an explicit signing_key is never refused");
+    assert_eq!(
+      location,
+      xi_core::cache::KeyLocation::Configured(mounted.clone()),
+      "the configured spelling is taken verbatim, not relocated"
+    );
+
+    let seen = observe_configured_key(&target.name, location.path());
+    assert!(
+      !mounted.exists(),
+      "observing a configured key must not mint one at its path"
+    );
+    assert!(
+      !config_dir.exists(),
+      "no derived key dir appears for a target that configured its own"
+    );
+    assert_eq!(seen.outcome, Outcome::Warn, "unmounted is a warning");
   }
 
   #[test]

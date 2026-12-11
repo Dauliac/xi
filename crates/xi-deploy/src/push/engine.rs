@@ -31,7 +31,10 @@ use xi_core::{
 };
 use xi_sources_daemon::control::{self, AdvanceNow, AdvanceReply};
 
-use super::{args::CopyVia, retry::classify_ssh_exit};
+use super::{
+  args::CopyVia,
+  retry::{classify_idempotent_copy_exit, classify_ssh_exit},
+};
 
 /// A target as the transport needs to address it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -529,7 +532,7 @@ impl Transport for SshTransport {
       // `substituteOnDestination` behaviour and the only sensible choice
       // when the operator's link is the bottleneck.
       CopyVia::Target => {
-        let status = retry(&policy, classify_ssh_exit, || {
+        let status = retry(&policy, classify_idempotent_copy_exit, || {
           Command::new("nix-copy-closure")
             .args(nix_copy_closure_args(target, store_path))
             .status()
@@ -542,7 +545,7 @@ impl Transport for SshTransport {
       },
       CopyVia::Local => {
         let last_stderr = std::cell::RefCell::new(String::new());
-        let status = retry(&policy, classify_ssh_exit, || {
+        let status = retry(&policy, classify_idempotent_copy_exit, || {
           let output = NixCommand::new(CommandKind::Copy)
             .arg("--to")
             .arg(format!("ssh://{}", target.ssh_host))
@@ -630,7 +633,7 @@ impl Transport for SshTransport {
       max_attempts: retry_attempts,
       ..RetryPolicy::default()
     };
-    let status = retry(&policy, classify_ssh_exit, || {
+    let status = retry(&policy, classify_idempotent_copy_exit, || {
       let mut rsync = Command::new("rsync");
       rsync.arg("--archive").arg("--delete").arg("--compress");
       for exclude in excludes {

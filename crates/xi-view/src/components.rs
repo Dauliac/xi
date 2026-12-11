@@ -870,11 +870,7 @@ impl StepBoard {
   #[must_use]
   pub fn progress(&self) -> StepProgress {
     StepProgress {
-      done:  self
-        .steps
-        .iter()
-        .filter(|s| s.state.outcome().is_some())
-        .count(),
+      done:  self.steps.iter().filter(|s| s.state.is_final()).count(),
       total: self.steps.len(),
     }
   }

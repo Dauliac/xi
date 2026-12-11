@@ -377,6 +377,7 @@ fn magic_rollback_confirms_a_healthy_activation_without_rolling_back() {
   let outcome = rollback::confirm(
     &transport,
     &target,
+    "nix-env --rollback -p /nix/var/nix/profiles/system",
     std::time::Duration::from_millis(10),
     std::time::Duration::from_millis(2),
     false,

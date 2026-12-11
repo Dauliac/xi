@@ -102,20 +102,27 @@ The planner MUST execute in this order:
 1. `CheckPreflight` - reject if receipt exists (unless `--force`), if sudo is
    unavailable, if the OS mismatches the scope, or if SELinux is enforcing /
    WSL1.
-2. `InstallNix`, if `which nix` fails, shell-exec the installer backend selected
-   by the `installer` config key (see the "Pluggable installer backend"
-   requirement below). Any non-zero exit from the chosen backend terminates the
-   whole plan.
-3. `CloneSources` - git clone the remote URL into the sources dir per
-   [[xi-sources-config]] path table.
-4. `CachePrestage` - delegate to [[xi-sources-cache-prestage]] unless
+2. `InstallNix`, if no real nix resolves (a `#!` wrapper such as xi's own nix
+   alias does not count; [[xi-git-one-seam]] GS-008), shell-exec the installer
+   backend selected by the `installer` config key (see the "Pluggable
+   installer backend" requirement below). Any non-zero exit from the chosen
+   backend terminates the whole plan. A pre-existing nix is recorded in the
+   receipt as not xi's to remove.
+3. `ObtainGit` - resolve a usable git, obtaining one from the nix store when
+   resolution finds none. A bare host has no git, and nothing earlier than
+   nix can supply one; see [[xi-git-one-seam]] GS-005, which owns the
+   mechanism and its ordering (after `InstallNix`, before the clone).
+4. `CloneSources` - git clone the remote URL into the sources dir per
+   [[xi-sources-config]] path table. Precondition: the git resolved by the
+   previous phase; this step MUST NOT fall back to an ambient search.
+5. `CachePrestage` - delegate to [[xi-sources-cache-prestage]] unless
    `--no-prestage`.
-5. `FirstSwitch` - invoke the correct backend
+6. `FirstSwitch` - invoke the correct backend
    (`nixos-rebuild switch --flake <sources-dir>#<host>` /
    `darwin-rebuild switch` / `home-manager switch`).
-6. `EnableGitops` (optional) - enable [[xi-sources-gitops]] if `--enable-gitops`
+7. `EnableGitops` (optional) - enable [[xi-sources-gitops]] if `--enable-gitops`
    is passed OR the activated module declares `xi.sources.gitops.enable = true`.
-7. `WriteReceipt` - append each action and timestamp.
+8. `WriteReceipt` - append each action and timestamp.
 
 Any phase failing MUST stop subsequent phases and leave the receipt accurate
 about what actually happened. The receipt is written incrementally after each
@@ -127,7 +134,7 @@ partial state.
 - **GIVEN** `which nix` returns no match AND the selected installer backend's
   shell-exec returns a non-zero exit
 - **WHEN** the planner reaches phase 2
-- **THEN** phases 3-7 do NOT run
+- **THEN** phases 3-8 do NOT run
 - **AND** the receipt records only `CheckPreflight` as applied
 
 ### Requirement: Pluggable installer backend
@@ -146,25 +153,24 @@ permitted values:
   verify `which nix` succeeds after the skip and halt with a clear error if Nix
   is still absent.
 
-The default MUST be `detsys` unless the resolved flake's declared substituters
-list contains `cache.lix.systems`, in which case the default is `lix`. An
-explicit `installer` value always wins over this heuristic.
+The default MUST be `lix`, by policy ([[xi-git-one-seam]] GS-007: selecting a
+backend by inspecting the repository was never reachable, because the install
+precedes the clone that would be inspected). An explicit `installer` value
+always wins over the default.
 
 The receipt entry for a completed phase 2 MUST include
 `nix-installed-by: detsys | lix` so that `xi system uninstall` can pick the
 matching uninstaller.
 
-#### Scenario: Default picks lix when cache.lix.systems is declared
+#### Scenario: The default backend is lix
 
-- **GIVEN** the resolved flake declares
-  `nix.settings.substituters = ["https://cache.lix.systems" ...]` and no
-  explicit `installer` is set
+- **GIVEN** no explicit `installer` is set anywhere on the ladder
 - **WHEN** the planner reaches phase 2
 - **THEN** the Lix installer is invoked
 
-#### Scenario: Explicit installer flag wins over heuristic
+#### Scenario: Explicit installer flag wins over the default
 
-- **GIVEN** the same flake AND the user passed `--installer detsys`
+- **GIVEN** the user passed `--installer detsys`
 - **WHEN** the planner reaches phase 2
 - **THEN** the Determinate Systems installer is invoked
 

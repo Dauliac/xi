@@ -140,13 +140,19 @@ let
             }).driverInteractive;
         };
         checks = {
+          # `.sandboxed`, not `.driver`: the driver is the RUNNER, so a
+          # check built from it goes green whenever the driver compiles,
+          # without ever booting the guest (bead xi-laj7). `.sandboxed`
+          # is nix-vm-test's run-to-completion derivation, the same shape
+          # `pkgs.testers.runNixOSTest` gives the nixos kind, and it
+          # requires the kvm and nixos-test system features.
           "xi-vm-${name}-test" =
             (backend {
               inherit sharedDirs;
               cpus = entry.cpus;
               memorySize = entry.memorySize;
               testScript = checkScript;
-            }).driver;
+            }).sandboxed;
         };
       };
 
@@ -206,8 +212,10 @@ in
       providing this module also feeds it a `nix-vm-test` input (xi's own
       flake does; see `nix/modules.nix`'s `xiVmTestInput` wiring):
       - `xi-vm-<name>-distro-build`: `nix-vm-test`'s `.driver`, no checks.
-      - `xi-vm-<name>-test` (also under `.checks`): the same, with the
-        concatenated `checks` testScript.
+      - `xi-vm-<name>-test` (also under `.checks`): `nix-vm-test`'s
+        `.sandboxed`, a run-to-completion derivation booting the guest
+        against the concatenated `checks` testScript. Needs the `kvm`
+        and `nixos-test` system features, exactly like the nixos kind.
     '';
   };
 

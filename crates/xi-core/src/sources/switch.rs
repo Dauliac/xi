@@ -7,10 +7,7 @@
 //! every one of those runs before it resolves an installable is
 //! unchanged. See `openspec/changes/xi-sources-config/design.md`.
 
-use std::{
-  path::{Path, PathBuf},
-  process::Command,
-};
+use std::path::{Path, PathBuf};
 
 use clap::Args;
 use color_eyre::{Result, eyre::eyre};
@@ -136,6 +133,32 @@ pub struct SwitchSourcesArgs {
   /// rather than guessing which tree the operator meant.
   #[arg(long)]
   pub force_working_dir: bool,
+
+  /// Require a verified signature on the tip this invocation activates,
+  /// even where configuration does not.
+  ///
+  /// Strengthen-only, on purpose (xi-signed-sources SS-005): this flag
+  /// can turn verification ON for one invocation, and refuses outright
+  /// on failure. There is deliberately NO flag that turns a configured
+  /// `require-signed = true` off: a switch that disables a security
+  /// gate ends up appended in a script nobody reviews again, while
+  /// relaxing the requirement in configuration is reviewable and
+  /// durable. The asymmetry is not an omission.
+  #[arg(long)]
+  pub require_signed: bool,
+
+  /// Trust exactly this SSH public key, given literally, as the signing
+  /// trust root for this invocation.
+  ///
+  /// By value rather than by path (xi-signed-sources SS-004): the piped
+  /// bootstrap runs on a host where nothing is on disk yet, so a
+  /// path-only option could not gate the one adopt that needs gating
+  /// most. The key is materialised into a throw-away `allowed_signers`
+  /// file and outranks a configured `allowed-signers` for this
+  /// invocation; a malformed value is refused before anything is
+  /// cloned.
+  #[arg(long, value_name = "SSH_PUBLIC_KEY")]
+  pub allowed_signer: Option<String>,
 }
 
 impl SwitchSourcesArgs {
@@ -197,6 +220,14 @@ pub fn prepare(
 
   ensure_nix_available(resolved.installer)?;
 
+  // Resolved here, before any clone, so a malformed --allowed-signer is
+  // refused while nothing has been fetched (SS-004).
+  let signing = super::signing_gate::SigningPolicy::resolve(
+    &resolved,
+    opts.require_signed,
+    opts.allowed_signer.as_deref(),
+  )?;
+
   let working_dir = super::args::working_dir_for(&resolved, &paths);
 
   // Case 1: an explicit remote on the command line.
@@ -210,7 +241,14 @@ pub fn prepare(
     // to be held before the first write, not after it.
     let lock = take_lock(scope, &paths, sink)?;
     warn_on_dirty_adoption(reference, working_dir.as_deref());
-    adopt(scope, reference, &resolved.branch, &paths, opts.force)?;
+    adopt(
+      scope,
+      reference,
+      &resolved.branch,
+      &paths,
+      opts.force,
+      &signing,
+    )?;
     return Ok(PreparedSwitch {
       installable:  sources_installable(&paths.sources_dir, attribute.clone()),
       _lock:        Some(lock),
@@ -253,6 +291,28 @@ pub fn prepare(
       &paths,
       working_dir.as_deref(),
     );
+
+    // SS-001: the manual activation path consults verification, before
+    // anything is evaluated or built. The gate anchors to the adopted
+    // sources tip, which is what the requirement is about; a dirty
+    // working-dir build carries its own refusal and `dirty-source`
+    // marking either way.
+    if signing.required() {
+      // A required check that cannot run must never pass silently: a
+      // managed scope whose git vanished is an error, not a skip.
+      let git = xi_git::Git::resolve().ok_or_else(|| {
+        eyre!(
+          "signed sources are required but no git binary could be resolved \
+           (XI_GIT_BIN, XI_TOOL_PATH, PATH)"
+        )
+      })?;
+      if let Some(head) = git_head(&paths.sources_dir)?
+        && let Some(warning) =
+          signing.gate_activation(&git, &paths.sources_dir, &head)?
+      {
+        warn!("{warning}");
+      }
+    }
 
     let (installable, dirty_source) =
       evaluate_from(scope, &paths, working_dir.as_deref(), opts)?;
@@ -617,20 +677,16 @@ fn format_dirty_adoption_warning(
 /// and `ssh://host/o/r` are recognised as the same remote rather than
 /// silently skipping the warning.
 fn tracks_remote(dir: &Path, remote: &str) -> bool {
-  let Ok(out) = Command::new("git")
-    .arg("-C")
-    .arg(dir)
-    .args(["remote", "get-url", "origin"])
-    .output()
+  // Tolerant on purpose, still: this gates an advisory warning, and a
+  // machine mid-adoption may have no clone here and, on a first
+  // bootstrap, no resolvable git at all. Skipping the warning is the
+  // right degradation for both.
+  let Some(origin) =
+    xi_git::Git::resolve().and_then(|git| git.tracked_remote(dir))
   else {
     return false;
   };
-  if !out.status.success() {
-    return false;
-  }
-
-  let origin = String::from_utf8_lossy(&out.stdout);
-  super::canonicalize_url(origin.trim()) == super::canonicalize_url(remote)
+  super::canonicalize_url(&origin) == super::canonicalize_url(remote)
 }
 
 /// A flake installable rooted at the managed sources dir.
@@ -678,6 +734,7 @@ fn adopt(
   branch: &str,
   paths: &ScopePaths,
   force: bool,
+  signing: &super::signing_gate::SigningPolicy,
 ) -> Result<()> {
   super::config::validate_remote_url(remote).map_err(|e| eyre!(e))?;
 
@@ -695,6 +752,14 @@ fn adopt(
   for dir in [&paths.sources_dir, &paths.state_dir] {
     create_private_dir(dir)?;
   }
+
+  // GS-005 (xi-git-one-seam): obtain-or-use git, after nix
+  // (`ensure_nix_available` ran in `prepare`) and before the clone that
+  // needs it. On a managed host this is the resolution `prepare`
+  // already trusts; on a bare host it substitutes the stamped store
+  // path and roots it (GS-006), and the handle is threaded explicitly
+  // below because no resolution rung names an obtained git.
+  let git = ensure_git_available(paths)?;
 
   let mut txn = Transaction::begin(
     &paths.state_dir,
@@ -716,8 +781,38 @@ fn adopt(
   } else {
     info!("cloning {remote} into {}", paths.sources_dir.display());
   }
-  shadow.fetch(remote, branch).map_err(|err| eyre!("{err}"))?;
-  let head = shadow.head_sha().ok();
+  shadow
+    .fetch(&git, remote, branch)
+    .map_err(|err| eyre!("{err}"))?;
+  let head = shadow.tip(&git).ok();
+
+  // SS-003: the adopt that creates the trust relationship is itself
+  // verified, on the shadow clone and before the transaction promotes,
+  // so a refusal propagating through `?` rolls everything back and the
+  // machine is not left partially adopted. With no trust root this is
+  // trust on first use: the signer's identity is recorded (SS-006) so a
+  // later change of signer is detectable and `xi doctor` can report the
+  // adopt as unverified.
+  match &head {
+    Some(head) => {
+      match signing.gate_adopt(&git, shadow.incoming(), head)? {
+        super::signing_gate::AdoptVerdict::Verified => {
+          txn
+            .stage_state("adopt-verified-at", &chrono::Utc::now().to_rfc3339());
+        },
+        super::signing_gate::AdoptVerdict::TrustedOnFirstUse { identity } => {
+          txn.stage_state("adopted-signer", &identity);
+        },
+      }
+    },
+    None if signing.required() || signing.has_root() => {
+      return Err(eyre!(
+        "refusing to adopt {remote}: the fetched clone has no resolvable tip \
+         to verify"
+      ));
+    },
+    None => {},
+  }
 
   txn.stage_state("remote-url", remote);
   // The model says `sources_head` is `None` "only on a freshly-
@@ -893,33 +988,17 @@ pub fn record_activation_at(
 /// "Not a clone" is not an error here: both callers reach this on paths
 /// that are legitimately absent on a machine mid-adoption.
 fn git_head(repo: &Path) -> Result<Option<String>> {
+  // The `.git` gate stays even behind the seam: it is what tells
+  // "nothing here yet" (a legitimate absence mid-adoption) from "a
+  // clone that cannot answer", which must stay an error so a corrupt
+  // clone can never read as not-adopted.
   if !repo.join(".git").is_dir() {
     return Ok(None);
   }
-
-  // `-c safe.directory=<repo>` scopes the trust override to this one
-  // read, rather than a global `git config --global --add
-  // safe.directory`: a system-scope clone is intentionally root-owned
-  // (`0750 root:xi-status`) so an unprivileged caller cannot tamper
-  // with what it fetches, but this unprivileged read of its own HEAD
-  // after a successful activation is not the write access that
-  // ownership check guards against (xi-8e2q).
-  let out = Command::new("git")
-    .arg("-c")
-    .arg(format!("safe.directory={}", repo.display()))
-    .arg("-C")
-    .arg(repo)
-    .args(["rev-parse", "HEAD"])
-    .output()?;
-  if !out.status.success() {
-    return Err(eyre!(
-      "git rev-parse HEAD failed in {}: {}",
-      repo.display(),
-      String::from_utf8_lossy(&out.stderr).trim()
-    ));
-  }
-
-  Ok(Some(String::from_utf8_lossy(&out.stdout).trim().to_owned()))
+  let git = xi_git::Git::resolve().ok_or_else(|| {
+    eyre!("no git binary could be resolved (XI_GIT_BIN, XI_TOOL_PATH, PATH)")
+  })?;
+  Ok(Some(git.tip(repo)?))
 }
 
 /// Create a directory owner-only, not whatever the umask allows.
@@ -942,6 +1021,38 @@ fn create_private_dir(dir: &Path) -> Result<()> {
 // ---------------------------------------------------------------------------
 // Installer pre-check
 // ---------------------------------------------------------------------------
+
+/// GS-005's obtain-or-use git, on the live adopt path.
+///
+/// Resolution first; a root a previous run obtained second; obtaining
+/// from the binary cache (and rooting, GS-006) last. The obtain runs
+/// through the bootstrap's own helper so the receipted planner phase
+/// and this live path cannot drift in what "obtain" means.
+///
+/// # Errors
+///
+/// Propagates an unstamped system and the obtain's command failures.
+fn ensure_git_available(paths: &ScopePaths) -> Result<xi_git::Git> {
+  if let Some(git) = xi_git::Git::resolve() {
+    return Ok(git);
+  }
+  let root = super::bootstrap::obtained_git_root(paths);
+  let obtained = root.join("bin/git");
+  if obtained.is_file() {
+    debug!(
+      "using the previously obtained git at {}",
+      obtained.display()
+    );
+    return Ok(xi_git::Git::at(obtained));
+  }
+  let store_path = super::bootstrap::stamped_git_path()?;
+  super::bootstrap::obtain_git_via(
+    &super::bootstrap::SystemRunner,
+    &store_path,
+    &root,
+  )?;
+  Ok(xi_git::Git::at(root.join("bin/git")))
+}
 
 /// Resolve this scope's `installer` setting and run the pre-check.
 ///
@@ -970,8 +1081,11 @@ pub fn ensure_nix_available_for(scope: Scope) -> Result<()> {
 /// Returns an error naming the exact installer command when Nix is
 /// absent, or naming the `installer` config key when it is `none`.
 pub fn ensure_nix_available(installer: Option<Installer>) -> Result<()> {
-  if which::which("nix").is_ok() {
-    debug!("nix found on PATH; installer pre-check is a no-op");
+  // The checked finder, not `which`: xi's own nix wrapper is a shell
+  // script on PATH, and counting it as nix is the confusion GS-008
+  // exists against.
+  if nix_command::find_real_nix_binary_checked().is_some() {
+    debug!("a real nix resolves; installer pre-check is a no-op");
     return Ok(());
   }
 
@@ -988,7 +1102,7 @@ pub fn ensure_nix_available(installer: Option<Installer>) -> Result<()> {
     // can paste is honest; running an OS-level installer with no
     // receipt to reverse it would not be.
     chosen => {
-      let backend = chosen.unwrap_or(Installer::Detsys);
+      let backend = chosen.unwrap_or_else(super::bootstrap::default_installer);
       Err(eyre!(
         "nix is not on PATH.\n\nxi can install it for you once \
          xi-sources-bootstrap lands. Until then, run:\n\n  {}\n\nthen re-run \
@@ -1002,16 +1116,9 @@ pub fn ensure_nix_available(installer: Option<Installer>) -> Result<()> {
 /// The documented one-liner for each installer backend.
 #[must_use]
 pub const fn install_command(backend: Installer) -> &'static str {
-  match backend {
-    Installer::Lix => {
-      "curl -sSf -L https://install.lix.systems/lix | sh -s -- install \
-       --no-confirm"
-    },
-    Installer::Detsys | Installer::None => {
-      "curl -LsSf https://install.determinate.systems/nix | sh -s -- install \
-       --no-confirm --determinate=false"
-    },
-  }
+  // The one the planner actually runs; a second copy here is how the
+  // two drifted once already (the detsys-default removal missed one).
+  super::bootstrap::installer_script(backend)
 }
 
 /// Where the managed clone for `scope` lives.
@@ -1037,7 +1144,7 @@ pub fn sources_dir_for(scope: Scope) -> PathBuf {
 #[cfg(test)]
 #[expect(clippy::expect_used, clippy::unwrap_used, reason = "Fine in tests")]
 mod tests {
-  use std::fs;
+  use std::{fs, process::Command};
 
   use serial_test::serial;
   use tempfile::TempDir;
@@ -1096,6 +1203,17 @@ mod tests {
     String::from_utf8_lossy(&out.stdout).trim().to_owned()
   }
 
+  /// A policy with nothing required and no root: the pre-capability
+  /// behaviour, for tests that are not about signing.
+  fn open_policy() -> crate::sources::signing_gate::SigningPolicy {
+    crate::sources::signing_gate::SigningPolicy::resolve(
+      &crate::sources::config::Layers::default().resolve(),
+      false,
+      None,
+    )
+    .expect("an empty policy resolves")
+  }
+
   #[test]
   fn a_successful_adoption_commits_and_leaves_no_transaction_or_shadow() {
     let tmp = TempDir::new().expect("tempdir");
@@ -1109,6 +1227,7 @@ mod tests {
       "main",
       &paths,
       false,
+      &open_policy(),
     )
     .expect("adopt");
 
@@ -1156,6 +1275,7 @@ mod tests {
       "no-such-branch",
       &paths,
       false,
+      &open_policy(),
     )
     .expect_err("an unknown branch must fail adoption");
     assert!(
@@ -1179,6 +1299,54 @@ mod tests {
       read_state_file(&paths.state_dir, "remote-url").expect("read"),
       None,
       "a failed adoption must not record the remote it never adopted"
+    );
+  }
+
+  /// SS-003 (xi-signed-sources): an adopt refused by the signing gate
+  /// rolls back exactly like a failed fetch. The refusal fires on the
+  /// shadow clone before the transaction promotes, so `?` is the whole
+  /// cleanup: no clone, no shadow, no sentinel, no recorded remote.
+  #[test]
+  fn a_refused_adopt_leaves_no_partial_state() {
+    let tmp = TempDir::new().expect("tempdir");
+    let remote = tmp.path().join("remote");
+    remote_repo(&remote); // its tip is unsigned.
+    let paths = scope_paths(tmp.path());
+
+    let strict = crate::sources::signing_gate::SigningPolicy::resolve(
+      &crate::sources::config::Layers::default().resolve(),
+      true,
+      Some("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGRvbm90dXNlZG9ub3R1c2U t"),
+    )
+    .expect("an inline key resolves");
+
+    let err = adopt(
+      Scope::User,
+      &remote.display().to_string(),
+      "main",
+      &paths,
+      false,
+      &strict,
+    )
+    .expect_err("an unsigned tip must not adopt against a trust root");
+    assert!(err.to_string().contains("refusing to adopt"), "got: {err}");
+
+    assert!(
+      !paths.sources_dir.join(".git").is_dir(),
+      "a refused adoption must not leave a clone"
+    );
+    assert!(
+      !incoming_path(&paths.sources_dir).exists(),
+      "the shadow must be rolled back, not left dangling"
+    );
+    assert!(
+      !paths.state_dir.join(SENTINEL_NAME).exists(),
+      "a rolled-back transaction leaves no sentinel"
+    );
+    assert_eq!(
+      read_state_file(&paths.state_dir, "remote-url").expect("read"),
+      None,
+      "a refused adoption must not record the remote it never adopted"
     );
   }
 
@@ -1218,7 +1386,11 @@ mod tests {
       ShadowFetch::begin(&paths.sources_dir).expect("begin shadow fetch");
     txn.promote(shadow.incoming(), shadow.target());
     shadow
-      .fetch(&remote.display().to_string(), "main")
+      .fetch(
+        &xi_git::Git::resolve().expect("git on PATH"),
+        &remote.display().to_string(),
+        "main",
+      )
       .expect("fetch");
     txn.stage_state("remote-url", &remote.display().to_string());
     std::mem::forget(txn);

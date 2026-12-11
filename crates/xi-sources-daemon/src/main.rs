@@ -455,7 +455,13 @@ fn setup_logging(verbosity: Verbosity<InfoLevel>) -> Result<()> {
   // journal on every handled failure - the leak SC-ODS-015 forbids, in
   // the one binary task 14.7 first missed. `xi` and this daemon install
   // the same reporter from the same function.
-  xi_core::failure::install()?;
+  // This binary's composition root: the ruling bead xi-rs49 waited on.
+  // A composition root is a BINARY's entry point - the property the
+  // guard protects is that no LIBRARY crate constructs a stdio sink,
+  // not that only one binary exists - and
+  // crates/xi/tests/bdd_composition_root.rs enumerates the binaries.
+  let sink = xi_core::sink::Sink::stdio();
+  xi_core::failure::install(&sink)?;
 
   let fallback_level = verbosity.tracing_level_filter();
 

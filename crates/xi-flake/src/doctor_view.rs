@@ -54,6 +54,25 @@ pub fn remedy_for(code: &str) -> Option<Remedy> {
     "input-freshness" => {
       Some(Remedy::always("xi update", "refresh the stale inputs"))
     },
+    "require-signed-unenforced" => {
+      Some(Remedy::always(
+        "programs.xi.sources.gitops.enable = true",
+        "run the gitops daemon, the one path that refuses today",
+      ))
+    },
+    "unverified-adopt" => {
+      Some(Remedy::always(
+        "xi deploy --adopt <remote-url> --allowed-signer '<ssh public key>'",
+        "re-adopt against an explicit trust root",
+      ))
+    },
+    "obtained-git-root-redundant" => {
+      Some(Remedy::always(
+        "rm <the git-root link the finding names>",
+        "the system closure roots git now; the transient root only pins a \
+         second copy",
+      ))
+    },
     _ => None,
   }
 }

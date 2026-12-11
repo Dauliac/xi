@@ -400,6 +400,66 @@ impl WritePrivilege {
     }
   }
 
+  /// Act on the privilege before a system-scope write (task 6.3).
+  ///
+  /// The plan/apply split: [`Self::Direct`] proceeds in-process;
+  /// [`Self::Missing`] prints the PLAN - what the verb would touch and
+  /// the elevated command to run - writes nothing and asks the caller to
+  /// stop, so an unprivileged `prestage --scope system` never reaches
+  /// the `EACCES` inside `write_atomic`; [`Self::Available`] re-runs
+  /// this same xi invocation under the resolved elevation program and
+  /// asks the caller to stop with that child's outcome.
+  ///
+  /// `Ok(None)` means proceed; `Ok(Some(()))` means the verb is done
+  /// (planned, or delegated to the elevated child).
+  ///
+  /// # Errors
+  ///
+  /// The elevated child's spawn failure or non-zero exit.
+  fn enact(&self, scope: Scope, verb: &str, sink: &Sink) -> Result<Option<()>> {
+    match self {
+      Self::Direct => Ok(None),
+      Self::Missing => {
+        let paths = cache_prestage::ConfPaths::resolve(scope);
+        sink.line(
+          Stream::Out,
+          format_args!(
+            "plan: cache {verb} at {scope} scope would write {} and {} \
+             (root-owned), and record its receipt at {}",
+            paths.nix_conf.display(),
+            paths.xi_conf.display(),
+            paths.receipt.display(),
+          ),
+        );
+        sink.line(
+          Stream::Out,
+          format_args!(
+            "nothing was modified. To apply, run it with privilege:\n  sudo \
+             xi {} sources cache {verb}",
+            scope.sources_verb(),
+          ),
+        );
+        Ok(Some(()))
+      },
+      Self::Available(program) => {
+        let argv: Vec<String> = std::env::args().collect();
+        let status = elevated(program, &argv)
+          .status()
+          .map_err(|e| eyre!("failed to run {}: {e}", program.display()))?;
+        if status.success() {
+          Ok(Some(()))
+        } else {
+          Err(eyre!(
+            "elevated cache {verb} exited with {}",
+            status
+              .code()
+              .map_or_else(|| "a signal".to_owned(), |c| c.to_string())
+          ))
+        }
+      },
+    }
+  }
+
   /// Say what this means for the write about to be attempted.
   ///
   /// [`Self::Missing`] warns, because the write is about to fail and the
@@ -428,6 +488,19 @@ impl WritePrivilege {
       },
     }
   }
+}
+
+/// The elevated re-run of this same invocation (task 6.6).
+///
+/// `--elevation-strategy` is deliberately NOT stripped from the argv:
+/// the child runs as root, `WritePrivilege::resolve` answers `Direct`
+/// for root before consulting the strategy, so the recursion terminates
+/// there, and stripping arguments would make the replayed command not
+/// the one the operator typed.
+fn elevated(program: &Path, argv: &[String]) -> std::process::Command {
+  let mut command = std::process::Command::new(program);
+  command.args(argv);
+  command
 }
 
 /// The directory a cache write for `scope` lands in, for a message.
@@ -498,7 +571,11 @@ impl CachePrestageArgs {
     elevation: Option<&ElevationStrategy>,
     sink: &Sink,
   ) -> Result<()> {
-    WritePrivilege::resolve(scope, elevation).announce(scope, "prestage");
+    let privilege = WritePrivilege::resolve(scope, elevation);
+    privilege.announce(scope, "prestage");
+    if privilege.enact(scope, "prestage", sink)?.is_some() {
+      return Ok(());
+    }
 
     let target = self
       .target
@@ -576,7 +653,11 @@ impl CacheUnstageArgs {
     // Unstage restores `nix.conf` and removes `xi.conf`, so it needs
     // exactly the privilege prestage needed. Being the undo verb does
     // not make it cheaper.
-    WritePrivilege::resolve(scope, elevation).announce(scope, "unstage");
+    let privilege = WritePrivilege::resolve(scope, elevation);
+    privilege.announce(scope, "unstage");
+    if privilege.enact(scope, "unstage", sink)?.is_some() {
+      return Ok(());
+    }
 
     let paths = ScopePaths::resolve(scope);
     let _lock = take_cache_lock(
@@ -639,6 +720,14 @@ impl CacheStatusArgs {
       return Ok(());
     }
 
+    Self::render_human(&report, sink);
+    Ok(())
+  }
+
+  /// The terminal rendering, split from [`CacheStatusArgs::run`] so a
+  /// test can hand it a constructed report: `run` resolves the live
+  /// scope paths internally and offers nothing to inject.
+  fn render_human(report: &cache_prestage::CacheStatusReport, sink: &Sink) {
     if report.active {
       sink.line(
         Stream::Out,
@@ -651,7 +740,15 @@ impl CacheStatusArgs {
     } else {
       sink.line(Stream::Out, "cache prestage inactive for this scope");
     }
-    Ok(())
+    // Task 8.2 (xi-binary-cache-conf-owner): the envelope carried the
+    // overlaps while this renderer dropped them, so the double
+    // declaration was visible to `--json` and invisible to the terminal
+    // that asked. The warning text already names the substituter, both
+    // files and the remedy - it is the SHARED text the detection site
+    // warns with, which is what keeps the two from drifting.
+    for overlap in &report.overlaps {
+      sink.line(Stream::Err, &overlap.warning);
+    }
   }
 }
 
@@ -1067,6 +1164,7 @@ mod tests {
     DaemonReload,
     KeyAdvertiser,
     Prestage,
+    TrustingGate,
   };
 
   /// A flake that declares nothing, which is the "pull config is absent"
@@ -1130,6 +1228,7 @@ mod tests {
       reader:         &reader,
       advertiser:     &advertiser,
       reload:         &reload,
+      trust:          &TrustingGate,
     }
     .status()
     .expect("a read path answers without privilege");
@@ -1269,5 +1368,139 @@ mod tests {
       ),
       WritePrivilege::Missing
     );
+  }
+
+  /// Task 6.5: an unprivileged system prestage with no elevation prints
+  /// the plan and the elevated command, modifies nothing, and surfaces
+  /// no write error. Driven through `enact` with the resolved-privilege
+  /// table's `Missing` row, which is exactly what an unprivileged
+  /// `--elevation-strategy none` resolves to (held by
+  /// `write_privilege_table`).
+  #[test]
+  fn an_unprivileged_system_prestage_plans_instead_of_failing() {
+    let sink = Sink::capture();
+    let outcome = WritePrivilege::Missing
+      .enact(Scope::System, "prestage", &sink)
+      .expect("planning is not a failure");
+    assert_eq!(outcome, Some(()), "the verb is done after the plan");
+
+    let out = sink.captured(Stream::Out);
+    for needle in [
+      "plan:",
+      "nix.conf",
+      "nothing was modified",
+      "sudo xi system",
+    ] {
+      assert!(out.contains(needle), "missing '{needle}':\n{out}");
+    }
+    let err = sink.captured(Stream::Err);
+    assert!(
+      !err.contains("EACCES") && !err.contains("rror"),
+      "no write error may surface:\n{err}"
+    );
+    // Modifies nothing is held by construction: the Missing arm has no
+    // write in it, and `enact` returning Some(()) is what stops the
+    // verb before the writer that would have raised EACCES.
+  }
+
+  /// Task 6.6: with an available strategy the write goes through it -
+  /// the same xi invocation is re-run under the resolved program, and
+  /// its exit is this verb's outcome.
+  #[test]
+  fn an_available_strategy_carries_the_write() {
+    let tmp = TempDir::new().expect("tempdir");
+    let marker = tmp.path().join("ran");
+    let fake = tmp.path().join("fake-sudo");
+    std::fs::write(
+      &fake,
+      format!("#!/bin/sh\nprintf '%s ' \"$@\" > {}\n", marker.display()),
+    )
+    .expect("write fake elevation program");
+    #[cfg(unix)]
+    {
+      use std::os::unix::fs::PermissionsExt as _;
+      std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755))
+        .expect("chmod");
+    }
+
+    let sink = Sink::capture();
+    let outcome = WritePrivilege::Available(fake)
+      .enact(Scope::System, "prestage", &sink)
+      .expect("a zero exit from the elevated child is success");
+    assert_eq!(outcome, Some(()), "the parent's work ends with the child");
+    let recorded =
+      std::fs::read_to_string(&marker).expect("the program really ran");
+    assert!(
+      recorded.contains("args"),
+      "the child replays this invocation's argv: {recorded}"
+    );
+
+    // And a failing child is this verb's failure, not a silent success.
+    let failing = tmp.path().join("fake-sudo-fails");
+    std::fs::write(&failing, "#!/bin/sh\nexit 7\n").expect("write");
+    #[cfg(unix)]
+    {
+      use std::os::unix::fs::PermissionsExt as _;
+      std::fs::set_permissions(
+        &failing,
+        std::fs::Permissions::from_mode(0o755),
+      )
+      .expect("chmod");
+    }
+    let err = WritePrivilege::Available(failing)
+      .enact(Scope::System, "prestage", &Sink::capture())
+      .expect_err("the child's failure propagates");
+    assert!(err.to_string().contains('7'), "{err}");
+  }
+
+  /// Task 8.2 (xi-binary-cache-conf-owner): the terminal rendering of
+  /// `cache status` names an overlapping substituter and both files.
+  /// The envelope always carried `overlaps`; this is the line the
+  /// human renderer used to drop.
+  #[test]
+  fn cache_status_renders_the_overlap_warning() {
+    use crate::sources::cache_prestage::{
+      CacheSettings,
+      CacheStatusReport,
+      SubstituterDeclaration,
+      SubstituterOverlap,
+    };
+
+    let report = CacheStatusReport {
+      schema_version:  crate::sources::SOURCES_SCHEMA_VERSION,
+      scope:           Scope::User,
+      active:          true,
+      nix_conf:        PathBuf::from("/home/op/.config/nix/nix.conf"),
+      xi_conf:         PathBuf::from("/home/op/.config/nix/xi.conf"),
+      include_present: true,
+      xi_conf_present: true,
+      receipt_present: true,
+      settings:        CacheSettings {
+        substituters:        vec!["https://cache.example.org".to_owned()],
+        trusted_public_keys: Vec::new(),
+      },
+      attr_path:       None,
+      prestaged_at:    None,
+      overlaps:        vec![SubstituterOverlap {
+        substituter: "https://cache.example.org".to_owned(),
+        declaration: SubstituterDeclaration::Both,
+        warning:     "https://cache.example.org is declared in nix.conf \
+                          and                       in xi.conf; run unstage \
+                          to drop one"
+          .to_owned(),
+      }],
+    };
+
+    let sink = Sink::capture();
+    CacheStatusArgs::render_human(&report, &sink);
+    let out = sink.captured(Stream::Out);
+    let err = sink.captured(Stream::Err);
+    assert!(out.contains("cache prestage active"), "{out}");
+    for needle in ["cache.example.org", "nix.conf", "xi.conf", "unstage"] {
+      assert!(
+        err.contains(needle),
+        "the overlap line must carry '{needle}':\nout={out}\nerr={err}"
+      );
+    }
   }
 }

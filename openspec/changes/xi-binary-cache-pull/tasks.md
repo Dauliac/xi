@@ -13,7 +13,7 @@ nothing signs the pushed paths.
 - [x] 1.2 Derive the default key path from the target name under the xi config
       directory. Honour an explicit `signing_key` verbatim, without relocating
       it.
-- [ ] 1.3 A `xi cache key` verb wiring 1.1 and 1.2, taking no arguments in the
+- [x] 1.3 A `xi cache key` verb wiring 1.1 and 1.2, taking no arguments in the
       common case.
 - [x] 1.4 Persist the derived path back into `config.toml` via
       `ConfigStore::save` (`crates/xi/src/config.rs:692`) **only when
@@ -33,7 +33,7 @@ nothing signs the pushed paths.
       no `EROFS`, and output naming the module assignment.
 - [x] 1.5 Unit: key absent creates with `0600`; key present is byte- and
       mtime-identical on a second run.
-- [ ] 1.6 Unit: an explicit `signing_key` is neither written nor relocated.
+- [x] 1.6 Unit: an explicit `signing_key` is neither written nor relocated.
 - [x] 1.7 BDD: a push against a keyless target creates no key and reports its
       paths as unsigned.
 
@@ -96,7 +96,7 @@ nothing signs the pushed paths.
 - [x] 5.1 Read the effective `trusted-users` and `trusted-substituters`. Reuse
       the existing nix-settings read path if one exists; otherwise a narrow
       reader behind a trait, for the usual testability reason.
-- [ ] 5.2 Gate every pull-config write on the answer. Refuse rather than write
+- [x] 5.2 Gate every pull-config write on the answer. Refuse rather than write
       config the daemon would ignore.
 - [x] 5.3 The refusal names both remedies: add the user to `trusted-users`, or
       have an administrator list the cache in `trusted-substituters`.
@@ -112,15 +112,15 @@ nothing signs the pushed paths.
 - [x] 6.2 Audit the same arm on the darwin, home and system heads. For the home
       head the correct scope is User, so the fix is confirming no system write
       is reachable rather than adding elevation.
-- [ ] 6.3 A plan/apply split for the system-scope write, reusing
+- [x] 6.3 A plan/apply split for the system-scope write, reusing
       `bootstrap.rs`'s `Action::describe()` / `apply()` / `Reversal` shape, so
       an unprivileged `prestage --scope system` prints the plan and the elevated
       command instead of raising `EACCES` from inside `write_atomic`.
 - [x] 6.4 Assert the read-path rule in tests: `xi build` requests no elevation
       and writes no system path when pull config is absent.
-- [ ] 6.5 BDD: unprivileged system prestage with `--elevation-strategy none`
+- [x] 6.5 BDD: unprivileged system prestage with `--elevation-strategy none`
       prints plan plus command, modifies nothing, surfaces no write error.
-- [ ] 6.6 BDD: with an available strategy, the write goes through it.
+- [x] 6.6 BDD: with an available strategy, the write goes through it.
 
 ## 7. Module half (`xi-binary-cache-conf-owner`)
 
@@ -144,7 +144,7 @@ nothing signs the pushed paths.
       their only non-root route.
 - [x] 7.7 Nix eval check: the home-manager head renders the user-scope nix
       settings.
-- [ ] 7.8 Remedy text is scope-aware. A user who cannot write `/etc/nix` must be
+- [x] 7.8 Remedy text is scope-aware. A user who cannot write `/etc/nix` must be
       pointed at the home-manager option, never at an `/etc/nix` edit as the
       only route.
 
@@ -155,7 +155,7 @@ nothing signs the pushed paths.
       (`crates/xi-core/src/sources/deployment.rs:286`): same four-way resolution
       over two independent signals, same shared warning text so `status` and the
       decision site cannot drift, same surfacing before the decision.
-- [ ] 8.2 `status` names the substituter and both sources.
+- [x] 8.2 `status` names the substituter and both sources.
 - [x] 8.3 `prestage` refuses to duplicate, with a remedy naming `unstage`,
       following `cache_posthook::AmendError::ExistingHook`'s precedent.
 - [x] 8.4 BDD: overlap reported; duplicate prestage refused without a write.

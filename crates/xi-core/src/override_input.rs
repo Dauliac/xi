@@ -15,7 +15,6 @@
 //! See `openspec/changes/xi-override-input-config/design.md` for the
 //! measurements behind each rule.
 
-use core::fmt::Write as _;
 use std::{
   collections::{BTreeMap, BTreeSet},
   fmt::Write as _,

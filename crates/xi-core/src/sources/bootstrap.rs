@@ -14,6 +14,16 @@
 //! paths that install Nix, call `sudo`, or `scp` a binary to another host
 //! are all exercised in tests without doing any of those things.
 //!
+//! # The allowed host binaries: nix, `sh`, `curl`, and nothing else
+//!
+//! Everything else xi needs on a bare host it obtains from the store
+//! once nix exists (git is [`Action::ObtainGit`], xi-git-one-seam
+//! GS-005). `installer_script` shells out to `curl | sh` deliberately -
+//! xi delegates the installers' platform complexity rather than
+//! vendoring it - and that is not changing. A new host-binary
+//! dependency is a policy change, not a convenience; it belongs in a
+//! design, not a diff.
+//!
 //! Spec:
 //! `openspec/changes/xi-sources-bootstrap/specs/xi-sources-bootstrap/spec.md`
 
@@ -643,53 +653,52 @@ pub const fn host_os() -> &'static str {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HostFacts {
   /// `uname -s`, lowercased: `linux`, `darwin`, …
-  pub os:                 String,
-  /// Whether a usable `nix` is on `PATH`.
-  pub nix_present:        bool,
+  pub os:                String,
+  /// Whether a usable, real `nix` exists: resolved through
+  /// `find_real_nix_binary_checked`, which rejects `#!` scripts, so
+  /// xi's own nix wrapper can never be mistaken for nix (GS-008).
+  pub nix_present:       bool,
+  /// Whether the git seam resolves a binary (GS-005): when it does, the
+  /// obtain phase is a no-op.
+  pub git_resolves:      bool,
   /// Whether a receipt from a previous bootstrap exists.
-  pub receipt:            Option<PathBuf>,
+  pub receipt:           Option<PathBuf>,
   /// Whether `sudo -n true` succeeds (or this process is already root).
-  pub passwordless_sudo:  bool,
+  pub passwordless_sudo: bool,
   /// `SELinux` enforcement state.
-  pub selinux:            Selinux,
+  pub selinux:           Selinux,
   /// WSL flavour.
-  pub wsl:                Wsl,
-  /// The substituters the resolved config repo declares, if readable.
-  pub declares_lix_cache: bool,
+  pub wsl:               Wsl,
 }
 
 impl HostFacts {
   /// Probe the live machine.
   ///
-  /// Every probe is cheap and local: a `PATH` lookup, two small reads
-  /// under `/sys` and `/proc`, one `sudo -n true`, and a bounded text
-  /// scan of the config repo. Nothing here touches the network, because
-  /// preflight has to work before Nix exists.
+  /// Every probe is cheap and local: two binary resolutions, two small
+  /// reads under `/sys` and `/proc`, and one `sudo -n true`. Nothing
+  /// here touches the network, because preflight has to work before Nix
+  /// exists.
   #[must_use]
-  pub fn probe(
-    runner: &dyn Runner,
-    receipt_path: &Path,
-    sources_dir: &Path,
-  ) -> Self {
+  pub fn probe(runner: &dyn Runner, receipt_path: &Path) -> Self {
     let sudo = is_root()
       || runner
         .run(&argv(["sudo", "-n", "true"]))
         .is_ok_and(|out| out.success());
 
     Self {
-      os:                 host_os().to_owned(),
-      nix_present:        runner.has_program("nix"),
-      receipt:            receipt_path
+      os:                host_os().to_owned(),
+      nix_present:       nix_command::find_real_nix_binary_checked().is_some(),
+      git_resolves:      xi_git::Git::resolve().is_some(),
+      receipt:           receipt_path
         .is_file()
         .then(|| receipt_path.to_path_buf()),
-      passwordless_sudo:  sudo,
-      selinux:            classify_selinux(
+      passwordless_sudo: sudo,
+      selinux:           classify_selinux(
         fs::read_to_string(SELINUX_ENFORCE_PATH).ok().as_deref(),
       ),
-      wsl:                classify_wsl(
+      wsl:               classify_wsl(
         fs::read_to_string(OSRELEASE_PATH).ok().as_deref(),
       ),
-      declares_lix_cache: declares_lix_cache(sources_dir),
     }
   }
 }
@@ -827,9 +836,6 @@ pub fn check_preflight(
 // Installer backends
 // ---------------------------------------------------------------------------
 
-/// The substituter whose presence makes [`Installer::Lix`] the default.
-pub const LIX_SUBSTITUTER: &str = "cache.lix.systems";
-
 /// The documented one-liner for each installer backend.
 ///
 /// Byte-identical to what each project's own documentation prints, on
@@ -868,96 +874,25 @@ pub fn nix_uninstall_argv(backend: Installer) -> Option<Vec<String>> {
   }
 }
 
-/// Resolve which backend to use when no layer named one.
+/// The backend used when no layer named one: Lix, by policy (GS-007).
 ///
-/// The heuristic is deliberately textual rather than evaluated: this
-/// runs when `nix` may not exist yet, so `nix eval` is not available to
-/// ask the flake what its substituters are. A config repo that mentions
-/// [`LIX_SUBSTITUTER`] anywhere in its Nix sources is declaring it wants
-/// the Lix cache, and installing Lix is then the choice that makes its
-/// first build hit that cache.
+/// The repository-inspection heuristic that used to answer here was
+/// never reachable: the scan read the cloned repo while the install
+/// precedes the clone, so the default always answered. A dead code path
+/// implying xi honours a repository's declaration is worse than its
+/// absence, so it was deleted rather than reordered around; the cost (a
+/// repo declaring another substituter misses its cache on the first
+/// build) is bounded by `CachePrestage`, which configures the repo's
+/// substituters after the clone and before anything is built.
 #[must_use]
-pub const fn default_installer(declares_lix_cache: bool) -> Installer {
-  if declares_lix_cache {
-    Installer::Lix
-  } else {
-    Installer::Detsys
-  }
+pub const fn default_installer() -> Installer {
+  Installer::Lix
 }
 
-/// Resolve the backend, honouring an explicit setting over the heuristic.
+/// Resolve the backend, honouring an explicit setting over the default.
 #[must_use]
-pub fn resolve_installer(
-  explicit: Option<Installer>,
-  declares_lix_cache: bool,
-) -> Installer {
-  explicit.unwrap_or_else(|| default_installer(declares_lix_cache))
-}
-
-/// How deep into the config repo the substituter scan looks.
-pub const SCAN_MAX_DEPTH: usize = 3;
-
-/// How many files the substituter scan is willing to read.
-pub const SCAN_MAX_FILES: usize = 512;
-
-/// Hard cap on one scanned file, so a vendored blob cannot stall a switch.
-pub const SCAN_MAX_BYTES: u64 = 1024 * 1024;
-
-/// Whether the config repo declares the Lix cache as a substituter.
-///
-/// A bounded scan of the repo's Nix sources: at most
-/// [`SCAN_MAX_FILES`] files, [`SCAN_MAX_DEPTH`] levels deep, skipping
-/// anything bigger than [`SCAN_MAX_BYTES`]. A missing directory answers
-/// `false`, which is the right answer on a machine that has not cloned
-/// anything yet.
-#[must_use]
-pub fn declares_lix_cache(sources_dir: &Path) -> bool {
-  let mut budget = SCAN_MAX_FILES;
-  scan_for(sources_dir, LIX_SUBSTITUTER, SCAN_MAX_DEPTH, &mut budget)
-}
-
-fn scan_for(
-  dir: &Path,
-  needle: &str,
-  depth: usize,
-  budget: &mut usize,
-) -> bool {
-  let Ok(entries) = fs::read_dir(dir) else {
-    return false;
-  };
-
-  for entry in entries.flatten() {
-    if *budget == 0 {
-      return false;
-    }
-    let path = entry.path();
-    let Ok(meta) = entry.metadata() else { continue };
-
-    if meta.is_dir() {
-      // `.git` is the clone's own metadata and holds no configuration.
-      if path.file_name().is_some_and(|n| n == ".git") || depth == 0 {
-        continue;
-      }
-      if scan_for(&path, needle, depth - 1, budget) {
-        return true;
-      }
-      continue;
-    }
-
-    let is_nix = path.extension().is_some_and(|e| e == "nix")
-      || path.file_name().is_some_and(|n| n == "nix.conf");
-    if !is_nix || meta.len() > SCAN_MAX_BYTES {
-      continue;
-    }
-
-    *budget -= 1;
-    if fs::read_to_string(&path).is_ok_and(|raw| raw.contains(needle)) {
-      debug!("{} declares {needle}", path.display());
-      return true;
-    }
-  }
-
-  false
+pub fn resolve_installer(explicit: Option<Installer>) -> Installer {
+  explicit.unwrap_or_else(default_installer)
 }
 
 /// The error text for `installer = "none"` on a host without Nix.
@@ -1012,6 +947,17 @@ pub fn receipt_path(scope: Scope, paths: &ScopePaths) -> PathBuf {
   receipt_dir(scope, paths).join(RECEIPT_FILE)
 }
 
+/// The canonical GC-root link for a git [`Action::ObtainGit`] obtained.
+///
+/// One name, in the scope's state dir, so the plan builder that creates
+/// it and the `xi doctor` check that reports it redundant (once an
+/// activated configuration's wrapper declares a git, GS-006) agree on
+/// where it is without a receipt lookup.
+#[must_use]
+pub fn obtained_git_root(paths: &ScopePaths) -> PathBuf {
+  paths.state_dir.join("git-root")
+}
+
 /// One planner phase, as it appears in the receipt.
 #[derive(
   Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize,
@@ -1022,6 +968,8 @@ pub enum ActionKind {
   CheckPreflight,
   /// Delegated Nix install.
   InstallNix,
+  /// Obtaining git from the binary cache, when nothing resolves one.
+  ObtainGit,
   /// Clone of the config repo into the sources dir.
   CloneSources,
   /// Substituter configuration, before the first build.
@@ -1041,6 +989,7 @@ impl ActionKind {
     match self {
       Self::CheckPreflight => "check-preflight",
       Self::InstallNix => "install-nix",
+      Self::ObtainGit => "obtain-git",
       Self::CloneSources => "clone-sources",
       Self::CachePrestage => "cache-prestage",
       Self::FirstSwitch => "first-switch",
@@ -1368,6 +1317,24 @@ pub enum BootstrapError {
   #[error("{0}")]
   NixStillAbsent(String),
 
+  /// This system has no stamped git path to obtain.
+  #[error(
+    "no git store path is stamped for {system}; the supported systems are the \
+     stamped ones (see STAMPED_GIT_PATHS)"
+  )]
+  GitUnstamped {
+    /// The `<arch>-<os>` this host reports.
+    system: String,
+  },
+
+  /// No git resolved, and nothing has obtained one yet.
+  #[error(
+    "no git binary could be resolved (XI_GIT_BIN, XI_TOOL_PATH, PATH); \
+     install git and re-run (obtaining one from the store is the ObtainGit \
+     phase, xi-git-one-seam GS-005)"
+  )]
+  GitUnresolved,
+
   /// A phase's command failed.
   #[error("{action} failed: `{command}` exited {code}")]
   PhaseFailed {
@@ -1516,14 +1483,30 @@ pub enum Action {
     /// The resolved backend.
     backend: Installer,
   },
+  /// Obtain git from the binary cache, unless one already resolves.
+  ///
+  /// GS-005: on a bare host nothing earlier than nix can supply git,
+  /// and the clone right after this needs one. Substituting a stamped
+  /// store path is a download and nothing else: no evaluation, by the
+  /// measurement in the change's measurement-obtaining-git.md.
+  ObtainGit {
+    /// The pinned store path for this host's system.
+    store_path: String,
+    /// The GC root that keeps the obtained path alive (GS-006).
+    root_link:  PathBuf,
+  },
   /// Clone the config repo.
   CloneSources {
     /// Remote git URL.
-    remote: String,
+    remote:       String,
     /// Branch to track.
-    branch: String,
+    branch:       String,
     /// Where the clone goes.
-    dest:   PathBuf,
+    dest:         PathBuf,
+    /// Where [`Action::ObtainGit`] rooted a git, when the plan carries
+    /// that phase: the clone falls back to it when resolution finds
+    /// nothing, which on a bare host is exactly the obtained one.
+    git_fallback: Option<PathBuf>,
   },
   /// Configure substituters before the first build.
   CachePrestage {
@@ -1558,6 +1541,7 @@ impl Action {
     match self {
       Self::CheckPreflight(..) => ActionKind::CheckPreflight,
       Self::InstallNix { .. } => ActionKind::InstallNix,
+      Self::ObtainGit { .. } => ActionKind::ObtainGit,
       Self::CloneSources { .. } => ActionKind::CloneSources,
       Self::CachePrestage { .. } => ActionKind::CachePrestage,
       Self::FirstSwitch { .. } => ActionKind::FirstSwitch,
@@ -1576,10 +1560,17 @@ impl Action {
       Self::InstallNix { backend } => {
         format!("install Nix with the {backend} installer, if nix is absent")
       },
+      Self::ObtainGit { store_path, .. } => {
+        format!(
+          "obtain git from {GIT_SUBSTITUTER} ({store_path}), unless one \
+           already resolves"
+        )
+      },
       Self::CloneSources {
         remote,
         branch,
         dest,
+        ..
       } => {
         format!("clone {remote} ({branch}) into {}", dest.display())
       },
@@ -1608,8 +1599,10 @@ impl Action {
   /// Perform this phase.
   ///
   /// `Ok(None)` means the phase was a no-op that must not appear in the
-  /// receipt: the only case is [`Action::InstallNix`] on a host that
-  /// already has Nix, which the spec requires to be silent.
+  /// receipt: [`Action::ObtainGit`] on a host where a git already
+  /// resolves (GS-005's second scenario). A pre-existing nix, by
+  /// contrast, IS recorded (GS-008), because "not xi's to remove" is a
+  /// fact the reversal needs.
   ///
   /// # Errors
   ///
@@ -1629,13 +1622,30 @@ impl Action {
 
       Self::InstallNix { backend } => install_nix(*backend, runner, facts),
 
+      Self::ObtainGit {
+        store_path,
+        root_link,
+      } => obtain_git(store_path, root_link, runner, facts),
+
       Self::CloneSources {
         remote,
         branch,
         dest,
+        git_fallback,
       } => {
+        // Resolved through the seam (GS-003), executed through the
+        // Runner so the recording tests and the streamed clone progress
+        // stay honest. On a bare host resolution finds nothing and the
+        // fallback is the git ObtainGit just rooted.
+        let git = xi_git::Git::resolve()
+          .or_else(|| {
+            git_fallback
+              .as_ref()
+              .map(|link| xi_git::Git::at(link.join("bin/git")))
+          })
+          .ok_or(BootstrapError::GitUnresolved)?;
         let out = runner.run_streaming(&[
-          "git".to_owned(),
+          git.binary().display().to_string(),
           "clone".to_owned(),
           "--branch".to_owned(),
           branch.clone(),
@@ -1732,8 +1742,13 @@ fn install_nix(
   facts: &HostFacts,
 ) -> Result<Option<Reversal>, BootstrapError> {
   if facts.nix_present {
-    debug!("nix is already present; the installer phase is a no-op");
-    return Ok(None);
+    // Recorded rather than silent (GS-008): "pre-existing" in the
+    // receipt is what stops a later reversal from uninstalling a nix xi
+    // never installed.
+    debug!("nix is already present; recording it as pre-existing");
+    return Ok(Some(Reversal::nothing(
+      "nix was pre-existing; not xi's to install or remove",
+    )));
   }
 
   if backend == Installer::None {
@@ -1765,6 +1780,152 @@ fn install_nix(
     || Reversal::nothing("nothing was installed"),
     |argv| Reversal::Run { argv },
   )))
+}
+
+/// The binary cache a stamped git path substitutes from.
+pub const GIT_SUBSTITUTER: &str = "https://cache.nixos.org";
+
+/// The pinned git store path per supported system.
+///
+/// Templated at release time like the bootstrap stub's inline SHA-256;
+/// until that pipeline lands, these are the measured pin from
+/// `openspec/changes/xi-git-one-seam/measurement-obtaining-git.md`
+/// (nixpkgs 4533d929, gitMinimal 2.52.0, all three substitutable from
+/// cache.nixos.org as measured on 2026-12-06).
+pub const STAMPED_GIT_PATHS: &[(&str, &str)] = &[
+  (
+    "x86_64-linux",
+    "/nix/store/a8mapvrhrzw6ahgb7iv72h3jbm5ghwdy-git-minimal-2.52.0",
+  ),
+  (
+    "aarch64-linux",
+    "/nix/store/4z8fpyp1v7b5nnzs7rlpd199ldrhjxxr-git-minimal-2.52.0",
+  ),
+  (
+    "aarch64-darwin",
+    "/nix/store/dbd3ngiax26c6grkriygc14vdwfqwlvv-git-minimal-2.52.0",
+  ),
+];
+
+/// The stamped git path for this host's system.
+///
+/// `XI_OBTAIN_GIT_PATH` overrides the stamp. It carries the same trust
+/// as the existing `XI_GIT_BIN` rung - whoever sets the process
+/// environment already chooses the git - and exists for the two callers
+/// that cannot use the stamp: the release pipeline templating a fresh
+/// path, and the sandboxed VM test, whose guest has no network to
+/// substitute the stamped one.
+///
+/// # Errors
+///
+/// Returns [`BootstrapError::GitUnstamped`] on a system the release did
+/// not stamp, which is also the supported-systems list.
+pub fn stamped_git_path() -> Result<String, BootstrapError> {
+  if let Ok(path) = std::env::var("XI_OBTAIN_GIT_PATH")
+    && !path.is_empty()
+  {
+    return Ok(path);
+  }
+  let system = format!("{}-{}", std::env::consts::ARCH, host_os());
+  STAMPED_GIT_PATHS
+    .iter()
+    .find(|(stamped, _)| *stamped == system)
+    .map(|(_, path)| (*path).to_owned())
+    .ok_or(BootstrapError::GitUnstamped { system })
+}
+
+/// Obtain git from the binary cache and root it (GS-005, GS-006).
+///
+/// Substituting a pinned store path is a download and nothing else: no
+/// evaluation, no registry, no flake. The path is then rooted so a
+/// later `nix-collect-garbage` cannot take the daemon's git out from
+/// under a working machine; the recorded reversal removes exactly that
+/// root link and nothing else, which is what makes the reversal safe on
+/// a host whose git xi did not obtain.
+fn obtain_git(
+  store_path: &str,
+  root_link: &Path,
+  runner: &dyn Runner,
+  facts: &HostFacts,
+) -> Result<Option<Reversal>, BootstrapError> {
+  if facts.git_resolves {
+    debug!("a git already resolves; the obtain phase is a no-op");
+    return Ok(None);
+  }
+  obtain_git_via(runner, store_path, root_link)?;
+  Ok(Some(Reversal::RemovePath {
+    path: root_link.to_path_buf(),
+  }))
+}
+
+/// The obtain itself: substitute the stamped path and root it.
+///
+/// Shared between [`Action::ObtainGit`] (the receipted planner phase)
+/// and the live adopt path's obtain-or-use in `switch`, so the two
+/// flows cannot drift in what "obtain" means.
+///
+/// # Errors
+///
+/// Returns the failing command and its exit code.
+pub(crate) fn obtain_git_via(
+  runner: &dyn Runner,
+  store_path: &str,
+  root_link: &Path,
+) -> Result<(), BootstrapError> {
+  // Obtain means ensure-present-then-root: when the path is already
+  // valid, skip the substitution outright. `nix copy` contacts the
+  // substituter even when there is nothing to copy, which on an
+  // offline host turns a no-op into minutes of DNS retries.
+  let present = runner.run(&[
+    "nix".to_owned(),
+    "path-info".to_owned(),
+    store_path.to_owned(),
+  ])?;
+  if present.success() {
+    debug!("{store_path} is already valid; only rooting it");
+    return root_git(runner, store_path, root_link);
+  }
+
+  info!("obtaining git from {GIT_SUBSTITUTER}");
+  let copy = runner.run_streaming(&[
+    "nix".to_owned(),
+    "copy".to_owned(),
+    "--from".to_owned(),
+    GIT_SUBSTITUTER.to_owned(),
+    store_path.to_owned(),
+  ])?;
+  if !copy.success() {
+    return Err(BootstrapError::PhaseFailed {
+      action:  ActionKind::ObtainGit,
+      command: format!("nix copy {store_path}"),
+      code:    copy.code,
+    });
+  }
+
+  root_git(runner, store_path, root_link)
+}
+
+/// Root `store_path` at `root_link` (GS-006).
+fn root_git(
+  runner: &dyn Runner,
+  store_path: &str,
+  root_link: &Path,
+) -> Result<(), BootstrapError> {
+  let rooted = runner.run(&[
+    "nix-store".to_owned(),
+    "--add-root".to_owned(),
+    root_link.display().to_string(),
+    "-r".to_owned(),
+    store_path.to_owned(),
+  ])?;
+  if !rooted.success() {
+    return Err(BootstrapError::PhaseFailed {
+      action:  ActionKind::ObtainGit,
+      command: format!("nix-store --add-root {}", root_link.display()),
+      code:    rooted.code,
+    });
+  }
+  Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -2210,13 +2371,13 @@ mod tests {
 
   fn facts() -> HostFacts {
     HostFacts {
-      os:                 "linux".to_owned(),
-      nix_present:        true,
-      receipt:            None,
-      passwordless_sudo:  true,
-      selinux:            Selinux::Absent,
-      wsl:                Wsl::No,
-      declares_lix_cache: false,
+      os:                "linux".to_owned(),
+      nix_present:       true,
+      git_resolves:      true,
+      receipt:           None,
+      passwordless_sudo: true,
+      selinux:           Selinux::Absent,
+      wsl:               Wsl::No,
     }
   }
 
@@ -2348,43 +2509,172 @@ mod tests {
   // -- 5.x installer selection -------------------------------------------
 
   #[test]
-  fn the_default_backend_follows_the_declared_cache() {
-    assert_eq!(default_installer(false), Installer::Detsys);
-    assert_eq!(default_installer(true), Installer::Lix);
+  fn the_default_backend_is_lix_by_policy() {
+    assert_eq!(default_installer(), Installer::Lix);
+    assert_eq!(resolve_installer(None), Installer::Lix);
   }
 
   #[test]
-  fn an_explicit_backend_wins_over_the_heuristic() {
+  fn an_explicit_backend_wins_over_the_default() {
     assert_eq!(
-      resolve_installer(Some(Installer::Detsys), true),
+      resolve_installer(Some(Installer::Detsys)),
       Installer::Detsys
     );
+    assert_eq!(resolve_installer(Some(Installer::None)), Installer::None);
+  }
+
+  // -- GS-005 / GS-006: obtaining git -------------------------------------
+
+  #[test]
+  fn obtain_git_is_a_silent_no_op_when_a_git_resolves() {
+    let tmp = TempDir::new().unwrap();
+    let runner = RecordingRunner::new();
+    let action = Action::ObtainGit {
+      store_path: "/nix/store/stamped-git".to_owned(),
+      root_link:  tmp.path().join("git-root"),
+    };
+    let reversal = action
+      .apply(&runner, &facts(), &prestager())
+      .expect("a no-op succeeds");
+    assert!(reversal.is_none(), "a resolvable git obtains nothing");
+    assert!(!runner.ran("nix copy"), "nothing may be downloaded");
+  }
+
+  #[test]
+  fn obtain_git_copies_roots_and_records_the_link_removal() {
+    let tmp = TempDir::new().unwrap();
+    // The stamped path is absent, as on a real bare host.
+    let runner = RecordingRunner::new().failing("path-info", 1);
+    let bare = HostFacts {
+      git_resolves: false,
+      ..facts()
+    };
+    let root_link = tmp.path().join("git-root");
+    let action = Action::ObtainGit {
+      store_path: "/nix/store/stamped-git".to_owned(),
+      root_link:  root_link.clone(),
+    };
+    let reversal = action
+      .apply(&runner, &bare, &prestager())
+      .expect("obtain succeeds")
+      .expect("an obtained git is recorded");
+    assert!(
+      runner
+        .ran("nix copy --from https://cache.nixos.org /nix/store/stamped-git"),
+      "the obtain is a substitution, nothing else"
+    );
+    assert!(
+      runner.ran("nix-store --add-root"),
+      "the obtained path must be rooted (GS-006)"
+    );
     assert_eq!(
-      resolve_installer(Some(Installer::None), true),
-      Installer::None
+      reversal,
+      Reversal::RemovePath { path: root_link },
+      "the reversal removes only the root xi created"
     );
   }
 
+  /// An already-valid path is only rooted: `nix copy` contacts the
+  /// substituter even with nothing to copy, which on an offline host
+  /// turns the no-op into minutes of DNS retries (seen live in the
+  /// e2e-debian guest).
   #[test]
-  fn the_lix_cache_is_found_in_a_nix_file() {
+  fn an_already_valid_path_is_rooted_without_contacting_the_cache() {
     let tmp = TempDir::new().unwrap();
-    fs::create_dir_all(tmp.path().join("hosts/laptop")).unwrap();
-    assert!(!declares_lix_cache(tmp.path()));
-
-    fs::write(
-      tmp.path().join("hosts/laptop/nix.nix"),
-      "{ nix.settings.substituters = [ \"https://cache.lix.systems\" ]; }\n",
-    )
-    .unwrap();
-    assert!(declares_lix_cache(tmp.path()));
+    let runner = RecordingRunner::new(); // path-info succeeds: valid
+    let bare = HostFacts {
+      git_resolves: false,
+      ..facts()
+    };
+    let root_link = tmp.path().join("git-root");
+    let action = Action::ObtainGit {
+      store_path: "/nix/store/stamped-git".to_owned(),
+      root_link:  root_link.clone(),
+    };
+    action
+      .apply(&runner, &bare, &prestager())
+      .expect("obtain succeeds")
+      .expect("a rooted git is still recorded");
+    assert!(!runner.ran("nix copy"), "no copy for a valid path");
+    assert!(runner.ran("nix-store --add-root"), "but it is still rooted");
   }
 
   #[test]
-  fn the_scan_ignores_non_nix_files_and_missing_dirs() {
+  fn every_supported_system_has_a_stamped_git_path() {
+    for system in ["x86_64-linux", "aarch64-linux", "aarch64-darwin"] {
+      assert!(
+        STAMPED_GIT_PATHS
+          .iter()
+          .any(|(stamped, _)| *stamped == system),
+        "{system} is a supported system (commit 2bf7e84) and needs a stamp"
+      );
+    }
+    assert_eq!(STAMPED_GIT_PATHS.len(), 3, "three systems, no more");
+  }
+
+  /// 8.4: the cost bound on the Lix-by-policy default is that the
+  /// repo's own substituters are configured after the clone and before
+  /// anything is built. The plan order is that bound.
+  #[test]
+  fn the_prestage_sits_between_clone_and_first_switch() {
     let tmp = TempDir::new().unwrap();
-    fs::write(tmp.path().join("README.md"), LIX_SUBSTITUTER).unwrap();
-    assert!(!declares_lix_cache(tmp.path()));
-    assert!(!declares_lix_cache(&tmp.path().join("nope")));
+    let kinds: Vec<ActionKind> =
+      full_plan(&tmp).actions.iter().map(Action::kind).collect();
+    let pos = |kind: ActionKind| {
+      kinds
+        .iter()
+        .position(|k| *k == kind)
+        .unwrap_or_else(|| panic!("{kind} must be in the plan"))
+    };
+    assert!(pos(ActionKind::InstallNix) < pos(ActionKind::ObtainGit));
+    assert!(pos(ActionKind::ObtainGit) < pos(ActionKind::CloneSources));
+    assert!(pos(ActionKind::CloneSources) < pos(ActionKind::CachePrestage));
+    assert!(pos(ActionKind::CachePrestage) < pos(ActionKind::FirstSwitch));
+  }
+
+  // -- GS-008: idempotent install, the three states ------------------------
+
+  /// State two of design.md section 6: no receipt, nix present.
+  #[test]
+  fn a_pre_existing_nix_is_recorded_and_no_installer_runs() {
+    let runner = RecordingRunner::new();
+    let reversal = install_nix(Installer::Lix, &runner, &facts())
+      .expect("a pre-existing nix is not an error")
+      .expect("and is recorded, not silent");
+    assert!(
+      matches!(reversal, Reversal::Nothing { .. }),
+      "pre-existing means not xi's to remove, got {reversal:?}"
+    );
+    assert!(
+      !runner.ran("install.lix.systems") && !runner.ran("curl"),
+      "no installer may run"
+    );
+  }
+
+  /// The second run of design.md section 6: a receipt refuses the whole
+  /// plan, so no installer runs, no git is obtained, no clone repeats.
+  #[test]
+  fn a_second_run_refuses_at_preflight_and_runs_no_phase() {
+    let tmp = TempDir::new().unwrap();
+    let runner = RecordingRunner::new();
+    let seen = HostFacts {
+      receipt: Some(tmp.path().join(RECEIPT_FILE)),
+      ..facts()
+    };
+    let err = full_plan(&tmp)
+      .execute(&runner, &seen, &prestager(), &Sink::capture())
+      .expect_err("a receipt refuses a re-run");
+    assert!(
+      matches!(
+        err,
+        BootstrapError::Preflight(PreflightError::AlreadyBootstrapped { .. })
+      ),
+      "got {err:?}"
+    );
+    assert!(
+      !runner.ran("nix copy") && !runner.ran("git clone"),
+      "no phase may have run"
+    );
   }
 
   #[test]
@@ -2418,8 +2708,14 @@ mod tests {
     for backend in [Installer::Detsys, Installer::Lix, Installer::None] {
       let runner = RecordingRunner::new().with_program("nix");
       let applied = install_nix(backend, &runner, &facts())
-        .expect("a present nix is never an error");
-      assert!(applied.is_none(), "{backend} must record nothing");
+        .expect("a present nix is never an error")
+        .unwrap_or_else(|| panic!("{backend} must record pre-existing"));
+      // Recorded rather than silent (GS-008): "pre-existing" is what
+      // stops a reversal from uninstalling a nix xi never installed.
+      assert!(
+        matches!(applied, Reversal::Nothing { .. }),
+        "{backend}: pre-existing is not xi's to remove, got {applied:?}"
+      );
       assert!(runner.calls().is_empty(), "{backend} must run nothing");
     }
   }
@@ -2721,10 +3017,15 @@ mod tests {
       .with(Action::InstallNix {
         backend: Installer::Detsys,
       })
+      .with(Action::ObtainGit {
+        store_path: "/nix/store/stamped-git".to_owned(),
+        root_link:  tmp.path().join("git-root"),
+      })
       .with(Action::CloneSources {
-        remote: "https://git.example/cfg".to_owned(),
-        branch: "main".to_owned(),
-        dest:   sources.clone(),
+        remote:       "https://git.example/cfg".to_owned(),
+        branch:       "main".to_owned(),
+        dest:         sources.clone(),
+        git_fallback: Some(tmp.path().join("git-root")),
       })
       .with(Action::CachePrestage {
         sources_dir: sources.clone(),
@@ -2770,10 +3071,14 @@ mod tests {
       .execute(&runner, &facts(), &prestager(), &Sink::capture())
       .expect("the plan must run");
 
-    // InstallNix is absent: `nix` was already present, which the spec
-    // requires to be a silent no-op recording nothing.
+    // InstallNix IS present even though `nix` already was: GS-008 wants
+    // "pre-existing" in the receipt so the reversal knows whose nix it
+    // is. ObtainGit is absent: a resolvable git obtains nothing, and an
+    // un-run phase in the receipt would claim an effect that did not
+    // happen.
     assert_eq!(receipt.applied_kinds(), vec![
       ActionKind::CheckPreflight,
+      ActionKind::InstallNix,
       ActionKind::CloneSources,
       ActionKind::CachePrestage,
       ActionKind::FirstSwitch,
@@ -2868,6 +3173,7 @@ mod tests {
       .expect("the partial receipt must exist");
     assert_eq!(receipt.applied_kinds(), vec![
       ActionKind::CheckPreflight,
+      ActionKind::InstallNix,
       ActionKind::CloneSources,
     ]);
     assert!(
@@ -3192,9 +3498,10 @@ mod tests {
     )
     .with(Action::CheckPreflight(PreflightOpts::default()))
     .with(Action::CloneSources {
-      remote: "https://git.example/cfg".to_owned(),
-      branch: "main".to_owned(),
-      dest:   sources.clone(),
+      remote:       "https://git.example/cfg".to_owned(),
+      branch:       "main".to_owned(),
+      dest:         sources.clone(),
+      git_fallback: None,
     })
     .with(Action::WriteReceipt {
       path: receipt_path.clone(),
@@ -3284,6 +3591,174 @@ mod tests {
       SwitchBackend::DarwinRebuild
         .argv(dir, Some("mac"))
         .contains(&"darwin-rebuild".to_owned())
+    );
+  }
+}
+
+#[cfg(test)]
+mod gc_tests {
+  #![expect(clippy::expect_used, reason = "Fine in tests")]
+
+  use std::{io, path::Path, process::Command};
+
+  use tempfile::TempDir;
+
+  use super::{CommandOutcome, Runner, obtain_git_via};
+
+  /// A [`Runner`] that redirects the obtain's exact commands into a
+  /// scratch store, so a REAL `nix-store --gc` can be run against the
+  /// root they create without touching the host store (task 11.3).
+  /// Only the store is redirected; the subcommands, the `--add-root`
+  /// argument shape and the root link are the production ones.
+  struct ScratchStoreRunner {
+    store:   String,
+    /// `<nix package>/bin`, absolute: the nextest environment has no
+    /// nix on PATH, so `nix`/`nix-store` resolve through it.
+    nix_bin: std::path::PathBuf,
+  }
+
+  impl ScratchStoreRunner {
+    fn exec(&self, argv: &[String]) -> io::Result<CommandOutcome> {
+      let rewritten: Vec<String> = if argv[0] == "nix" && argv[1] == "copy" {
+        // The production `--from <substituter>` becomes `--to <scratch>`:
+        // the path is already valid on the host, so the copy is local.
+        vec![
+          "nix".into(),
+          "copy".into(),
+          "--no-check-sigs".into(),
+          "--to".into(),
+          self.store.clone(),
+          argv[4].clone(),
+        ]
+      } else {
+        let mut v = vec![argv[0].clone(), "--store".into(), self.store.clone()];
+        v.extend(argv[1..].iter().cloned());
+        v
+      };
+      let out = Command::new(self.nix_bin.join(&rewritten[0]))
+        .args(&rewritten[1..])
+        .output()?;
+      Ok(CommandOutcome {
+        code:   out.status.code().unwrap_or(1),
+        stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
+        stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+      })
+    }
+  }
+
+  impl Runner for ScratchStoreRunner {
+    fn has_program(&self, _program: &str) -> bool {
+      true
+    }
+
+    fn run(&self, argv: &[String]) -> io::Result<CommandOutcome> {
+      self.exec(argv)
+    }
+
+    fn run_streaming(&self, argv: &[String]) -> io::Result<CommandOutcome> {
+      self.exec(argv)
+    }
+
+    fn run_shell(&self, _script: &str) -> io::Result<CommandOutcome> {
+      unreachable!("the obtain never shells out")
+    }
+  }
+
+  /// A file with fixed content, so `add-path` is idempotent.
+  fn tmp_payload() -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join("xi-gc-probe-payload");
+    std::fs::create_dir_all(&dir).expect("payload dir");
+    let file = dir.join("probe");
+    std::fs::write(&file, "xi-gc-probe-v1\n").expect("payload");
+    dir
+  }
+
+  fn gc(nix_bin: &Path, store: &str) {
+    let out = Command::new(nix_bin.join("nix-store"))
+      .args(["--store", store, "--gc"])
+      .output()
+      .expect("nix-store --gc should run");
+    assert!(
+      out.status.success(),
+      "gc failed: {}",
+      String::from_utf8_lossy(&out.stderr)
+    );
+  }
+
+  /// GS-006 against a real garbage collector: the obtained path
+  /// survives a GC while the root link stands, and is collected once
+  /// the link - exactly what the recorded reversal removes - is gone.
+  #[test]
+  fn an_obtained_path_survives_gc_until_its_root_is_removed() {
+    // The nix binaries, absolute: the nextest environment has no PATH
+    // entry for them.
+    let probe = Command::new("sh")
+      .args([
+        "-c",
+        "readlink -f ${XI_NIX_BIN:-$(command -v nix)} 2>/dev/null",
+      ])
+      .output()
+      .expect("sh runs");
+    let resolved = String::from_utf8_lossy(&probe.stdout).trim().to_owned();
+    let Some(rest) = resolved.strip_prefix("/nix/store/") else {
+      // Skip silently (the sink-surface guard bans direct stream
+      // writes crate-wide, tests included): no store-installed nix.
+      return;
+    };
+    let nix_bin = Path::new("/nix/store")
+      .join(rest.split('/').next().expect("store path component"))
+      .join("bin");
+
+    // The path under test is a fixed-content probe object, NOT a real
+    // package: the collector treats any store path mapped by a running
+    // process as a runtime root, so a binary something on the host
+    // executes (nix itself, git's glibc) can never be collected and
+    // would fail this test's second half for reasons outside it.
+    // Fixed content keeps the host-store side-effect to one tiny
+    // idempotent entry.
+    let payload = tmp_payload();
+    let add = Command::new(nix_bin.join("nix"))
+      .args(["store", "add-path", "--name", "xi-gc-probe"])
+      .arg(&payload)
+      .output()
+      .expect("nix runs");
+    if !add.status.success() {
+      // Skip silently (see above): the host store is not writable
+      // here, e.g. inside a build sandbox.
+      return;
+    }
+    let store_path = String::from_utf8_lossy(&add.stdout).trim().to_owned();
+
+    let tmp = TempDir::new().expect("tempdir");
+    let store = format!("local?root={}", tmp.path().display());
+    let root_link = tmp.path().join("git-root");
+
+    obtain_git_via(
+      &ScratchStoreRunner {
+        store:   store.clone(),
+        nix_bin: nix_bin.clone(),
+      },
+      &store_path,
+      &root_link,
+    )
+    .expect("the obtain succeeds against the scratch store");
+
+    let in_scratch = tmp.path().join(store_path.trim_start_matches('/'));
+    assert!(in_scratch.exists(), "the copy landed in the scratch store");
+    assert!(root_link.exists(), "the root link exists");
+
+    gc(&nix_bin, &store);
+    assert!(
+      in_scratch.exists(),
+      "a rooted path must survive garbage collection (GS-006)"
+    );
+
+    // The reversal removes exactly the link; after it, GC may collect.
+    std::fs::remove_file(&root_link).expect("remove root link");
+    gc(&nix_bin, &store);
+    assert!(
+      !in_scratch.exists(),
+      "an unrooted path must be collectable, or the reversal would leak"
     );
   }
 }

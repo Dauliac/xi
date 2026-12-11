@@ -1,12 +1,12 @@
 use std::{
   path::{Path, PathBuf},
-  process::Command,
   time::Instant,
 };
 
 use color_eyre::eyre::Result;
 use sha2::{Digest, Sha256};
 use xi_core::{flake_output::current_nix_system, sink::Sink};
+use xi_git::{ChangeKind, Git};
 
 use crate::{
   args::{ContextArgs, DevshellArgs, OutputsArgs},
@@ -124,39 +124,30 @@ fn collect_flake_summary(cwd: &std::path::Path) -> Option<FlakeSummary> {
 }
 
 fn collect_git_state(cwd: &std::path::Path) -> GitState {
-  let head = run_git(cwd, &["rev-parse", "HEAD"]);
-  let branch = run_git(cwd, &["rev-parse", "--abbrev-ref", "HEAD"]);
-  let status =
-    run_git(cwd, &["status", "--porcelain=v1", "-uall"]).unwrap_or_default();
-  let mut untracked_count = 0u32;
-  let mut dirty = false;
-  for line in status.lines() {
-    if line.starts_with("??") {
-      untracked_count = untracked_count.saturating_add(1);
-    } else if !line.trim().is_empty() {
-      dirty = true;
-    }
-  }
+  // Tolerance unchanged from the replaced porcelain parse: no resolvable
+  // git, no repo, and a failed status all report as absent-and-clean.
+  let (head, branch, changes) = Git::resolve().map_or_else(
+    || (None, None, Vec::new()),
+    |git| {
+      (
+        git.tip(cwd).ok(),
+        git.current_branch(cwd),
+        git.changes(cwd).unwrap_or_default(),
+      )
+    },
+  );
   GitState {
     head,
     branch,
-    dirty,
-    untracked_count,
+    dirty: changes.iter().any(|c| c.kind != ChangeKind::Untracked),
+    untracked_count: changes
+      .iter()
+      .filter(|c| c.kind == ChangeKind::Untracked)
+      .count()
+      .try_into()
+      .unwrap_or(u32::MAX),
     ahead_behind: None,
   }
-}
-
-fn run_git(cwd: &std::path::Path, args: &[&str]) -> Option<String> {
-  let out = Command::new("git")
-    .args(args)
-    .current_dir(cwd)
-    .output()
-    .ok()?;
-  if !out.status.success() {
-    return None;
-  }
-  let s = String::from_utf8_lossy(&out.stdout).trim().to_owned();
-  if s.is_empty() { None } else { Some(s) }
 }
 
 fn collect_xi_config(cwd: &std::path::Path) -> Option<XiConfigSummary> {

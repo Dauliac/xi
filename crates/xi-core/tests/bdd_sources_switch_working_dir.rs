@@ -113,6 +113,8 @@ impl Mismatch {
       force: false,
       force_dirty: false,
       force_working_dir,
+      require_signed: false,
+      allowed_signer: None,
     }
   }
 

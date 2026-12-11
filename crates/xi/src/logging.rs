@@ -223,6 +223,7 @@ pub use xi_core::failure::FailureReport;
 /// directives cannot be parsed.
 pub fn setup_logging(
   verbosity: clap_verbosity_flag::Verbosity<InfoLevel>,
+  sink: &xi_core::sink::Sink,
 ) -> Result<()> {
   // SC-ODS-015: a handled failure must never print a path into xi's own
   // crates. That footer is for xi's developers, not its operators: it
@@ -237,7 +238,7 @@ pub fn setup_logging(
   // and at every non-INFO level, which is bead xi-9n7n. `write_origin`
   // holds the same rule for this channel now, so the two error paths
   // agree within one run.
-  xi_core::failure::install()?;
+  xi_core::failure::install(sink)?;
 
   let fallback_level =
     verbosity.log_level().map_or(LevelFilter::WARN, |level| {

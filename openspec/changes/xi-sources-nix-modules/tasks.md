@@ -36,8 +36,8 @@ Live state in beads under `change:xi-sources-nix-modules`.
 - [ ] 3.13 `xi.sources.gitops.hooks.on-build` (str, nullable).
 - [ ] 3.14 `xi.sources.gitops.hooks.on-switch` (str, nullable).
 - [ ] 3.15 `xi.sources.bootstrap.installer` (enum detsys|lix|none, nullable,
-      default picks lix when `cache.lix.systems` is in the effective
-      substituters list else detsys).
+      default lix by policy; [[xi-git-one-seam]] GS-007 retired the
+      substituter-scan heuristic, which was never reachable).
 - [ ] 3.16 `xi.sources.cache-prestage.enable` (bool, default true).
 - [ ] 3.17 `xi.sources.cache-prestage.trust-declared-keys` (bool, default
       false).

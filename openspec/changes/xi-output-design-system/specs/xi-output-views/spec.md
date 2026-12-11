@@ -103,6 +103,17 @@ the Tree that `build.tty` already draws.
 - **THEN** it is shown as `n of m`, never as a bar or a percentage, for the same
   reason build rows carry no bar: the steps are not commensurable
 
+#### Scenario: A skipped step counts as done
+
+- **GIVEN** a pipeline whose steps all succeeded except one that was skipped
+  (the routine shape of `xi ci` on a remote flake, whose health check skips)
+- **WHEN** progress is shown
+- **THEN** the count reads `m of m`, because `n of m` measures settledness -
+  rows that will not change again - and a skipped row is as final as a settled
+  one
+- **AND** the skipped row keeps its skip cause; reaching the total conceals
+  nothing the board does not still say
+
 ### Requirement: A deploy renders the same build tree as a build
 
 A deploy's build is the same derivations as `xi build`, so it MUST use the same

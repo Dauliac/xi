@@ -21,8 +21,7 @@ use crate::{
 
 /// `:doc` on an expression that isn't derivation-shaped: explains the v1
 /// scope rather than printing nothing (task 7.1's explicit requirement).
-const OUT_OF_SCOPE_MESSAGE: &str =
-  "xi repl: `:doc` only looks up package \
+const OUT_OF_SCOPE_MESSAGE: &str = "xi repl: `:doc` only looks up package \
    `meta.description`/`meta.longDescription` for v1 - this expression did not \
    evaluate to a derivation. Builtins/`lib` function documentation is \
    explicitly out of scope for now (see the xi-repl proposal's Open Question \

@@ -497,6 +497,12 @@ impl DeploymentStatusArgs {
     let paths = ScopePaths::resolve(scope);
     let resolved = resolve_layers(SourcesConfig::default(), &paths)?;
 
+    // Asked while `resolved` is still whole, before its fields are moved
+    // out below: a configured `require-signed` that nothing enforces must
+    // be reported, not displayed as if it were working (SS-002).
+    let gitops_active = gitops_daemon_active(scope);
+    let signing_unenforced = resolved.signing_unenforced(gitops_active);
+
     // The configured value, not the recorded one: "is chezmoi-style
     // reconciliation set up" should answer from `programs.xi.sources`
     // the moment it is declared, not only after a switch has run once
@@ -533,7 +539,6 @@ impl DeploymentStatusArgs {
     let status = context.status(&GitopsHealth::Disabled);
 
     let deployment_kind = SystemDeploymentKind::detect();
-    let gitops_active = gitops_daemon_active(scope);
     let local_path = local_sources_path(&remote).map(str::to_owned);
 
     let username =
@@ -575,6 +580,7 @@ impl DeploymentStatusArgs {
         "system_deployment": deployment_kind,
         "embedded_home_manager": embedded_home_manager,
         "gitops_daemon_active": gitops_active,
+        "signing_unenforced": signing_unenforced,
         "local_sources_path": local_path,
         "working_dir": working_dir,
         "applied_via": applied_via,
@@ -593,6 +599,7 @@ impl DeploymentStatusArgs {
       scope,
       deployment_kind,
       gitops_active,
+      signing_unenforced,
       local_path: local_path.as_deref(),
       working_dir: working_dir.as_deref(),
       embedded_home_manager,
@@ -614,6 +621,7 @@ struct PrintHumanArgs<'a> {
   scope:                 Scope,
   deployment_kind:       SystemDeploymentKind,
   gitops_active:         Option<bool>,
+  signing_unenforced:    bool,
   local_path:            Option<&'a str>,
   working_dir:           Option<&'a Path>,
   embedded_home_manager: bool,
@@ -650,6 +658,7 @@ fn observe(args: PrintHumanArgs<'_>) -> status_view::Observed {
     scope,
     deployment_kind,
     gitops_active,
+    signing_unenforced,
     local_path,
     working_dir,
     embedded_home_manager,
@@ -764,6 +773,7 @@ fn observe(args: PrintHumanArgs<'_>) -> status_view::Observed {
     workdir: working_dir.map(|d| d.display().to_string()),
     overlap: (scope == Scope::User && embedded_home_manager)
       .then(|| home_activation_overlap_warning_text(username)),
+    signing_unenforced,
     sources,
   }
 }

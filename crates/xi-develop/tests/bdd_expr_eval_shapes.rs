@@ -195,6 +195,12 @@ impl RealDaemon {
       Vec::new(),
       xi_core::cache_queue::QueueConfig::default(),
       EvalCacheMode::Lock,
+      // `cache_targets`, added on `main` while this test was written on
+      // another branch: git merged both sides without a textual
+      // conflict and left the call one argument short. Empty, as every
+      // other test's call is - this scenario is about eval shapes, not
+      // about cache targets.
+      Vec::new(),
     ));
 
     let (ready_tx, ready_rx) = channel::<()>();

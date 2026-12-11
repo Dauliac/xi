@@ -121,8 +121,13 @@ fn summary_rows() -> Vec<(String, i32, bool)> {
 fn install_xi_hooks() {
   static HOOKS: Once = Once::new();
   HOOKS.call_once(|| {
-    xi::logging::setup_logging(clap_verbosity_flag::Verbosity::new(0, 0))
-      .expect("setup_logging installs xi's error hook");
+    // A capture sink: this test asserts on the eyre hook's rendering,
+    // not on the panic hook's stderr line.
+    xi::logging::setup_logging(
+      clap_verbosity_flag::Verbosity::new(0, 0),
+      &xi_core::sink::Sink::capture(),
+    )
+    .expect("setup_logging installs xi's error hook");
   });
 }
 
