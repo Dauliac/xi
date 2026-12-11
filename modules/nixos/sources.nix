@@ -10,9 +10,11 @@ let
   # Present only when home-manager is imported as a NixOS module, which
   # is the one arrangement where both scopes land in a single
   # evaluation and the cross-scope conflict is therefore detectable.
-  # With a standalone home-manager there is no shared eval, so the
-  # daemons discover each other at runtime instead (see
-  # xi-sources-race).
+  # With a standalone home-manager there is no shared eval and no
+  # runtime guard either: xi-sources-race gives each scope its own
+  # lock in its own state dir and rules out cross-scope interaction,
+  # so a standalone user's gitops daemon racing this one is currently
+  # unguarded.
   hmUsers = config.home-manager.users or { };
 
   gitopsEnabledAt =
@@ -163,17 +165,63 @@ in
       wants = [ "network-online.target" ];
       wantedBy = [ "multi-user.target" ];
 
+      # Everything the daemon spawns by bare name: git + ssh (fetch),
+      # xi (activate; it in turn runs nix), nix-env (profile
+      # registration), sh (on_advance hooks), gpg/ssh-keygen (signature
+      # verification). A NixOS system unit's default PATH has none of
+      # these. finalPackage first so the daemon's `xi` is the wrapped
+      # one (XI_CONFIG + tool PATH); cfg.package still provides the
+      # fallback bins. cfg.nix.package, not config.nix.package: with
+      # programs.xi.nix.wrapAlias the latter's bin/nix is the xi proxy,
+      # which the daemon's own xi must not re-enter.
+      path = [
+        cfg.finalPackage
+        cfg.package
+        pkgs.git
+        pkgs.openssh
+        pkgs.bash
+        pkgs.gnupg
+        cfg.nix.package
+      ];
+
+      # The daemon execs `xi <verb> build` / `xi deploy --local` as this
+      # unit's root user, and xi refuses to run as root under any
+      # elevation strategy except `none` (has_elevation_status in
+      # crates/xi-nixos/src/nixos.rs). `none` is also what keeps
+      # sudo/doas out of this unit's process tree entirely.
+      environment.XI_ELEVATION_STRATEGY = "none";
+
       serviceConfig = {
         ExecStart = "${lib.getExe' cfg.package "xi-sources-daemon"} --scope system";
         Restart = "on-failure";
         RestartSec = "10s";
+        # A not-yet-cloned sources dir makes startup fail permanently until
+        # the operator's first switch; back off instead of a 10s loop, but
+        # never stop retrying, so the daemon self-heals after that switch.
+        RestartSteps = 8;
+        RestartMaxDelaySec = "10min";
 
-        # journald is the structured sink `xi_sources_observability::journald`
-        # writes to over the native socket; routing stdout/stderr there too
-        # keeps a crash's raw output next to the structured fields under
-        # the same `journalctl -u xi-sources-daemon`.
+        # The daemon currently logs plain fmt to stderr - its structured
+        # `xi_sources_observability::journald` sink is not wired up yet
+        # (see xi-sources-daemon's setup_logging). These directives pin
+        # stdout/stderr to the journal explicitly (systemd's default via
+        # DefaultStandardOutput, but that can be overridden host-wide) so
+        # `journalctl -u xi-sources-daemon`, which `xi sources log tail`
+        # shells out to, keeps working regardless.
         StandardOutput = "journal";
         StandardError = "journal";
+
+        # Mild hardening only, deliberately: this unit's children run nix
+        # builds against the local store and re-exec
+        # switch-to-configuration, so mount-namespace options
+        # (ProtectSystem/ProtectHome/PrivateTmp/ProtectKernel*) would hide
+        # its /etc, /boot and sysctl writes from the host,
+        # RestrictSUIDSGID would break /run/wrappers setuid creation, and
+        # SystemCallArchitectures/LockPersonality would break i686 builds.
+        # NNP is safe because the whole chain already runs as root with
+        # elevation strategy `none` (no setuid exec anywhere).
+        NoNewPrivileges = true;
+        RestrictRealtime = true;
       };
     };
   };

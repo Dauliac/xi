@@ -20,10 +20,29 @@ use xi_design_semantic::{
   Capabilities,
   Colour,
   ColourSuppressed,
+  Depth,
   Environment,
+  Ground,
+  GroundUnknown,
   Redraw,
+  Scheme,
   Tier,
 };
+
+/// Every shape the two ground variables take, as the cross product below
+/// walks them.
+///
+/// Five and not two: the unreadable cases are the ones an independence
+/// claim is actually tested by, because a rule that short-circuited on
+/// them could still look independent over the two readable values.
+const GROUNDS: [(Option<&str>, Option<&str>); 6] = [
+  (None, None),
+  (Some("light"), None),
+  (Some("dark"), None),
+  (None, Some("0;15")),
+  (None, Some("15;0")),
+  (Some("purple"), Some("not-an-index")),
+];
 
 /// Scenario: CI is coloured and append-only.
 #[test]
@@ -39,6 +58,29 @@ fn ci_is_coloured_and_append_only() {
   assert_eq!(caps.tier().number(), 1);
   assert!(caps.colour().is_allowed());
   assert_eq!(caps.redraw(), Redraw::AppendOnly(AppendOnly::NotATerminal));
+
+  // AND a ground is resolved independently of both. This is the half the
+  // ground axis added, and the surface it is most about: a pipe is read
+  // by a log viewer with a theme of its own, so the one stream xi
+  // colours with no terminal on the other end is the one whose ground it
+  // knows least about. Both answers are asserted - a pipe that declares
+  // nothing gets the honest unknown rather than being denied an answer,
+  // and a pipe that declares one gets it, which is what says the ground
+  // does not depend on there being a tty.
+  assert_eq!(
+    caps.ground(),
+    Ground::Unknown(GroundUnknown::NothingDeclared),
+    "a pipe was denied a ground answer rather than given the honest one"
+  );
+  assert_eq!(
+    Capabilities::detect(&Environment {
+      xi_theme: Some("light".to_owned()),
+      ..Environment::piped()
+    })
+    .ground(),
+    Ground::Light,
+    "a declared ground did not survive the absence of a terminal"
+  );
 }
 
 /// Scenario: a tty with `NO_COLOR` still redraws.
@@ -95,8 +137,66 @@ fn flipping_one_axis_never_moves_the_other() {
               no_color,
               clicolor_force,
               live,
+              xi_theme: None,
+              colorfgbg: None,
             };
             let here = Capabilities::detect(&base);
+
+            // The ground joined this cross product with bead xi-1kf8,
+            // on the same footing and for the same reason the previous
+            // paragraph gives: it is a ground-only input, so no value of
+            // it may move any other answer, and no other input may move
+            // it. Both directions are asserted, because "gates nothing"
+            // and "is gated by nothing" are two claims and the axis has
+            // to make both.
+            for (xi_theme, colorfgbg) in GROUNDS {
+              let ground_set = Environment {
+                xi_theme: xi_theme.map(str::to_owned),
+                colorfgbg: colorfgbg.map(str::to_owned),
+                ..base.clone()
+              };
+              let there = Capabilities::detect(&ground_set);
+              assert_eq!(
+                there.tier(),
+                here.tier(),
+                "the ground moved the tier for \
+                 {term:?}/{xi_theme:?}/{colorfgbg:?}"
+              );
+              assert_eq!(
+                there.colour(),
+                here.colour(),
+                "the ground moved the colour answer for \
+                 {term:?}/{xi_theme:?}/{colorfgbg:?}"
+              );
+              assert_eq!(
+                there.redraw(),
+                here.redraw(),
+                "the ground moved the redraw answer for \
+                 {term:?}/{xi_theme:?}/{colorfgbg:?}"
+              );
+
+              // And nothing else moves the ground. Every other input is
+              // flipped at once here rather than one at a time: the
+              // claim is that the ground is a function of its own two
+              // variables alone, and flipping the whole rest of the
+              // environment is the strongest form of it.
+              let everything_else_flipped = Environment {
+                stderr_is_tty: !is_tty,
+                no_color: !no_color,
+                clicolor_force: !clicolor_force,
+                live: match live {
+                  None => Some(true),
+                  Some(value) => Some(!value),
+                },
+                ..ground_set.clone()
+              };
+              assert_eq!(
+                Capabilities::detect(&everything_else_flipped).ground(),
+                there.ground(),
+                "an input that is not the ground's moved it for \
+                 {term:?}/{xi_theme:?}/{colorfgbg:?}"
+              );
+            }
 
             // Flipping a colour-only input leaves redraw alone.
             let colour_flipped = Environment {
@@ -489,4 +589,195 @@ fn every_append_only_reason_is_reachable() {
     );
   }
   assert_eq!(seen.len(), 3, "an unexpected reason appeared: {seen:?}");
+}
+
+// -- the ground axis ---------------------------------------------------
+
+/// A tty that declares a ground with the two variables that carry one.
+///
+/// A helper and not a literal, because every scenario below differs from
+/// its neighbours in exactly one of the two and a reader comparing them
+/// should see only that.
+fn declaring(xi_theme: Option<&str>, colorfgbg: Option<&str>) -> Environment {
+  Environment {
+    xi_theme: xi_theme.map(str::to_owned),
+    colorfgbg: colorfgbg.map(str::to_owned),
+    ..Environment::tty("xterm-ghostty")
+  }
+}
+
+fn ground(xi_theme: Option<&str>, colorfgbg: Option<&str>) -> Ground {
+  Capabilities::detect(&declaring(xi_theme, colorfgbg)).ground()
+}
+
+/// Scenario: an explicit request wins.
+#[test]
+fn xi_theme_beats_colorfgbg() {
+  // GIVEN XI_THEME=light AND an environment that would otherwise resolve
+  // a dark ground
+  // THEN the ground is light
+  assert_eq!(ground(Some("light"), Some("15;0")), Ground::Light);
+  // And the symmetric case, so the assertion above is about precedence
+  // rather than about `light` being returned by something.
+  assert_eq!(ground(Some("dark"), Some("0;15")), Ground::Dark);
+}
+
+/// Scenario: `XI_THEME` is read the way a shell profile sets it.
+///
+/// Trimmed and case-folded. A variable exported from a dotfile picks up
+/// whitespace and case the operator did not intend to be load-bearing,
+/// and `XI_THEME=Light` refusing to work would be a bug report rather
+/// than a lesson.
+#[test]
+fn xi_theme_is_trimmed_and_case_folded() {
+  for spelling in ["light", "Light", "LIGHT", " light", "light\n"] {
+    assert_eq!(
+      ground(Some(spelling), None),
+      Ground::Light,
+      "XI_THEME={spelling:?} did not read as light"
+    );
+  }
+}
+
+/// Scenario: `COLORFGBG` naming a light background.
+#[test]
+fn colorfgbg_naming_a_light_background() {
+  // GIVEN COLORFGBG=0;15 and no XI_THEME
+  // THEN the ground is light
+  assert_eq!(ground(None, Some("0;15")), Ground::Light);
+  // 7 is white and is the other light value, which the `>= 8` rule a
+  // reader is tempted to write gets wrong.
+  assert_eq!(ground(None, Some("0;7")), Ground::Light);
+}
+
+/// Scenario: `COLORFGBG` naming a dark background.
+#[test]
+fn colorfgbg_naming_a_dark_background() {
+  // GIVEN COLORFGBG=15;0 and no XI_THEME
+  // THEN the ground is dark
+  assert_eq!(ground(None, Some("15;0")), Ground::Dark);
+  // 8 is bright black and is the commonest dark background after black
+  // itself. The same `>= 8` rule gets this one wrong in the other
+  // direction, which is why both halves of the boundary are pinned.
+  assert_eq!(ground(None, Some("15;8")), Ground::Dark);
+}
+
+/// Scenario: the three-field variant some terminals emit.
+///
+/// `fg;?;bg`, where the middle field is a bold or underline colour. The
+/// background is the **last** field in both shapes, so a parser keyed on
+/// index 1 returns the bold colour here and calls it a ground.
+///
+/// The two values below are chosen so that reading index 1 and reading
+/// the last field *disagree*, which a value like `0;0;15` would not:
+/// each one is light at one position and dark at the other, so a parser
+/// with the wrong index fails both rather than passing by coincidence.
+#[test]
+fn the_three_field_variant_reads_the_last_field() {
+  // bg = 0, dark. A parser reading field 1 would see 15 and say light.
+  assert_eq!(ground(None, Some("7;15;0")), Ground::Dark);
+  // bg = 15, light. The same parser would see 0 and say dark.
+  assert_eq!(ground(None, Some("7;0;15")), Ground::Light);
+}
+
+/// Scenario: an unparsable `COLORFGBG` is unknown, not a guess.
+///
+/// Bead xi-1kf8.3.4, and the one that keeps a stale inherited variable
+/// from confidently mis-colouring a multiplexer session.
+#[test]
+fn an_unreadable_colorfgbg_is_unknown_rather_than_a_default() {
+  for value in [
+    // rxvt writes the word where a number belongs.
+    "default;default",
+    // One field: no background at all.
+    "15",
+    // Four: not a shape this variable has.
+    "0;1;2;15",
+    // Above the 16 indices a terminal's own theme resolves. Either a
+    // 256-colour index this rule has no mapping for, or a terminal that
+    // means something else by the variable; neither is evidence.
+    "0;231",
+    // Not a number.
+    "0;rebeccapurple",
+    // Empty, which is not a declaration either way.
+    "",
+  ] {
+    assert_eq!(
+      ground(None, Some(value)),
+      Ground::Unknown(if value.is_empty() {
+        GroundUnknown::NothingDeclared
+      } else {
+        GroundUnknown::DeclarationUnparsable
+      }),
+      "COLORFGBG={value:?} resolved a ground it cannot know"
+    );
+  }
+}
+
+/// Scenario: nothing declared is unknown.
+#[test]
+fn nothing_declared_is_unknown() {
+  assert_eq!(
+    ground(None, None),
+    Ground::Unknown(GroundUnknown::NothingDeclared)
+  );
+}
+
+/// Scenario: an unreadable `XI_THEME` falls through instead of stopping.
+///
+/// `XI_LIVE`'s convention verbatim: an unrecognised value is not an
+/// instruction. The alternative - short-circuiting to unknown - would
+/// throw away a perfectly readable `COLORFGBG` because a second variable
+/// was misspelt.
+#[test]
+fn an_unreadable_xi_theme_falls_through_to_colorfgbg() {
+  assert_eq!(ground(Some("purple"), Some("0;15")), Ground::Light);
+  assert_eq!(ground(Some(""), Some("15;0")), Ground::Dark);
+
+  // And with nothing to fall through to, the reason still says a
+  // declaration was made: "nothing was declared" would be a lie here.
+  assert_eq!(
+    ground(Some("purple"), None),
+    Ground::Unknown(GroundUnknown::DeclarationUnparsable)
+  );
+  // An empty variable is not a declaration, for the same reason an empty
+  // NO_COLOR is not an instruction.
+  assert_eq!(
+    ground(Some(""), None),
+    Ground::Unknown(GroundUnknown::NothingDeclared)
+  );
+}
+
+/// Scenario: a known ground resolves its own scheme at full depth, and an
+/// unknown one caps the depth without claiming a ground.
+///
+/// The assertion the whole axis exists for, and the one that would fail
+/// if `Unknown` were ever quietly aliased to `Dark`: the unknown case and
+/// the dark case resolve *different depths*, which is a difference no
+/// alias can fake.
+#[test]
+fn the_resolution_pairs_a_scheme_with_a_depth() {
+  assert_eq!(Ground::Dark.resolution(), (Scheme::Dark, Depth::Ansi256));
+  assert_eq!(Ground::Light.resolution(), (Scheme::Light, Depth::Ansi256));
+  for reason in [
+    GroundUnknown::NothingDeclared,
+    GroundUnknown::DeclarationUnparsable,
+  ] {
+    assert_eq!(
+      Ground::Unknown(reason).depth(),
+      Depth::Ansi16,
+      "an unknown ground was given full depth"
+    );
+    assert!(!Ground::Unknown(reason).is_known());
+  }
+  assert!(Ground::Dark.is_known() && Ground::Light.is_known());
+
+  // Declaring a scheme outright is declaring a ground, which is what
+  // `Surface::on` is built from: an override gets full depth with it.
+  for scheme in [Scheme::Dark, Scheme::Light] {
+    assert_eq!(
+      Ground::declared(scheme).resolution(),
+      (scheme, Depth::Ansi256)
+    );
+  }
 }

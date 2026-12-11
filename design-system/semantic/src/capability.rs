@@ -63,6 +63,8 @@
 //! [`Environment`] by value and touches no process state, so a test owns
 //! the inputs completely.
 
+use crate::scheme::Scheme;
+
 /// What the terminal can be asked to do.
 ///
 /// Tier 0 is not a degraded mode: "Tier 0 carries the whole message", and
@@ -164,6 +166,164 @@ pub enum AppendOnly {
   Requested,
 }
 
+/// Which way round the surface the ink lands on is. The fourth axis.
+///
+/// Three answers and not two, because "I do not know" is a different
+/// statement from "it is dark" and the whole of this axis is the
+/// difference. Every other renderer in the workspace's banned set
+/// resolves the two into one by assuming the common case; the measured
+/// consequence is in `xi-output-scheme-axis`'s proposal, which is that a
+/// light-themed CI log viewer has been receiving `#3DDC97` on white
+/// since the design system shipped.
+///
+/// # Why this is not a third `Scheme` variant
+///
+/// Because [`Intention::ink`](crate::Intention::ink) is total over
+/// [`Scheme`] and must stay total.
+/// [`intention.rs`](crate::Intention)'s resolution matches nine meanings
+/// against two schemes with no wildcard, which is the property that makes
+/// the intention layer a *resolution* rather than a lookup with holes.
+/// A third variant would force one of three things, and all three are
+/// worse than a second type:
+///
+/// * nine new arms resolving a palette entry for a ground the type has just
+///   said it cannot know, which is inventing pigment for the unknown case;
+/// * a wildcard arm aliasing the unknown case onto [`Scheme::Dark`], which is
+///   the guess this axis exists to remove, hidden one layer below where anyone
+///   looks for it;
+/// * `ink` returning an `Option`, which pushes a `None` every renderer must
+///   handle into the one call the layering rule guarantees cannot fail.
+///
+/// So `Scheme` keeps its two values and its total resolution, and this
+/// type carries the third answer and is the only thing that has to know
+/// what to do with it. [`Ground::resolution`] is where it does.
+///
+/// The decision and the rejected option are recorded in
+/// `openspec/changes/xi-output-scheme-axis/design.md`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Ground {
+  /// A dark ground, declared by something this cascade trusts.
+  Dark,
+  /// A light ground, likewise.
+  Light,
+  /// Nothing trustworthy says which, and why - because "nothing was
+  /// declared" and "something was declared and could not be read" are
+  /// two different diagnoses and an operator chasing one wants to know
+  /// which applied.
+  Unknown(GroundUnknown),
+}
+
+/// Why the ground is unknown.
+///
+/// The same shape [`ColourSuppressed`] and [`AppendOnly`] have, and for
+/// the same reason: an axis that degrades silently is an axis nobody can
+/// debug. Two variants and no third, because detection reads exactly two
+/// variables and the only two outcomes that are not an answer are
+/// "neither said anything" and "one of them said something unreadable".
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum GroundUnknown {
+  /// Neither `XI_THEME` nor `COLORFGBG` is set, which is the ordinary
+  /// case: almost no terminal declares its background.
+  NothingDeclared,
+  /// One of them is set and does not read as a ground.
+  ///
+  /// The case that matters more than its rarity suggests. `COLORFGBG` is
+  /// inherited into multiplexers and survives a theme change, so a value
+  /// that cannot be trusted must degrade to the honest answer rather than
+  /// to the confident one.
+  DeclarationUnparsable,
+}
+
+/// How much colour depth the ground permits.
+///
+/// Not a tier and not a second tier. The tier answers *what escape
+/// sequences can this terminal receive*; this answers *which
+/// representation of a palette entry is still correct when the ground is
+/// unknown*, and the two compose rather than overriding one another -
+/// the tier decides whether any SGR is written at all, and this decides
+/// which SGR it is. The matrix is in
+/// [`Capabilities::may_emit_sgr`]'s neighbour, `sgr::inked`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Depth {
+  /// The entry's own value, as the 256-colour cube approximates it.
+  ///
+  /// What a known ground gets, and what every surface got
+  /// unconditionally before this axis existed.
+  Ansi256,
+  /// The 16 indices the reader's own theme resolves.
+  ///
+  /// Ground-correct by construction rather than by guess: index 1 means
+  /// "whatever this reader calls red", which is a question their
+  /// configuration has already answered against their own background.
+  Ansi16,
+}
+
+impl Ground {
+  /// The ground a caller has declared outright.
+  ///
+  /// The inverse of [`resolution`](Self::resolution) for the two known
+  /// cases, and what `xi-design-component`'s `Surface::on` is built from:
+  /// naming a scheme *is* declaring a ground, so an override produces a
+  /// known one and gets full depth with it.
+  #[must_use]
+  pub const fn declared(scheme: Scheme) -> Self {
+    match scheme {
+      Scheme::Dark => Self::Dark,
+      Scheme::Light => Self::Light,
+    }
+  }
+
+  /// Whether the ground was determined.
+  #[must_use]
+  pub const fn is_known(self) -> bool {
+    !matches!(self, Self::Unknown(_))
+  }
+
+  /// The scheme this ground resolves its palette entries through, and
+  /// the depth those entries may be emitted at.
+  ///
+  /// # Why `Unknown` resolves [`Scheme::Light`], which is not a guess
+  ///
+  /// It is paired with [`Depth::Ansi16`], and under that cap the scheme
+  /// stops selecting a colour *value*. Every entry's `ansi_16` field is
+  /// an index in 0-15, and an index is a *name* whose value the reader's
+  /// own theme supplies. What the scheme still selects is which family
+  /// of names: the light half lands the five hues on 1, 5, 2, 6 and 3,
+  /// which is the normal family, and the dark half lands them on 9, 13,
+  /// 10, 6 and 11, which is the bright family. Both are five distinct
+  /// indices, so the hues stay separable either way.
+  ///
+  /// The normal family is chosen because the bright family has a known
+  /// failure on a light ground - bright yellow (11) and bright green
+  /// (10) on white - and the normal family has no matching failure on a
+  /// dark ground, because the normal family *is* what a terminal's
+  /// default palette is tuned to render against its own background in
+  /// either direction.
+  ///
+  /// The recession levels are not covered by that argument and are not
+  /// emitted as indices at all: see `Ink::is_hue` and `sgr::inked`.
+  #[must_use]
+  pub const fn resolution(self) -> (Scheme, Depth) {
+    match self {
+      Self::Dark => (Scheme::Dark, Depth::Ansi256),
+      Self::Light => (Scheme::Light, Depth::Ansi256),
+      Self::Unknown(_) => (Scheme::Light, Depth::Ansi16),
+    }
+  }
+
+  /// The scheme half of [`resolution`](Self::resolution).
+  #[must_use]
+  pub const fn scheme(self) -> Scheme {
+    self.resolution().0
+  }
+
+  /// The depth half of [`resolution`](Self::resolution).
+  #[must_use]
+  pub const fn depth(self) -> Depth {
+    self.resolution().1
+  }
+}
+
 /// Everything the cascade reads, as a value.
 ///
 /// No `std::env`, no `isatty`, no global: the composition root collects
@@ -225,6 +385,54 @@ pub struct Environment {
   ///
   /// [`no_color`]: Self::no_color
   pub live:           Option<bool>,
+  /// `XI_THEME`, raw, and raw is the whole point.
+  ///
+  /// The two fields above it are the two ends of this crate's
+  /// presence-versus-truth convention: [`no_color`] is a `bool` because
+  /// the variable says one thing and presence is its whole message, and
+  /// [`live`] is a tri-state because the variable says two opposite
+  /// things so its *value* is the message. This field is neither, and
+  /// that is a third case rather than an inconsistency.
+  ///
+  /// `XI_THEME` says one of two things, so its value is the message -
+  /// but unlike `XI_LIVE` it is one of several inputs to a *precedence
+  /// rule*, and whether an unreadable value falls through to the next
+  /// input or stops the rule is a decision about the cascade and not
+  /// about the variable. Interpreting it here would put that decision in
+  /// the one function no test can control, which is whichever composition
+  /// root happened to collect it. So the string arrives untouched and
+  /// `ground_of` reads `light` or `dark` out of it. The same argument is
+  /// why `TERM` is a `String` here and not a tier.
+  ///
+  /// Presence alone is still meaningful, and it is what tells the two
+  /// unknown grounds apart: `XI_THEME=purple` is not an instruction, but
+  /// it *is* a declaration that could not be read, which is
+  /// [`GroundUnknown::DeclarationUnparsable`] and not
+  /// [`GroundUnknown::NothingDeclared`]. `XI_THEME=` is neither, for the
+  /// same reason an empty `NO_COLOR` is not an instruction.
+  ///
+  /// [`no_color`]: Self::no_color
+  /// [`live`]: Self::live
+  pub xi_theme:       Option<String>,
+  /// `COLORFGBG`, raw, for the reason [`xi_theme`] gives, and with one of
+  /// its own.
+  ///
+  /// This variable has no convention to follow. It is `fg;bg`, or the
+  /// three-field `fg;?;bg` some terminals emit, and rxvt writes the word
+  /// `default` in a field where a number is expected. There is no
+  /// presence-versus-truth answer because there is no single thing it
+  /// says: what it carries is *evidence*, and reading evidence is
+  /// `ground_of`'s job rather than the collector's.
+  ///
+  /// It is also the variable most likely to be stale. It is inherited
+  /// into every multiplexer and every subshell and it survives a theme
+  /// change, so a value that cannot be read must degrade to the honest
+  /// answer rather than to the confident one - which is exactly what
+  /// keeping it raw makes testable, because a scenario can hand over the
+  /// bytes a real urxvt set in 2019.
+  ///
+  /// [`xi_theme`]: Self::xi_theme
+  pub colorfgbg:      Option<String>,
 }
 
 impl Environment {
@@ -289,12 +497,71 @@ fn advertises(env: &Environment, known: &[&str]) -> bool {
     .any(|name| term.contains(name) || program.contains(name))
 }
 
-/// The three answers, decided once.
+/// The background index `COLORFGBG` declares, when it declares one.
+///
+/// `fg;bg`, and the three-field `fg;?;bg` variant some terminals emit -
+/// the middle field is a bold or underline colour and is not a
+/// background. The last field is the background in both shapes, which is
+/// why this reads the last and not the second: a parser keyed on index 1
+/// returns the bold colour on a three-field value and calls it a ground.
+///
+/// `None` for anything that is not one or two separators, for a field
+/// that is not a number (rxvt writes `default;15`, and `default` is a
+/// field this cannot read), and for an index above 15. The last of those
+/// is the case worth stating: 0-15 are the indices a terminal's own
+/// theme resolves, and a value outside that range is either a
+/// 256-colour index this rule has no mapping for or a value from a
+/// terminal that means something else by the variable. Either way it is
+/// not evidence, and guessing from it is what
+/// [`GroundUnknown::DeclarationUnparsable`] exists to refuse.
+fn background_index(value: &str) -> Option<u8> {
+  let fields: Vec<&str> = value.trim().split(';').collect();
+  let background = match fields.as_slice() {
+    [_, background] | [_, _, background] => *background,
+    _ => return None,
+  };
+  background
+    .trim()
+    .parse::<u8>()
+    .ok()
+    .filter(|index| *index <= 15)
+}
+
+/// Whether a background index names a light ground.
+///
+/// `7` and `9..=15` are light, `0..=6` and `8` are dark. The split is
+/// not the obvious "low is dark, high is light": `7` is white and `8` is
+/// bright black, so the boundary runs *between* them in one direction
+/// and the bright half starts one index later than the arithmetic
+/// middle. A rule written as `index >= 8` gets bright black exactly
+/// wrong, and bright black is the commonest dark-terminal background
+/// after black itself.
+const fn index_is_light(index: u8) -> bool {
+  matches!(index, 7 | 9..=15)
+}
+
+/// Whether either variable was present and said something.
+///
+/// Presence and not truth, the convention
+/// [`Environment::no_color`] establishes: this is the question "was
+/// there a declaration to fail to read", which is what separates
+/// [`GroundUnknown::DeclarationUnparsable`] from
+/// [`GroundUnknown::NothingDeclared`]. An empty variable is not a
+/// declaration, for the same reason `NO_COLOR=` is not an instruction.
+fn declares_a_ground(env: &Environment) -> bool {
+  [env.xi_theme.as_deref(), env.colorfgbg.as_deref()]
+    .into_iter()
+    .flatten()
+    .any(|value| !value.trim().is_empty())
+}
+
+/// The four answers, decided once.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Capabilities {
   tier:   Tier,
   colour: Colour,
   redraw: Redraw,
+  ground: Ground,
 }
 
 impl Capabilities {
@@ -305,6 +572,7 @@ impl Capabilities {
       tier:   Self::tier_of(env),
       colour: Self::colour_of(env),
       redraw: Self::redraw_of(env),
+      ground: Self::ground_of(env),
     }
   }
 
@@ -316,6 +584,11 @@ impl Capabilities {
       tier:   Tier::Bytes,
       colour: Colour::Suppressed(ColourSuppressed::TerminalIsDumb),
       redraw: Redraw::AppendOnly(AppendOnly::NotATerminal),
+      // Nothing was declared, because nothing was read. The honest
+      // answer and not a convenient one: `plain` emits no SGR at all,
+      // so the ground it reports changes no byte here - but a caller
+      // that asked it would be told the truth rather than `Dark`.
+      ground: Ground::Unknown(GroundUnknown::NothingDeclared),
     }
   }
 
@@ -335,6 +608,12 @@ impl Capabilities {
   #[must_use]
   pub const fn redraw(self) -> Redraw {
     self.redraw
+  }
+
+  /// Which way round the ground is.
+  #[must_use]
+  pub const fn ground(self) -> Ground {
+    self.ground
   }
 
   /// Whether an SGR sequence may actually be written.
@@ -458,6 +737,80 @@ impl Capabilities {
       return Redraw::AppendOnly(AppendOnly::TerminalCannotAddressCursor);
     }
     Redraw::Allowed
+  }
+
+  /// The ground axis.
+  ///
+  /// Two variables, in precedence order, and no probe. Notably **not**
+  /// OSC 11: the `SYNCHRONISED` list above is a list and not a probe
+  /// because "a query may never be answered and a renderer that blocks
+  /// on startup is worse than one that is plain", and that argument
+  /// holds for a background query exactly as it holds for a feature
+  /// query. Nothing here writes a byte to any stream.
+  ///
+  /// 1. **`XI_THEME=light|dark`**, which wins over everything, because an
+  ///    operator who named a variable has said something no heuristic can.
+  /// 2. **`COLORFGBG`**, as `fg;bg` or the three-field `fg;?;bg` some terminals
+  ///    emit. Set by rxvt, urxvt and konsole.
+  /// 3. **Anything else is unknown**, with the reason attached.
+  ///
+  /// # Why an unreadable `XI_THEME` falls through instead of stopping here
+  ///
+  /// `XI_THEME=purple` is not an instruction, and detection carries on to
+  /// `COLORFGBG` as though the variable were unset. That is
+  /// [`Environment::live`]'s convention verbatim - "an unrecognised value
+  /// is `None` rather than an error ... guessing which direction
+  /// `XI_LIVE=yes` meant would be worse than falling through to the rule
+  /// that was going to decide anyway" - and the alternative would throw
+  /// away a perfectly readable `COLORFGBG` because a second variable was
+  /// misspelt.
+  ///
+  /// The reason enum still tells the two unknowns apart:
+  /// [`GroundUnknown::DeclarationUnparsable`] is reported whenever
+  /// **either** variable was present and non-empty and nothing resolved,
+  /// so `XI_THEME=purple` alone is reported as declared-and-unreadable
+  /// rather than as nothing-declared.
+  ///
+  /// # What is deliberately absent
+  ///
+  /// `isatty`, `NO_COLOR`, `CLICOLOR_FORCE` and `TERM`. The ground is
+  /// what colour the surface is, and none of those four is evidence
+  /// about it. A piped stream has a ground - it is the log viewer's -
+  /// and `NO_COLOR` changes whether ink is emitted, never what it would
+  /// have landed on. The three scenarios in
+  /// `tests/bdd_capability_cascade.rs` pin all of that as independence
+  /// rather than as a comment.
+  fn ground_of(env: &Environment) -> Ground {
+    if let Some(ground) = Self::theme_requested(env) {
+      return ground;
+    }
+    match env.colorfgbg.as_deref().and_then(background_index) {
+      Some(index) => {
+        if index_is_light(index) {
+          Ground::Light
+        } else {
+          Ground::Dark
+        }
+      },
+      None if declares_a_ground(env) => {
+        Ground::Unknown(GroundUnknown::DeclarationUnparsable)
+      },
+      None => Ground::Unknown(GroundUnknown::NothingDeclared),
+    }
+  }
+
+  /// `XI_THEME`, when it says one of the two things it may say.
+  ///
+  /// Trimmed and lowercased, because a variable set from a shell profile
+  /// picks up whitespace and case the operator did not intend to be
+  /// load-bearing. `None` for unset, empty, and anything that is not one
+  /// of the two words.
+  fn theme_requested(env: &Environment) -> Option<Ground> {
+    match env.xi_theme.as_deref()?.trim().to_lowercase().as_str() {
+      "light" => Some(Ground::Light),
+      "dark" => Some(Ground::Dark),
+      _ => None,
+    }
   }
 
   /// Whether a frame may bracket itself in `CSI ? 2026 h` / `l`.

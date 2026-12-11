@@ -26,7 +26,10 @@ And then:
 - `design-system/component/src/surface.rs:57-64` - `Surface::new` hardcodes
   `scheme: Scheme::Dark`.
 - Every production construction is `Surface::new(...)` with no `.on(...)`:
-  `crates/xi/src/live.rs:152`, `:386`, `:595`, `crates/xi/src/logging.rs:285`.
+  `crates/xi/src/live.rs:323`, `:557`, `:766`, `crates/xi/src/logging.rs:285`.
+  (Re-measured. The proposal was written against `:152`, `:386`, `:595`; bead
+  xi-9o4y's `capability_report` landed above them and moved all three. Four
+  sites, same four functions, still no `.on(...)` between them.)
 - Measured: every `Scheme::` reference outside `intention.rs` is in a test file.
   No production code path has ever selected a scheme.
 
@@ -135,6 +138,30 @@ compromised; an existing compromise is being reused where it is the correct one.
 - `crates/xi/src/live.rs`, `crates/xi/src/logging.rs` - the four construction
   sites, which need no change if the ground travels inside `Capabilities`.
 - Affects every surface in the workspace, interactive and not.
+
+## Related changes
+
+Two, and each carries half of what makes this one coherent rather than
+decorative.
+
+- `openspec/changes/xi-output-design-system` is the three-axis cascade this
+  extends. Its `capability.rs` module header states the rule the fourth axis
+  obeys - _"independent axes may share an input, they may not share an
+  answer"_ - and `Tier`, `Colour` and `Redraw` are the three shapes `Ground` is
+  copied from: one answer, a reason enum for the degraded case, one `*_of(env)`
+  rule, no process state. Read `specs/xi-output-design-system/` before this one;
+  the ground is unintelligible without the cascade it joins.
+- `openspec/changes/xi-append-surface-parity` is the other half of _"the
+  non-interactive surface is a first-class surface"_. That change gives the
+  append-only surface the components the live region already had; this one gives
+  it ink its reader can see. The two meet at `capability.rs:364-376`, the
+  asserted scenario in which output is append-only **and** coloured, which is
+  the one case where xi deliberately colours with no terminal on the other end
+  and therefore the one whose ground it knows least about.
+
+Neither is archived, so neither has merged into `openspec/specs/` yet. See the
+spec delta note below for which account of a `Surface` wins when one of them
+does.
 
 ## Spec delta note
 

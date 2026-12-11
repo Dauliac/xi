@@ -62,12 +62,24 @@ const PACKAGES: &[&str] = &["firefox", "firefox-esr", "firefox-devedition"];
 /// point of this file: the sibling harness in this directory uses
 /// `"dumb"` and therefore cannot see an ink at all. Three of the four
 /// mutations this file exists to catch are ink changes.
+///
+/// The ground is declared because every ink this file pins is a
+/// RECESSION level - `at-name` and `at-tally` - and a recession level
+/// has no ground-independent index: an unknown ground leaves it to the
+/// reader's own foreground and emits no sequence, so the runs below
+/// would be absent for a reason that is not the mutation this file
+/// hunts. `dark` is what `Surface::new` answered for every surface in
+/// the workspace until the ground axis landed, so the literals below
+/// are unchanged; the fixture now says out loud what it was assuming.
 fn inked(key: &str, value: Value) -> String {
   let view = View::report(
     ViewName::StatusReport,
     Report::new().with(Block::KeyVal(KeyVal::new().with(key, value))),
   );
-  let capabilities = Capabilities::detect(&Environment::tty("xterm-256color"));
+  let capabilities = Capabilities::detect(&Environment {
+    xi_theme: Some("dark".to_owned()),
+    ..Environment::tty("xterm-256color")
+  });
   Line::on(Surface::new(capabilities)).render_to_string(&view)
 }
 
@@ -257,8 +269,13 @@ fn an_empty_list_draws_no_rule() {
 fn write_value_draws_a_list_in_the_name_ink() {
   let mut text = String::new();
   {
-    let capabilities =
-      Capabilities::detect(&Environment::tty("xterm-256color"));
+    // The same declared ground as `inked`, for the same reason: this
+    // scenario compares `write_value`'s arm against the `KeyVal` path's
+    // ink, and both sides have to be asked the same question.
+    let capabilities = Capabilities::detect(&Environment {
+      xi_theme: Some("dark".to_owned()),
+      ..Environment::tty("xterm-256color")
+    });
     let mut pen = Pen::new(&mut text, Surface::new(capabilities));
     write_value(&mut pen, &Value::list(PACKAGES)).expect("draws");
   }

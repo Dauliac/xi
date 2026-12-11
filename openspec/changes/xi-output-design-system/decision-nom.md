@@ -179,7 +179,7 @@ nominally on:
   ignored once this is set; an elevated build's output is nix's own plain,
   streamed build log" (`crates/xi-core/src/command.rs:1193` onward), and
   `crates/xi/src/system/mod.rs:118` repeats it at the call site. The most recent
-  commit on this branch, `7551calf`, elevates `xi system build/switch`'s build
+  commit on this branch, `7551caf`, elevates `xi system build/switch`'s build
   step, which moves one more verb off nom.
 - **The `nix-fast-build` backend uses its own copy.** `xi ci` and `xi test` with
   `ci_backend = "nix-fast-build"` do not pipe at all; xi forwards `--no-nom` and

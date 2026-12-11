@@ -41,10 +41,60 @@ let
       inherit modules;
     };
 
+  # 9p transfer unit for the host nix-store mount. The nixpkgs default
+  # of 16384 made stage-1's store mount a third of the measured boot
+  # (xi-j055.4.1). 512 KiB is the Linux virtio-9p client's effective
+  # ceiling, so this is the largest value that actually takes effect.
+  msize = 524288;
+
   mkNixosOutputs =
     name: entry:
     let
-      base = evalNixos entry.modules;
+      # `system.build.vm` is rendered from `virtualisation.vmVariant`, and
+      # qemu-vm.nix is not in the default module list, so the un-nested
+      # `virtualisation.{cores,memorySize,diskSize}` do not exist on a plain
+      # nixosSystem - the nested spelling is the only one this eval can read.
+      # (`testDerivation`'s runNixOSTest nodes are the opposite case: the test
+      # framework imports qemu-vm.nix directly, so they take the un-nested
+      # spelling.) Appended here, not in `devExtended`, so the plain vm, the
+      # dev vm and `sshUserAlreadyDeclared`'s view of `base` all stay coherent.
+      base = evalNixos (
+        entry.modules
+        ++ [
+          {
+            virtualisation.vmVariant.virtualisation = {
+              # mkDefault so a guest module that sets its own value wins
+              # over the manifest instead of hitting a conflicting
+              # definition error.
+              cores = lib.mkDefault entry.cores;
+              memorySize = lib.mkDefault entry.memorySize;
+              diskSize = lib.mkDefault entry.diskSize;
+              inherit msize;
+              # Display mode is an eval input: headless drops the display
+              # devices from the built guest, so the headless and graphical
+              # VMs are different store paths. The runner's -nographic
+              # append only hides the window and stays complementary
+              # (crates/xi-vm/src/runtime.rs).
+              graphics = lib.mkDefault (entry.display == "graphical");
+              # No consoles override: qemu-vm.nix computes its consoles
+              # default from `graphics` (qemu-vm.nix:788-797; when false
+              # the serial console moves last, which makes it primary, and
+              # tty0 stays as a demoted secondary), and the serial device
+              # name is per-arch (ttyS0 on x86, ttyAMA0 on aarch64), so a
+              # literal device here would leave an aarch64 guest without a
+              # working console. The virtio keyboard IS gated on
+              # qemu.virtioKeyboard rather than on `graphics`, so headless
+              # must drop it itself. x86's `-usb`/`usb-tablet` flags have
+              # no gating option at all (an unconditional mkIf isx86
+              # inside the qemu.options mkMerge) and stay in the
+              # invocation.
+              qemu = lib.mkIf (entry.display != "graphical") {
+                virtioKeyboard = lib.mkDefault false;
+              };
+            };
+          }
+        ]
+      );
 
       devExtended = base.extendModules {
         modules = [
@@ -76,6 +126,16 @@ let
             name = "xi-vm-${name}-test";
             nodes.machine = {
               imports = entry.modules;
+              # Un-nested spelling on purpose: runNixOSTest imports
+              # qemu-vm.nix into every node directly, so the node has
+              # `virtualisation.*` at the top level and no vmVariant
+              # indirection - the mirror image of `base` above, which must
+              # use `virtualisation.vmVariant.virtualisation.*` because
+              # `system.build.vm` is rendered from the vmVariant.
+              virtualisation = {
+                inherit (entry) cores memorySize diskSize;
+                inherit msize;
+              };
             };
             testScript =
               if checkScript == "" then "machine.wait_for_unit('multi-user.target')" else checkScript;
@@ -94,6 +154,18 @@ let
       };
       checks = lib.optionalAttrs (testDerivation != null) {
         "xi-vm-${name}-test" = testDerivation;
+      };
+      # Read back off `base.config`, never off `entry`: this is what the
+      # rendered VM build actually carries, so `nix/vm-checks.nix`'s
+      # regression guard diverges when the vmVariant threading module
+      # above is deleted or its values replaced by constants.
+      resources = {
+        inherit (base.config.virtualisation.vmVariant.virtualisation)
+          cores
+          memorySize
+          diskSize
+          graphics
+          ;
       };
     };
 
@@ -223,7 +295,12 @@ in
     rendered = lib.mkOption {
       type = lib.types.raw;
       internal = true;
-      description = "Per-VM { packages; checks; } attrsets, keyed by VM name.";
+      description = ''
+        Per-VM { packages; checks; } attrsets, keyed by VM name. `kind =
+        "nixos"` entries also carry `resources`, the vmVariant resource
+        values read back off the rendered eval for `nix/vm-checks.nix`'s
+        regression guard.
+      '';
     };
     manifest = lib.mkOption {
       type = lib.types.raw;

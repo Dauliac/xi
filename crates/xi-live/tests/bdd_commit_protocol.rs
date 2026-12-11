@@ -426,6 +426,15 @@ fn the_markers_are_present_exactly_at_tier_two() {
               no_color,
               clicolor_force,
               live,
+              // Not in this product, and that is the claim. The ground
+              // is bead xi-1kf8's fourth axis and it decides which ink
+              // a byte carries, never whether a cursor may move. Its own
+              // independence is asserted over the whole environment
+              // space in `xi-design-semantic`'s
+              // `tests/bdd_capability_cascade.rs`; adding it here would
+              // multiply this product by six to re-prove it.
+              xi_theme: None,
+              colorfgbg: None,
             };
             let caps = Capabilities::detect(&env);
             let Some(waiting) = Unopened::new(caps) else {
@@ -605,6 +614,9 @@ fn nothing_this_crate_writes_can_reach_a_pipe() {
             no_color,
             clicolor_force,
             live,
+            // See the note on the product above.
+            xi_theme: None,
+            colorfgbg: None,
           };
           let caps = Capabilities::detect(&env);
           assert_eq!(

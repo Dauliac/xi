@@ -327,7 +327,12 @@ pub fn prepare(
   if let Some(mismatch) =
     working_dir_mismatch(&installable, working_dir.as_deref())
   {
-    confirm_working_dir_mismatch(scope, &mismatch, opts.force_working_dir)?;
+    confirm_working_dir_mismatch(
+      scope,
+      &mismatch,
+      opts.force_working_dir,
+      sink,
+    )?;
   }
 
   Ok(PreparedSwitch {
@@ -402,11 +407,13 @@ fn working_dir_mismatch(
 /// # Errors
 ///
 /// Returns an error naming the mismatch and `--force-working-dir` when no
-/// TTY is attached, and when the operator declines the prompt.
+/// TTY is attached or `sink` is a capture sink (no one sees the question's
+/// context), and when the operator declines the prompt.
 fn confirm_working_dir_mismatch(
   scope: Scope,
   mismatch: &WorkingDirMismatch,
   force: bool,
+  sink: &Sink,
 ) -> Result<()> {
   if force {
     return Ok(());
@@ -419,10 +426,13 @@ fn confirm_working_dir_mismatch(
      {working_dir}"
   );
 
+  // A captured sink means no one sees this flow's output, so the prompt
+  // must not fall back to /dev/tty: a test runner holds that terminal
+  // without anyone to answer, and the question's context is in the buffer.
   match Confirmation::new(format!(
     "Build and activate from {positional} anyway?"
   ))
-  .ask()
+  .ask_with(sink.attended() && crate::prompt::attended())
   {
     Answer::Yes => Ok(()),
     Answer::No => {
@@ -1697,8 +1707,13 @@ mod tests {
       working_dir: working_dir.canonicalize().unwrap(),
     };
 
-    confirm_working_dir_mismatch(Scope::User, &mismatch, true)
-      .expect("--force-working-dir must build without prompting");
+    confirm_working_dir_mismatch(
+      Scope::User,
+      &mismatch,
+      true,
+      &Sink::capture(),
+    )
+    .expect("--force-working-dir must build without prompting");
   }
 
   #[test]
@@ -1713,11 +1728,17 @@ mod tests {
       working_dir: working_dir.canonicalize().unwrap(),
     };
 
-    // `cargo test`/`nextest` run with no TTY attached to stdin, so this
-    // exercises the same refusal an operator with no terminal would hit,
-    // without having to fake one.
-    let err = confirm_working_dir_mismatch(Scope::User, &mismatch, false)
-      .expect_err("no TTY and no --force-working-dir must refuse");
+    // A capture sink is the "no one is watching" case: the refusal must
+    // not depend on whether the test runner's process still holds a
+    // controlling terminal (it does when run from a dev's shell, and the
+    // prompt would wait on /dev/tty forever).
+    let err = confirm_working_dir_mismatch(
+      Scope::User,
+      &mismatch,
+      false,
+      &Sink::capture(),
+    )
+    .expect_err("no TTY and no --force-working-dir must refuse");
     let message = err.to_string();
     assert!(
       message.contains(&mismatch.positional.display().to_string()),

@@ -2107,7 +2107,11 @@ mod tests {
       // properties into one unparsable `ExecMainStatus=0\` line so that
       // `query_unit` reported `ExecMainCode` missing - which failed this
       // test at every HEAD until bead xi-la10. No piece here is long
-      // enough to be wrapped at all.
+      // enough to be wrapped at all, which is what makes this shape
+      // safer than two properties per literal: beads xi-la10, xi-yse3
+      // and the reattach.rs sibling each found this defect
+      // independently, and a literal long enough to wrap is what they
+      // have in common.
       Ok(Outcome::ok(concat!(
         "ActiveState=inactive\n",
         "SubState=dead\n",

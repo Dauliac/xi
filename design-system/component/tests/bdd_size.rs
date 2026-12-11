@@ -35,7 +35,7 @@
 )]
 
 use xi_design_component::{Line, Surface};
-use xi_design_semantic::{Capabilities, Environment};
+use xi_design_semantic::{Capabilities, Environment, Scheme};
 use xi_view::{
   Absence,
   Block,
@@ -70,10 +70,17 @@ fn row(value: Value, render: impl Fn(&View) -> String) -> String {
 
 /// The row drawn by `Line` on a surface that can colour.
 fn inked(value: Value) -> String {
-  row(value, |view| {
+  row(value, |value_view| {
     let capabilities =
       Capabilities::detect(&Environment::tty("xterm-256color"));
-    Line::on(Surface::new(capabilities)).render_to_string(view)
+    // `.on(Scheme::Dark)` because a `TERM` alone no longer answers which
+    // way round the ground is: it resolves to
+    // `Ground::Unknown(NothingDeclared)`, and a renderer that does not
+    // know the ground will not ink - it cannot tell whether its palette
+    // is legible. Declaring the ground is what this scenario means by "a
+    // surface that can colour", and Dark is xi's own default.
+    Line::on(Surface::new(capabilities).on(Scheme::Dark))
+      .render_to_string(value_view)
   })
 }
 

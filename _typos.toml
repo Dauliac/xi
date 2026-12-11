@@ -75,13 +75,6 @@
 # Four more, found by merging and then running `nix fmt` on the merged tree
 # rather than trusting it. Each follows the naming rule stated below:
 #
-#   `ba` is the tail of the bead id `xi-q8ba`, which names a repro script, a
-#   probe, a nix fixture and prose in three test files. A bead id is a
-#   generated identifier and no part of it is a word. `typos` offers both
-#   `by` and `be`, cannot choose, and so fails the check without even
-#   writing - a path exclude is wrong because the id lives in `.rs`, `.py`
-#   and `.nix` sources that must keep being formatted.
-#
 #   `rror` is a SUBSTRING `crates/xi-core/src/sources/args.rs` asserts
 #   against deliberately: it is the tail `error` and `Error` share, so one
 #   assertion covers either spelling. Rewritten to `error` the assertion
@@ -103,6 +96,23 @@
 # identifier silences nothing. Each key below was probed against the real
 # surrounding text before it was written here; the lowercase key does cover
 # the capitalised occurrence.
+[default]
+# Bead ids, as a CLASS rather than one word per bead. A bead id is a
+# generated identifier and no part of it is a word, so `typos` splits it
+# and reports the tail: `xi-q8ba` reports `ba` (offering `by` and `be`),
+# `xi-yse3` reports `yse` (offering `yes`, `use` and `nyse`). With more
+# than one candidate the tool refuses to write AND fails the check, so
+# every bead cited in a comment is a future red. Two declarations were
+# already in this file as individual words before the pattern was
+# obvious; both are gone, which also gives the checker back a genuine
+# `ba` typed anywhere.
+#
+# A path exclude is wrong for the same reason as below: these ids live in
+# `.rs`, `.py` and `.nix` sources that must keep being formatted. The
+# second pattern is for the one FILE named after a bead - `q8ba-repro.py`
+# carries no `xi-` prefix, so the first pattern does not reach it.
+extend-ignore-re = [ "\\bxi-[a-z0-9]{4,6}\\b", "\\bq8ba-repro\\b" ]
+
 [default.extend-words]
 abd     = "abd"
 adress  = "adress"

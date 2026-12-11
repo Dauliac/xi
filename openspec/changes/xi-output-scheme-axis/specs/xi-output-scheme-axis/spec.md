@@ -42,11 +42,42 @@ resolves the ink. It MUST NOT fall back to the dark scheme's 24-bit or
 - **THEN** the emitted SGR selects a 16-colour ANSI index
 - **AND** no 24-bit or 256-colour sequence is emitted
 
+### Requirement: A recession level has no ground-independent index
+
+An ANSI index is ground-correct only for a hue. The reader's theme defines what
+`red` is; it does not define what _quieter than the line above_ is, because
+recession is a step toward a background this axis has just said it cannot name.
+Under an unknown ground a recession level MUST therefore be emitted as the
+reader's own default foreground, and MUST NOT be emitted as an index.
+
+The measurement that forces this is in `design-system/primitive/src/palette.rs`
+lines 284-301. The light half resolves `ink-1` and `ink-2` both to index 0,
+which is black, and the dark half resolves them to 15 and 7, which are bright
+white and white. Emitting either set under an unknown ground makes body text
+invisible against one of the two grounds - the light half on a dark terminal,
+the dark half on the light CI log viewer this change exists for - so neither
+half may be emitted when the ground is not known.
+
+#### Scenario: A recession level is left to the reader's foreground
+
+- **GIVEN** an environment declaring no ground
+- **WHEN** a value at a recession level is rendered with colour allowed
+- **THEN** no SGR colour sequence is emitted for it
+- **AND** the text is still written
+
+#### Scenario: A hue is still indexed under the same ground
+
+- **GIVEN** the same environment
+- **WHEN** a severity marker is rendered beside it
+- **THEN** the marker carries a 16-colour ANSI index
+- **AND** the four hues remain four distinct indices
+
 #### Scenario: A known ground may emit full depth
 
 - **GIVEN** an environment declaring a dark ground at a tier permitting colour
 - **WHEN** a severity marker is rendered
 - **THEN** the emitted SGR may carry the entry's 24-bit value
+- **AND** the 256-colour form `sgr.rs` emits today satisfies this
 
 #### Scenario: Severity survives the depth reduction
 
