@@ -5,4 +5,5 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc 5194ce7142d0c083d7d691b10bdc68528e565115e79e89ea44523dd57de75004 # shrinks to live_clone = false, incoming = false, previous = true, sentinel = false, stale_temp = false, head_mismatch = false, orphan_fragment = false
+cc 796d5870e0f43e3ec6acfbf9c53db983e00d2b0281910aeb0cab20e99b99e9a0 # shrinks to live_clone = false, incoming = true, previous = false, sentinel = false, stale_temp = false, head_mismatch = false, orphan_fragment = false
 cc e897987e3010e9cf36f80423b37395edd78c12db9cb79ac3c8e36baa9b53fc9d # shrinks to live_clone = false, incoming = false, previous = true, sentinel = false, stale_temp = false, head_mismatch = false, orphan_fragment = false

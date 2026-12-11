@@ -1613,18 +1613,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "nix-build-log"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "subprocess",
- "tempfile",
- "thiserror 2.0.19",
- "tracing",
-]
-
-[[package]]
 name = "nix-command"
 version = "0.2.3"
 dependencies = [
@@ -3816,7 +3804,6 @@ dependencies = [
  "dix",
  "libc",
  "nix",
- "nix-build-log",
  "nix-command",
  "notify",
  "serde",

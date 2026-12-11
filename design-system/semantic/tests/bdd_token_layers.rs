@@ -356,8 +356,18 @@ fn the_intention_layer_is_enumerable_but_not_nameable() {
 /// every instance of it. A composition that could not pick an ink and a
 /// value that has exactly one are different objects that happened to
 /// share a word.
+///
+/// `at-shadow` is the twenty-fifth, and it earns its row on the rule
+/// rather than on being needed: the shape appears in `xi list`, in `xi
+/// doctor`'s profile finding and in the closing output of `xi install`,
+/// which is three components and therefore three places the ink could
+/// drift. What makes it a row and not a reuse of `at-flag-default` is
+/// that the two resolve differently - an element answering to its names
+/// is informational, an element that does not is the fact most likely to
+/// explain a surprise - and that is the same reason `at-flag-dirty` is a
+/// row beside `at-flag-default` rather than a second value inside it.
 #[test]
-fn the_inventory_is_twenty_four_atoms_and_seven_molecules() {
+fn the_inventory_is_twenty_five_atoms_and_seven_molecules() {
   let atoms = ComponentToken::ALL
     .iter()
     .filter(|t| t.level() == Level::Atom)
@@ -366,7 +376,7 @@ fn the_inventory_is_twenty_four_atoms_and_seven_molecules() {
     .iter()
     .filter(|t| t.level() == Level::Molecule)
     .count();
-  assert_eq!(atoms, 24, "the atom inventory is closed");
+  assert_eq!(atoms, 25, "the atom inventory is closed");
   assert_eq!(molecules, 7, "and so is the molecule inventory");
   assert_eq!(ComponentToken::ALL.len(), atoms + molecules);
 }
@@ -383,6 +393,13 @@ fn the_inventory_is_twenty_four_atoms_and_seven_molecules() {
 /// distinguishes `openssl-3.4.1` from any other word", which is the
 /// sentence the inventory used to give for why a name was not a row.
 /// The sentence survived; what changed is which question it answers.
+///
+/// `at-shadow` is the third, added by task 5.8 of `xi-package-verbs`,
+/// and it is the case the doc comment below predicted. It draws a name,
+/// so the `at-name` argument covers it unchanged; what it adds is that
+/// the knowledge is a RELATION rather than a value - "this element does
+/// not answer to this name" - which no amount of looking at the bytes
+/// could recover even if names had a shape.
 #[test]
 fn the_limit_of_the_gate_is_documented() {
   let declared: Vec<_> = ComponentToken::ALL
@@ -394,9 +411,9 @@ fn the_limit_of_the_gate_is_documented() {
     declared,
     // In `ALL` order, which is the order the reference document lists
     // the rows in, not alphabetical.
-    vec!["at-origin-local", "at-name"],
-    "a declared row is one no pattern can find; if a third is added it has to \
-     say so here rather than be found later"
+    vec!["at-origin-local", "at-name", "at-shadow"],
+    "a declared row is one no pattern can find; if a fourth is added it has \
+     to say so here rather than be found later"
   );
 }
 

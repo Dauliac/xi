@@ -30,6 +30,7 @@ component	at-tally	ink-3
 component	at-kind	ink-2
 component	at-flag-default	ink-2
 component	at-flag-dirty	warning
+component	at-shadow	warning
 component	at-transfer-pull	accent
 component	at-transfer-push	accent
 component	mol-flag-label	ink-3

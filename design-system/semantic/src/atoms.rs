@@ -708,6 +708,77 @@ impl Atom for Size {
   const TOKEN: ComponentToken = ComponentToken::AtSize;
 }
 
+/// A name an element does not answer to.
+///
+/// # One field, and the field is a name
+///
+/// That sentence is the type. `openspec/changes/xi-package-verbs`'s
+/// design states the requirement as a structural one - "`AtShadow` is an
+/// atom with one field so that is structural rather than a convention" -
+/// and the convention it replaces is "remember not to print the
+/// priority". A Nix profile priority is an `i64`, and every `i64` in Rust
+/// is one `{}` away from a screen, so the rule cannot be kept by
+/// remembering.
+///
+/// It is kept here instead: this holds a `String` that is a binary name,
+/// there is no second field, and there is no constructor that takes a
+/// number. A surface drawing a shadow has nothing numeric to draw.
+///
+/// # Why it holds a name rather than two
+///
+/// The obvious shape is a pair - the name, and the element that answers
+/// to it - and it is wrong for the reason the module's own rule gives:
+/// "every atom here is built from an `xi-view` value, and the only thing
+/// it adds is the one thing `xi-view` must never carry, which is how the
+/// value resolves." A name and the target it resolves to is already a
+/// shape this tier has, and it is already a MOLECULE:
+/// [`Qualifier`](crate::Qualifier) draws `default :: nix-shell` and would
+/// draw `fd :: home-manager-path` with nothing added. What had no row is
+/// the single value inside it - the name that lost - and that is what
+/// this is.
+///
+/// So a surface showing both sides composes them, exactly as the
+/// inventory row composes a name and a version, and the composition
+/// cannot smuggle in a third thing because neither half has room for one.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Shadow(String);
+
+impl Shadow {
+  /// Name a name that something else answers to.
+  #[must_use]
+  pub fn of(name: impl Into<String>) -> Self {
+    Self(name.into())
+  }
+
+  /// The name.
+  #[must_use]
+  pub fn name(&self) -> &str {
+    &self.0
+  }
+
+  /// The shadow as a reader meets it.
+  ///
+  /// The name, verbatim, and nothing around it. The words that make it a
+  /// sentence - "shadowed by", "answers to" - belong to the component
+  /// that places it, for the reason [`PathAtom::spelled`] gives about its
+  /// own spelling and [`Qualifier::RULE`](crate::Qualifier::RULE) gives
+  /// about its separator: a mark whose padding is decided by the caller
+  /// aligns differently in two columns, and a column whose label is
+  /// decided by the atom cannot be a column at all.
+  ///
+  /// It is still a method rather than a bare field read, so the one place
+  /// a shadow becomes text is here. The day a shadow needs a mark around
+  /// it, this is where it goes and no call site changes.
+  #[must_use]
+  pub fn spelled(&self) -> String {
+    self.0.clone()
+  }
+}
+
+impl Atom for Shadow {
+  const TOKEN: ComponentToken = ComponentToken::AtShadow;
+}
+
 /// A fact appended to the thing it qualifies, in the pair this tier owns.
 ///
 /// Bead xi-hxja, the half its first pass could not finish. The name and

@@ -227,6 +227,14 @@ const DRAWN_BY_THE_RENDERER: &[&str] = &[
   "at-tally",
   "at-flag-default",
   "at-flag-dirty",
+  // The shadow row. Evidence:
+  // `design-system/component/tests/bdd_shadow_row.rs`, scenario
+  // `a_shadow_is_inked_through_its_own_row`, which renders a
+  // `Value::Shadow` through `Line` and reads the escape back, and
+  // `a_shadow_is_never_spelled_as_a_number`, which asserts the rendered
+  // run carries no digits. The reference document predates the row, which
+  // is the only reason it is here rather than in the corpus.
+  "at-shadow",
   "at-transfer-pull",
   "at-transfer-push",
   "mol-flag-label",
@@ -804,7 +812,25 @@ fn every_shared_ink_is_declared_with_its_reason() {
     ]),
     // Slower than usual, and a dirty tree. Each is the fact most
     // likely to explain a surprise in its own surface.
-    ("p-violet-d", vec!["at-flag-dirty", "mol-delta-over"]),
+    //
+    // `at-shadow` joined in task 5.8 of `xi-package-verbs`, on that same
+    // sentence and against a third surprise: a name that does not resolve
+    // to the thing the operator most recently installed. The three are
+    // answers to "why is this not what I expected" in three surfaces -
+    // a timing, an artefact and a `PATH` - so sharing one ink is the
+    // group's definition rather than a collision in it. No new hue was
+    // proposed, so there is no separation figure to cite; `just
+    // measure-hues` is the tool that would have to produce one first.
+    //
+    // What did NOT join is the positive side of the same fact.
+    // `at-flag-default` stays on the identity ink three groups up,
+    // because an element answering to its own names is unremarkable and
+    // a list of twelve of them would be twelve warnings.
+    ("p-violet-d", vec![
+      "at-flag-dirty",
+      "at-shadow",
+      "mol-delta-over",
+    ]),
   ]);
 
   let mut actual: BTreeMap<&str, Vec<&str>> = BTreeMap::new();

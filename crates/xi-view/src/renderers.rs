@@ -492,6 +492,12 @@ mod reference {
       // `12884901888 B` through the other are two answers to one
       // question. The facade owns it; both renderers ask.
       Value::Size(bytes) => ByteSize::of(*bytes).spelled(),
+      // The name, verbatim. A reader of `Plain` gets no ink, so this is
+      // the renderer where the shadow vocabulary has to carry itself -
+      // and it does, because the value IS the name and the surrounding
+      // sentence belongs to the row that placed it. Nothing numeric is
+      // reachable from here, which is the variant's whole argument.
+      Value::Shadow(name) => name.clone(),
       Value::Absent(absence) => format!("absent -- {}", absence.because),
       Value::State { outcome, text } => format!("{text} ({})", outcome.word()),
       Value::Path(path) => path.spelled(),

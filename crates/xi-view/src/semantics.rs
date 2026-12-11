@@ -1008,6 +1008,50 @@ pub enum Value {
   /// `Value::Size(bytes)` without first learning a type name. The
   /// renderers wrap it.
   Size(u64),
+  /// A name this thing ships and does not answer to.
+  ///
+  /// # Why this is not a `Text`, and not a number at all
+  ///
+  /// Because it is the variant that makes "no operator-facing output
+  /// contains a Nix priority integer" a property of the types.
+  ///
+  /// The mechanism behind a taken-over name is a Nix profile priority,
+  /// an integer answering "which symlink wins inside the union". Nobody
+  /// has that question. The question an operator has is "when I type
+  /// `fd`, what runs", and `--priority 4` is that mechanism leaking
+  /// through a verb: nix's own collision message offers three remedies,
+  /// two of which are magic integers and one of which would uninstall the
+  /// operator's whole home-manager closure.
+  ///
+  /// So what is carried here is a `String` that is a binary NAME. There
+  /// is no second field and no numeric constructor, so a surface drawing
+  /// a shadow has nothing numeric to draw. A [`Text`](Self::Text) would
+  /// have carried the same bytes and resolved `at-prose`, which recedes -
+  /// and a shadowed name is the fact most likely to explain why
+  /// `fd --version` disagrees with what the operator just installed, so a
+  /// recessed answer to that question is one they will not find.
+  ///
+  /// # What it does not carry
+  ///
+  /// Which element answers instead. That is a *relation between two
+  /// names*, and the tier below already has a shape for one - the
+  /// qualifier, `default :: nix-shell` - so a surface showing both sides
+  /// composes them. Folding the second name in here would make this the
+  /// one variant that is a pair, and the pair is the renderer's spelling
+  /// rather than the producer's fact.
+  ///
+  /// # Why a fifth extension
+  ///
+  /// Section 4 of `openspec/changes/xi-package-verbs`'s design foresaw
+  /// four facade extensions and this is a fifth, so it owes a reason.
+  /// `InventoryItem::default` is the POSITIVE side of the same fact -
+  /// "whether a bare invocation would pick this one" - and the design
+  /// calls it "the shadow flag under another name", which it is. What it
+  /// has no room for is the negative side, which is not a flag but a name,
+  /// and which resolves a different intention on purpose: one is
+  /// informational and the other is a warning, exactly as `at-flag-default`
+  /// and `at-flag-dirty` already differ.
+  Shadow(String),
   /// The fact is not there.
   Absent(Absence),
   /// A value that carries a severity.

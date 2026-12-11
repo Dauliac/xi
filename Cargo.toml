@@ -15,7 +15,6 @@ version      = "4.5.0"
 
 [workspace.dependencies]
 flake-mirror        = { path = "crates/flake-mirror", version = "0.1.0" }
-nix-build-log       = { path = "crates/nix-build-log", version = "0.1.0" }
 nix-command         = { path = "crates/nix-command", version = "0.2.3" }
 nix-facts           = { path = "crates/nix-facts", version = "0.1.0" }
 nix-flake-output    = { path = "crates/nix-flake-output", version = "0.1.0" }

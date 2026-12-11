@@ -233,6 +233,36 @@ pub enum ComponentToken {
   AtFlagDefault,
   /// The tree the build came from had uncommitted changes. `dirty`.
   AtFlagDirty,
+  /// A name this element does not answer to. `fd`.
+  ///
+  /// The row that makes "no operator-facing output contains a Nix
+  /// priority integer" structural rather than conventional. A priority is
+  /// an integer answering "which symlink wins inside the union"; nobody
+  /// has that question, and the question they do have is "when I type
+  /// `fd`, what runs". So the value drawn here is a NAME, and
+  /// [`Shadow`](crate::atoms::Shadow) has one field with nowhere to put a
+  /// number.
+  ///
+  /// # Why this is a row and `at-flag-default` is not enough
+  ///
+  /// `openspec/changes/xi-package-verbs`'s design calls
+  /// `InventoryItem::default` - "whether a bare invocation would pick
+  /// this one" - "the shadow flag under another name", and it is: the
+  /// POSITIVE side of a taken-over name is already
+  /// [`AtFlagDefault`](Self::AtFlagDefault). What had no row is the
+  /// negative side, and the two are not one fact with a sign. An element
+  /// that answers to its names is unremarkable, which is why the flag
+  /// takes the identity ink; an element that does not is the fact most
+  /// likely to explain a surprise, which is why this takes the warning.
+  ///
+  /// That split is not invented here. It is exactly the one between
+  /// `at-flag-default` and [`AtFlagDirty`](Self::AtFlagDirty), and the
+  /// paragraph on that row - "the fact most likely to explain a surprise
+  /// in its own surface, so neither is ever recessed" - is the argument
+  /// with a different surprise in it. The surprise here is an operator
+  /// wondering why `fd --version` answers 10.2.0 when they installed
+  /// 10.4.2, and this row is the answer.
+  AtShadow,
   /// Bytes arriving from somewhere else. `369`.
   AtTransferPull,
   /// Bytes leaving for somewhere else. `12`.
@@ -283,6 +313,7 @@ impl ComponentToken {
     Self::AtKind,
     Self::AtFlagDefault,
     Self::AtFlagDirty,
+    Self::AtShadow,
     Self::AtTransferPull,
     Self::AtTransferPush,
     Self::MolFlagLabel,
@@ -320,6 +351,7 @@ impl ComponentToken {
       Self::AtKind => "at-kind",
       Self::AtFlagDefault => "at-flag-default",
       Self::AtFlagDirty => "at-flag-dirty",
+      Self::AtShadow => "at-shadow",
       Self::AtTransferPull => "at-transfer-pull",
       Self::AtTransferPush => "at-transfer-push",
       Self::MolFlagLabel => "mol-flag-label",
@@ -371,7 +403,15 @@ impl ComponentToken {
       // an argument about what a checker can find, so it settles the
       // gating and not the existence: the component that places a name
       // owns it, exactly as the same paragraph says.
-      Self::AtOriginLocal | Self::AtName => Gating::Declared,
+      //
+      // A SHADOW is the same answer for the same reason, one step
+      // further on. What it draws is a name, so no pattern can find it
+      // either; what makes it declared rather than merely unfindable is
+      // that the component placing it knows the relation. An element
+      // holding a `Shadow` is one the reconciliation already decided does
+      // not answer to that name, so the knowledge arrives with the value
+      // rather than being recovered from bytes.
+      Self::AtOriginLocal | Self::AtName | Self::AtShadow => Gating::Declared,
       _ => Gating::Gated,
     }
   }
@@ -457,7 +497,17 @@ impl ComponentToken {
       // is the reason the two flags are separate rows at all. One list
       // of flags with one ink would have made this distinction
       // unstateable.
-      Self::MolDeltaOver | Self::AtFlagDirty => Intention::WARNING,
+      // `at-shadow` joins them on the same sentence read against a third
+      // surprise: a name that does not resolve to the thing the operator
+      // most recently installed. It is the one fact on a `xi list` row
+      // that explains why `fd --version` disagrees with what they typed,
+      // and a recessed answer to that question is an answer they will not
+      // find. The POSITIVE side of the same fact stays on the identity
+      // ink as `at-flag-default`, which is the same split this arm
+      // already makes between the two flags.
+      Self::MolDeltaOver | Self::AtFlagDirty | Self::AtShadow => {
+        Intention::WARNING
+      },
       Self::MolDeltaUnder => Intention::SUCCESS,
     }
   }
@@ -489,6 +539,11 @@ impl ComponentToken {
       Self::AtKind => "nixos-module",
       Self::AtFlagDefault => "default",
       Self::AtFlagDirty => "dirty",
+      // A name, and deliberately an ordinary one. The example is what a
+      // reader recognises the row by, and the thing to recognise here is
+      // that a shadow is spelled as the name that was taken over rather
+      // than as a number. An example of `4` would have been the defect.
+      Self::AtShadow => "fd",
       Self::AtTransferPull => "369",
       Self::AtTransferPush => "12",
       Self::MolFlagLabel => "default, delimited",
@@ -677,6 +732,22 @@ impl ComponentToken {
          Separate row from `at-flag-default` precisely because they resolve \
          differently: one list of flags with one ink would have made the \
          distinction unstateable."
+      },
+      Self::AtShadow => {
+        "A name this element does not answer to, and the row that makes \
+         \"no operator-facing output contains a Nix priority integer\" a \
+         property of the types rather than a convention: what is drawn here \
+         is a NAME, because the question is \"when I type fd, what runs\" and \
+         never \"which symlink wins inside the union\". The warning \
+         intention, on `at-flag-dirty`'s argument with a different surprise \
+         in it - an operator wondering why `fd --version` answers 10.2.0 \
+         when they installed 10.4.2 is reading a `xi list` row for exactly \
+         this, and a recessed answer is one they will not find. The POSITIVE \
+         side of the same fact stays informational as `at-flag-default`, \
+         which is the same split this layer already makes between the two \
+         flags. No new hue was proposed and none was measured; this shares \
+         `p-violet-d` with the two rows already on it, declared with its \
+         reason in `bdd_corpus_atoms.rs`."
       },
       Self::AtTransferPull => {
         "The same intention `transfer-pull`'s glyph resolves. The arrow and \

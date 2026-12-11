@@ -26,7 +26,7 @@ use core::fmt;
 // not name it yet. `components.rs` reaches it the same way and says why:
 // the path is the tier below this one either way, and what the flat list
 // buys is spelling rather than reach.
-use xi_design_semantic::atoms::{Size, Tally};
+use xi_design_semantic::atoms::{Shadow, Size, Tally};
 use xi_design_semantic::{ComponentToken, Gap, Indent, Measure, Motion};
 use xi_view::{
   Bar,
@@ -406,6 +406,20 @@ pub fn write_value(
     Value::Size(bytes) => {
       let spelling = Size::of(ByteSize::of(*bytes)).spelled();
       pen.inked(ComponentToken::AtSize, &spelling)?;
+      Ok(columns(&spelling))
+    },
+    // A name, drawn as a name. The whole of `at-shadow`'s argument is
+    // that there is nothing numeric here to draw: the atom holds one
+    // field, the field is a `String`, and the integer the mechanism
+    // actually uses never leaves `xi-profile`.
+    //
+    // The word that makes it a sentence - "shadowed", "behind" - is the
+    // enclosing construct's and not this arm's, for the reason
+    // `Shadow::spelled` gives: a column whose label is decided by the
+    // atom cannot be a column.
+    Value::Shadow(name) => {
+      let spelling = Shadow::of(name.as_str()).spelled();
+      pen.inked(ComponentToken::AtShadow, &spelling)?;
       Ok(columns(&spelling))
     },
     Value::Absent(absence) => {
