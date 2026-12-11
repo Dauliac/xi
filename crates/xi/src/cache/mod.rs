@@ -3,7 +3,7 @@ pub mod args;
 use color_eyre::Result;
 use tracing::debug;
 use xi_core::{
-  args::CacheTarget,
+  args::{CacheCredentials, CacheTarget},
   cache,
   cache_queue,
   cache_queue::QueueConfig,
@@ -161,19 +161,26 @@ fn observe(
   found
 }
 
-/// Whether each credentials file this target names can be read.
+/// Whether each secret file this target names can be read.
 ///
-/// Two observations at most, one per file, because a readable access key
-/// and an unreadable secret key are two different answers and folding them
-/// into one would lose the half that matters.
+/// One observation per file, because a readable access key and an
+/// unreadable secret key are two different answers and folding them into
+/// one would lose the half that matters.
+///
+/// `push_url_file` is in the list for the same reason, and it used to be
+/// in no list at all: a target that pushes with a file-backed URL and no
+/// `[credentials]` table left this check with nothing to say, so the one
+/// field whose unreadability blocks every push was the one field the
+/// doctor never probed (SC-BC-010 wants the unreadable file named). The
+/// `credentials` early return is gone with it.
 fn check_credentials(target: &CacheTarget) -> Vec<Observation> {
   const CHECK: &str = "cache-credentials";
-  let Some(credentials) = &target.credentials else {
-    return Vec::new();
-  };
+  let no_credentials = CacheCredentials::default();
+  let credentials = target.credentials.as_ref().unwrap_or(&no_credentials);
 
   let mut found = Vec::new();
   for (label, path) in [
+    ("push-url-file", &target.push_url_file),
     ("access-key-id-file", &credentials.access_key_id_file),
     (
       "secret-access-key-file",
@@ -1746,6 +1753,37 @@ mod doctor_tests {
       cache::unsigned_push_warning("r2").contains(KEY_VERB),
       "{}",
       cache::unsigned_push_warning("r2")
+    );
+  }
+
+  // The field that blocks every push used to be checked by nothing: a
+  // target with `push_url_file` and no `[credentials]` table left
+  // `check_credentials` with its early return, so `xi cache doctor` was
+  // silent about an unmounted push URL and still claimed health.
+  #[test]
+  fn an_unreadable_push_url_file_is_a_doctor_failure() {
+    let target = CacheTarget {
+      name:          "secret-cache".to_owned(),
+      push_url_file: Some("/does/not/exist/cache-url".to_owned()),
+      ..CacheTarget::default()
+    };
+
+    let found = observe(&[target], &Host::stock());
+
+    let row = found
+      .iter()
+      .find(|o| o.check == "cache-credentials")
+      .expect("the push URL file is probed at all");
+    assert_eq!(row.outcome, Outcome::Fail, "{row:#?}");
+    assert!(
+      row.detail.contains("push-url-file")
+        && row.detail.contains("/does/not/exist/cache-url"),
+      "SC-BC-010 wants the unreadable file named: {}",
+      row.detail
+    );
+    assert!(
+      HealthCheck::folded(found).has_failure(),
+      "a failure is what makes `xi cache doctor` exit non-zero"
     );
   }
 

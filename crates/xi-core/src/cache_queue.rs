@@ -170,12 +170,17 @@ fn save(entries: &[QueueEntry]) -> Result<()> {
 }
 
 /// Add a failed push to the persistent queue.
+///
+/// `error` is redacted here rather than trusted from the caller: this
+/// file outlives the run, and one of the callers (`drain_outcomes` in
+/// [`crate::cache`]) hands over a child's stderr verbatim.
 pub fn enqueue(
   store_path: &str,
   target: &CacheTarget,
   error: &str,
   config: &QueueConfig,
 ) {
+  let error = crate::cache::redact_store_urls(error, None);
   let mut entries = load();
 
   // Deduplicate: if same store_path + target name already queued, update it
@@ -184,7 +189,7 @@ pub fn enqueue(
     .find(|e| e.store_path == store_path && e.target.name == target.name)
   {
     existing.retry_count += 1;
-    existing.last_error = error.to_string();
+    existing.last_error = error;
     if let Err(e) = save(&entries) {
       warn!("[cache] failed to save queue: {e}");
     }
@@ -196,7 +201,7 @@ pub fn enqueue(
     target:      SerializableTarget::from(target),
     enqueued_at: now_secs(),
     retry_count: 0,
-    last_error:  error.to_string(),
+    last_error:  error,
   });
 
   // Enforce max size (drop oldest)
@@ -286,7 +291,8 @@ pub fn drain(
           "[cache] queued push still failing"
         );
         entry.retry_count += 1;
-        entry.last_error = format!("{e}");
+        entry.last_error =
+          crate::cache::redact_store_urls(&format!("{e}"), None);
         remaining.push(entry);
         result.failed += 1;
       },
@@ -375,7 +381,8 @@ pub fn drain_bounded(
           "[cache] queued push still failing"
         );
         entry.retry_count += 1;
-        entry.last_error = format!("{e}");
+        entry.last_error =
+          crate::cache::redact_store_urls(&format!("{e}"), None);
         remaining.push(entry);
         result.failed += 1;
       },
