@@ -22,7 +22,8 @@ pub enum CacheCommand {
   /// none, idempotently: an existing key is never regenerated, and an
   /// explicit `signing_key` is honoured verbatim. Without this, pushes
   /// succeed unsigned and every pull is refused under
-  /// `require-sigs = true`.
+  /// `require-sigs = true`. This is the verb `xi cache doctor` sends
+  /// the operator to.
   Key(KeyArgs),
   /// Register/unregister xi as the Nix daemon's `post-build-hook`, so
   /// every build on the machine  -  not only ones run through an `xi`
@@ -49,7 +50,11 @@ pub enum PosthookCommand {
 
 #[derive(Debug, Clone, Args)]
 pub struct KeyArgs {
-  /// One target to mint for; every configured target when omitted.
+  /// One target to mint for.
+  ///
+  /// Omitted means every configured target, which is idempotent for
+  /// the ones already keyed - so it is also what the doctor's remedy
+  /// names.
   pub target: Option<String>,
 }
 

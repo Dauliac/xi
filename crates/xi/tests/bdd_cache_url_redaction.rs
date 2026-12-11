@@ -127,7 +127,7 @@ fn target_with_url_file(dir: &Path, url: &str) -> CacheTarget {
   let url_file = dir.join("cache-url");
   std::fs::write(&url_file, format!("{url}\n")).expect("write url file");
   CacheTarget {
-    name:          "secret-cache".to_owned(),
+    name: "secret-cache".to_owned(),
     push_url_file: Some(url_file.display().to_string()),
     ..CacheTarget::default()
   }
@@ -341,7 +341,7 @@ fn a_legacy_notification_does_not_replay_the_url_it_carries() {
 fn a_plaintext_push_url_leaves_the_child_diagnosis_alone() {
   let dir = tempfile::tempdir().expect("tempdir");
   let target = CacheTarget {
-    name:     "local-cache".to_owned(),
+    name: "local-cache".to_owned(),
     push_url: Some("file:///var/lib/nix/cache".to_owned()),
     ..CacheTarget::default()
   };
